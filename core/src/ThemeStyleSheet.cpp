@@ -84,6 +84,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["overlay-accent-ink"]  = chrome(ChromeToken::OverlayAccentInk);
     // 金属栏上的前景(底色由 MetalBar 自绘,QSS 无法叠拉丝与高光)。
     v["bar-ink"]         = css(title.ink);
+    v["bar-ink2"]        = css(title.ink2);
     v["bar-hover"]       = css(title.hover);
     v["bar-press"]       = css(title.press);
     v["bar-close"]       = css(title.closeHover);
@@ -854,6 +855,47 @@ QLabel[janusRole="launchHintTitle"] { font-weight: 600; font-size: %font-size-md
 QLabel[janusRole="hubTrust"] {
     background-color: %surface-sunken%; border-radius: 8px; padding: 9px 11px; color: %text-muted%; font-size: %font-size-sm%;
 }
+)");
+
+    // B11-03 托盘快捷面板:圆角表面与金属头由 TrayFlyoutPanel 自绘,这里只给子件。
+    // 面板与子件先整体透底(否则全局 QWidget 铺底盖住自绘圆角),再按角色上色。
+    qss += QStringLiteral(R"(
+#trayFlyoutPanel, #trayFlyoutPanel QWidget { background: transparent; }
+#trayFlyoutPanel QLabel { color: %text%; }
+#trayFlyoutPanel QLabel#flyTitle { color: %bar-ink%; font-weight: 600; }
+#trayFlyoutPanel QLabel#flyStatusLine { color: %bar-ink2%; font-size: %font-size-xs%; }
+#trayFlyoutPanel QToolButton[flyTile="true"] {
+    border: 1px solid %hairline%; border-radius: 10px; padding: 8px 4px;
+    color: %text%; font-size: %font-size-sm%;
+}
+#trayFlyoutPanel QToolButton[flyTile="true"]:hover { background: %surface-hover%; }
+#trayFlyoutPanel QToolButton[flyTile="true"][flyPrimary="true"] {
+    background: %accent-soft%; border-color: %accent-ring%; color: %accent-ink%; font-weight: 600;
+}
+#trayFlyoutPanel QFrame#flyClipboardCard {
+    background: %surface-sunken%; border: 1px solid %hairline%; border-radius: 10px;
+}
+#trayFlyoutPanel QLabel#flyClipTitle { font-weight: 600; }
+#trayFlyoutPanel QToolButton[flyChip="true"] {
+    border: 1px solid %hairline-strong%; border-radius: 6px; padding: 3px 10px;
+    color: %text%; font-size: %font-size-sm%;
+}
+#trayFlyoutPanel QToolButton[flyChip="true"]:hover { background: %surface-hover%; }
+#trayFlyoutPanel QToolButton[flyChip="true"][flyPrimary="true"] {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
+    border-color: %accent-line%; color: %text-on-accent%; font-weight: 600;
+}
+#trayFlyoutPanel QLabel#flyRecentHeader { color: %text-faint%; font-size: %font-size-xs%; font-weight: 600; }
+#trayFlyoutPanel QToolButton[flyRecent="true"] {
+    border: none; border-radius: 6px; padding: 0 6px; text-align: left; color: %text%;
+    font-size: %font-size-sm%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+#trayFlyoutPanel QToolButton[flyRecent="true"]:hover { background: %hover-wash%; }
+#trayFlyoutPanel QLabel[flyRecentWhen="true"] { color: %text-faint%; font-size: %font-size-xs%; }
+#trayFlyoutPanel QToolButton[flyFoot="true"] { border: none; padding: 4px 2px; color: %text%; font-size: %font-size-sm%; }
+#trayFlyoutPanel QToolButton[flyFoot="true"]:hover { color: %accent-ink%; }
+#trayFlyoutPanel QFrame[flyRule="true"] { background: %hairline%; border: none; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

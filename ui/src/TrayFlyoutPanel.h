@@ -14,7 +14,9 @@ class QVBoxLayout;
 
 namespace janus::ui {
 
-// F14 片2:托盘左键快捷面板(设计稿 #flyout,HUD 深底悬浮)。
+// F14 片2:托盘左键快捷面板。B11-03 起随主题:白 / 黑底圆角面板,头部金属品牌栏
+// (徽标 + 名称 + 状态行),三格快捷(截图为主操作),剪贴板卡(打开 / 标注 / 另存为…),
+// 最近打开,底栏 设置 | 退出。子件配色在全局 QSS 的 #trayFlyoutPanel 段。
 //
 // 纯呈现件:数据经 setter 注入,动作以信号外发,零业务调用(托盘装配在
 // TrayController〔片3〕,主窗接线在片6)。
@@ -31,7 +33,7 @@ public:
     struct RecentItem {
         QString path;       // recentActivated 载荷
         QString title;      // 文件名(等宽渲染)
-        QString subtitle;   // 「JPG · 今天 09:41」
+        QString subtitle;   // 右侧时间:「今天 09:41」/「昨天」
         int     seed = 0;   // 占位色块相位(设计稿渐变,零解码)
     };
 
@@ -62,6 +64,8 @@ signals:
     void openImageRequested();
     void screenshotRequested();
     void clipboardOpenRequested();   // 快速操作「剪贴板」与卡「打开」共用
+    void clipboardAnnotateRequested();   // 卡「标注」:打开剪贴板图片后进标注
+    void clipboardSaveAsRequested();     // 卡「另存为…」:打开剪贴板图片后另存为
     void recentActivated(const QString& path);
     void settingsRequested();
     void quitRequested();
@@ -70,14 +74,15 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;   // Esc → suppress + hide
     void hideEvent(QHideEvent* e) override;      // 因果 latch 判定
     void showEvent(QShowEvent* e) override;      // 起自动收起计时
-    void paintEvent(QPaintEvent*) override;      // HUD 圆角深底 + 发丝描边
+    void paintEvent(QPaintEvent*) override;      // 圆角表面 + 金属头 + 发丝描边
     void enterEvent(QEnterEvent* e) override;    // 交互中:重置自动收起
 
 private:
     void hideSuppressed();      // 程序化隐藏统一入口(动作/超时/Esc)
     void rebuildRecents();
+    void refreshTheme();        // 弹出前按当前主题重着色(徽标 / 图标 / 占位块 / 头部缓存)
     QWidget* buildQuickButton(const QString& iconId, const QString& text,
-                              const QString& name);
+                              const QString& name, bool primary);
 
     QVector<RecentItem> m_recents;
     QLabel*      m_statusLine     = nullptr;
@@ -88,7 +93,13 @@ private:
     QTimer*      m_autoDismiss    = nullptr;
     QTimer*      m_latchExpire    = nullptr;   // 可重启(复核修正片2低:
                                                // 旧 singleShot 会误清新 latch)
-    QPixmap      m_brandLogo;            // 头部扁平 Logo(按设备像素缩放缓存)
+    QWidget*     m_header         = nullptr;   // 金属头占位(底色在 paintEvent 画)
+    QLabel*      m_badge          = nullptr;
+    QLabel*      m_clipThumb      = nullptr;
+    QPixmap      m_headerCache;          // 金属头底色(尺寸 × DPR × 主题,换主题时清)
+    qreal        m_themeDpr       = 0.0;
+    bool         m_themeKnown     = false;
+    bool         m_dark           = false;
     QRect        m_lastTrayRect;         // latch 因果判定基准
     bool         m_suppressLatch  = false;
     bool         m_toggleLatch    = false;

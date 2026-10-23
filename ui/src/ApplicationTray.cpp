@@ -65,6 +65,20 @@ ApplicationTray::ApplicationTray(MainWindow& window,
         d->window->leaveResidencyAndShow();
         QMetaObject::invokeMethod(d->window.data(), "onPasteClipboard");
     });
+    // B11-03 剪贴板卡「标注 / 另存为…」:主窗口把剪贴板位图打开后再接着做。
+    connect(&d->tray, &TrayController::clipboardAnnotateRequested, this, [this] {
+        if (!d->window) return;
+        d->window->leaveResidencyAndShow();
+        d->window->openClipboardImageThen(QStringLiteral("annotate"));
+    });
+    connect(&d->tray, &TrayController::clipboardSaveAsRequested, this, [this] {
+        if (!d->window) return;
+        d->window->leaveResidencyAndShow();
+        d->window->openClipboardImageThen(QStringLiteral("saveAs"));
+    });
+    d->tray.setShortcutProvider([this](const QString& commandId) {
+        return d->window ? d->window->commandShortcutText(commandId) : QString();
+    });
     connect(&d->tray, &TrayController::recentActivated, this,
             [this](const QString& path) {
         if (!d->window) return;

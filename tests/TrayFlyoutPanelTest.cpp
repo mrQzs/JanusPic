@@ -49,7 +49,7 @@ void TrayFlyoutPanelTest::recentsRenderCappedRowsAndSignal() {
     for (int i = 0; i < 5; ++i)   // 超量供给:面板只呈现前 3(设计稿)
         items.append({QStringLiteral("C:/img/p%1.png").arg(i),
                       QStringLiteral("p%1.png").arg(i),
-                      QStringLiteral("JPG · 今天"), i});
+                      QStringLiteral("今天 09:41"), i});
     panel.setRecents(items);
     QVERIFY(panel.findChild<QWidget*>(QStringLiteral("flyRecentRow0")));
     QVERIFY(panel.findChild<QWidget*>(QStringLiteral("flyRecentRow2")));
@@ -66,7 +66,7 @@ void TrayFlyoutPanelTest::recentsRenderCappedRowsAndSignal() {
 void TrayFlyoutPanelTest::emptyRecentsHideSection() {
     TrayFlyoutPanel panel;
     panel.setRecents({{QStringLiteral("C:/a.png"), QStringLiteral("a.png"),
-                       QStringLiteral("PNG"), 0}});
+                       QStringLiteral("昨天"), 0}});
     auto* header = panel.findChild<QWidget*>(QStringLiteral("flyRecentHeader"));
     QVERIFY(header);
     QVERIFY(!header->isHidden());

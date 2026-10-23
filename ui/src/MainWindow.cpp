@@ -7309,6 +7309,22 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (self) self->updatePixelResidency();
     });
     if (topic == QString::fromUtf8(topics::kDocumentOpened)) {
+        // B11-03:托盘剪贴板卡的后续动作只认它自己那张图;先开了别的图(或没开成)就作废。
+        if (!m_clipboardFollowUp.isEmpty()) {
+            const QString opened = QDir::cleanPath(payload.value(QStringLiteral("path")).toString());
+            const QString wanted = QDir::cleanPath(std::exchange(m_clipboardFollowUpPath, QString()));
+            const QString followUp = std::exchange(m_clipboardFollowUp, QString());
+            if (opened.compare(wanted, Qt::CaseInsensitive) == 0) {
+                QTimer::singleShot(0, this, [this, followUp] {
+                    if (followUp == QLatin1String("saveAs")) {
+                        onSafeSaveAs();
+                    } else if (QAction* annotate = m_commandActions.value(
+                                   QStringLiteral("com.janus.annotation.workbench"))) {
+                        annotate->trigger();
+                    }
+                });
+            }
+        }
         if (m_editorSession->version().document == revision
             && m_editorSession->state() == EditorSession::State::Ready) return;
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:到帧停表
@@ -8305,8 +8321,27 @@ bool MainWindow::pasteImageData(const QImage& image) {
     // The opened document may outlive this function; retain the completed
     // export while the cache's expiry pass owns eventual cleanup.
     directory->retain();
+    m_lastPastedPath = path;
     openPath(path);
     return true;
+}
+
+void MainWindow::openClipboardImageThen(const QString& followUp) {
+    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    const QImage img = mime && mime->hasImage() ? qvariant_cast<QImage>(mime->imageData()) : QImage();
+    if (img.isNull()) {
+        statusBar()->showMessage(qtTrId("剪贴板中没有可打开的图像或文件"), 4000);
+        return;
+    }
+    m_lastPastedPath.clear();
+    if (!pasteImageData(img) || m_lastPastedPath.isEmpty()) return;
+    m_clipboardFollowUp = followUp;
+    m_clipboardFollowUpPath = m_lastPastedPath;
+}
+
+QString MainWindow::commandShortcutText(const QString& commandId) const {
+    const QAction* action = m_commandActions.value(commandId);
+    return action ? action->shortcut().toString(QKeySequence::NativeText) : QString();
 }
 
 // 片F3a(Codex 中级修正):粘贴可用态只做轻量格式探测——hasImage/hasUrls

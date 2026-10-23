@@ -138,6 +138,11 @@ public:
     // 模式切换器下方弹一张不挡操作的提示(文件:选择模式;文件夹:推荐整理与选片;压缩包:
     // 推荐漫画与长图)。只推荐,不自动切换。
     void noteLaunchPaths(const QStringList& paths);
+    // B11-03 托盘剪贴板卡「标注 / 另存为…」:剪贴板位图落成临时 PNG 打开,等这张图真正打开后
+    // 再做后续动作("annotate" 进标注工作台 / "saveAs" 另存为);没有位图或没打开就什么也不做。
+    void openClipboardImageThen(const QString& followUp);
+    // 命令当前的快捷键文本(含用户重绑;未注册或未绑定为空)。托盘菜单显示真实绑定用。
+    QString commandShortcutText(const QString& commandId) const;
     // 托盘可用性探针(装配层传 TrayController::isAvailable;E2E 注入
     // 恒 true/false)。未注入视为不可用(驻留即不可达,保守降级)。
     void setTrayAvailabilityProbe(std::function<bool()> probe);
@@ -642,6 +647,9 @@ private:
     QHash<QMenu*, QAction*>                   m_anchorSlots;   // 插件命令插在该动作之前(无则追加到末尾)
     QMenu*                                    m_themeMenu = nullptr;   // 视图 ▸ 主题(绿白 / 红黑 / 跟随系统)
     QHash<QString, QAction*>                  m_commandActions;   // P08：命令 id → 菜单动作（重绑快捷键用）
+    QString                                   m_lastPastedPath;          // pasteImageData 最近落盘的临时图
+    QString                                   m_clipboardFollowUp;       // B11-03:待那张图打开后执行的动作
+    QString                                   m_clipboardFollowUpPath;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
     qreal                                     m_zoom       = 1.0;
     janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用

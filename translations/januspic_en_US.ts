@@ -7077,6 +7077,11 @@
         <source></source>
         <translation>--browse cannot be combined with --slideshow or --fullscreen.</translation>
     </message>
+    <message id="另存为…">
+        <location filename="../ui/src/TrayFlyoutPanel.cpp"/>
+        <source></source>
+        <translation>Save As…</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

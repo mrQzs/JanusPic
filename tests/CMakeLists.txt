@@ -2819,12 +2819,18 @@ add_executable(tTrayFlyoutPanel
     ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    # B11-03:面板随主题(令牌)、金属头与品牌徽标。
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
 )
 target_include_directories(tTrayFlyoutPanel PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
-    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include)
 target_compile_definitions(tTrayFlyoutPanel PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_link_libraries(tTrayFlyoutPanel PRIVATE
-    janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
 if(WIN32)
     target_link_libraries(tTrayFlyoutPanel PRIVATE user32)   # SetForegroundWindow
 endif()
@@ -2917,6 +2923,10 @@ add_executable(tTrayController
     ${CMAKE_SOURCE_DIR}/ui/src/TrayFlyoutPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
 )
 target_include_directories(tTrayController PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
     ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include

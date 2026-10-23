@@ -3,12 +3,15 @@
 #include "TrayFlyoutPanel.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/RecentFiles.h"
+#include "janus/core/ThemeTokens.h"
+#include "janus/ui/IconRepository.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
 #include <QLocale>
 #include <QMenu>
 #include <QMimeData>
+#include <QPalette>
 #include <QSystemTrayIcon>
 
 namespace janus::ui {
@@ -16,8 +19,9 @@ namespace janus::ui {
 namespace {
 constexpr const char* kClipboardCardKey = "ui/tray/clipboardCard";
 constexpr const char* kBalloonShownKey  = "ui/tray/balloonShown";
+constexpr const char* kScreenshotCommand = "com.janus.screenshot.capture-region";
 
-// 最近项副文:「JPG · 今天 09:41」风格(轻量,不探盘)。
+// 最近项右侧时间:「今天 09:41」/「昨天」/ 日期(轻量,不探盘);没有时间才退回扩展名。
 QString recentSubtitle(const janus::core::RecentEntry& e) {
     const QString ext = QFileInfo(e.path).suffix().toUpper();
     QString when;
@@ -32,8 +36,7 @@ QString recentSubtitle(const janus::core::RecentEntry& e) {
         else
             when = QLocale::system().toString(d, QLocale::ShortFormat);
     }
-    if (ext.isEmpty()) return when;
-    return when.isEmpty() ? ext : ext + QStringLiteral(" · ") + when;
+    return when.isEmpty() ? ext : when;
 }
 }  // namespace
 
@@ -53,31 +56,44 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     m_tray->setIcon(QApplication::windowIcon());
     setResident(false);   // 初始 tooltip
 
-    // ---- 右键菜单(原生 QMenu;项文案对齐设计稿) ----
+    // ---- 右键菜单(原生 QMenu;B11-03:带图标,打开主窗口为默认项加粗,截图带当前快捷键) ----
     m_menu = new QMenu();
     auto* openMain = m_menu->addAction(qtTrId("打开主窗口"));
+    openMain->setProperty("trayIcon", QStringLiteral("image"));
+    m_menu->setDefaultAction(openMain);
     connect(openMain, &QAction::triggered, this,
             &TrayController::openMainRequested);
     auto* openImage = m_menu->addAction(qtTrId("打开图片…"));
+    openImage->setProperty("trayIcon", QStringLiteral("open"));
     connect(openImage, &QAction::triggered, this,
             &TrayController::openImageRequested);
-    auto* screenshot = m_menu->addAction(qtTrId("截图"));
-    connect(screenshot, &QAction::triggered, this,
+    m_screenshotAct = m_menu->addAction(qtTrId("截图"));
+    m_screenshotAct->setProperty("trayIcon", QStringLiteral("screenshot"));
+    connect(m_screenshotAct, &QAction::triggered, this,
             &TrayController::screenshotRequested);
     auto* openClip = m_menu->addAction(qtTrId("打开剪贴板图片"));
+    openClip->setProperty("trayIcon", QStringLiteral("clipboard"));
     connect(openClip, &QAction::triggered, this,
             &TrayController::clipboardOpenRequested);
-    m_menu->addSeparator();
     m_recentMenu = m_menu->addMenu(qtTrId("最近打开"));
+    m_recentMenu->menuAction()->setProperty("trayIcon", QStringLiteral("clock"));
     connect(m_recentMenu, &QMenu::aboutToShow, this,
             &TrayController::rebuildRecentMenu);
+    m_menu->addSeparator();
     auto* settings = m_menu->addAction(qtTrId("设置…"));
+    settings->setProperty("trayIcon", QStringLiteral("settings"));
     connect(settings, &QAction::triggered, this,
             &TrayController::settingsRequested);
     m_menu->addSeparator();
     auto* quit = m_menu->addAction(qtTrId("退出 JanusPic"));
+    quit->setProperty("trayIcon", QStringLiteral("power"));
     connect(quit, &QAction::triggered, this, &TrayController::quitRequested);
+    connect(m_menu, &QMenu::aboutToShow, this, &TrayController::refreshMenuChrome);
+    refreshMenuChrome();
     m_tray->setContextMenu(m_menu);
+    // 首次驻留通知点开 → 托盘设置(系统通知带不了按钮,点通知本身就是「托盘设置」)。
+    connect(m_tray, &QSystemTrayIcon::messageClicked, this,
+            &TrayController::settingsRequested);
 
     // ---- 左键 flyout(信号原样转发;面板动作前已自 dismiss) ----
     m_flyout = new TrayFlyoutPanel();
@@ -87,6 +103,10 @@ TrayController::TrayController(janus::base::IConfigStore* config,
             &TrayController::screenshotRequested);
     connect(m_flyout, &TrayFlyoutPanel::clipboardOpenRequested, this,
             &TrayController::clipboardOpenRequested);
+    connect(m_flyout, &TrayFlyoutPanel::clipboardAnnotateRequested, this,
+            &TrayController::clipboardAnnotateRequested);
+    connect(m_flyout, &TrayFlyoutPanel::clipboardSaveAsRequested, this,
+            &TrayController::clipboardSaveAsRequested);
     connect(m_flyout, &TrayFlyoutPanel::recentActivated, this,
             &TrayController::recentActivated);
     connect(m_flyout, &TrayFlyoutPanel::settingsRequested, this,
@@ -104,6 +124,26 @@ TrayController::~TrayController() {
 }
 
 bool TrayController::isAvailable() const { return m_probe(); }
+
+void TrayController::setShortcutProvider(ShortcutProvider provider) {
+    m_shortcuts = std::move(provider);
+    refreshMenuChrome();
+}
+
+void TrayController::refreshMenuChrome() {
+    using janus::plugin::ThemeMode;
+    const ThemeMode mode = m_menu->palette().color(QPalette::Window).lightness() < 128
+        ? ThemeMode::Dark : ThemeMode::Light;
+    const QColor ink = janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
+    for (QAction* a : m_menu->actions()) {
+        const QString icon = a->property("trayIcon").toString();
+        if (!icon.isEmpty()) a->setIcon(IconRepository::icon(icon, ink, 16));
+    }
+    // 菜单项「\t」后的文字落在快捷键列;只显示,不在托盘菜单上注册快捷键。
+    const QString keys = m_shortcuts ? m_shortcuts(QLatin1String(kScreenshotCommand)) : QString();
+    m_screenshotAct->setText(keys.isEmpty() ? qtTrId("截图")
+                                            : qtTrId("截图") + QLatin1Char('\t') + keys);
+}
 
 void TrayController::setIconVisible(bool visible) {
     m_iconVisible = visible;

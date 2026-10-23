@@ -7,6 +7,7 @@
 
 #include <functional>
 
+class QAction;
 class QMenu;
 class QSystemTrayIcon;
 
@@ -31,6 +32,8 @@ class JANUS_UI_API TrayController final : public QObject {
     Q_OBJECT
 public:
     using AvailabilityProbe = std::function<bool()>;
+    // 命令 id → 当前快捷键文本(含用户重绑;空 = 未绑定)。右键菜单显示真实绑定用。
+    using ShortcutProvider = std::function<QString(const QString& commandId)>;
 
     TrayController(janus::base::IConfigStore* config,
                    janus::core::RecentFiles* recents,
@@ -44,6 +47,7 @@ public:
     void setResident(bool resident);
     // 首次驻留气泡(config ui/tray/balloonShown 记名,仅一次)。
     void showFirstResidencyBalloonOnce();
+    void setShortcutProvider(ShortcutProvider provider);
 
     // QSystemTrayIcon::ActivationReason;Trigger=左键 toggle(latch 消费/
     // 可见即收),DoubleClick=打开主窗。测试直调。
@@ -58,6 +62,8 @@ signals:
     void openImageRequested();
     void screenshotRequested();
     void clipboardOpenRequested();
+    void clipboardAnnotateRequested();
+    void clipboardSaveAsRequested();
     void recentActivated(const QString& path);
     void settingsRequested();
     void quitRequested();
@@ -65,14 +71,17 @@ signals:
 private:
     void popupFlyout();      // 现装配数据 + popupAt(tray geometry)
     void rebuildRecentMenu();
+    void refreshMenuChrome();   // 右键菜单弹出前:图标按主题着色、截图项带上当前快捷键
     QString statusText() const;
 
     janus::base::IConfigStore* m_config  = nullptr;
     janus::core::RecentFiles*  m_recents = nullptr;
     AvailabilityProbe          m_probe;
+    ShortcutProvider           m_shortcuts;
     QSystemTrayIcon* m_tray       = nullptr;
     QMenu*           m_menu       = nullptr;
     QMenu*           m_recentMenu = nullptr;
+    QAction*         m_screenshotAct = nullptr;
     TrayFlyoutPanel* m_flyout     = nullptr;
     bool             m_resident    = false;
     bool             m_iconVisible = false;

@@ -1,5 +1,8 @@
 #include <QCoreApplication>
 #include "TrayFlyoutPanel.h"
+#include "BrandBadge.h"
+#include "MetalBar.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 #include <QCursor>
 #include <QFrame>
@@ -27,12 +30,9 @@
 namespace janus::ui {
 
 namespace {
-// HUD 配色(tokens.css --hud-*,跨主题恒定深底;FullScreenBar 同族)。
-const QColor kHudBg(35, 39, 47, 242);          // 面板底(比工具条更实,242/255)
-const QColor kHudHairline(255, 255, 255, 31);  // 白 12% 发丝
-const QColor kHudText(249, 250, 251);          // 近白
-const QColor kHudMuted(160, 167, 180);         // 次级文字
-const QColor kSuccess(64, 192, 128);           // 状态绿点
+using janus::plugin::ThemeMode;
+using janus::plugin::ThemeToken;
+
 constexpr int kMaxRecentRows  = 3;             // 设计稿最近区行数
 constexpr int kAutoDismissMs  = 15000;         // grab 异常残留兜底(设计 T1)
 
@@ -49,60 +49,55 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
     : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint) {
     setObjectName(QStringLiteral("trayFlyoutPanel"));
     setAttribute(Qt::WA_TranslucentBackground);
-    // 全局 QSS 会给 QWidget 涂 surface 底,盖住自绘半透明面板(FullScreenBar
-    // 同教训);本子树清零,子件样式随后单独给。
-    setStyleSheet(QStringLiteral(
-        "#trayFlyoutPanel, #trayFlyoutPanel QWidget { background: transparent; "
-        "color: rgb(249,250,251); }"));
+    // 圆角表面与金属头自绘(paintEvent);子件配色全在全局 QSS 的 #trayFlyoutPanel 段,随主题
+    // 重生成。不设本地样式表:本地表的同名属性会压过全局表,子件就跟不上主题。
 
-    const int fh  = fontMetrics().height();
-    const int pad = std::max(10, int(std::lround(fh * 0.8)));
-    setFixedWidth(std::clamp(int(std::lround(fh * 19.5)), 280, 380));
+    const int fh = fontMetrics().height();
+    setFixedWidth(std::clamp(int(std::lround(fh * 21.0)), 300, 400));
 
     auto* lay = new QVBoxLayout(this);
-    lay->setContentsMargins(pad, pad, pad, 0);
-    lay->setSpacing(std::max(6, fh / 3));
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
 
-    // ---- 头部:品牌环(paintEvent 画)留位 + 标题/状态行 ----
-    auto* head = new QHBoxLayout();
-    head->setSpacing(std::max(8, fh / 2));
-    auto* brandSpacer = new QWidget(this);   // 品牌环画在此格(paintEvent)
-    brandSpacer->setObjectName(QStringLiteral("flyBrandDot"));
-    brandSpacer->setFixedSize(int(fh * 1.7), int(fh * 1.7));
-    head->addWidget(brandSpacer);
+    // ---- 头部:金属品牌栏上的徽标 + 名称 / 状态行 ----
+    m_header = new QWidget(this);
+    m_header->setObjectName(QStringLiteral("flyHeader"));
+    m_header->setFixedHeight(std::max(44, fh * 5 / 2));
+    auto* head = new QHBoxLayout(m_header);
+    head->setContentsMargins(12, 0, 8, 0);
+    head->setSpacing(10);
+    m_badge = new QLabel(m_header);
+    m_badge->setObjectName(QStringLiteral("flyBrandDot"));
+    m_badge->setFixedSize(26, 26);
+    head->addWidget(m_badge);
     auto* headText = new QVBoxLayout();
-    headText->setSpacing(1);
-    auto* title = new QLabel(QStringLiteral("JanusPic"), this);
-    title->setStyleSheet(QStringLiteral("font-weight:600;"));
-    m_statusLine = new QLabel(this);
+    headText->setSpacing(0);
+    auto* title = new QLabel(QStringLiteral("JanusPic"), m_header);
+    title->setObjectName(QStringLiteral("flyTitle"));
+    m_statusLine = new QLabel(m_header);
     m_statusLine->setObjectName(QStringLiteral("flyStatusLine"));
-    m_statusLine->setStyleSheet(
-        QStringLiteral("color:rgb(160,167,180); font-size:%1px;")
-            .arg(std::max(9, fh * 3 / 5)));
+    headText->addStretch(1);
     headText->addWidget(title);
     headText->addWidget(m_statusLine);
+    headText->addStretch(1);
     head->addLayout(headText, 1);
-    lay->addLayout(head);
-    lay->addWidget([this]() {   // 发丝分隔
-        auto* s = new QFrame(this);
-        s->setFixedHeight(1);
-        s->setStyleSheet(QStringLiteral("background:rgba(255,255,255,31);"));
-        return s;
-    }());
+    lay->addWidget(m_header);
 
-    // ---- 高频操作:打开图片 / 截图 / 剪贴板 ----
+    auto* body = new QVBoxLayout();
+    body->setContentsMargins(12, 12, 12, 12);
+    body->setSpacing(12);
+    lay->addLayout(body);
+
+    // ---- 高频操作:打开图片 / 截图(主操作) / 剪贴板 ----
     auto* quick = new QHBoxLayout();
-    quick->setSpacing(std::max(6, fh / 3));
-    quick->addWidget(buildQuickButton(QStringLiteral("open"),
-                                      qtTrId("打开图片"),
-                                      QStringLiteral("flyOpenBtn")));
-    quick->addWidget(buildQuickButton(QStringLiteral("camera"),
-                                      qtTrId("截图"),
-                                      QStringLiteral("flyScreenshotBtn")));
-    quick->addWidget(buildQuickButton(QStringLiteral("clipboard"),
-                                      qtTrId("剪贴板"),
-                                      QStringLiteral("flyClipboardBtn")));
-    lay->addLayout(quick);
+    quick->setSpacing(8);
+    quick->addWidget(buildQuickButton(QStringLiteral("open"), qtTrId("打开图片"),
+                                      QStringLiteral("flyOpenBtn"), false));
+    quick->addWidget(buildQuickButton(QStringLiteral("screenshot"), qtTrId("截图"),
+                                      QStringLiteral("flyScreenshotBtn"), true));
+    quick->addWidget(buildQuickButton(QStringLiteral("clipboard"), qtTrId("剪贴板"),
+                                      QStringLiteral("flyClipboardBtn"), false));
+    body->addLayout(quick);
     connect(findChild<QToolButton*>(QStringLiteral("flyOpenBtn")),
             &QToolButton::clicked, this, [this]() {
                 hideSuppressed();
@@ -119,92 +114,106 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
                 emit clipboardOpenRequested();
             });
 
-    // ---- 剪贴板轻量卡(hasImage 时;零像素读取,设计 T4) ----
+    // ---- 剪贴板卡(hasImage 时)。只查格式、不读像素(设计 T4):缩略图位是占位块,
+    //      不显示尺寸 ----
     m_clipboardCard = new QFrame(this);
     m_clipboardCard->setObjectName(QStringLiteral("flyClipboardCard"));
-    m_clipboardCard->setStyleSheet(QStringLiteral(
-        "#flyClipboardCard { background: rgba(255,255,255,13); "
-        "border: 1px solid rgba(255,255,255,31); border-radius: %1px; }")
-        .arg(std::max(6, fh / 3)));
     {
         auto* row = new QHBoxLayout(m_clipboardCard);
-        const int cardPad = std::max(8, fh / 2);
-        row->setContentsMargins(cardPad, cardPad * 3 / 4, cardPad, cardPad * 3 / 4);
-        row->setSpacing(cardPad);
-        auto* icon = new QLabel(m_clipboardCard);
-        icon->setPixmap(IconRepository::icon(QStringLiteral("clipboard"),
-                                             kHudText, fh)
-                            .pixmap(fh, fh));
-        row->addWidget(icon);
+        row->setContentsMargins(10, 10, 10, 10);
+        row->setSpacing(12);
+        m_clipThumb = new QLabel(m_clipboardCard);
+        m_clipThumb->setObjectName(QStringLiteral("flyClipThumb"));
+        m_clipThumb->setFixedSize(84, 56);
+        row->addWidget(m_clipThumb, 0, Qt::AlignVCenter);
+        auto* col = new QVBoxLayout();
+        col->setSpacing(8);
         auto* text = new QLabel(qtTrId("剪贴板中有图片"), m_clipboardCard);
-        row->addWidget(text, 1);
-        auto* open = new QToolButton(m_clipboardCard);
-        open->setObjectName(QStringLiteral("flyClipboardOpenBtn"));
-        open->setText(qtTrId("打开"));
-        open->setCursor(Qt::PointingHandCursor);
-        open->setStyleSheet(QStringLiteral(
-            "QToolButton { background: rgb(64,171,199); color: rgb(8,34,43); "
-            "border: none; border-radius: %1px; padding: %2px %3px; "
-            "font-weight: 600; }")
-            .arg(std::max(4, fh / 4)).arg(std::max(3, fh / 5))
-            .arg(std::max(8, fh / 2)));
-        row->addWidget(open);
+        text->setObjectName(QStringLiteral("flyClipTitle"));
+        col->addStretch(1);
+        col->addWidget(text);
+        auto* acts = new QHBoxLayout();
+        acts->setSpacing(6);
+        const auto chip = [this](const QString& label, const char* name, bool primary) {
+            auto* b = new QToolButton(m_clipboardCard);
+            b->setObjectName(QLatin1String(name));
+            b->setText(label);
+            b->setProperty("flyChip", true);
+            if (primary) b->setProperty("flyPrimary", true);
+            b->setCursor(Qt::PointingHandCursor);
+            return b;
+        };
+        auto* open = chip(qtTrId("打开"), "flyClipboardOpenBtn", true);
+        auto* annotate = chip(qtTrId("标注"), "flyClipboardAnnotateBtn", false);
+        auto* saveAs = chip(qtTrId("另存为…"), "flyClipboardSaveBtn", false);
+        acts->addWidget(open);
+        acts->addWidget(annotate);
+        acts->addWidget(saveAs);
+        acts->addStretch(1);
+        col->addLayout(acts);
+        col->addStretch(1);
+        row->addLayout(col, 1);
         connect(open, &QToolButton::clicked, this, [this]() {
             hideSuppressed();
             emit clipboardOpenRequested();
         });
+        connect(annotate, &QToolButton::clicked, this, [this]() {
+            hideSuppressed();
+            emit clipboardAnnotateRequested();
+        });
+        connect(saveAs, &QToolButton::clicked, this, [this]() {
+            hideSuppressed();
+            emit clipboardSaveAsRequested();
+        });
     }
     m_clipboardCard->hide();
-    lay->addWidget(m_clipboardCard);
+    body->addWidget(m_clipboardCard);
 
     // ---- 最近打开 ----
+    auto* recent = new QVBoxLayout();
+    recent->setSpacing(4);
     m_recentHeader = new QLabel(qtTrId("最近打开"), this);
     m_recentHeader->setObjectName(QStringLiteral("flyRecentHeader"));
-    m_recentHeader->setStyleSheet(
-        QStringLiteral("color:rgb(160,167,180); font-size:%1px; "
-                       "font-weight:600; letter-spacing:1px;")
-            .arg(std::max(8, fh * 3 / 5)));
+    m_recentHeader->setContentsMargins(4, 0, 4, 0);
     m_recentHeader->hide();
-    lay->addWidget(m_recentHeader);
+    recent->addWidget(m_recentHeader);
     m_recentHost = new QWidget(this);
     m_recentLay  = new QVBoxLayout(m_recentHost);
     m_recentLay->setContentsMargins(0, 0, 0, 0);
-    m_recentLay->setSpacing(2);
-    lay->addWidget(m_recentHost);
+    m_recentLay->setSpacing(0);
+    recent->addWidget(m_recentHost);
+    body->addLayout(recent);
+    body->addStretch(1);
 
     // ---- 底栏:设置 | 退出 ----
-    lay->addStretch(1);
-    auto* footSep = new QFrame(this);
-    footSep->setFixedHeight(1);
-    footSep->setStyleSheet(QStringLiteral("background:rgba(255,255,255,31);"));
-    lay->addWidget(footSep);
-    auto* foot = new QHBoxLayout();
-    foot->setContentsMargins(0, 0, 0, 0);
-    foot->setSpacing(0);
-    auto footBtn = [this, fh](const QString& iconId, const QString& text,
-                              const QString& name) {
-        auto* b = new QToolButton(this);
-        b->setObjectName(name);
+    auto* footRule = new QFrame(this);
+    footRule->setProperty("flyRule", true);
+    footRule->setFixedHeight(1);
+    lay->addWidget(footRule);
+    auto* footer = new QWidget(this);
+    footer->setObjectName(QStringLiteral("flyFooter"));
+    footer->setFixedHeight(40);
+    auto* foot = new QHBoxLayout(footer);
+    foot->setContentsMargins(12, 0, 12, 0);
+    foot->setSpacing(8);
+    const auto footBtn = [footer](const QString& text, const char* name) {
+        auto* b = new QToolButton(footer);
+        b->setObjectName(QLatin1String(name));
         b->setText(text);
-        b->setIcon(IconRepository::icon(iconId, kHudMuted,
-                                        std::max(12, fh * 4 / 5)));
-        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        b->setProperty("flyFoot", true);
         b->setCursor(Qt::PointingHandCursor);
-        b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setStyleSheet(QStringLiteral(
-            "QToolButton { border:none; color:rgb(160,167,180); padding:%1px; }"
-            "QToolButton:hover { background:rgba(255,255,255,20); "
-            "color:rgb(249,250,251); }").arg(std::max(6, fh / 2)));
         return b;
     };
-    auto* settingsBtn = footBtn(QStringLiteral("settings"),
-                                qtTrId("设置"),
-                                QStringLiteral("flySettingsBtn"));
-    auto* quitBtn = footBtn(QStringLiteral("power"), qtTrId("退出"),
-                            QStringLiteral("flyQuitBtn"));
+    auto* settingsBtn = footBtn(qtTrId("设置"), "flySettingsBtn");
+    auto* quitBtn = footBtn(qtTrId("退出"), "flyQuitBtn");
+    auto* footSep = new QFrame(footer);
+    footSep->setProperty("flyRule", true);
+    footSep->setFixedSize(1, 14);
     foot->addWidget(settingsBtn);
+    foot->addWidget(footSep);
     foot->addWidget(quitBtn);
-    lay->addLayout(foot);
+    foot->addStretch(1);
+    lay->addWidget(footer);
     connect(settingsBtn, &QToolButton::clicked, this, [this]() {
         hideSuppressed();
         emit settingsRequested();
@@ -213,6 +222,8 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
         hideSuppressed();
         emit quitRequested();
     });
+
+    refreshTheme();
 
     m_autoDismiss = new QTimer(this);
     m_autoDismiss->setSingleShot(true);
@@ -268,24 +279,61 @@ QPoint TrayFlyoutPanel::clampedPopupPosition(const QRect& avail,
 
 QWidget* TrayFlyoutPanel::buildQuickButton(const QString& iconId,
                                            const QString& text,
-                                           const QString& name) {
-    const int fh = fontMetrics().height();
+                                           const QString& name, bool primary) {
     auto* b = new QToolButton(this);
     b->setObjectName(name);
     b->setText(text);
-    b->setIcon(IconRepository::icon(iconId, QColor(64, 171, 199),
-                                    std::max(14, fh)));
-    b->setIconSize(QSize(std::max(14, fh), std::max(14, fh)));
+    b->setProperty("flyTile", true);
+    if (primary) b->setProperty("flyPrimary", true);
+    b->setProperty("flyIcon", iconId);   // refreshTheme 按主题着色
+    b->setIconSize(QSize(20, 20));
     b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     b->setCursor(Qt::PointingHandCursor);
     b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    b->setStyleSheet(QStringLiteral(
-        "QToolButton { border:1px solid rgba(255,255,255,31); "
-        "background:rgba(255,255,255,13); border-radius:%1px; "
-        "padding:%2px 4px; color:rgb(249,250,251); }"
-        "QToolButton:hover { background:rgba(255,255,255,31); }")
-        .arg(std::max(6, fh / 3)).arg(std::max(6, fh / 2)));
+    b->setFixedHeight(72);
     return b;
+}
+
+void TrayFlyoutPanel::refreshTheme() {
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const qreal dpr = devicePixelRatioF();
+    if (m_themeKnown && dark == m_dark && qFuzzyCompare(dpr, m_themeDpr)) return;
+    m_themeKnown = true;
+    m_dark = dark;
+    m_themeDpr = dpr;
+    const ThemeMode mode = dark ? ThemeMode::Dark : ThemeMode::Light;
+    const auto bar = janus::core::metalBarPalette(janus::core::MetalBar::Title, mode);
+    m_badge->setPixmap(BrandBadge::composeBadge(m_badge->width(), dpr, bar.badge, bar.badgeRing));
+    const QColor ink = janus::core::tokenColor(ThemeToken::Text, mode);
+    const QColor accentInk = janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode);
+    for (auto* b : findChildren<QToolButton*>()) {
+        const QString icon = b->property("flyIcon").toString();
+        if (!icon.isEmpty())
+            b->setIcon(IconRepository::icon(icon, b->property("flyPrimary").toBool() ? accentInk : ink, 20));
+    }
+    // 剪贴板占位块:中性竖向渐变 + 居中剪贴板图标(不是缩略图,不读像素)。
+    {
+        const QSize logical = m_clipThumb->size();
+        QPixmap pm(logical * dpr);
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r(QPointF(0, 0), QSizeF(logical));
+        QLinearGradient g(r.topLeft(), r.bottomLeft());
+        g.setColorAt(0.0, janus::core::tokenColor(ThemeToken::SurfaceHover, mode));
+        g.setColorAt(1.0, janus::core::tokenColor(ThemeToken::HairlineStrong, mode));
+        QPainterPath path;
+        path.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+        p.fillPath(path, g);
+        p.setPen(QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1));
+        p.drawPath(path);
+        const QPixmap icon = IconRepository::pixmap(QStringLiteral("clipboard"),
+            janus::core::tokenColor(ThemeToken::TextFaint, mode), 20, dpr);
+        p.drawPixmap(QPointF((logical.width() - 20) / 2.0, (logical.height() - 20) / 2.0), icon);
+    }
+    m_headerCache = QPixmap();
+    update();
 }
 
 void TrayFlyoutPanel::setRecents(const QVector<RecentItem>& items) {
@@ -298,34 +346,44 @@ void TrayFlyoutPanel::rebuildRecents() {
     const auto old = m_recentHost->findChildren<QToolButton*>();
     for (auto* b : old) delete b;
     m_recentHeader->setVisible(!m_recents.isEmpty());
-    const int fh = fontMetrics().height();
+    const qreal dpr = devicePixelRatioF();
     for (int i = 0; i < m_recents.size(); ++i) {
         const RecentItem& it = m_recents.at(i);
+        // 一行:28px 占位色块 · 文件名(等宽,中间省略) · 右侧时间。按钮文字就是文件名,
+        // 时间是行内右对齐的子标签。
         auto* row = new QToolButton(m_recentHost);
         row->setObjectName(QStringLiteral("flyRecentRow%1").arg(i));
-        // 双行文本(标题+副文)以富文本近似:QToolButton 单行——用两行拼
-        // \n + 左对齐样式;色块经样式表画不了渐变,置图标为程序化色块。
-        row->setText(it.title + QLatin1Char('\n') + it.subtitle);
-        QPixmap swatch(int(fh * 2.1), int(fh * 1.6));
+        row->setProperty("flyRecent", true);
+        row->setFixedHeight(40);
+        row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        row->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        row->setCursor(Qt::PointingHandCursor);
+        QPixmap swatch(QSize(28, 28) * dpr);
+        swatch.setDevicePixelRatio(dpr);
         swatch.fill(Qt::transparent);
         {
             QPainter p(&swatch);
             p.setRenderHint(QPainter::Antialiasing);
-            const QRectF r(0, 0, swatch.width(), swatch.height());
+            const QRectF r(0, 0, 28, 28);
             QPainterPath path;
-            path.addRoundedRect(r, 3, 3);
+            path.addRoundedRect(r, 4, 4);
             p.fillPath(path, recentSwatch(it.seed, r));
         }
         row->setIcon(QIcon(swatch));
-        row->setIconSize(swatch.size());
-        row->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        row->setCursor(Qt::PointingHandCursor);
-        row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        row->setStyleSheet(QStringLiteral(
-            "QToolButton { border:none; text-align:left; padding:%1px; "
-            "border-radius:%2px; color:rgb(249,250,251); }"
-            "QToolButton:hover { background:rgba(255,255,255,26); }")
-            .arg(std::max(4, fh / 4)).arg(std::max(4, fh / 4)));
+        row->setIconSize(QSize(28, 28));
+        auto* when = new QLabel(it.subtitle, row);
+        when->setProperty("flyRecentWhen", true);
+        auto* rowLay = new QHBoxLayout(row);
+        rowLay->setContentsMargins(0, 0, 6, 0);
+        rowLay->addStretch(1);
+        rowLay->addWidget(when);
+        row->ensurePolished();
+        when->ensurePolished();
+        const int room = width() - 24 - 12 - 28 - 10 - when->sizeHint().width() - 12;
+        row->setText(row->fontMetrics().elidedText(it.title, Qt::ElideMiddle, std::max(48, room)));
+        row->setToolTip(it.path);
+        row->setAccessibleName(it.subtitle.isEmpty() ? it.title
+                                                     : it.title + QStringLiteral(" · ") + it.subtitle);
         const QString path = it.path;
         connect(row, &QToolButton::clicked, this, [this, path]() {
             hideSuppressed();
@@ -356,6 +414,7 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
             "janus.ui.tray", QStringLiteral("flyout: no screen, not showing"));
         return;
     }
+    refreshTheme();   // 面板常驻复用:换过主题或屏幕 DPR 后,弹出前重着色
     adjustSize();
     const QRect avail = screen->availableGeometry();
     // 高缩放/小屏:面板可能大于可用区——尺寸先钳(内容裁切为取舍,不引
@@ -443,38 +502,34 @@ void TrayFlyoutPanel::hideEvent(QHideEvent* e) {
 void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const qreal radius = std::max(8, fontMetrics().height() / 2 + 4);
+    const ThemeMode mode = m_dark ? ThemeMode::Dark : ThemeMode::Light;
     QPainterPath path;
-    path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5),
-                        radius, radius);
-    p.fillPath(path, kHudBg);
-    p.setPen(QPen(kHudHairline, 1));
-    p.drawPath(path);
+    path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12);
+    p.fillPath(path, janus::core::tokenColor(ThemeToken::Surface, mode));
 
-    // 品牌 Logo + 状态绿点(设计稿头部),画进 flyBrandDot 预留格。金属版 Logo
-    // (与标题栏徽标、应用图标同源,产品决定 2026-10-22),不再自绘双色环。
-    if (auto* dot = findChild<QWidget*>(QStringLiteral("flyBrandDot"))) {
-        const QRectF r = QRectF(dot->geometry()).adjusted(2, 2, -2, -2);
-        const qreal dpr = devicePixelRatioF();
-        const QSize px = (r.size() * dpr).toSize();
-        if (m_brandLogo.isNull() || m_brandLogo.devicePixelRatio() != dpr
-            || m_brandLogo.width() != px.width()) {
-            const QPixmap source(QStringLiteral(":/janus/brand/logo-metal.png"));
-            if (!source.isNull()) {
-                m_brandLogo = source.scaled(px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                m_brandLogo.setDevicePixelRatio(dpr);
-            }
-        }
-        if (!m_brandLogo.isNull()) {
-            const QSizeF logical = QSizeF(m_brandLogo.size()) / dpr;
-            p.drawPixmap(QPointF(r.center().x() - logical.width() / 2.0,
-                                 r.center().y() - logical.height() / 2.0), m_brandLogo);
-        }
-        p.setPen(Qt::NoPen);
-        p.setBrush(kSuccess);
-        const qreal d = r.width() * 0.28;
-        p.drawEllipse(QRectF(r.right() - d * 0.7, r.top() - d * 0.1, d, d));
+    // 金属头:底色按「尺寸 × DPR × 主题」缓存成位图,常态重绘只是一次 drawPixmap;
+    // 裁进面板圆角,不装 MetalBarDecor(Popup 没有失焦叠层与投影的落点)。
+    const QRect header = m_header->geometry();
+    const qreal dpr = devicePixelRatioF();
+    const QSize px = (QSizeF(header.size()) * dpr).toSize();
+    if (m_headerCache.isNull() || m_headerCache.size() != px) {
+        m_headerCache = QPixmap(px);
+        m_headerCache.setDevicePixelRatio(dpr);
+        m_headerCache.fill(Qt::transparent);
+        QPainter hp(&m_headerCache);
+        hp.setRenderHint(QPainter::Antialiasing);
+        paintMetalBar(hp, QRectF(QPointF(0, 0), QSizeF(header.size())),
+                      janus::core::metalBarPalette(janus::core::MetalBar::Title, mode),
+                      MetalEdge::Bottom);
     }
+    p.save();
+    p.setClipPath(path);
+    p.drawPixmap(header.topLeft(), m_headerCache);
+    p.restore();
+
+    p.setPen(QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
 }
 
 }  // namespace janus::ui
