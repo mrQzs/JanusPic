@@ -241,3 +241,7 @@
 ### 49. 中文字面量写成 `QStringLiteral` 过不了翻译校验
 - **错误**:插件分组要认老清单里的中文分类名,写了 `QStringLiteral("编辑")` 做比较,`verify-translations.ps1` 判「未翻译的中文字面量」。
 - **更优**:界面文字一律 `qtTrId`;只用于比较 / 关键词的中文写 `QString::fromUtf8(...)`(代码里既有做法)。
+
+### 50. 第 47 条同一天又犯:heredoc 里写换行转义
+- **错误**:修插件抽屉时在 Bash heredoc 的 Python 里写了 C++ 的换行转义,落盘变成字面换行,字符串常量断成两行(编译前 grep 才发现)。
+- **更优**:改 C++ 源码只走「Write 写脚本文件 → python 跑」或 Edit;Bash heredoc 只留给不含反斜杠的小改。换行用 `QLatin1Char('\n')` 也要经 Write / Edit 写(这条第一次写进来时,反斜杠又被吃了一次)。
