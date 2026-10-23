@@ -267,8 +267,9 @@ void PluginHubWindowTest::focusPluginRefreshesManagerSnapshot() {
     w.focusPlugin(QStringLiteral("P13"));
     auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
     QVERIFY(list); QVERIFY(list->currentItem());
-    QCOMPARE(list->currentItem()->text(1), QStringLiteral("加载失败"));
-    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 2));
+    // B11-01 列:插件 / 分类 / 版本 / 状态(3) / 启用(4)。
+    QCOMPARE(list->currentItem()->text(3), QStringLiteral("加载失败"));
+    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 4));
     QVERIFY(toggle); QVERIFY(!toggle->isChecked());
     QVERIFY(w.detailText().contains(QStringLiteral("9.8.7")));
     QVERIFY(w.detailText().contains(f.ents[1].error));
@@ -285,14 +286,15 @@ void PluginHubWindowTest::focusedPluginToggleAcceptsKeyboard() {
     w.focusPlugin(QStringLiteral("P13"));
     auto* list = w.findChild<QTreeWidget*>(QStringLiteral("hubList"));
     QVERIFY(list); QVERIFY(list->currentItem());
-    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 2));
+    auto* toggle = qobject_cast<QCheckBox*>(list->itemWidget(list->currentItem(), 4));
     QVERIFY(toggle); QVERIFY(toggle->focusPolicy() & Qt::TabFocus);
     QVERIFY(!toggle->isChecked());
     QTest::keyClick(toggle, Qt::Key_Space);
     QCOMPARE(f.calls.size(), 1); QCOMPARE(f.calls.value(QStringLiteral("P13")), true);
     QCOMPARE(f.ents[1].state, PluginState::Unloaded);
     QCOMPARE(f.loads, 0); QCOMPARE(f.unloads, 0);
-    QCOMPARE(list->currentItem()->text(1), QStringLiteral("已禁用"));
+    // B11-01:没加载的插件设为启用后,状态字即时改成「启用后需重启」(仍不加载、不重排)。
+    QCOMPARE(list->currentItem()->text(3), QStringLiteral("启用后需重启"));
     auto* hint = w.findChild<QLabel*>(QStringLiteral("hubHint"));
     QVERIFY(hint); QVERIFY(hint->text().contains(QStringLiteral("下次启动")));
 }

@@ -135,6 +135,7 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
     applyHudStyleSheet();
     m_loader = new SlideshowImageLoader(sources, this);
     connect(m_loader, &SlideshowImageLoader::imageReady, this, &SlideshowWindow::applyDecodedSlide);
+    connect(m_loader, &SlideshowImageLoader::imageFailed, this, &SlideshowWindow::onSlideFailed);
     connect(m_loader, &SlideshowImageLoader::drained, this, [this] {
         base::perfInstant("ui.slideshow.window_drained", perf::context(this));
         if (m_closingEmitted) QTimer::singleShot(0, this, &QWidget::close);
@@ -198,8 +199,84 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
         // progress widgets or relayout the time label on every 100ms tick.
         // showChrome() refreshes both values before exposing the controls.
         if (m_controls && m_controls->isVisible()) refreshPlaybackUi();
+        if (m_errorCard && m_errorCard->isVisible()) refreshErrorCard();
         if (m_kenBurns) update();
     });
+
+    // ---- B11-05 解码失败卡:放映不停,到点照常跳下一张;可暂停或立即跳过 ----
+    {
+        const int fh = fontMetrics().height();
+        m_errorCard = new QFrame(this);
+        m_errorCard->setObjectName(QStringLiteral("ssErrorCard"));
+        m_errorCard->setStyleSheet(QStringLiteral(
+            "QFrame#ssErrorCard { background: transparent; }"
+            "QFrame#ssErrorCard QLabel { background: transparent; color: #F2F2F4; }"
+            "QLabel#ssErrorTitle { font-weight: 600; }"
+            "QLabel#ssErrorSub { color: rgba(242,242,244,0.75); }"
+            "QLabel#ssErrorCountdown { color: rgba(242,242,244,0.6);"
+            " font-family: 'JetBrains Mono','Cascadia Mono','Consolas'; }"
+            "QPushButton { background: transparent; color: #F2F2F4; border: 1px solid rgba(255,255,255,0.3);"
+            " border-radius: 6px; padding: 6px 14px; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.08); }"
+            "QPushButton#ssErrorSkip { background: %1; color: %2; border-color: %1;"
+            " font-weight: 600; }")
+            .arg(overlayAccent().name(),
+                 janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk,
+                     QGuiApplication::palette().color(QPalette::Window).lightness() < 128
+                         ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light).name()));
+        auto* el = new QVBoxLayout(m_errorCard);
+        el->setSpacing(qRound(fh * 0.55));
+        auto* icon = new QLabel(m_errorCard);
+        icon->setAlignment(Qt::AlignCenter);
+        icon->setPixmap(IconRepository::pixmap(QStringLiteral("file-off"), QColor(0xFF, 0x7A, 0x5C),
+                                               qRound(fh * 2.0)));
+        auto* title = new QLabel(qtTrId("无法显示这张图片"), m_errorCard);
+        title->setObjectName(QStringLiteral("ssErrorTitle"));
+        title->setAlignment(Qt::AlignCenter);
+        QFont tf = title->font();
+        tf.setPixelSize(qRound(fh * 1.05));
+        tf.setBold(true);
+        title->setFont(tf);
+        m_errorSub = new QLabel(m_errorCard);
+        m_errorSub->setObjectName(QStringLiteral("ssErrorSub"));
+        m_errorSub->setAlignment(Qt::AlignCenter);
+        m_errorSub->setWordWrap(true);
+        m_errorCountdown = new QLabel(m_errorCard);
+        m_errorCountdown->setObjectName(QStringLiteral("ssErrorCountdown"));
+        m_errorCountdown->setAlignment(Qt::AlignCenter);
+        auto* btns = new QHBoxLayout;
+        btns->addStretch(1);
+        m_errorPause = new QPushButton(m_errorCard);
+        m_errorPause->setObjectName(QStringLiteral("ssErrorPause"));
+        m_errorPause->setFocusPolicy(Qt::NoFocus);   // 键盘照旧由放映窗收(空格 / ← →)
+        auto* skip = new QPushButton(qtTrId("立即跳过"), m_errorCard);
+        skip->setObjectName(QStringLiteral("ssErrorSkip"));
+        skip->setFocusPolicy(Qt::NoFocus);
+        connect(m_errorPause, &QPushButton::clicked, this, [this] { m_ctrl->togglePlay(); refreshErrorCard(); });
+        connect(skip, &QPushButton::clicked, this, [this] { m_ctrl->next(); });
+        btns->addWidget(m_errorPause);
+        btns->addWidget(skip);
+        btns->addStretch(1);
+        el->addWidget(icon);
+        el->addWidget(title);
+        el->addWidget(m_errorSub);
+        el->addWidget(m_errorCountdown);
+        el->addLayout(btns);
+        m_errorCard->setFixedWidth(fh * 26);
+        m_errorCard->hide();
+
+        m_hiddenTip = new QLabel(qtTrId("已隐藏控制条 · 移动鼠标唤出"), this);
+        m_hiddenTip->setObjectName(QStringLiteral("ssHiddenTip"));
+        m_hiddenTip->setStyleSheet(QStringLiteral(
+            "QLabel#ssHiddenTip { background: rgba(18,20,23,0.6); color: rgba(242,242,244,0.85);"
+            " border-radius: 12px; padding: 5px 12px; }"));
+        m_hiddenTip->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_hiddenTip->hide();
+        m_hiddenTipTimer = new QTimer(this);
+        m_hiddenTipTimer->setSingleShot(true);
+        m_hiddenTipTimer->setInterval(2500);
+        connect(m_hiddenTipTimer, &QTimer::timeout, m_hiddenTip, &QWidget::hide);
+    }
 
     m_ctrl->start(paths, startIndex);   // 触发首帧 indexChanged
     onPlayingChanged(m_ctrl->playing());
@@ -827,6 +904,7 @@ void SlideshowWindow::onIndexChanged(int index, const QString& path) {
     perf::setContext(this, base::perfNewContext());
     base::PerfScope scope("ui.slideshow.window_request", perf::context(this));
     m_requestedPath = path;
+    if (m_errorCard) m_errorCard->hide();   // 换片即撤下上一张的失败卡
     m_nameLabel->setText(QFileInfo(path).fileName());
     refreshFavoriteButton();   // D9:★ 态随换片刷新
     updateInfoOverlay(QString());
@@ -877,6 +955,7 @@ QStringList SlideshowWindow::prefetchNeighbors(int index) {
 
 void SlideshowWindow::applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText) {
     if (path != m_requestedPath || image.isNull()) return;
+    if (m_errorCard) m_errorCard->hide();
     perf::setContext(this, perf::context(m_loader));
     base::PerfScope scope("ui.slideshow.install", perf::context(this), image.sizeInBytes());
     if (m_displayedPath == path && m_current.cacheKey() == image.cacheKey()) {
@@ -910,6 +989,39 @@ void SlideshowWindow::applyDecodedSlide(const QString& path, const QImage& image
     }
     updateInfoOverlay(exifText);
     update();
+}
+
+void SlideshowWindow::onSlideFailed(const QString& path) {
+    if (path != m_requestedPath || !m_errorCard) return;
+    // 不留上一张的画面冒充这一张:舞台清空,只显示失败卡。
+    m_previous = QImage();
+    m_current = QImage();
+    m_displayedPath = path;
+    m_transition->stop();
+    m_errorSub->setText(qtTrId("%1 · 文件可能已损坏，或当前格式还没有对应的解码插件。")
+                            .arg(QFileInfo(path).fileName()));
+    updateInfoOverlay(qtTrId("无法读取"));
+    refreshErrorCard();
+    m_errorCard->adjustSize();
+    m_errorCard->move((width() - m_errorCard->width()) / 2, qRound(height() * 0.42) - m_errorCard->height() / 2);
+    m_errorCard->show();
+    m_errorCard->raise();
+    update();
+}
+
+void SlideshowWindow::refreshErrorCard() {
+    if (!m_errorCard || !m_ctrl) return;
+    const bool playing = m_ctrl->playing();
+    QString text;
+    if (playing) {
+        const qint64 left = qint64(m_ctrl->intervalSec()) * 1000 - m_ctrl->slideElapsedMs();
+        const int sec = qMax(1, int((left + 999) / 1000));
+        text = qtTrId("%1 秒后跳到下一张 · 放映不会停").arg(sec);
+    } else {
+        text = qtTrId("放映已暂停");
+    }
+    if (m_errorCountdown->text() != text) m_errorCountdown->setText(text);
+    m_errorPause->setText(playing ? qtTrId("暂停放映") : qtTrId("继续放映"));
 }
 
 void SlideshowWindow::updateInfoOverlay(const QString& text) {
@@ -972,6 +1084,7 @@ void SlideshowWindow::setHudIcon(QPushButton* b, const QString& id,
 }
 
 void SlideshowWindow::onPlayingChanged(bool on) {
+    if (m_errorCard && m_errorCard->isVisible()) refreshErrorCard();
     if (m_music && !m_musicClosing) m_music->setPlaying(on && !m_paths.isEmpty());
     // 实心白播放键:深字图标(设计 .cbtn.play color #14181d),播放中显暂停。
     const int px = qRound(hudUnit(this) * 1.33);   // .play .i 24
@@ -992,6 +1105,7 @@ void SlideshowWindow::onPlayingChanged(bool on) {
 }
 
 void SlideshowWindow::showChrome() {
+    if (m_hiddenTip) m_hiddenTip->hide();
     if (m_topBar) m_topBar->setVisible(m_showInfo);
     if (m_controls) m_controls->show();
     refreshPlaybackUi();
@@ -1006,6 +1120,16 @@ void SlideshowWindow::hideChrome() {
     if (m_controls) m_controls->hide();
     if (m_setPop) m_setPop->hide();
     setCursor(Qt::BlankCursor);
+    // 第一次自动收起时说一句怎么唤回(只一次,2.5 秒后自隐)。
+    if (m_hiddenTip && !m_hiddenTipShown) {
+        m_hiddenTipShown = true;
+        m_hiddenTip->adjustSize();
+        m_hiddenTip->move((width() - m_hiddenTip->width()) / 2,
+                          height() - m_hiddenTip->height() - qRound(fontMetrics().height() * 1.6));
+        m_hiddenTip->show();
+        m_hiddenTip->raise();
+        m_hiddenTipTimer->start();
+    }
 }
 
 void SlideshowWindow::refreshPlaybackUi() {
@@ -1175,6 +1299,9 @@ void SlideshowWindow::mouseMoveEvent(QMouseEvent* e) {
 void SlideshowWindow::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     refreshHudMetrics();
+    if (m_errorCard && m_errorCard->isVisible())
+        m_errorCard->move((width() - m_errorCard->width()) / 2,
+                          qRound(height() * 0.42) - m_errorCard->height() / 2);
 }
 
 void SlideshowWindow::closeEvent(QCloseEvent* e) {

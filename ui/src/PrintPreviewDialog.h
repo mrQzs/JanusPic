@@ -98,6 +98,10 @@ private:
     void applyOptions(const Options& o); // 把整套选项灌入 m_opt + 所有控件
     void doPrint();
     void onSavePdfClicked();
+    // B11-06:打印 / 存 PDF 没成功时,在预览上盖一层说明卡(不弹系统框,预览与参数都留着)。
+    void showFailure(bool pdf, const QString& target);
+    void resizeEvent(QResizeEvent* event) override;
+    QWidget* m_failOverlay = nullptr;
 
     QStringList m_paths;
     Options     m_opt;

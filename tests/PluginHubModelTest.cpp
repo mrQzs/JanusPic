@@ -90,7 +90,11 @@ void PluginHubModelTest::matchesView_enabled() {
 
 void PluginHubModelTest::matchesView_disabled() {
     QVERIFY(matchesView(mkItem("a", 0, false, PluginState::Loaded), HubView::Disabled));
-    QVERIFY(matchesView(mkItem("b", 0, true, PluginState::Error), HubView::Disabled));  // 错误归入禁用·异常
+    // B11-01:加载失败归「异常」,不再算「已禁用」。
+    QVERIFY(!matchesView(mkItem("b", 0, true, PluginState::Error), HubView::Disabled));
+    QVERIFY(matchesView(mkItem("b", 0, true, PluginState::Error), HubView::Problem));
+    QVERIFY(matchesView(mkItem("d", 0, true, PluginState::Loaded), HubView::Problem));   // 启用后需重启
+    QVERIFY(!matchesView(mkItem("d", 0, true, PluginState::Loaded), HubView::Disabled));
     QVERIFY(!matchesView(mkItem("c", 0, true, PluginState::Active), HubView::Disabled));
 }
 

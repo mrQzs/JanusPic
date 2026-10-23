@@ -43,6 +43,8 @@ set(_sources
     src/BrandLogo.h
     src/BrandDialog.cpp
     src/BrandDialog.h
+    src/UpdateDialog.cpp
+    src/UpdateDialog.h
     src/ConfirmDialog.cpp
     src/ConfirmDialog.h
     src/DialogTitleBar.cpp

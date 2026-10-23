@@ -77,7 +77,9 @@ class RatingStars;
 class DockToggleHandle;   // 片2:坞折叠手柄(ui/src 私有)
 class NavEdgeArrow;       // 显示区边缘导航箭头(ui/src 私有)
 class UpdateChecker;
+class UpdateDialog;
 class UpdateInstaller;
+struct UpdateRelease;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class WindowsShareController; // Snow:Windows Share contract adapter
@@ -231,6 +233,7 @@ private slots:
     void onCommandPalette();    // Ctrl+K：唤出命令面板
     void showCommandPalette(const QString& query);   // B10-10:设置搜不到时带着查询转过来
     void onLaunchUpdateCheck(); // 片3：启动时静默检查更新（update/checkOnLaunch 开启时）
+    void onManualUpdateCheck(); // B11-04:关于 ▸ 检查更新(在线更新面板从「正在检查」开始)
     void onSlideshow();         // F5：启动全屏幻灯片放映
     void onCompare();           // 对比选片窗口
     void onDualPage();          // 双页阅读窗口
@@ -255,6 +258,9 @@ private:
     bool saveCurrentCopy();
     bool beginUpdateInstall();
     void finishUpdateInstall(bool launched);
+    UpdateDialog* updateDialog();                        // B11-04 在线更新面板(非模态,复用一个)
+    void showUpdateFound(const UpdateRelease& release);
+    void startUpdateDownload();
     bool moveEditorHistory(bool redo);
     void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     void configurePixelResidency(qint64 minimumSourceBytes = 64LL * 1024 * 1024,
@@ -608,6 +614,10 @@ private:
     QToolButton*                              m_dockBrowseBtn = nullptr;   // S-MAIN:坞控制条「文件浏览」入口
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UpdateInstaller*                          m_launchUpdateInstaller = nullptr; // 启动检查后的签名下载/安装
+    UpdateChecker*                            m_manualUpdateChecker = nullptr;   // B11-04:手动检查
+    UpdateDialog*                             m_updateDialog = nullptr;
+    std::unique_ptr<UpdateRelease>            m_pendingRelease;                  // 面板上正在处理的版本
+    bool                                      m_updateDownloadCancelled = false;
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)
     UrlOpenDialog*                            m_urlOpenDialog = nullptr;   // F11 片1:URL 对话框(懒建复用)
     QLabel*                                   m_hudLabel      = nullptr;

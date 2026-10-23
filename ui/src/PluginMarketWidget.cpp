@@ -2,6 +2,11 @@
 
 #include <QCoreApplication>
 #include <QFileDialog>
+#include <QFrame>
+#include <QPainter>
+#include <QStyledItemDelegate>
+#include "janus/core/ThemeTokens.h"
+#include <QApplication>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -40,6 +45,49 @@ bool matches(const market::Entry& entry, const QString& query) {
 QString displayName(const market::Entry& entry) {
     return entry.metadata.name.isEmpty() ? entry.metadata.id : entry.metadata.name;
 }
+
+constexpr int kToneRole = Qt::UserRole + 2;
+
+// B11-02 状态列画成胶囊:成功 / 待下次启动 / 不可用 / 未安装各一色;文字仍是单元格文本。
+class MarketStatusDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        const QString text = opt.text;
+        opt.text.clear();
+        const QWidget* w = opt.widget;
+        (w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
+        if (text.isEmpty() || !w) return;
+        using janus::plugin::ThemeToken;
+        const auto mode = w->palette().color(QPalette::Window).lightness() < 128
+            ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+        const QString tone = index.data(kToneRole).toString();
+        const QColor c = tone == QLatin1String("on") ? janus::core::tokenColor(ThemeToken::Success, mode)
+            : tone == QLatin1String("fail") ? janus::core::tokenColor(ThemeToken::Danger, mode)
+            : tone == QLatin1String("pending") ? janus::core::tokenColor(ThemeToken::Warning, mode)
+            : janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode);
+        QColor bg = c;
+        bg.setAlpha(mode == janus::plugin::ThemeMode::Dark ? 46 : 30);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        QFont f = opt.font;
+        f.setBold(true);
+        p->setFont(f);
+        const QFontMetrics fm(f);
+        const int h = fm.height() + 4;
+        const int width = std::min(opt.rect.width() - 4, fm.horizontalAdvance(text) + 18);
+        const QRectF pill(opt.rect.left() + 2, opt.rect.center().y() - h / 2.0, width, h);
+        p->setPen(Qt::NoPen);
+        p->setBrush(bg);
+        p->drawRoundedRect(pill, h / 2.0, h / 2.0);
+        p->setPen(c);
+        p->drawText(pill.adjusted(9, 0, -6, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                    fm.elidedText(text, Qt::ElideRight, int(pill.width()) - 15));
+        p->restore();
+    }
+};
 } // namespace
 
 PluginMarketWidget::Backend PluginMarketWidget::productionBackend() {
@@ -89,8 +137,20 @@ void PluginMarketWidget::buildUi() {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     auto* top = new QHBoxLayout;
-    m_source = plainLabel(this, "marketSource");
-    top->addWidget(m_source, 1);
+    // B11-02:目录来源是一条横幅——已验证时成功色(签名有效 · 日期 · 来源),否则中性。
+    m_sourceBanner = new QFrame(this);
+    m_sourceBanner->setObjectName(QStringLiteral("marketSourceBanner"));
+    m_sourceBanner->setProperty("janusMarketBanner", QStringLiteral("neutral"));
+    auto* bannerLay = new QVBoxLayout(m_sourceBanner);
+    bannerLay->setContentsMargins(12, 8, 12, 8);
+    bannerLay->setSpacing(2);
+    m_sourceTitle = plainLabel(m_sourceBanner, "marketSourceTitle");
+    m_sourceTitle->setProperty("janusRole", QStringLiteral("marketBannerTitle"));
+    m_source = plainLabel(m_sourceBanner, "marketSource");
+    m_source->setProperty("janusRole", QStringLiteral("rowDesc"));
+    bannerLay->addWidget(m_sourceTitle);
+    bannerLay->addWidget(m_source);
+    top->addWidget(m_sourceBanner, 1);
     auto button = [this](const QString& text, const char* name) {
         auto* value = new QPushButton(text, this);
         value->setObjectName(QString::fromLatin1(name));
@@ -103,6 +163,7 @@ void PluginMarketWidget::buildUi() {
     top->addWidget(m_import);
     root->addLayout(top);
     m_trust = plainLabel(this, "marketTrust");
+    m_trust->setProperty("janusRole", QStringLiteral("marketWarn"));   // 警示横幅样式
     root->addWidget(m_trust);
     auto* body = new QHBoxLayout;
     auto* listColumn = new QVBoxLayout;
@@ -111,12 +172,15 @@ void PluginMarketWidget::buildUi() {
     m_list->setColumnCount(3);
     m_list->setHeaderLabels({qtTrId("插件"), qtTrId("可用版本"), qtTrId("状态")});
     m_list->setRootIsDecorated(false);
+    m_list->setItemDelegateForColumn(2, new MarketStatusDelegate(m_list));
+    m_list->setProperty("janusHubList", true);
     m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     m_list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_list->setMinimumWidth(280);
     m_empty = plainLabel(this, "marketEmpty");
     m_empty->setAlignment(Qt::AlignCenter);
+    m_empty->setProperty("janusRole", QStringLiteral("marketEmpty"));
     listColumn->addWidget(m_list, 1);
     listColumn->addWidget(m_empty);
     m_count = plainLabel(this, "marketCount");
@@ -137,14 +201,23 @@ void PluginMarketWidget::buildUi() {
     m_detail->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     scroll->setWidget(m_detail);
     details->addWidget(scroll, 1);
-    m_actionReason = plainLabel(drawer, "marketActionReason");
-    details->addWidget(m_actionReason);
+    // B11-02:操作区是一张说明框——能装就写「下次启动生效」,不能装写原因;按钮跟在下面。
+    m_actionBox = new QFrame(drawer);
+    m_actionBox->setObjectName(QStringLiteral("marketActionBox"));
+    m_actionBox->setProperty("janusHubMsg", QStringLiteral("off"));
+    auto* actionLay = new QVBoxLayout(m_actionBox);
+    actionLay->setContentsMargins(10, 8, 10, 10);
+    actionLay->setSpacing(6);
+    m_actionReason = plainLabel(m_actionBox, "marketActionReason");
+    actionLay->addWidget(m_actionReason);
     m_install = button(qtTrId("安装"), "marketInstall");
+    m_install->setProperty("janusPrimary", true);
     m_localInstall = button(qtTrId("从本地安装包安装…"), "marketLocalInstall");
     m_remove = button(qtTrId("移除用户版本"), "marketRemove");
-    details->addWidget(m_install);
-    details->addWidget(m_localInstall);
-    details->addWidget(m_remove);
+    actionLay->addWidget(m_install);
+    actionLay->addWidget(m_localInstall);
+    actionLay->addWidget(m_remove);
+    details->addWidget(m_actionBox);
     body->addWidget(drawer);
     root->addLayout(body, 1);
     auto* hint = plainLabel(this, "marketRestartHint");
@@ -373,6 +446,17 @@ void PluginMarketWidget::rebuildRows() {
         item->setToolTip(0, row.entry.metadata.id);
         item->setText(1, row.inCatalog ? row.entry.metadata.version : QStringLiteral("—"));
         item->setText(2, rowStatus(row));
+        // 胶囊色调:用户版本可用 / 正在运行 = 成功;下次启动才生效 = 警示;不可用 = 危险;未安装 = 强调。
+        QString tone = QStringLiteral("avail");
+        for (const auto& installed : m_snapshot.installed)
+            if (installed.id == row.entry.metadata.id)
+                tone = !installed.usable ? QStringLiteral("fail")
+                     : item->text(2).startsWith(qtTrId("下次启动：%1").arg(QString())) ? QStringLiteral("pending")
+                     : QStringLiteral("on");
+        if (tone == QLatin1String("avail"))
+            for (const auto& running : m_runningEntries)
+                if (running.metadata.id == row.entry.metadata.id) tone = QStringLiteral("on");
+        item->setData(2, kToneRole, tone);
         if (row.entry.metadata.id == m_selectedId) selected = item;
     }
     m_list->setCurrentItem(selected);
@@ -394,6 +478,14 @@ void PluginMarketWidget::updateSourceLabel() {
     if (m_catalogValid && m_catalog.expiresAt.isValid())
         text += QLatin1Char('\n') + qtTrId("有效期至：%1").arg(m_catalog.expiresAt.toLocalTime().toString(Qt::ISODate));
     m_source->setText(text);
+    const bool verified = m_catalogValid && catalogUsable();
+    m_sourceTitle->setText(verified ? qtTrId("已验证目录 · 签名有效")
+                         : m_catalogValid ? qtTrId("目录已过期")
+                         : qtTrId("尚未加载插件目录"));
+    m_sourceBanner->setProperty("janusMarketBanner",
+        verified ? QStringLiteral("ok") : m_catalogValid ? QStringLiteral("warn") : QStringLiteral("neutral"));
+    m_sourceBanner->style()->unpolish(m_sourceBanner);
+    m_sourceBanner->style()->polish(m_sourceBanner);
     QStringList diagnostics;
     if (!m_snapshot.trustError.isEmpty()) diagnostics << m_snapshot.trustError;
     if (!m_snapshot.error.isEmpty()) diagnostics << m_snapshot.error;
@@ -447,7 +539,14 @@ void PluginMarketWidget::updateDetail() {
     else if (entry.metadata.permissions.isEmpty()) lines << qtTrId("  · 未声明");
     else for (const auto& permission : entry.metadata.permissions) lines << QStringLiteral("  · %1").arg(permission);
     m_detail->setText(lines.join(QLatin1Char('\n')));
-    m_actionReason->setText(action.reason);
+    // 没有阻止原因时写清楚安装的去向与生效时机(与底部说明同一句的短版)。
+    m_actionReason->setText(!action.reason.isEmpty() ? action.reason
+        : (action.canInstall || action.canUpgrade) ? qtTrId("安装到用户插件目录，下次启动生效。安装前会校验签名。")
+        : QString());
+    const bool blocked = !action.reason.isEmpty() && !action.canInstall && !action.canUpgrade;
+    m_actionBox->setProperty("janusHubMsg", blocked ? QStringLiteral("restart") : QStringLiteral("off"));
+    m_actionBox->style()->unpolish(m_actionBox);
+    m_actionBox->style()->polish(m_actionBox);
     updateControls();
 }
 

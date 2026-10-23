@@ -37,6 +37,7 @@ public:
 
 signals:
     void imageReady(const QString& path, const QImage& image, const QString& exifText);
+    void imageFailed(const QString& path);   // B11-05:解不出来(放映窗出「无法显示」卡)
     void drained();
 
 private:

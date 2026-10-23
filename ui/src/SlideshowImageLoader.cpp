@@ -16,6 +16,8 @@ SlideshowImageLoader::SlideshowImageLoader(core::IImageSourceRegistry* sources, 
     // Experimental until an end-to-end A/B capture meets the acceptance gate.
     options.foregroundPrimary = qgetenv("JANUS_EXPERIMENTAL_FOREGROUND_LANE") == "1";
     m_state->loader = new ImageLoadCoordinator(sources, options, this);
+    connect(m_state->loader, &ImageLoadCoordinator::imageFailed, this,
+            &SlideshowImageLoader::imageFailed);
     connect(m_state->loader, &ImageLoadCoordinator::imageReady, this,
         [this](const QString& path, const QImage& image, const QString& exif) {
             perf::setContext(this, perf::context(m_state->loader));

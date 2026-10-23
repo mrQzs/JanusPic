@@ -2,6 +2,11 @@
 #include "PrintPreviewDialog.h"
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QFrame>
+#include <QMouseEvent>
+#include <QResizeEvent>
+#include <QUrl>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -1050,6 +1055,131 @@ void PrintPreviewDialog::doPrint() {
                 renderPage(p, rect, pxPerMm, page, /*forPrint=*/true);
             })) {
         accept();
+        return;
+    }
+    showFailure(false, printerName);
+}
+
+namespace {
+// 失败层:半透明遮罩 + 居中卡片;点遮罩空白处收起。
+class FailureOverlay final : public QWidget {
+public:
+    using QWidget::QWidget;
+    QFrame* card = nullptr;
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        p.fillRect(rect(), QColor(0, 0, 0, dark ? 140 : 102));
+    }
+    void mousePressEvent(QMouseEvent* e) override {
+        if (card && !card->geometry().contains(e->pos())) hide();
+    }
+};
+}  // namespace
+
+void PrintPreviewDialog::showFailure(bool pdf, const QString& target) {
+    delete m_failOverlay;
+    auto* overlay = new FailureOverlay(this);
+    m_failOverlay = overlay;
+    overlay->setObjectName(QStringLiteral("printFailure"));
+    overlay->setGeometry(rect());
+    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const QColor danger = dark ? QColor(0xFF, 0x7A, 0x5C) : QColor(0xC0, 0x39, 0x1B);
+    const int fh = fontMetrics().height();
+    auto* card = new QFrame(overlay);
+    overlay->card = card;
+    card->setObjectName(QStringLiteral("printFailureCard"));
+    card->setStyleSheet(QStringLiteral("QFrame#printFailureCard { background: %1; border: 1px solid %2;"
+                                       " border-radius: 10px; } QFrame#printFailureCard QLabel { background: transparent; }")
+                            .arg(palette().color(QPalette::Base).name(), palette().color(QPalette::Mid).name()));
+    card->setFixedWidth(qMax(360, fh * 29));
+    auto* lay = new QVBoxLayout(card);
+    lay->setContentsMargins(fh + 4, fh + 2, fh + 4, fh);
+    lay->setSpacing(fh / 2 + 4);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(fh * 3 / 4);
+    auto* tile = new QLabel(QStringLiteral("!"), card);
+    tile->setAlignment(Qt::AlignCenter);
+    tile->setFixedSize(fh * 2, fh * 2);
+    QColor soft = danger;
+    soft.setAlpha(dark ? 46 : 30);
+    tile->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: 9px; font-weight: 700;")
+                            .arg(soft.name(QColor::HexArgb), danger.name()));
+    row->addWidget(tile, 0, Qt::AlignTop);
+    auto* texts = new QVBoxLayout;
+    texts->setSpacing(fh / 3);
+    auto* title = new QLabel(pdf ? qtTrId("没能存为 PDF") : qtTrId("打印失败"), card);
+    title->setObjectName(QStringLiteral("printFailureTitle"));
+    QFont tf = title->font();
+    tf.setBold(true);
+    tf.setPixelSize(qRound(fh * 0.85));
+    title->setFont(tf);
+    auto* body = new QLabel(pdf
+        ? qtTrId("无法写入「%1」。请换一个位置或文件名再试。").arg(QFileInfo(target).fileName())
+        : qtTrId("打印机「%1」没有接受这次打印，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。")
+              .arg(target), card);
+    body->setObjectName(QStringLiteral("printFailureBody"));
+    body->setWordWrap(true);
+    texts->addWidget(title);
+    texts->addWidget(body);
+    row->addLayout(texts, 1);
+    lay->addLayout(row);
+    auto* btns = new QHBoxLayout;
+    btns->setSpacing(fh / 2);
+    if (!pdf) {
+        auto* settings = new QPushButton(qtTrId("打开打印机设置"), card);
+        settings->setObjectName(QStringLiteral("printFailureSettings"));
+        settings->setFlat(true);
+        settings->setAutoDefault(false);
+        connect(settings, &QPushButton::clicked, this, [] {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:printers")));
+        });
+        btns->addWidget(settings);
+    }
+    btns->addStretch(1);
+    auto* cancel = new QPushButton(qtTrId("取消"), card);
+    cancel->setObjectName(QStringLiteral("printFailureCancel"));
+    cancel->setAutoDefault(false);
+    connect(cancel, &QPushButton::clicked, overlay, &QWidget::hide);
+    btns->addWidget(cancel);
+    auto* savePdf = new QPushButton(pdf ? qtTrId("换个位置…") : qtTrId("存为 PDF…"), card);
+    savePdf->setObjectName(QStringLiteral("printFailurePdf"));
+    savePdf->setAutoDefault(false);
+    connect(savePdf, &QPushButton::clicked, this, [this] {
+        m_failOverlay->hide();
+        onSavePdfClicked();
+    });
+    btns->addWidget(savePdf);
+    if (!pdf) {
+        auto* retry = new QPushButton(qtTrId("重试"), card);
+        retry->setObjectName(QStringLiteral("printFailureRetry"));
+        retry->setDefault(true);
+        connect(retry, &QPushButton::clicked, this, [this] {
+            m_failOverlay->hide();
+            doPrint();
+        });
+        btns->addWidget(retry);
+        retry->setFocus();
+    } else {
+        savePdf->setDefault(true);
+        savePdf->setFocus();
+    }
+    lay->addLayout(btns);
+    card->adjustSize();
+    card->move((overlay->width() - card->width()) / 2, (overlay->height() - card->height()) / 3);
+    overlay->show();
+    overlay->raise();
+}
+
+void PrintPreviewDialog::resizeEvent(QResizeEvent* event) {
+    QDialog::resizeEvent(event);
+    if (auto* overlay = static_cast<FailureOverlay*>(m_failOverlay)) {
+        overlay->setGeometry(rect());
+        if (overlay->card)
+            overlay->card->move((overlay->width() - overlay->card->width()) / 2,
+                                (overlay->height() - overlay->card->height()) / 3);
     }
 }
 
@@ -1063,6 +1193,7 @@ void PrintPreviewDialog::onSavePdfClicked() {
         QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty()) return;
     if (exportPdfTo(path)) accept();
+    else showFailure(true, path);
 }
 
 }  // namespace janus::ui

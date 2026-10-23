@@ -82,6 +82,7 @@
 #include "PrintOptionsStore.h"
 #include "UpdateChecker.h"
 #include "UpdateInstaller.h"
+#include "UpdateDialog.h"
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IDocumentChangeUiService.h"
 #include "janus/ui/IThumbnailStripUiService.h"
@@ -1534,74 +1535,139 @@ void MainWindow::onLaunchUpdateCheck() {
     if (m_launchUpdateChecker) return;           // 幂等(重复触发不重建不重查)
     m_launchUpdateChecker = new UpdateChecker(this);
     m_launchUpdateChecker->setObjectName(QStringLiteral("launchUpdateChecker"));
-    // 仅发现新版提示;upToDate/failed 静默(启动路径不打扰)。新版清单
-    // 走同一条流式下载/哈希/签名/版本绑定链；旧清单仅能打开发布页。
+    // 仅发现新版提示(用户「跳过此版本」的那一版也不提示);upToDate/failed 静默(启动路径
+    // 不打扰)。B11-04:提示是非模态的在线更新面板,同意下载才走流式下载/哈希/签名/版本绑定链。
     connect(m_launchUpdateChecker, &UpdateChecker::releaseAvailable, this,
             [this](const UpdateRelease& release) {
-        if (!release.installer.isUsable()) {
-            const auto ret = QMessageBox::question(
-                this, qtTrId("发现新版本"),
-                qtTrId("检测到 JanusPic %1(当前 %2)。%3前往下载页?")
-                    .arg(release.version,
-                         QCoreApplication::applicationVersion(),
-                         QStringLiteral("\n")),
-                QMessageBox::Yes | QMessageBox::No);
-            if (ret == QMessageBox::Yes && !release.releaseNotesUrl.isEmpty())
-                QDesktopServices::openUrl(release.releaseNotesUrl);
-            return;
-        }
-        const auto ret = QMessageBox::question(
-            this, qtTrId("发现新版本"),
-            qtTrId("检测到 JanusPic %1(当前 %2)。%3"
-                   "是否下载官方签名安装器，校验后开始安装?")
-                .arg(release.version,
-                     QCoreApplication::applicationVersion(),
-                     QStringLiteral("\n")),
-            QMessageBox::Yes | QMessageBox::No);
-        if (ret != QMessageBox::Yes) return;
-
-        if (!m_launchUpdateInstaller) {
-            m_launchUpdateInstaller = new UpdateInstaller(this);
-            connect(m_launchUpdateInstaller, &UpdateInstaller::progress, this,
-                    [this](qint64 received, qint64 total) {
-                const int percent = total > 0
-                    ? int((received * 100) / total) : 0;
-                statusBar()->showMessage(
-                    qtTrId("正在下载并校验安装器… %1%").arg(percent));
-            });
-            connect(m_launchUpdateInstaller, &UpdateInstaller::failed, this,
-                    [this](const QString& error) {
-                if (m_launchUpdateInstallPending) {
-                    m_launchUpdateInstallPending = false;
-                    finishUpdateInstall(false);
-                }
-                statusBar()->showMessage(qtTrId("更新失败：%1").arg(error),
-                                         10000);
-                QMessageBox::warning(this, qtTrId("更新失败"), error);
-            });
-            connect(m_launchUpdateInstaller, &UpdateInstaller::ready, this,
-                    [this](const QString& path) {
-                if (!beginUpdateInstall()) return;
-                m_launchUpdateInstallPending = true;
-                statusBar()->showMessage(
-                    qtTrId("签名校验通过，正在启动安装器…"));
-                m_launchUpdateInstaller->launchInstallerAsync(path);
-            });
-            connect(m_launchUpdateInstaller, &UpdateInstaller::launched, this,
-                    [this] {
-                if (m_launchUpdateInstallPending) {
-                    m_launchUpdateInstallPending = false;
-                    finishUpdateInstall(true);
-                }
-            });
-        }
-        m_launchUpdateInstaller->download(release);
+        auto* c = m_ctx ? m_ctx->config() : nullptr;
+        if (c && c->get(QStringLiteral("update/skippedVersion")).toString() == release.version) return;
+        showUpdateFound(release);
     });
     const QString endpoint = cfg->get(
         QStringLiteral("update/endpoint"),
         UpdateChecker::officialEndpoint().toString()).toString();
     m_launchUpdateChecker->check(UpdateChecker::configuredEndpoint(endpoint),
                                  QCoreApplication::applicationVersion());
+}
+
+void MainWindow::onManualUpdateCheck() {
+    UpdateDialog* dialog = updateDialog();
+    dialog->showChecking();
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    if (!m_manualUpdateChecker) {
+        m_manualUpdateChecker = new UpdateChecker(this);
+        // 面板被关掉(「取消」)后才回来的结果不再弹出来。
+        connect(m_manualUpdateChecker, &UpdateChecker::releaseAvailable, this,
+                [this](const UpdateRelease& release) {
+            if (m_updateDialog && m_updateDialog->isVisible()) showUpdateFound(release);
+        });
+        connect(m_manualUpdateChecker, &UpdateChecker::upToDate, this, [this] {
+            if (!m_updateDialog || !m_updateDialog->isVisible()) return;
+            auto* c = m_ctx ? m_ctx->config() : nullptr;
+            m_updateDialog->showLatest(c && c->get(QStringLiteral("update/checkOnLaunch"), false).toBool());
+        });
+        connect(m_manualUpdateChecker, &UpdateChecker::failed, this, [this](const QString& error) {
+            if (m_updateDialog && m_updateDialog->isVisible()) m_updateDialog->showFailed(error, false);
+        });
+    }
+    auto* c = m_ctx ? m_ctx->config() : nullptr;
+    const QString endpoint = c
+        ? c->get(QStringLiteral("update/endpoint"), UpdateChecker::officialEndpoint().toString()).toString()
+        : UpdateChecker::officialEndpoint().toString();
+    m_manualUpdateChecker->check(UpdateChecker::configuredEndpoint(endpoint),
+                                 QCoreApplication::applicationVersion());
+}
+
+UpdateDialog* MainWindow::updateDialog() {
+    if (m_updateDialog) return m_updateDialog;
+    m_updateDialog = new UpdateDialog(chromeThemeMode(), this);
+    connect(m_updateDialog, &UpdateDialog::installRequested, this, &MainWindow::startUpdateDownload);
+    connect(m_updateDialog, &UpdateDialog::downloadPageRequested, this, [this] {
+        if (m_pendingRelease && !m_pendingRelease->releaseNotesUrl.isEmpty())
+            QDesktopServices::openUrl(m_pendingRelease->releaseNotesUrl);
+    });
+    connect(m_updateDialog, &UpdateDialog::skipRequested, this, [this](const QString& version) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("update/skippedVersion"), version);
+    });
+    connect(m_updateDialog, &UpdateDialog::cancelDownloadRequested, this, [this] {
+        if (!m_launchUpdateInstaller || !m_launchUpdateInstaller->isBusy()) return;
+        m_updateDownloadCancelled = true;
+        m_launchUpdateInstaller->cancel();
+    });
+    connect(m_updateDialog, &UpdateDialog::retryRequested, this, [this](bool download) {
+        if (download && m_pendingRelease) startUpdateDownload();
+        else onManualUpdateCheck();
+    });
+    return m_updateDialog;
+}
+
+void MainWindow::showUpdateFound(const UpdateRelease& release) {
+    m_pendingRelease = std::make_unique<UpdateRelease>(release);
+    UpdateDialog* dialog = updateDialog();
+    dialog->showFound(release);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+}
+
+void MainWindow::startUpdateDownload() {
+    if (!m_pendingRelease || !m_pendingRelease->installer.isUsable()) return;
+    if (!m_launchUpdateInstaller) {
+        m_launchUpdateInstaller = new UpdateInstaller(this);
+        connect(m_launchUpdateInstaller, &UpdateInstaller::progress, this,
+                [this](qint64 received, qint64 total) {
+            const int percent = total > 0
+                ? int((received * 100) / total) : 0;
+            statusBar()->showMessage(
+                qtTrId("正在下载并校验安装器… %1%").arg(percent));
+            if (m_updateDialog) m_updateDialog->showDownloading(received, total);
+        });
+        connect(m_launchUpdateInstaller, &UpdateInstaller::failed, this,
+                [this](const QString& error) {
+            if (m_launchUpdateInstallPending) {
+                m_launchUpdateInstallPending = false;
+                finishUpdateInstall(false);
+            }
+            if (std::exchange(m_updateDownloadCancelled, false)) {
+                statusBar()->showMessage(qtTrId("已取消下载"), 4000);
+                if (m_updateDialog && m_pendingRelease) m_updateDialog->showFound(*m_pendingRelease);
+                return;
+            }
+            statusBar()->showMessage(qtTrId("更新失败：%1").arg(error),
+                                     10000);
+            // 失败留在面板里(复制详情 / 重试);「后台继续」藏起来的面板重新出来说明。
+            UpdateDialog* dialog = updateDialog();
+            dialog->showFailed(error, true);
+            dialog->show();
+            dialog->raise();
+        });
+        connect(m_launchUpdateInstaller, &UpdateInstaller::ready, this,
+                [this](const QString& path) {
+            if (!beginUpdateInstall()) {
+                if (m_updateDialog) m_updateDialog->showInstallCancelled();
+                return;
+            }
+            m_launchUpdateInstallPending = true;
+            statusBar()->showMessage(
+                qtTrId("签名校验通过，正在启动安装器…"));
+            if (m_updateDialog) m_updateDialog->showVerified();
+            m_launchUpdateInstaller->launchInstallerAsync(path);
+        });
+        connect(m_launchUpdateInstaller, &UpdateInstaller::launched, this,
+                [this] {
+            if (m_launchUpdateInstallPending) {
+                m_launchUpdateInstallPending = false;
+                finishUpdateInstall(true);
+            }
+        });
+    }
+    if (m_launchUpdateInstaller->isBusy()) return;
+    m_updateDownloadCancelled = false;
+    if (m_updateDialog) m_updateDialog->showDownloading(0, m_pendingRelease->installer.size);
+    m_launchUpdateInstaller->download(*m_pendingRelease);
 }
 
 MainWindow::~MainWindow() {
@@ -5039,7 +5105,7 @@ void MainWindow::onActionAbout() {
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &AboutDialog::checkUpdatesRequested, this, [this, dialog] {
         dialog->close();
-        openSettingsPage(qtTrId("常规"));   // 检查更新在设置「常规」页
+        onManualUpdateCheck();   // B11-04:在线更新面板(检查中 → 最新 / 发现新版本 / 失败)
     });
     dialog->open();
 }

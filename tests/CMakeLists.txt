@@ -3337,11 +3337,15 @@ add_executable(tPluginHubWindow
     ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.h
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginHubModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp      # B11-01:插件图标
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
 )
+target_compile_definitions(tPluginHubWindow PRIVATE JANUS_UI_API_STATIC_DEFINE)
 target_include_directories(tPluginHubWindow PRIVATE
-    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/base/include)
 target_link_libraries(tPluginHubWindow PRIVATE
-    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Concurrent)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Svg Qt6::Test Qt6::Concurrent)
 add_test(NAME PluginHubWindow COMMAND tPluginHubWindow)
 set_tests_properties(PluginHubWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
@@ -3576,11 +3580,12 @@ set_tests_properties(MarketSignature PROPERTIES TIMEOUT 120
 add_executable(tPluginMarketWidget PluginMarketWidgetTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/PluginMarketWidget.h)
-target_include_directories(tPluginMarketWidget PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tPluginMarketWidget PRIVATE janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Concurrent)
+target_include_directories(tPluginMarketWidget PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include)
+# B11-02:状态胶囊取主题令牌色(janus-core)。
+target_link_libraries(tPluginMarketWidget PRIVATE janus::janus-core janus::janus-plugin-sdk Qt6::Widgets Qt6::Test Qt6::Concurrent)
 add_test(NAME PluginMarketWidget COMMAND tPluginMarketWidget)
 set_tests_properties(PluginMarketWidget PROPERTIES TIMEOUT 120
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_FORCE_STDERR_LOGGING=set:1")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;QT_FORCE_STDERR_LOGGING=set:1;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
 add_executable(tPluginMarketplace PluginMarketplaceTest.cpp)
 target_link_libraries(tPluginMarketplace PRIVATE janus::janus-plugin-sdk Qt6::Test)

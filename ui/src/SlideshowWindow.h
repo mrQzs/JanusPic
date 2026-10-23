@@ -98,6 +98,8 @@ private:
     void onIndexChanged(int index, const QString& path);
     QStringList prefetchNeighbors(int index);
     void applyDecodedSlide(const QString& path, const QImage& image, const QString& exifText);
+    void onSlideFailed(const QString& path);   // B11-05:「无法显示这张图片」卡(放映照走)
+    void refreshErrorCard();                   // 卡上倒计时 / 暂停态
     void onPlayingChanged(bool on);
     void showChrome();
     void hideChrome();
@@ -168,6 +170,15 @@ private:
 
     QTimer*  m_idleTimer = nullptr;
     QTimer*  m_frameTimer = nullptr;   // 进度/运镜重绘节拍
+
+    // B11-05 解码失败卡 + 首次自动隐藏控制条时的一句提示。
+    QFrame*  m_errorCard = nullptr;
+    QLabel*  m_errorSub = nullptr;
+    QLabel*  m_errorCountdown = nullptr;
+    QPushButton* m_errorPause = nullptr;
+    QLabel*  m_hiddenTip = nullptr;
+    QTimer*  m_hiddenTipTimer = nullptr;
+    bool     m_hiddenTipShown = false;
 
     bool m_closingEmitted = false;
 };

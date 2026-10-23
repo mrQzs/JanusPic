@@ -12,7 +12,8 @@
 // 范围限定在真实 IPluginManager 能力（本地扫描 + 启停）内；市场为占位，不在本层。
 namespace janus::ui {
 
-enum class HubView { Installed, Enabled, Disabled, Market };
+// B11-01:「已禁用」与「异常」分开(异常 = 加载失败,或已设为启用但本次会话没加载)。
+enum class HubView { Installed, Enabled, Disabled, Problem, Market };
 enum class PluginKind { View, Edit };                      // tier 0→View(青) / ≥1→Edit(品红)
 
 struct HubItem {
@@ -40,7 +41,11 @@ EditToolAvailability editToolAvailability(const HubItem* item, EditDocumentState
                                          bool commandRegistered, bool commandEnabled);
 
 PluginKind kindForTier(int tier);                          // 0→View,≥1→Edit
-QString    hubStatusText(const HubItem& item);             // 加载失败 / 已启用 / 已禁用
+QString    hubStatusText(const HubItem& item);             // 加载失败 / 已启用 / 启用后需重启 / 已禁用
+// B11-01 插件中心按功能分组:编辑 / 本地 AI / 工具 / 体验(AI 插件按 id 前缀归入本地 AI,
+// 其余取清单 category;认不出的归「其他」)。
+QString    hubCategoryLabel(const HubItem& item);
+QVector<HubTierGroup> groupHubByCategory(const QVector<HubItem>& items);
 QVector<HubItem> toHubItems(const QList<janus::plugin::PluginEntry>& entries);
 bool matchesView(const HubItem& item, HubView view);       // Enabled: enabled&&!Error；Disabled: !enabled||Error
 bool matchesQuery(const HubItem& item, const QString& query);  // name/id/author/category 大小写不敏

@@ -812,6 +812,46 @@ QFrame[janusWarnBanner="true"] QLabel { background: transparent; }
 QLabel[janusRole="faint"] { color: %text-faint%; background: transparent; }
 )");
 
+    // B11 插件中心:顶栏 / 底栏细线、左栏 sunken、详情抽屉、状态说明框与状态胶囊。
+    qss += QStringLiteral(R"(
+QFrame[janusHubBar="top"] { background-color: %surface%; border: none; border-bottom: 1px solid %hairline%; }
+QFrame[janusHubBar="foot"] { background-color: %surface%; border: none; border-top: 1px solid %hairline%; }
+QFrame[janusHubBar="top"] QLabel, QFrame[janusHubBar="foot"] QLabel { background: transparent; }
+QListWidget[janusHubNav="true"] { background-color: %surface-sunken%; border: none; border-right: 1px solid %hairline%; padding: 10px 8px; outline: none; }
+QTreeWidget[janusHubList="true"] { background: transparent; border: none; outline: none; }
+QTreeWidget[janusHubList="true"] QHeaderView::section {
+    background: transparent; border: none; color: %text-faint%; font-size: %font-size-xs%; font-weight: 600; padding: 6px 4px;
+}
+QWidget[janusHubDrawer="true"] { background-color: %surface%; border-left: 1px solid %hairline%; }
+QWidget[janusHubDrawer="true"] QLabel { background: transparent; }
+QLabel[janusRole="hubDrawerName"] { font-size: %font-size-md%; font-weight: 600; }
+QLabel[janusRole="hubDrawerVersion"], QLabel[janusRole="hubKvMono"] {
+    color: %text-faint%; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+QLabel[janusRole="hubIconTile"] { background-color: %surface-sunken%; border: 1px solid %hairline%; border-radius: 10px; }
+QLabel[janusRole="hubPill"] { border-radius: 10px; padding: 1px 9px; font-size: %font-size-xs%; font-weight: 600; }
+QLabel[janusRole="hubPill"][janusTone="on"] { color: %success%; background-color: %success-soft%; }
+QLabel[janusRole="hubPill"][janusTone="off"] { color: %text-muted%; background-color: %surface-sunken%; border: 1px solid %hairline%; }
+QLabel[janusRole="hubPill"][janusTone="fail"] { color: %danger%; background-color: %danger-soft%; }
+QLabel[janusRole="hubPill"][janusTone="restart"] { color: %warning%; background-color: %warning-soft%; }
+QFrame[janusHubMsg] { border-radius: 8px; background-color: %surface-sunken%; border: 1px solid %hairline%; }
+QFrame[janusHubMsg="fail"] { background-color: %danger-soft%; border: 1px solid %danger%; }
+QFrame[janusHubMsg="restart"] { background-color: %warning-soft%; border: 1px solid %warning%; }
+QFrame[janusHubMsg] QLabel { background: transparent; }
+QFrame[janusMarketBanner] { border-radius: 10px; background-color: %surface-sunken%; border: 1px solid %hairline%; }
+QFrame[janusMarketBanner="ok"] { background-color: %success-soft%; border: 1px solid transparent; }
+QFrame[janusMarketBanner="warn"] { background-color: %warning-soft%; border: 1px solid %warning%; }
+QFrame[janusMarketBanner] QLabel { background: transparent; }
+QLabel[janusRole="marketBannerTitle"] { font-weight: 600; }
+QLabel[janusRole="marketWarn"] {
+    background-color: %warning-soft%; border: 1px solid %warning%; border-radius: 8px; padding: 8px 12px; color: %text%;
+}
+QLabel[janusRole="marketEmpty"] { color: %text-muted%; font-size: %font-size-md%; padding: 24px 12px; background: transparent; }
+QLabel[janusRole="hubTrust"] {
+    background-color: %surface-sunken%; border-radius: 8px; padding: 9px 11px; color: %text-muted%; font-size: %font-size-sm%;
+}
+)");
+
     for (auto it = v.cbegin(); it != v.cend(); ++it)
         qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
     return qss;

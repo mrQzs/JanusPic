@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+class QFrame;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -90,10 +91,13 @@ private:
     QString m_selectedId;
     QString m_catalogError;
     QTreeWidget* m_list = nullptr;
+    QFrame* m_sourceBanner = nullptr;   // B11-02:目录来源横幅(已验证 = 成功色)
+    QLabel* m_sourceTitle = nullptr;
     QLabel* m_source = nullptr;
     QLabel* m_trust = nullptr;
     QLabel* m_empty = nullptr;
     QLabel* m_detail = nullptr;
+    QFrame* m_actionBox = nullptr;      // B11-02:安装说明 / 不能安装的原因 + 按钮
     QLabel* m_actionReason = nullptr;
     QLabel* m_status = nullptr;
     QLabel* m_count = nullptr;

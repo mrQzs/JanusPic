@@ -6767,6 +6767,266 @@
         <source></source>
         <translation>%1 · %2 matches</translation>
     </message>
+    <message id="本地 AI">
+        <location filename="../ui/src/ui/src/PluginHubModel.cpp"/>
+        <source></source>
+        <translation>Local AI</translation>
+    </message>
+    <message id="体验">
+        <location filename="../ui/src/ui/src/PluginHubModel.cpp"/>
+        <source></source>
+        <translation>Experience</translation>
+    </message>
+    <message id="其他">
+        <location filename="../ui/src/ui/src/PluginHubModel.cpp"/>
+        <source></source>
+        <translation>Other</translation>
+    </message>
+    <message id="搜索插件">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Search plugins</translation>
+    </message>
+    <message id="异常">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Problems</translation>
+    </message>
+    <message id="分类">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Category</translation>
+    </message>
+    <message id="启用（下次启动生效）">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Enable (takes effect next launch)</translation>
+    </message>
+    <message id="复制错误信息">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Copy error</translation>
+    </message>
+    <message id="启用 %1">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Enable %1</translation>
+    </message>
+    <message id="插件加载失败。">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>The plugin failed to load.</translation>
+    </message>
+    <message id="请检查插件后重新扫描，并重启应用。">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Check the plugin, rescan, then restart the app.</translation>
+    </message>
+    <message id="启用后需重启。插件已设为启用，但本次会话尚未加载。">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Restart required. The plugin is enabled but was not loaded in this session.</translation>
+    </message>
+    <message id="插件已禁用。启用后，下次启动时加载。">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>The plugin is disabled. Once enabled, it loads at the next launch.</translation>
+    </message>
+    <message id="作者">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Author</translation>
+    </message>
+    <message id="依赖">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Dependencies</translation>
+    </message>
+    <message id="库路径">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Library path</translation>
+    </message>
+    <message id="未声明">
+        <location filename="../ui/src/ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>None declared</translation>
+    </message>
+    <message id="已验证目录 · 签名有效">
+        <location filename="../ui/src/ui/src/PluginMarketWidget.cpp"/>
+        <source></source>
+        <translation>Verified catalog · valid signature</translation>
+    </message>
+    <message id="目录已过期">
+        <location filename="../ui/src/ui/src/PluginMarketWidget.cpp"/>
+        <source></source>
+        <translation>Catalog expired</translation>
+    </message>
+    <message id="尚未加载插件目录">
+        <location filename="../ui/src/ui/src/PluginMarketWidget.cpp"/>
+        <source></source>
+        <translation>No plugin catalog loaded</translation>
+    </message>
+    <message id="安装到用户插件目录，下次启动生效。安装前会校验签名。">
+        <location filename="../ui/src/ui/src/PluginMarketWidget.cpp"/>
+        <source></source>
+        <translation>Installs to the user plugin folder and takes effect next launch. The signature is checked first.</translation>
+    </message>
+    <message id="第 %1 步：%2">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Step %1: %2</translation>
+    </message>
+    <message id="检查">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Check</translation>
+    </message>
+    <message id="校验签名">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Verify signature</translation>
+    </message>
+    <message id="在线更新">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Online update</translation>
+    </message>
+    <message id="跳过此版本">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Skip this version</translation>
+    </message>
+    <message id="后台继续">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Continue in background</translation>
+    </message>
+    <message id="读取官方更新源的版本号。不会下载任何文件。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Reading the version from the official update source. Nothing is downloaded.</translation>
+    </message>
+    <message id="JanusPic %1 · 刚刚检查">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>JanusPic %1 · checked just now</translation>
+    </message>
+    <message id="启动时检查更新：开（可在 设置 ▸ 常规 修改）">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Check for updates at launch: on (change in Settings ▸ General)</translation>
+    </message>
+    <message id="启动时检查更新：关（可在 设置 ▸ 常规 打开）">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Check for updates at launch: off (turn on in Settings ▸ General)</translation>
+    </message>
+    <message id="安装器 %1 · 官方签名 · 安装前会先检查未保存的编辑。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Installer %1 · officially signed · unsaved edits are checked before installing.</translation>
+    </message>
+    <message id="正在下载 %1">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Downloading %1</translation>
+    </message>
+    <message id="可以继续看图；下载完成并校验通过后才会询问是否安装。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Keep viewing; you are asked to install only after the download is verified.</translation>
+    </message>
+    <message id="JanusPic 会在安装器启动后退出。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>JanusPic quits once the installer starts.</translation>
+    </message>
+    <message id="更新失败：%1。当前版本 %2 不受影响。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Update failed: %1. The current version %2 is unaffected.</translation>
+    </message>
+    <message id="可以稍后重试，或到官网手动下载。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Retry later, or download it manually from the website.</translation>
+    </message>
+    <message id="已取消安装，图片和编辑都没有改动。">
+        <location filename="../ui/src/ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>Installation cancelled; your image and edits are unchanged.</translation>
+    </message>
+    <message id="立即跳过">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Skip now</translation>
+    </message>
+    <message id="已隐藏控制条 · 移动鼠标唤出">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Controls hidden · move the mouse to show them</translation>
+    </message>
+    <message id="%1 · 文件可能已损坏，或当前格式还没有对应的解码插件。">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>%1 · the file may be damaged, or no decoder plugin handles this format yet.</translation>
+    </message>
+    <message id="%1 秒后跳到下一张 · 放映不会停">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Next image in %1 s · the slideshow keeps going</translation>
+    </message>
+    <message id="放映已暂停">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Slideshow paused</translation>
+    </message>
+    <message id="暂停放映">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Pause slideshow</translation>
+    </message>
+    <message id="继续放映">
+        <location filename="../ui/src/ui/src/SlideshowWindow.cpp"/>
+        <source></source>
+        <translation>Resume slideshow</translation>
+    </message>
+    <message id="没能存为 PDF">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Could not save as PDF</translation>
+    </message>
+    <message id="打印失败">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Printing failed</translation>
+    </message>
+    <message id="无法写入「%1」。请换一个位置或文件名再试。">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Could not write "%1". Try another location or file name.</translation>
+    </message>
+    <message id="打印机「%1」没有接受这次打印，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>The printer "%1" did not accept this job, so no pages were sent. Check its power and connection and retry, or save as PDF first.</translation>
+    </message>
+    <message id="打开打印机设置">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Printer settings</translation>
+    </message>
+    <message id="换个位置…">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Choose another location…</translation>
+    </message>
+    <message id="存为 PDF…">
+        <location filename="../ui/src/ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Save as PDF…</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

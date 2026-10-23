@@ -41,7 +41,9 @@ PluginKind kindForTier(int tier) {
 QString hubStatusText(const HubItem& item) {
     // 运行态(非期望):state 才是本会话实际状态；enabled 仅是「下次启动是否加载」。
     if (item.state == PluginState::Error) return qtTrId("加载失败");
-    return item.state == PluginState::Active ? qtTrId("已启用") : qtTrId("已禁用");
+    if (item.state == PluginState::Active) return qtTrId("已启用");
+    // 未加载:设成启用的要等下次启动(与快捷编辑菜单「启用后需重启」同一说法)。
+    return item.enabled ? qtTrId("启用后需重启") : qtTrId("已禁用");
 }
 
 QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {
@@ -71,7 +73,11 @@ bool matchesView(const HubItem& item, HubView view) {
     switch (view) {
         case HubView::Installed: return true;
         case HubView::Enabled:   return item.state == PluginState::Active;   // 本会话运行中
-        case HubView::Disabled:  return item.state != PluginState::Active;   // 未加载 / 加载失败
+        case HubView::Disabled:  // 没在运行、也没设为启用、也不是加载失败
+            return item.state != PluginState::Active && item.state != PluginState::Error && !item.enabled;
+        case HubView::Problem:   // 加载失败,或设为启用却还没加载(需重启)
+            return item.state == PluginState::Error
+                || (item.state != PluginState::Active && item.enabled);
         case HubView::Market:    return false;   // 市场不含已装条目
     }
     return false;
@@ -103,6 +109,36 @@ QVector<HubTierGroup> groupHubByTier(const QVector<HubItem>& items) {
             if (cand.tier == h.tier) { g = &cand; break; }
         if (!g) {
             groups.push_back({h.tier, QStringLiteral("Tier %1").arg(h.tier), {}});
+            g = &groups.back();
+        }
+        g->rows.push_back(h);
+    }
+    std::stable_sort(groups.begin(), groups.end(),
+                     [](const HubTierGroup& a, const HubTierGroup& b) { return a.tier < b.tier; });
+    return groups;
+}
+
+QString hubCategoryLabel(const HubItem& item) {
+    if (item.id.startsWith(QLatin1String("com.janus.ai-"))) return qtTrId("本地 AI");
+    // 清单 category 是 edit / tool / experience;老清单与测试夹具写的是中文名,一并认。
+    const QString c = item.category.trimmed().toLower();
+    if (c == QLatin1String("edit") || c == QString::fromUtf8("编辑")) return qtTrId("编辑");
+    if (c == QLatin1String("tool") || c == QString::fromUtf8("工具")) return qtTrId("工具");
+    if (c == QLatin1String("experience") || c == QString::fromUtf8("体验")) return qtTrId("体验");
+    return item.category.trimmed().isEmpty() ? qtTrId("其他") : item.category.trimmed();
+}
+
+QVector<HubTierGroup> groupHubByCategory(const QVector<HubItem>& items) {
+    const QStringList order{qtTrId("编辑"), qtTrId("本地 AI"), qtTrId("工具"), qtTrId("体验")};
+    QVector<HubTierGroup> groups;
+    for (const HubItem& h : items) {
+        const QString title = hubCategoryLabel(h);
+        HubTierGroup* g = nullptr;
+        for (HubTierGroup& cand : groups)
+            if (cand.title == title) { g = &cand; break; }
+        if (!g) {
+            const int rank = order.indexOf(title);
+            groups.push_back({rank < 0 ? int(order.size()) : rank, title, {}});
             g = &groups.back();
         }
         g->rows.push_back(h);
