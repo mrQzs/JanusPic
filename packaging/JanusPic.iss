@@ -34,6 +34,10 @@ UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+; B1-05 向导品牌图(scripts/make-installer-art.py 生成,100%…250% 七档):左侧大图用金属版 Logo,
+; 右上小图低于 64px 用扁平版。Inno 按当前显示缩放挑最接近的一档。
+WizardImageFile={#SourcePath}\wizard\WizardImage-100.bmp,{#SourcePath}\wizard\WizardImage-125.bmp,{#SourcePath}\wizard\WizardImage-150.bmp,{#SourcePath}\wizard\WizardImage-175.bmp,{#SourcePath}\wizard\WizardImage-200.bmp,{#SourcePath}\wizard\WizardImage-225.bmp,{#SourcePath}\wizard\WizardImage-250.bmp
+WizardSmallImageFile={#SourcePath}\wizard\WizardSmallImage-100.bmp,{#SourcePath}\wizard\WizardSmallImage-125.bmp,{#SourcePath}\wizard\WizardSmallImage-150.bmp,{#SourcePath}\wizard\WizardSmallImage-175.bmp,{#SourcePath}\wizard\WizardSmallImage-200.bmp,{#SourcePath}\wizard\WizardSmallImage-225.bmp,{#SourcePath}\wizard\WizardSmallImage-250.bmp
 SetupLogging=yes
 CloseApplications=yes
 RestartApplications=no
