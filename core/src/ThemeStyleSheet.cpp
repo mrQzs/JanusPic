@@ -651,6 +651,22 @@ QLabel#editStageTag {
     font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
 }
 QFrame[janusMsg="plain"] { background: transparent; }
+/* B7 AI:模型准备块(按状态换描边与芯片色)与画布底部的处理状态条。 */
+QFrame[janusModelCard="true"] { background-color: %surface%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame[janusModelCard="true"][janusModelState="downloading"], QFrame[janusModelCard="true"][janusModelState="verifying"] { border-color: %accent-ring%; }
+QFrame[janusModelCard="true"][janusModelState="failed"], QFrame[janusModelCard="true"][janusModelState="nospace"] { border-color: %warning%; }
+QFrame[janusModelCard="true"] QLabel { background: transparent; }
+QLabel#modelPrepName { font-weight: 600; }
+QLabel#modelPrepChip { border-radius: 10px; padding: 0px 8px; font-size: %font-size-xs%; font-weight: 600; background-color: %surface-sunken%; color: %text-muted%; }
+QLabel#modelPrepChip[janusModelState="ready"] { background-color: %success-soft%; color: %success%; }
+QLabel#modelPrepChip[janusModelState="downloading"], QLabel#modelPrepChip[janusModelState="verifying"] { background-color: %accent-soft%; color: %accent-ink%; }
+QLabel#modelPrepChip[janusModelState="failed"] { background-color: %danger-soft%; color: %danger%; }
+QLabel#modelPrepChip[janusModelState="nospace"] { background-color: %warning-soft%; color: %warning%; }
+QFrame[janusStageBanner="true"] { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame[janusStageBanner="true"][janusTone="busy"] { border-color: %accent-ring%; }
+QFrame[janusStageBanner="true"][janusTone="warning"] { border-color: %warning%; }
+QFrame[janusStageBanner="true"] QLabel { background: transparent; }
+QLabel#stageBannerTitle { font-weight: 600; }
 QFrame[janusEditNote="true"] QLabel#editNoteText { color: %text-muted%; font-size: %font-size-sm%; }
 QFrame[janusEditNote="true"][janusMsg="plain"] QLabel#editNoteText { color: %text-faint%; }
 )");

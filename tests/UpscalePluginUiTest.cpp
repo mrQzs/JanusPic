@@ -203,13 +203,16 @@ void UpscalePluginUiTest::missingModelGuardInstallFailureAndEarlyClose() {
     QVERIFY(early.isNull());
     QPointer<QDialog> dialog(host.dialog());
     QVERIFY(dialog);
-    auto* scale = dialog->findChild<QComboBox*>(QStringLiteral("upscaleScale"));
+    auto* scale = dialog->findChild<QWidget*>(QStringLiteral("upscaleScale"));
     auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("upscaleApply"));
     auto* install = dialog->findChild<QPushButton*>(QStringLiteral("upscaleInstallModel"));
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("upscaleStatus"));
     QVERIFY(scale && apply && install && status);
-    QCOMPARE(scale->count(), 2);
-    QCOMPARE(scale->currentData().toInt(), 2);
+    // B7-02:倍率是 2× / 4× 分段。
+    auto* scale2 = dialog->findChild<QPushButton*>(QStringLiteral("upscaleScale2"));
+    auto* scale4 = dialog->findChild<QPushButton*>(QStringLiteral("upscaleScale4"));
+    QVERIFY(scale2 && scale4);
+    QVERIFY(scale2->isChecked());
     QCOMPARE(dialog->property("outputSize").toSize(), QSize(4096, 2304));
     QVERIFY(dialog->property("planAllowed").toBool());
     QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("busy").toBool()
@@ -219,7 +222,7 @@ void UpscalePluginUiTest::missingModelGuardInstallFailureAndEarlyClose() {
     QVERIFY(!apply->isEnabled());
     QVERIFY(!status->text().isEmpty());
 
-    scale->setCurrentIndex(scale->findData(4));
+    dialog->findChild<QPushButton*>(QStringLiteral("upscaleScale4"))->click();
     QVERIFY(!dialog->property("planAllowed").toBool());
     QVERIFY(!dialog->property("previewReady").toBool());
     QVERIFY(!apply->isEnabled());
@@ -228,7 +231,7 @@ void UpscalePluginUiTest::missingModelGuardInstallFailureAndEarlyClose() {
     QVERIFY(dimensions);
     QVERIFY(dimensions->text().contains(QStringLiteral("8192")));
     QVERIFY(dimensions->text().contains(QStringLiteral("4608")));
-    scale->setCurrentIndex(scale->findData(2));
+    dialog->findChild<QPushButton*>(QStringLiteral("upscaleScale2"))->click();
     QTRY_VERIFY_WITH_TIMEOUT(!dialog->property("busy").toBool(), 5000);
 
     const QString blockedPath = directory.filePath(QStringLiteral("blocked-root"));
@@ -287,7 +290,7 @@ void UpscalePluginUiTest::realPreviewApplyUndoStaleVersionAndCancel() {
     host.command->trigger();
     QPointer<QDialog> dialog(host.dialog());
     QVERIFY(dialog);
-    auto* scale = dialog->findChild<QComboBox*>(QStringLiteral("upscaleScale"));
+    auto* scale = dialog->findChild<QWidget*>(QStringLiteral("upscaleScale"));
     auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("upscaleApply"));
     auto* originalView = dialog->findChild<QPushButton*>(QStringLiteral("upscaleViewOriginal"));
     auto* resultView = dialog->findChild<QPushButton*>(QStringLiteral("upscaleViewResult"));
@@ -297,7 +300,7 @@ void UpscalePluginUiTest::realPreviewApplyUndoStaleVersionAndCancel() {
              qPrintable(diagnostic(dialog)));
     QCOMPARE(dialog->property("previewSourceSize").toSize(), QSize(128, 128));
     QCOMPARE(dialog->property("previewResultSize").toSize(), QSize(256, 256));
-    scale->setCurrentIndex(scale->findData(4));
+    dialog->findChild<QPushButton*>(QStringLiteral("upscaleScale4"))->click();
     QVERIFY(!dialog->property("previewReady").toBool());
     QVERIFY(!apply->isEnabled());
     QVERIFY2(waitUntil([&] { return dialog->property("previewReady").toBool()

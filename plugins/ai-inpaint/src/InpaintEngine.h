@@ -21,7 +21,8 @@ struct Result {
 Plan plan(const QImage& source, const QImage& mask);
 janus::ai::Status status();
 QString downloadDescription();
-janus::ai::Result install(const std::atomic_bool* cancel = nullptr);
+janus::ai::Result install(const std::atomic_bool* cancel = nullptr,
+                          janus::ai::InstallProgress* progress = nullptr);
 Result apply(const QImage& source, const QImage& mask, const std::atomic_bool* cancel = nullptr);
 
 // Pure preprocessing/compositing seams shared with precision and geometry tests.

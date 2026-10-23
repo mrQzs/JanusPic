@@ -5,6 +5,8 @@
 
 #include <QButtonGroup>
 #include <QEvent>
+#include <QGridLayout>
+#include <QTimer>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QHBoxLayout>
@@ -15,6 +17,8 @@
 #include <QStyleOptionButton>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace janus::ui {
 
@@ -127,7 +131,14 @@ EditFooter::EditFooter(QWidget* parent) : QFrame(parent) {
     row->addWidget(m_undo);
     row->addWidget(m_redo);
     row->addWidget(m_reset);
-    row->addStretch(1);
+    m_status = new QLabel(this);
+    m_status->setObjectName(QStringLiteral("editFooterStatus"));
+    m_status->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_status->setAlignment(Qt::AlignCenter);
+    m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_status->hide();
+    row->addWidget(m_status, 1);
+    row->addStretch(0);
     m_cancel = make(qtTrId("取消"), "editCancel");
     m_saveAs = make(qtTrId("应用并另存为…"), "editApplySaveAs");
     m_apply = make(qtTrId("应用"), "editApply");
@@ -148,6 +159,12 @@ EditFooter::EditFooter(QWidget* parent) : QFrame(parent) {
 void EditFooter::setHistoryVisible(bool visible) {
     m_undo->setVisible(visible);
     m_redo->setVisible(visible);
+}
+
+void EditFooter::setStatus(const QString& text) {
+    m_status->setText(text);
+    m_status->setToolTip(text);
+    m_status->setVisible(!text.isEmpty());
 }
 
 void EditFooter::changeEvent(QEvent* event) {
@@ -206,6 +223,11 @@ void CompareSegment::setCurrent(int index) {
 
 QPushButton* CompareSegment::button(int index) const {
     return qobject_cast<QPushButton*>(m_group->button(index));
+}
+
+void CompareSegment::setLabels(const QStringList& labels) {
+    for (int i = 0; i < labels.size(); ++i)
+        if (QAbstractButton* b = m_group->button(i)) b->setText(labels[i]);
 }
 
 void CompareSegment::setNote(const QString& text) {
@@ -451,6 +473,12 @@ void EditCard::setSubtitle(const QString& text, bool warning) {
     update();
 }
 
+void EditCard::setTag(const QString& text, bool success) {
+    m_tag = text;
+    m_tagSuccess = success;
+    update();
+}
+
 void EditCard::setPreview(PreviewPainter painter, int height) {
     m_preview = std::move(painter);
     m_previewHeight = m_preview ? height : 0;
@@ -503,6 +531,14 @@ void EditCard::paintEvent(QPaintEvent*) {
         m_preview(p, pr);
         p.restore();
         inner.setTop(pr.bottom() + 4);
+    }
+    if (!m_tag.isEmpty()) {
+        p.setFont(pxFont(this, 11));
+        p.setPen(m_tagSuccess ? token(this, ThemeToken::Success) : token(this, ThemeToken::TextFaint));
+        const int tw = QFontMetrics(p.font()).horizontalAdvance(m_tag);
+        p.drawText(QRectF(inner.right() - tw, inner.top(), tw + 1, inner.height()),
+                   Qt::AlignRight | Qt::AlignTop, m_tag);
+        inner.setRight(inner.right() - tw - 8);
     }
     p.setPen(token(this, ThemeToken::Text));
     p.setFont(pxFont(this, 12, on ? QFont::DemiBold : QFont::Normal));
@@ -703,6 +739,416 @@ int EditFlowLayout::doLayout(const QRect& rect, bool testOnly) const {
         lineHeight = qMax(lineHeight, hint.height());
     }
     return y + lineHeight - rect.y() + m.bottom();
+}
+
+// ── ThinBar(模型准备块 / 处理状态条共用的细进度条)──────────────────────────────
+
+namespace {
+// fraction ∈ [0,1] 为确定进度;< 0 为不定进度(一段强调色来回走,只在可见时动)。
+class ThinBar final : public QWidget {
+public:
+    explicit ThinBar(int height, QWidget* parent) : QWidget(parent) {
+        setFixedHeight(height);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        m_timer.setInterval(40);
+        QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+            if (!isVisible()) { m_timer.stop(); return; }
+            m_phase = (m_phase + 2) % 200;
+            update();
+        });
+    }
+    void setFraction(qreal f) {
+        m_fraction = f;
+        if (f < 0 && isVisible()) m_timer.start();
+        if (f >= 0) m_timer.stop();
+        update();
+    }
+
+protected:
+    void showEvent(QShowEvent*) override { if (m_fraction < 0) m_timer.start(); }
+    void hideEvent(QHideEvent*) override { m_timer.stop(); }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r(rect());
+        const qreal radius = r.height() / 2.0;
+        p.setPen(Qt::NoPen);
+        p.setBrush(token(this, ThemeToken::Hairline));
+        p.drawRoundedRect(r, radius, radius);
+        p.setBrush(chrome(this, janus::core::ChromeToken::AccentRing));
+        if (m_fraction >= 0) {
+            QRectF fill = r;
+            fill.setWidth(r.width() * std::clamp(m_fraction, qreal(0), qreal(1)));
+            if (fill.width() > 0) p.drawRoundedRect(fill, radius, radius);
+        } else {
+            // 35% 宽的一段从左走到右再回来。
+            const qreal w = r.width() * 0.35;
+            const qreal t = m_phase < 100 ? m_phase / 100.0 : (200 - m_phase) / 100.0;
+            p.drawRoundedRect(QRectF(r.left() + (r.width() - w) * t, r.top(), w, r.height()), radius, radius);
+        }
+    }
+
+private:
+    QTimer m_timer;
+    qreal  m_fraction = 0;
+    int    m_phase = 0;
+};
+
+QString megabytes(qint64 bytes) { return QString::number((bytes + 999999) / 1000000); }
+}  // namespace
+
+// ── ModelPrepCard ───────────────────────────────────────────────────────────
+
+ModelPrepCard::ModelPrepCard(QWidget* parent) : QFrame(parent) {
+    setObjectName(QStringLiteral("modelPrepCard"));
+    setProperty("janusModelCard", true);
+    setAccessibleName(qtTrId("模型准备"));
+    // 规则 6:隐私说明放进提示;面板标题行已写「图片不会上传」。
+    setToolTip(qtTrId("模型安装后在本机处理，图片不会上传；首次下载模型和运行库需要联网。"));
+    auto* col = new QVBoxLayout(this);
+    col->setContentsMargins(12, 12, 12, 12);
+    col->setSpacing(8);
+    auto* head = new QHBoxLayout;
+    head->setSpacing(8);
+    m_icon = new QLabel(this);
+    m_icon->setFixedSize(16, 16);
+    m_name = new QLabel(this);
+    m_name->setObjectName(QStringLiteral("modelPrepName"));
+    m_chip = new QLabel(this);
+    m_chip->setObjectName(QStringLiteral("modelPrepChip"));
+    m_chip->setAlignment(Qt::AlignCenter);
+    m_chip->setFixedHeight(20);
+    head->addWidget(m_icon);
+    head->addWidget(m_name, 1);
+    head->addWidget(m_chip);
+    col->addLayout(head);
+    m_facts = new QWidget(this);
+    new QGridLayout(m_facts);
+    m_facts->layout()->setContentsMargins(0, 0, 0, 0);
+    static_cast<QGridLayout*>(m_facts->layout())->setHorizontalSpacing(8);
+    static_cast<QGridLayout*>(m_facts->layout())->setVerticalSpacing(3);
+    col->addWidget(m_facts);
+    m_progressRow = new QWidget(this);
+    auto* prog = new QVBoxLayout(m_progressRow);
+    prog->setContentsMargins(0, 0, 0, 0);
+    prog->setSpacing(4);
+    m_bar = new ThinBar(6, m_progressRow);
+    prog->addWidget(m_bar);
+    auto* labels = new QHBoxLayout;
+    m_progressLeft = new QLabel(m_progressRow);
+    m_progressLeft->setObjectName(QStringLiteral("modelPrepProgress"));
+    m_progressRight = new QLabel(m_progressRow);
+    for (QLabel* l : {m_progressLeft, m_progressRight}) {
+        QFont f = l->font();
+        f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                       QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+        f.setPixelSize(11);
+        l->setFont(f);
+        l->setProperty("janusRole", QStringLiteral("rowDesc"));
+    }
+    labels->addWidget(m_progressLeft, 1);
+    labels->addWidget(m_progressRight);
+    prog->addLayout(labels);
+    col->addWidget(m_progressRow);
+    m_note = new EditNote(this);
+    col->addWidget(m_note);
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(6);
+    m_secondary = new QPushButton(this);
+    m_secondary->setObjectName(QStringLiteral("modelPrepSecondary"));
+    m_secondary->setAutoDefault(false);
+    m_primary = new QPushButton(this);
+    m_primary->setObjectName(QStringLiteral("modelPrepPrimary"));
+    m_primary->setAutoDefault(false);
+    m_primary->setProperty("janusPrimary", true);
+    for (QPushButton* b : {m_secondary, m_primary}) {
+        b->setFixedHeight(30);
+        buttons->addWidget(b, 1);
+    }
+    col->addLayout(buttons);
+    connect(m_primary, &QPushButton::clicked, this, &ModelPrepCard::installRequested);
+    connect(m_secondary, &QPushButton::clicked, this, [this] {
+        if (m_state == State::Downloading || m_state == State::Verifying) emit cancelRequested();
+        else emit alternateRequested();
+    });
+    setState(State::Missing);
+}
+
+QLabel* ModelPrepCard::messageLabel() const { return m_note->textLabel(); }
+
+QLabel* ModelPrepCard::factValue(int row) const {
+    auto* grid = static_cast<QGridLayout*>(m_facts->layout());
+    QLayoutItem* item = grid->itemAtPosition(row, 1);
+    return item ? qobject_cast<QLabel*>(item->widget()) : nullptr;
+}
+
+void ModelPrepCard::setModelName(const QString& name) {
+    m_name->setText(name);
+    setAccessibleName(qtTrId("模型准备：%1").arg(name));
+}
+
+void ModelPrepCard::setFacts(const QVector<QPair<QString, QString>>& facts) {
+    auto* grid = static_cast<QGridLayout*>(m_facts->layout());
+    while (QLayoutItem* item = grid->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    int row = 0;
+    for (const auto& [key, value] : facts) {
+        auto* k = new QLabel(key, m_facts);
+        k->setProperty("janusRole", QStringLiteral("rowDesc"));
+        k->setFixedWidth(40);
+        k->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        auto* v = new QLabel(value, m_facts);
+        v->setWordWrap(true);
+        v->setProperty("janusRole", QStringLiteral("editRowLabel"));
+        grid->addWidget(k, row, 0);
+        grid->addWidget(v, row, 1);
+        ++row;
+    }
+    grid->setColumnStretch(1, 1);
+    m_facts->setVisible(row > 0);
+}
+
+void ModelPrepCard::setInstallBytes(qint64 bytes) {
+    m_installBytes = bytes;
+    if (m_state == State::Missing) setState(m_state, m_message);
+}
+
+void ModelPrepCard::setAlternateAction(const QString& text) {
+    m_alternate = text;
+    if (m_state == State::Offline) setState(m_state, m_message);
+}
+
+void ModelPrepCard::setProgress(qint64 done, qint64 total) {
+    if (m_state != State::Downloading) return;
+    auto* bar = static_cast<ThinBar*>(m_bar);
+    if (total > 0) {
+        const qreal f = qreal(done) / qreal(total);
+        bar->setFraction(f);
+        m_progressLeft->setText(qtTrId("正在下载 · %1 MB / %2 MB").arg(megabytes(done), megabytes(total)));
+        m_progressRight->setText(QStringLiteral("%1%").arg(int(f * 100)));
+    } else {
+        bar->setFraction(-1);
+        m_progressLeft->setText(qtTrId("正在连接…"));
+        m_progressRight->clear();
+    }
+}
+
+void ModelPrepCard::setState(State state, const QString& message) {
+    m_state = state;
+    m_message = message;
+    auto* bar = static_cast<ThinBar*>(m_bar);
+    m_progressRow->setVisible(state == State::Downloading || state == State::Verifying);
+    m_note->setVisible(false);
+    m_primary->setVisible(false);
+    m_secondary->setVisible(false);
+    // 安装类动作(安装 / 重新安装 / 重试)始终是同一个按钮;下载、校验中收起并禁用。
+    m_primary->setEnabled(state != State::Downloading && state != State::Verifying);
+    m_primary->setProperty("janusPrimary", state != State::Ready);
+    m_primary->style()->unpolish(m_primary);
+    m_primary->style()->polish(m_primary);
+    const auto note = [this](const QString& text, EditNote::Tone tone) {
+        if (text.isEmpty()) return;
+        m_note->setMessage(QString(), text, tone);
+        m_note->setVisible(true);
+    };
+    switch (state) {
+    case State::Missing:
+        m_primary->setText(m_installBytes > 0 ? qtTrId("安装（共 %1 MB）").arg(megabytes(m_installBytes))
+                                              : qtTrId("安装"));
+        m_primary->setVisible(true);
+        note(message, EditNote::Tone::Info);
+        break;
+    case State::Downloading:
+        m_secondary->setText(qtTrId("取消下载"));
+        m_secondary->setVisible(true);
+        bar->setFraction(-1);
+        m_progressLeft->setText(qtTrId("正在连接…"));
+        m_progressRight->clear();
+        break;
+    case State::Verifying:
+        m_secondary->setText(qtTrId("取消"));
+        m_secondary->setVisible(true);
+        bar->setFraction(-1);
+        m_progressLeft->setText(qtTrId("正在校验文件完整性"));
+        m_progressRight->clear();
+        break;
+    case State::Ready:
+        m_primary->setText(qtTrId("重新安装…"));
+        m_primary->setVisible(true);
+        note(message.isEmpty() ? qtTrId("已就绪，可以开始处理。") : message, EditNote::Tone::Ok);
+        break;
+    case State::Failed:
+    case State::NoSpace:
+        m_primary->setText(qtTrId("重试"));
+        m_primary->setVisible(true);
+        note(message, state == State::Failed ? EditNote::Tone::Warn : EditNote::Tone::Warn);
+        break;
+    case State::Offline:
+        m_primary->setText(qtTrId("重试"));
+        m_primary->setVisible(true);
+        if (!m_alternate.isEmpty()) {
+            m_secondary->setText(m_alternate);
+            m_secondary->setVisible(true);
+        }
+        note(message, EditNote::Tone::Info);
+        break;
+    }
+    const char* key = state == State::Missing ? "missing"
+                    : state == State::Downloading ? "downloading"
+                    : state == State::Verifying ? "verifying"
+                    : state == State::Ready ? "ready"
+                    : state == State::Failed ? "failed"
+                    : state == State::NoSpace ? "nospace" : "offline";
+    setProperty("janusModelState", QLatin1String(key));
+    m_chip->setProperty("janusModelState", QLatin1String(key));
+    m_chip->setText(state == State::Missing ? qtTrId("未安装")
+                  : state == State::Downloading ? qtTrId("下载中")
+                  : state == State::Verifying ? qtTrId("校验中")
+                  : state == State::Ready ? qtTrId("就绪")
+                  : state == State::Failed ? qtTrId("失败")
+                  : state == State::NoSpace ? qtTrId("空间不足") : qtTrId("离线"));
+    for (QWidget* w : {static_cast<QWidget*>(this), static_cast<QWidget*>(m_chip)}) {
+        w->style()->unpolish(w);
+        w->style()->polish(w);
+    }
+    retint();
+}
+
+void ModelPrepCard::changeEvent(QEvent* event) {
+    QFrame::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) retint();
+}
+
+void ModelPrepCard::retint() {
+    m_icon->setPixmap(IconRepository::pixmap(QStringLiteral("ai"),
+                                             chrome(this, janus::core::ChromeToken::AccentInk), 16));
+}
+
+// ── StageBanner ─────────────────────────────────────────────────────────────
+
+StageBanner::StageBanner(QWidget* stage) : QFrame(stage) {
+    setObjectName(QStringLiteral("stageBanner"));
+    setProperty("janusStageBanner", true);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(14, 12, 14, 12);
+    row->setSpacing(12);
+    m_icon = new QLabel(this);
+    m_icon->setFixedSize(18, 18);
+    row->addWidget(m_icon, 0, Qt::AlignTop);
+    auto* text = new QVBoxLayout;
+    text->setSpacing(4);
+    m_title = new QLabel(this);
+    m_title->setObjectName(QStringLiteral("stageBannerTitle"));
+    m_title->setWordWrap(true);
+    m_body = new QLabel(this);
+    m_body->setObjectName(QStringLiteral("stageBannerBody"));
+    m_body->setProperty("janusRole", QStringLiteral("rowDesc"));
+    m_body->setWordWrap(true);
+    m_bar = new ThinBar(5, this);
+    text->addWidget(m_title);
+    text->addWidget(m_body);
+    text->addWidget(m_bar);
+    row->addLayout(text, 1);
+    m_secondary = new QPushButton(this);
+    m_secondary->setObjectName(QStringLiteral("stageBannerSecondary"));
+    m_primary = new QPushButton(this);
+    m_primary->setObjectName(QStringLiteral("stageBannerPrimary"));
+    m_primary->setProperty("janusPrimary", true);
+    for (QPushButton* b : {m_secondary, m_primary}) {
+        b->setAutoDefault(false);
+        b->setFixedHeight(30);
+        row->addWidget(b, 0, Qt::AlignVCenter);
+    }
+    connect(m_secondary, &QPushButton::clicked, this, &StageBanner::secondaryTriggered);
+    connect(m_primary, &QPushButton::clicked, this, &StageBanner::primaryTriggered);
+    m_spin = new QTimer(this);
+    m_spin->setInterval(60);
+    connect(m_spin, &QTimer::timeout, this, [this] {
+        if (!isVisible()) { m_spin->stop(); return; }
+        m_angle = (m_angle + 30) % 360;
+        renderIcon();
+    });
+    if (stage) stage->installEventFilter(this);
+    hide();
+}
+
+void StageBanner::present(Tone tone, const QString& title, const QString& body,
+                          const QString& secondary, const QString& primary) {
+    m_tone = tone;
+    setProperty("janusTone", tone == Tone::Warning ? QStringLiteral("warning")
+                           : tone == Tone::Busy ? QStringLiteral("busy") : QStringLiteral("info"));
+    style()->unpolish(this);
+    style()->polish(this);
+    setAccessibleName(title);
+    m_title->setText(title);
+    m_body->setText(body);
+    m_body->setVisible(!body.isEmpty());
+    m_secondary->setText(secondary);
+    m_secondary->setVisible(!secondary.isEmpty());
+    m_primary->setText(primary);
+    m_primary->setVisible(!primary.isEmpty());
+    if (tone != Tone::Busy) setProgress(0, -1);
+    if (tone == Tone::Busy) m_spin->start();
+    else m_spin->stop();
+    renderIcon();
+    show();
+    raise();
+    place();
+}
+
+void StageBanner::setProgress(int done, int total) {
+    auto* bar = static_cast<ThinBar*>(m_bar);
+    m_bar->setVisible(total >= 0);
+    bar->setFraction(total > 0 ? qreal(done) / qreal(total) : -1);
+}
+
+void StageBanner::dismiss() {
+    m_spin->stop();
+    hide();
+}
+
+void StageBanner::place() {
+    QWidget* p = parentWidget();
+    if (!p) return;
+    const int w = std::min(640, p->width() - 32);
+    setFixedWidth(std::max(240, w));
+    adjustSize();
+    move((p->width() - width()) / 2, p->height() - height() - 20);
+}
+
+bool StageBanner::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == parentWidget() && event->type() == QEvent::Resize && isVisible()) place();
+    return QFrame::eventFilter(watched, event);
+}
+
+void StageBanner::changeEvent(QEvent* event) {
+    QFrame::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) renderIcon();
+}
+
+void StageBanner::renderIcon() {
+    const int side = 18;
+    if (m_tone == Tone::Busy) {
+        const qreal dpr = devicePixelRatioF();
+        QPixmap pm(QSize(side, side) * dpr);
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r(2, 2, side - 4.0, side - 4.0);
+        p.setPen(QPen(token(this, ThemeToken::Hairline), 3));
+        p.drawEllipse(r);
+        p.setPen(QPen(chrome(this, janus::core::ChromeToken::AccentRing), 3, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(r, -m_angle * 16, 90 * 16);
+        m_icon->setPixmap(pm);
+        return;
+    }
+    const bool warn = m_tone == Tone::Warning;
+    m_icon->setPixmap(IconRepository::pixmap(warn ? QStringLiteral("alert") : QStringLiteral("x-circle"),
+                                             warn ? token(this, ThemeToken::Warning)
+                                                  : token(this, ThemeToken::TextMuted), side));
 }
 
 QPushButton* makeEditChip(const QString& text, QWidget* parent) {

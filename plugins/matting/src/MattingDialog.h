@@ -23,7 +23,16 @@ class QPushButton;
 class QTimer;
 class QWidget;
 
-namespace janus::ui { class JanusSlider; }
+namespace janus::ui {
+class CompareSegment;
+class EditCard;
+class EditFooter;
+class EditPanel;
+class JanusSlider;
+class ModelPrepCard;
+class StageBanner;
+}
+namespace janus::ai { struct InstallProgress; }
 
 namespace matting {
 
@@ -40,6 +49,7 @@ public:
 
     QImage resultImage() const { return m_resultImage; }
     janus::plugin::IMattingService::Options options() const;
+    bool saveAsRequested() const { return m_saveAsRequested; }   // 底栏「应用并另存为…」
 
 public slots:
     void reject() override;
@@ -60,12 +70,16 @@ private:
         int previewFeatherRadius = 0;
         bool cancelled = false;
         bool failed = false;
+        int failure = 0;   // janus::ai::Failure(安装失败的大类)
     };
 
     void buildUi();
-    void changeMode(int index);
+    void changeMode(int modeId);
+    void selectMode(int modeId);
     void updateModelStatus();
     void installModel();
+    void pollInstall();
+    void resetParameters();
     void setViewMode(int mode);
     void armBackgroundPicker();
     void useAutomaticSample();
@@ -94,15 +108,22 @@ private:
     MattingCanvas* m_canvas = nullptr;
     QWidget* m_controlsPanel = nullptr;
     QWidget* m_classicControls = nullptr;
-    QComboBox* m_modeCombo = nullptr;
-    QLabel* m_hint = nullptr;
-    QLabel* m_modelStatus = nullptr;
-    QLabel* m_modelDescription = nullptr;
+    // B7-01 / B7-04:模式卡、模型准备块、取样与边缘两节、画布胶囊与处理状态条。
+    QWidget* m_modeHost = nullptr;
+    QButtonGroup* m_modeGroup = nullptr;
+    QVector<janus::ui::EditCard*> m_modeCards;
+    QWidget* m_modelSection = nullptr;
+    QWidget* m_sampleSection = nullptr;
+    QWidget* m_edgeSection = nullptr;
+    janus::ui::EditPanel* m_panel = nullptr;
+    janus::ui::ModelPrepCard* m_modelCard = nullptr;
+    janus::ui::CompareSegment* m_views = nullptr;
+    janus::ui::StageBanner* m_banner = nullptr;
+    janus::ui::EditFooter* m_footer = nullptr;
+    QString m_modelMessage;
     QPushButton* m_installModel = nullptr;
-    QButtonGroup* m_viewGroup = nullptr;
     QButtonGroup* m_sampleGroup = nullptr;
     QButtonGroup* m_outputGroup = nullptr;
-    QVector<QPushButton*> m_viewButtons;
     QPushButton* m_autoSample = nullptr;
     QPushButton* m_pickSample = nullptr;
     QPushButton* m_sampleSwatch = nullptr;
@@ -115,8 +136,13 @@ private:
     QPushButton* m_customOutput = nullptr;
     QLabel* m_status = nullptr;
     QPushButton* m_apply = nullptr;
+    QPushButton* m_saveAs = nullptr;
     QPushButton* m_cancel = nullptr;
     QTimer* m_debounce = nullptr;
+    QTimer* m_installPoll = nullptr;
+    std::shared_ptr<janus::ai::InstallProgress> m_installProgress;
+    bool m_installing = false;
+    bool m_saveAsRequested = false;
     QFutureWatcher<WorkResult>* m_watcher = nullptr;
 
     QThreadPool m_workerPool;

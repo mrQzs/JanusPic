@@ -5282,6 +5282,331 @@
         <source></source>
         <translation>Box height sets the font size; release to place</translation>
     </message>
+    <message id="模型准备">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Model setup</translation>
+    </message>
+    <message id="模型安装后在本机处理，图片不会上传；首次下载模型和运行库需要联网。">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Once installed, processing runs on this computer and images are never uploaded; the first download of the model and runtime needs an internet connection.</translation>
+    </message>
+    <message id="模型准备：%1">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Model setup: %1</translation>
+    </message>
+    <message id="正在下载 · %1 MB / %2 MB">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Downloading · %1 MB / %2 MB</translation>
+    </message>
+    <message id="正在连接…">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Connecting…</translation>
+    </message>
+    <message id="安装（共 %1 MB）">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Install (%1 MB)</translation>
+    </message>
+    <message id="正在校验文件完整性">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Verifying files</translation>
+    </message>
+    <message id="重新安装…">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Reinstall…</translation>
+    </message>
+    <message id="已就绪，可以开始处理。">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Ready to process.</translation>
+    </message>
+    <message id="下载中">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Downloading</translation>
+    </message>
+    <message id="校验中">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Verifying</translation>
+    </message>
+    <message id="空间不足">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Low disk space</translation>
+    </message>
+    <message id="离线">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Offline</translation>
+    </message>
+    <message id="现在没有网络。模型需要联网下载一次。">
+        <location filename="../ui/src/ModelStore.cpp"/>
+        <source></source>
+        <translation>No network connection. The model must be downloaded once.</translation>
+    </message>
+    <message id="需要 %1 MB，模型所在的 %2 只剩 %3 MB。">
+        <location filename="../ui/src/ModelStore.cpp"/>
+        <source></source>
+        <translation>Needs %1 MB, but %2 (where models are stored) has only %3 MB free.</translation>
+    </message>
+    <message id="图片尺寸或内存需求超出安全限制">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Image size or memory need exceeds the safe limit</translation>
+    </message>
+    <message id="图片没有变化。关闭其他程序，或先缩小图片再处理。">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>The image is unchanged. Close other programs, or shrink the image first.</translation>
+    </message>
+    <message id="图片不会上传">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Images are never uploaded</translation>
+    </message>
+    <message id="模式">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Mode</translation>
+    </message>
+    <message id="本机算法 · 适合纯色或近纯色背景">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Local algorithm · for solid or near-solid backgrounds</translation>
+    </message>
+    <message id="%1 · 约 %2 MB · 建议 16 GB 以上内存">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>%1 · about %2 MB · 16 GB+ memory recommended</translation>
+    </message>
+    <message id="%1 · 约 %2 MB · 适合人物和发丝等柔细边缘">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>%1 · about %2 MB · for people, hair and other fine edges</translation>
+    </message>
+    <message id="无需下载">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>No download</translation>
+    </message>
+    <message id="改用纯色背景">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Use solid background</translation>
+    </message>
+    <message id="背景取样">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Background sample</translation>
+    </message>
+    <message id="取样色">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Sample</translation>
+    </message>
+    <message id="容差">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Tolerance</translation>
+    </message>
+    <message id="边缘与输出">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Edges and output</translation>
+    </message>
+    <message id="边缘">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Edges</translation>
+    </message>
+    <message id="交换保留与移除">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Swap kept and removed</translation>
+    </message>
+    <message id="已就绪">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Ready</translation>
+    </message>
+    <message id="模型 %1 MB + 共享运行库 %2 MB（只装一次）">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Model %1 MB + shared runtime %2 MB (installed once)</translation>
+    </message>
+    <message id="设备">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Device</translation>
+    </message>
+    <message id="在本机 CPU 运行 · 建议使用 16 GB 或更多系统内存">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Runs on this computer&apos;s CPU · 16 GB or more memory recommended</translation>
+    </message>
+    <message id="在本机 CPU 运行">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Runs on this computer&apos;s CPU</translation>
+    </message>
+    <message id="耗时">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Time</translation>
+    </message>
+    <message id="取决于电脑性能，不预估时长">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Depends on the computer; no estimate</translation>
+    </message>
+    <message id="模型未安装 · 只能看原图">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Model not installed · original only</translation>
+    </message>
+    <message id="蒙版 · 白 = 保留">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Mask · white = kept</translation>
+    </message>
+    <message id="已停止，图片没有变化。">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Stopped. The image is unchanged.</translation>
+    </message>
+    <message id="已停止，图片没有变化">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Stopped, the image is unchanged</translation>
+    </message>
+    <message id="可以换「人像发丝」模式（更省内存）或稍后再试。">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Try the Portrait mode (uses less memory) or try again later.</translation>
+    </message>
+    <message id="改用人像发丝">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Use Portrait</translation>
+    </message>
+    <message id="正在本机抠图…">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Removing the background on this computer…</translation>
+    </message>
+    <message id="%1 · %2 × %3。耗时取决于电脑性能，可随时停止。">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>%1 · %2 × %3. Time depends on the computer; you can stop at any time.</translation>
+    </message>
+    <message id="停止">
+        <location filename="../ui/src/MattingDialog.cpp"/>
+        <source></source>
+        <translation>Stop</translation>
+    </message>
+    <message id="局部预览 · 中心 %1 × %2 · %3×">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Preview · center %1 × %2 · %3×</translation>
+    </message>
+    <message id="模型">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Model</translation>
+    </message>
+    <message id="约 %1 MB + 共享运行库 %2 MB">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>About %1 MB + shared runtime %2 MB</translation>
+    </message>
+    <message id="内存">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Memory</translation>
+    </message>
+    <message id="细节可能与原始场景不同，请先检查预览。">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Details may differ from the original scene; check the preview first.</translation>
+    </message>
+    <message id="%1 × %2 → %3 × %4 · %5 Mi 像素">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>%1 × %2 → %3 × %4 · %5 Mi pixels</translation>
+    </message>
+    <message id="约 %1 MB 主程序工作内存">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>About %1 MB of app working memory</translation>
+    </message>
+    <message id="正在本机放大…">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Upscaling on this computer…</translation>
+    </message>
+    <message id="停止后保留原图，不会只套用一半。">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>Stopping keeps the original; nothing is half-applied.</translation>
+    </message>
+    <message id="图片已变化，这份结果没有应用">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>The image changed; this result was not applied</translation>
+    </message>
+    <message id="处理期间主窗口里的图片变了。为避免错位，结果不会自动套用。">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>The image in the main window changed while processing. To avoid misalignment, the result is not applied automatically.</translation>
+    </message>
+    <message id="已完成 %1 / %2 块">
+        <location filename="../ui/src/UpscaleDialog.cpp"/>
+        <source></source>
+        <translation>%1 / %2 tiles done</translation>
+    </message>
+    <message id="涂抹需要消除的区域。滚轮缩放，空格拖动或中键平移。">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Paint over what to erase. Scroll to zoom; hold Space or the middle button to pan.</translation>
+    </message>
+    <message id="选区">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Selection</translation>
+    </message>
+    <message id="画布缩放">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Canvas zoom</translation>
+    </message>
+    <message id="笔径">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Brush</translation>
+    </message>
+    <message id="清除选区">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Clear selection</translation>
+    </message>
+    <message id="正在本机消除…">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Erasing on this computer…</translation>
+    </message>
+    <message id="选区 %1 × %2 px，会缩到 512 像素以内处理。">
+        <location filename="../ui/src/InpaintDialog.cpp"/>
+        <source></source>
+        <translation>Selection %1 × %2 px, processed at up to 512 pixels.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

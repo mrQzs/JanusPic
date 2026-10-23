@@ -75,11 +75,22 @@ Status status(Mode mode) {
 QString downloadDescription(Mode mode) {
     return mode == Mode::Classic ? QString{} : janus::ai::downloadDescription(modelId(mode));
 }
-InstallResult install(Mode mode, const std::atomic_bool* cancel) {
+qint64 modelBytes(Mode mode) {
+    return mode == Mode::Classic ? 0 : janus::ai::modelSpec(modelId(mode)).asset.size;
+}
+qint64 runtimeBytes() { return janus::ai::runtimeSpec().archive.size; }
+QString modelName(Mode mode) {
+    return mode == Mode::Classic ? QString() : janus::ai::modelSpec(modelId(mode)).name;
+}
+qint64 pendingDownloadBytes(Mode mode) {
+    return mode == Mode::Classic ? 0 : janus::ai::pendingDownloadBytes(modelId(mode));
+}
+InstallResult install(Mode mode, const std::atomic_bool* cancel,
+                      janus::ai::InstallProgress* progress) {
     if (mode == Mode::Classic) return {};
     try {
-        const auto value = janus::ai::install(modelId(mode), cancel);
-        return {value.error, value.cancelled};
+        const auto value = janus::ai::install(modelId(mode), cancel, {}, progress);
+        return {value.error, value.cancelled, value.failure};
     } catch (const std::bad_alloc&) { return {qtTrId("安装模型时内存不足。")}; }
 }
 

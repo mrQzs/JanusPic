@@ -21,6 +21,7 @@ public:
     void setErase(bool erase);
     void setEditingEnabled(bool enabled);
     void setView(View view);
+    void setStageColor(const QColor& color);   // B7-03 舞台底色(主题令牌)
     void setResult(const QImage& result);
     void fitImage();
     void actualSize();
@@ -58,6 +59,7 @@ private:
     qreal m_zoom = 1;
     int m_diameter = 30;
     View m_view = View::Mask;
+    QColor m_stage;
     bool m_fit = true;
     bool m_erase = false;
     bool m_editingEnabled = true;

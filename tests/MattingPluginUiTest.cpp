@@ -34,6 +34,11 @@
 using namespace janus;
 
 namespace {
+// B7-01:抠图模式是三张单选卡,按 Mode 枚举序(纯色 0 / 通用 1 / 人像 2)。
+QPushButton* modeCard(QWidget* dialog, int mode) {
+    static const char* const names[] = {"matModeClassic", "matModeGeneral", "matModePortrait"};
+    return dialog ? dialog->findChild<QPushButton*>(QLatin1String(names[mode])) : nullptr;
+}
 
 constexpr int kImageWidth = 2400;
 constexpr int kImageHeight = 72;
@@ -183,7 +188,7 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
         QStringLiteral("matPickBackground"));
     auto* automatic = rawDialog->findChild<QPushButton*>(
         QStringLiteral("matAutoSample"));
-    auto* mode = rawDialog->findChild<QComboBox*>(QStringLiteral("matMode"));
+    auto* mode = rawDialog->findChild<QWidget*>(QStringLiteral("matMode"));
     auto* modelStatus = rawDialog->findChild<QLabel*>(QStringLiteral("matModelStatus"));
     auto* modelDescription = rawDialog->findChild<QLabel*>(
         QStringLiteral("matModelDescription"));
@@ -203,8 +208,8 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     QVERIFY(decontaminate);
     QVERIFY(feather);
     QVERIFY(invert);
-    QCOMPARE(mode->count(), 3);
-    QCOMPARE(mode->currentIndex(), 0);
+    QVERIFY(modeCard(rawDialog, 0) && modeCard(rawDialog, 1) && modeCard(rawDialog, 2));
+    QVERIFY(modeCard(rawDialog, 0)->isChecked());
 
     // previewReady 表示当前一代参数对应的预览已经落地；不匹配易变的状态文案。
     QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
@@ -218,7 +223,7 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     // mode silently falls back or changes the host document.
     const auto originalKey = edit->currentImage().cacheKey();
     for (const int index : {1, 2}) {
-        mode->setCurrentIndex(index);
+        modeCard(rawDialog, index)->click();
         QCOMPARE(rawDialog->property("modelMode").toInt(), index);
         QVERIFY(!rawDialog->property("modelAvailable").toBool());
         QVERIFY(!rawDialog->property("previewReady").toBool());
@@ -255,7 +260,7 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     blocker.close();
     {
         const ModelRootScope blockedModelRoot(blockedRoot);
-        mode->setCurrentIndex(1);
+        modeCard(rawDialog, 1)->click();
         QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
         auto* status = rawDialog->findChild<QLabel*>(QStringLiteral("matStatus"));
         QVERIFY(status);
@@ -282,9 +287,9 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     }
 
     // Several changes inside the debounce interval retain only the last mode.
-    mode->setCurrentIndex(0);
-    mode->setCurrentIndex(1);
-    mode->setCurrentIndex(0);
+    modeCard(rawDialog, 0)->click();
+    modeCard(rawDialog, 1)->click();
+    modeCard(rawDialog, 0)->click();
     QTRY_VERIFY_WITH_TIMEOUT(rawDialog->property("previewReady").toBool(), 10000);
     QTRY_VERIFY_WITH_TIMEOUT(!rawDialog->property("busy").toBool(), 5000);
     QVERIFY(rawDialog->property("modelAvailable").toBool());

@@ -32,7 +32,8 @@ struct Result {
 Plan plan(const QImage& source, const Options& options);
 janus::ai::Status status();
 QString downloadDescription();
-janus::ai::Result install(const std::atomic_bool* cancel = nullptr);
+janus::ai::Result install(const std::atomic_bool* cancel = nullptr,
+                          janus::ai::InstallProgress* progress = nullptr);
 Result apply(const QImage& source, const Options& options,
              const std::atomic_bool* cancel = nullptr, Progress* progress = nullptr);
 

@@ -1,4 +1,5 @@
 #include "MattingDialog.h"
+#include "janus/plugin/EventBus.h"
 #include "MattingEngine.h"
 
 #include "janus/base/ThreadPoolTuning.h"
@@ -132,7 +133,13 @@ private:
                          [this, version] {
             if (!m_dialog || !m_context || !m_edit) return;
             const QImage result = m_dialog->resultImage();
-            if (!result.isNull()) m_edit->applyImage(result, version);
+            if (result.isNull() || !m_edit->applyImage(result, version)) return;
+            // B7-01「应用并另存为…」:抠图结果应用成功后再进入另存为。
+            if (m_dialog->saveAsRequested() && m_context->eventBus())
+                m_context->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);
         m_dialog->show();

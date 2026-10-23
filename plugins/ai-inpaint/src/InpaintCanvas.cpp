@@ -88,9 +88,14 @@ void InpaintCanvas::clearMask() {
     update();
 }
 
+void InpaintCanvas::setStageColor(const QColor& color) {
+    m_stage = color;
+    update();
+}
+
 void InpaintCanvas::paintEvent(QPaintEvent*) {
     QPainter painter(this);
-    painter.fillRect(rect(), palette().color(QPalette::Dark));
+    painter.fillRect(rect(), m_stage.isValid() ? m_stage : palette().color(QPalette::Dark));
     if (m_source.isNull()) return;
     const QRectF target = imageTransform().mapRect(QRectF(m_source.rect()));
     painter.save();

@@ -64,8 +64,8 @@ Plan plan(const QImage& source, const QImage& mask) {
 
 janus::ai::Status status() { return janus::ai::status(janus::ai::ModelId::Inpainting); }
 QString downloadDescription() { return janus::ai::downloadDescription(janus::ai::ModelId::Inpainting); }
-janus::ai::Result install(const std::atomic_bool* cancel) {
-    try { return janus::ai::install(janus::ai::ModelId::Inpainting, cancel); }
+janus::ai::Result install(const std::atomic_bool* cancel, janus::ai::InstallProgress* progress) {
+    try { return janus::ai::install(janus::ai::ModelId::Inpainting, cancel, {}, progress); }
     catch (const std::bad_alloc&) { return {qtTrId("安装模型时内存不足。")}; }
 }
 

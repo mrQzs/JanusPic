@@ -42,6 +42,11 @@
 using namespace janus;
 
 namespace {
+// B7-01:抠图模式是三张单选卡,按 Mode 枚举序(纯色 0 / 通用 1 / 人像 2)。
+QPushButton* modeCard(QWidget* dialog, int mode) {
+    static const char* const names[] = {"matModeClassic", "matModeGeneral", "matModePortrait"};
+    return dialog ? dialog->findChild<QPushButton*>(QLatin1String(names[mode])) : nullptr;
+}
 
 class ModelRootScope final {
 public:
@@ -219,21 +224,20 @@ void MattingModelUiTest::realModelsPreviewApplyAndUndo() {
         dialog = window.findChild<QDialog*>(QStringLiteral("mattingDialog"));
         return dialog && dialog->isVisible();
     }, deadline));
-    auto* mode = dialog->findChild<QComboBox*>(QStringLiteral("matMode"));
+    auto* mode = dialog->findChild<QWidget*>(QStringLiteral("matMode"));
     auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("matApply"));
     auto* install = dialog->findChild<QPushButton*>(QStringLiteral("matInstallModel"));
     QVERIFY(mode);
     QVERIFY(apply);
     QVERIFY(install);
-    QCOMPARE(mode->count(), 3);
+    QVERIFY(modeCard(dialog, 0) && modeCard(dialog, 1) && modeCard(dialog, 2));
 
     // The real mode items store Classic=0, General=1, Portrait=2. Changing the
     // selection must invalidate the old generation before accepting a preview.
     // No install button is clicked: all assets came from the local fixture.
     for (const int modelMode : {1, 2}) {
-        const int index = mode->findData(modelMode);
-        QVERIFY(index >= 0);
-        mode->setCurrentIndex(index);
+        QVERIFY(modeCard(dialog, modelMode));
+        modeCard(dialog, modelMode)->click();
         QCOMPARE(dialog->property("modelMode").toInt(), modelMode);
         QVERIFY(dialog->property("modelAvailable").toBool());
         QVERIFY(!dialog->property("previewReady").toBool());
@@ -241,7 +245,7 @@ void MattingModelUiTest::realModelsPreviewApplyAndUndo() {
         // Installed models retain a visible repair/reinstall action. It is
         // disabled while a preview is pending or running, then enabled again.
         QVERIFY(install->isVisible());
-        QCOMPARE(install->text(), qtTrId("重新安装模型"));
+        QCOMPARE(install->text(), qtTrId("重新安装…"));
         QVERIFY(!install->isEnabled());
         const bool ready = waitUntil([&] {
             return dialog && dialog->property("previewReady").toBool()

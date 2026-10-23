@@ -6,6 +6,7 @@
 #include <QFrame>
 #include <QLayout>
 #include <QLabel>
+#include <QPair>
 #include <QPushButton>
 #include <QStringList>
 #include <QVector>
@@ -13,6 +14,7 @@
 #include <functional>
 
 class QButtonGroup;
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
@@ -38,6 +40,9 @@ public:
 
     // 没有参数级历史的工具藏起撤销 / 重做。
     void setHistoryVisible(bool visible);
+    // 两组按钮之间的一行状态(B7:处理进度 / 结果说明)。空串时不占位。
+    QLabel* statusLabel() const { return m_status; }
+    void setStatus(const QString& text);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -51,6 +56,7 @@ private:
     QPushButton* m_cancel = nullptr;
     QPushButton* m_saveAs = nullptr;
     QPushButton* m_apply = nullptr;
+    QLabel*      m_status = nullptr;
 };
 
 // 对话框按设计尺寸打开,但不超过所在屏幕工作区的 92%(最小尺寸同步收紧)。
@@ -70,6 +76,7 @@ public:
     void setCurrent(int index);              // 不发信号
     QPushButton* button(int index) const;
     void setNote(const QString& text);       // 空串 = 不显示
+    void setLabels(const QStringList& labels);   // 如抠图的「原图 / 蒙版 / 结果」
 
 signals:
     void currentChanged(int index);
@@ -172,6 +179,8 @@ public:
     explicit EditCard(const QString& title, QWidget* parent = nullptr);
 
     void setSubtitle(const QString& text, bool warning = false);
+    // 右上角的状态小字(如「已就绪」「未安装」);success = 成功色,否则淡字。
+    void setTag(const QString& text, bool success = false);
     void setPreview(PreviewPainter painter, int height = 34);
     void setMinimumCardHeight(int px);
 
@@ -184,6 +193,8 @@ protected:
 private:
     QString        m_sub;
     bool           m_subWarning = false;
+    QString        m_tag;
+    bool           m_tagSuccess = false;
     PreviewPainter m_preview;
     int            m_previewHeight = 0;
     int            m_minHeight = 0;
@@ -226,6 +237,7 @@ public:
 
     explicit EditNote(QWidget* parent = nullptr);
     void setMessage(const QString& strong, const QString& text, Tone tone = Tone::Info);
+    QLabel* textLabel() const { return m_text; }
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -261,6 +273,94 @@ private:
     QList<QLayoutItem*> m_items;
     int m_h;
     int m_v;
+};
+
+// B7-04 · T6 AI 模型准备块:模型名 + 状态芯片、读数行、下载进度、状态消息与随状态变化的按钮。
+// 未安装 / 下载中 / 校验中 / 就绪 / 失败 / 空间不足 / 离线。
+class JANUS_UI_API ModelPrepCard : public QFrame {
+    Q_OBJECT
+public:
+    enum class State { Missing, Downloading, Verifying, Ready, Failed, NoSpace, Offline };
+
+    explicit ModelPrepCard(QWidget* parent = nullptr);
+
+    void setModelName(const QString& name);
+    void setFacts(const QVector<QPair<QString, QString>>& facts);
+    void setInstallBytes(qint64 bytes);              // 「安装（共 N MB）」
+    void setAlternateAction(const QString& text);    // 离线时的另一条出路(空 = 不提供)
+    void setState(State state, const QString& message = {});
+    State state() const { return m_state; }
+    void setProgress(qint64 done, qint64 total);     // 下载中:字节进度
+
+    QPushButton* primaryButton() const { return m_primary; }     // 安装 / 重新安装 / 重试
+    QPushButton* secondaryButton() const { return m_secondary; } // 取消下载 / 另一条出路
+    QLabel* messageLabel() const;                                // 状态消息正文
+    QLabel* factValue(int row) const;                            // 读数行的值(setFacts 后重建)
+
+signals:
+    void installRequested();     // 安装 / 重试 / 重新安装
+    void cancelRequested();      // 取消下载 / 取消校验
+    void alternateRequested();
+
+protected:
+    void changeEvent(QEvent* event) override;
+
+private:
+    void retint();
+
+    State        m_state = State::Missing;
+    qint64       m_installBytes = 0;
+    QString      m_alternate;
+    QString      m_message;
+    QLabel*      m_icon = nullptr;
+    QLabel*      m_name = nullptr;
+    QLabel*      m_chip = nullptr;
+    QWidget*     m_facts = nullptr;
+    QWidget*     m_progressRow = nullptr;
+    QWidget*     m_bar = nullptr;
+    QLabel*      m_progressLeft = nullptr;
+    QLabel*      m_progressRight = nullptr;
+    EditNote*    m_note = nullptr;
+    QPushButton* m_secondary = nullptr;
+    QPushButton* m_primary = nullptr;
+};
+
+// 画布底部居中的处理状态条(B7-05):转圈或图标、标题、一行说明、可选进度条和至多两个按钮。
+// 宽 640(窄窗时让出两侧 16px);转圈只在可见时走。
+class JANUS_UI_API StageBanner : public QFrame {
+    Q_OBJECT
+public:
+    enum class Tone { Busy, Info, Warning };
+
+    explicit StageBanner(QWidget* stage);
+
+    void present(Tone tone, const QString& title, const QString& body,
+                 const QString& secondary = {}, const QString& primary = {});
+    // total > 0:确定进度;total == 0:不定进度;total < 0:不显示进度条。
+    void setProgress(int done, int total);
+    void dismiss();
+
+signals:
+    void secondaryTriggered();
+    void primaryTriggered();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
+
+private:
+    void place();
+    void renderIcon();
+
+    Tone         m_tone = Tone::Busy;
+    QLabel*      m_icon = nullptr;
+    QLabel*      m_title = nullptr;
+    QLabel*      m_body = nullptr;
+    QWidget*     m_bar = nullptr;
+    QPushButton* m_secondary = nullptr;
+    QPushButton* m_primary = nullptr;
+    QTimer*      m_spin = nullptr;
+    int          m_angle = 0;
 };
 
 // 标签芯片(预设 / 分类):圆角药丸,可勾选。

@@ -1,3 +1,5 @@
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
 #include "InpaintDialog.h"
 
 #include "janus/core/ICoreContext.h"
@@ -93,6 +95,15 @@ private:
         m_dialog->setWindowModality(Qt::WindowModal);
         m_dialog->setCommitHandler([this, version = snapshot.version](const QImage& image) {
             return m_edit && m_context && m_edit->applyImage(image, version);
+        });
+        // B7「应用并另存为…」:提交成功(accepted)后再进入另存为。
+        QObject::connect(m_dialog, &QDialog::accepted, m_dialog, [this] {
+            if (m_dialog && m_dialog->saveAsRequested() && m_context && m_edit
+                && m_context->eventBus())
+                m_context->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);
         m_dialog->show();

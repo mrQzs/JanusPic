@@ -45,8 +45,8 @@ Plan plan(const QImage& source, const Options& options) {
 
 janus::ai::Status status() { return janus::ai::status(janus::ai::ModelId::SuperResolution); }
 QString downloadDescription() { return janus::ai::downloadDescription(janus::ai::ModelId::SuperResolution); }
-janus::ai::Result install(const std::atomic_bool* cancel) {
-    try { return janus::ai::install(janus::ai::ModelId::SuperResolution, cancel); }
+janus::ai::Result install(const std::atomic_bool* cancel, janus::ai::InstallProgress* progress) {
+    try { return janus::ai::install(janus::ai::ModelId::SuperResolution, cancel, {}, progress); }
     catch (const std::bad_alloc&) { return {qtTrId("安装模型时内存不足。")}; }
 }
 
