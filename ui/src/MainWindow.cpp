@@ -5495,7 +5495,9 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     // showMessage 无害静默)。
     if (!pendingToast.isEmpty()) statusBar()->showMessage(pendingToast, 8000);
     // B10-10:设置里搜不到、转去「全部功能」接着搜。
-    if (!dlg.paletteQuery().isEmpty()) showCommandPalette(dlg.paletteQuery());
+    // 下一轮事件再开:模态窗关闭后的焦点归还会把刚弹出的面板当成失焦关掉。
+    if (const QString query = dlg.paletteQuery(); !query.isEmpty())
+        QTimer::singleShot(0, this, [this, query] { showCommandPalette(query); });
 }
 
 // F34 片4:首运行默认查看器引导。仅 app 入口在 show 后调用一次:

@@ -174,6 +174,7 @@ private:
     void     confirmRestoreDefaults();   // B10-10:范围确认(这一页 / 全部页)后再恢复
     // B10-02 检查更新的行内状态:状态字 / 进度条 / 发现新版本卡 / 失败后的复制与重试。
     enum class UpdateState { Idle, Checking, Latest, Found, Downloading, Verified, Failed };
+    UpdateState m_updateState = UpdateState::Idle;
     void     setUpdateState(UpdateState state, const QString& text = {});
     void     refreshUpdateDesc();
     void     startUpdateCheck();

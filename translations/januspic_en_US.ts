@@ -6762,6 +6762,11 @@
         <source></source>
         <translation>Shortcut %1 is already used by "%2"</translation>
     </message>
+    <message id="%1 · %2 项">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>%1 · %2 matches</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

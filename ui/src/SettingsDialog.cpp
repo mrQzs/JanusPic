@@ -833,8 +833,11 @@ void SettingsDialog::applySearchFilter() {
         item->setFlags(matches ? item->flags() | Qt::ItemIsEnabled
                               : item->flags() & ~Qt::ItemIsEnabled);
         // B10-10:搜索时导航上标出每页命中几项。
-        item->setData(kNavCountRole, q.isEmpty() || pageCounts.at(page) == 0
-                                         ? QString() : QString::number(pageCounts.at(page)));
+        const QString count = q.isEmpty() || pageCounts.at(page) == 0
+            ? QString() : QString::number(pageCounts.at(page));
+        item->setData(kNavCountRole, count);
+        item->setData(Qt::AccessibleTextRole, count.isEmpty()
+            ? item->text() : qtTrId("%1 · %2 项").arg(item->text(), count));
         if (matches && firstMatch < 0) firstMatch = page;
         if (page == m_stack->currentIndex()) currentMatches = matches;
     }
@@ -852,6 +855,7 @@ void SettingsDialog::applySearchFilter() {
     for (int n : std::as_const(pageCounts)) total += n;
     if (m_searchHint) {
         m_searchHint->setText(q.isEmpty() ? QStringLiteral("Ctrl+K") : qtTrId("%1 项").arg(total));
+        m_search->setAccessibleDescription(q.isEmpty() ? QString() : qtTrId("%1 项").arg(total));
         positionSearchHint();
     }
     // 最佳匹配行铺底色;别的页的最佳匹配列进「也在…」跳转卡(最多三条,分高的在前)。
@@ -2084,8 +2088,14 @@ void SettingsDialog::setUpdateState(UpdateState state, const QString& text) {
     static const char* const kTone[] = {"", "accent", "success", "accent", "accent", "success", "danger"};
     m_updateNote->setText(text);
     m_updateNote->setVisible(!text.isEmpty());
-    m_updateNote->setProperty("janusTone", QLatin1String(kTone[int(state)]));
-    repolish(m_updateNote);
+    // 下载进度每个包都会来:同一状态只换字,不重刷样式、不重读配置。
+    if (state == m_updateState && state == UpdateState::Downloading) return;
+    m_updateState = state;
+    const QLatin1String tone(kTone[int(state)]);
+    if (m_updateNote->property("janusTone").toString() != tone) {
+        m_updateNote->setProperty("janusTone", tone);
+        repolish(m_updateNote);
+    }
     m_checkUpdateBtn->setVisible(state == UpdateState::Idle || state == UpdateState::Latest
                                  || state == UpdateState::Found);
     m_updateCancel->setVisible(state == UpdateState::Downloading);
@@ -2336,6 +2346,7 @@ QWidget* SettingsDialog::buildTrayPage() {
 
     auto* clickGroup = new SettingsGroup(
         qtTrId("托盘图标点击行为"), QStringLiteral("cursor"), page);
+    clickGroup->setProperty("janusNoReset", true);   // 只有说明,没有可恢复的设置
     auto plainNote = [page](const QString& text) {
         auto* l = new QLabel(text, page);
         l->setProperty("janusRole", QStringLiteral("faint"));
@@ -3132,10 +3143,16 @@ QWidget* SettingsDialog::buildKeysPage() {
     for (const auto& c : m_ctx->commands()->all())
         if (c.id == QLatin1String(kKeybindingsCommandId)) { found = true; break; }
     if (!found) return nullptr;
+    // 管理器自己的生效按键:用户改过(keybindings/overrides/<id>,空 = 解绑)优先于声明值。
     QString managerKeys;
     for (const auto& c : m_ctx->commands()->all())
-        if (c.id == QLatin1String(kKeybindingsCommandId))
-            managerKeys = QKeySequence::fromString(c.shortcut).toString(QKeySequence::NativeText);
+        if (c.id == QLatin1String(kKeybindingsCommandId)) managerKeys = c.shortcut;
+    if (auto* cfg = m_ctx->config()) {
+        const QVariant over = cfg->get(QStringLiteral("keybindings/overrides/")
+                                       + QLatin1String(kKeybindingsCommandId));
+        if (over.isValid()) managerKeys = over.toString();
+    }
+    managerKeys = QKeySequence::fromString(managerKeys).toString(QKeySequence::NativeText);
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("keysPage"));
     auto* btn = new QPushButton(qtTrId("打开…"), page);

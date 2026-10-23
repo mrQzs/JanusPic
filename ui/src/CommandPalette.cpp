@@ -724,6 +724,7 @@ void CommandPalette::rebuild() {
     for (auto& command : m_commands)
         refreshCommandActionState(command);
     const QString q = m_search->text().trimmed();
+    bool noMatch = false;
 
     if (q.isEmpty()) {
         // 最近执行
@@ -790,6 +791,7 @@ void CommandPalette::rebuild() {
         }
     } else {
         const auto ranked = rankCommands(q, m_commands);
+        noMatch = ranked.isEmpty();
         if (ranked.isEmpty()) {
             // 片3(设计 .pal-empty):空态改大块(34px search 图标+文案)。
             m_list->addItem(makeEmpty(
@@ -821,7 +823,7 @@ void CommandPalette::rebuild() {
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++cmdRows;
     // 搜不到时「相近的功能」只是建议:计数仍按命中算。
-    if (!q.isEmpty() && rankCommands(q, m_commands).isEmpty()) cmdRows = 0;
+    if (noMatch) cmdRows = 0;
     // 片2 计数口径(设计 palette.js):搜索无结果「0 条结果」,否则
     // 「N 条命令」;hint 移入页脚 chips,不再挤在同一串。
     m_count->setText(!q.isEmpty() && cmdRows == 0
