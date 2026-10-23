@@ -20,6 +20,7 @@ template <typename T> class QFutureWatcher;
 namespace janus::core { struct ApngResult; }
 
 class QAbstractButton;
+class QFrame;
 class QLabel;
 class QMenu;
 class QDockWidget;
@@ -133,6 +134,10 @@ public:
     // (设计 T9),首次呼出补跑。须在构造后、事件循环前设置。
     enum class StartupIntent { Normal, TrayStart };
     void setStartupIntent(StartupIntent intent) { m_startupIntent = intent; }
+    // B12 / U02:命令行带路径启动(双击图片、打开方式)且还没选过使用模式时,图片照常先显示,
+    // 模式切换器下方弹一张不挡操作的提示(文件:选择模式;文件夹:推荐整理与选片;压缩包:
+    // 推荐漫画与长图)。只推荐,不自动切换。
+    void noteLaunchPaths(const QStringList& paths);
     // 托盘可用性探针(装配层传 TrayController::isAvailable;E2E 注入
     // 恒 true/false)。未注入视为不可用(驻留即不可达,保守降级)。
     void setTrayAvailabilityProbe(std::function<bool()> probe);
@@ -259,6 +264,7 @@ private:
     bool beginUpdateInstall();
     void finishUpdateInstall(bool launched);
     UpdateDialog* updateDialog();                        // B11-04 在线更新面板(非模态,复用一个)
+    void showLaunchModeHint();
     void showUpdateFound(const UpdateRelease& release);
     void startUpdateDownload();
     bool moveEditorHistory(bool redo);
@@ -616,6 +622,9 @@ private:
     UpdateInstaller*                          m_launchUpdateInstaller = nullptr; // 启动检查后的签名下载/安装
     UpdateChecker*                            m_manualUpdateChecker = nullptr;   // B11-04:手动检查
     UpdateDialog*                             m_updateDialog = nullptr;
+    QFrame*                                   m_launchHint = nullptr;    // B12 / U02 启动模式提示
+    QString                                   m_launchHintPath;
+    int                                       m_launchHintTries = 0;
     std::unique_ptr<UpdateRelease>            m_pendingRelease;                  // 面板上正在处理的版本
     bool                                      m_updateDownloadCancelled = false;
     UrlImageFetcher*                          m_urlFetcher    = nullptr;   // F11:网络 URL 图片下载(惰性)

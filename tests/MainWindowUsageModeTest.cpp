@@ -28,6 +28,7 @@
 #include <QToolBar>
 #include <QDialog>
 #include <QFrame>
+#include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
 #include <QTimer>
@@ -107,6 +108,7 @@ class MainWindowUsageModeTest : public QObject {
 private slots:
     void modeMenuOffersSixModesInTwoGroups();
     void switchingSwapsOnlyTheModeSegment();
+    void launchHintRecommendsWithoutSwitching();
     void persistedModeRestoresAndUnknownFallsBack();
     void modeToolsBindLatePluginCommands();
     void narrowWindowFoldsModeToolsIntoMore();
@@ -218,6 +220,53 @@ void MainWindowUsageModeTest::switchingSwapsOnlyTheModeSegment() {
     QVERIFY(tool(window, QStringLiteral("qbOpen")));
     QVERIFY(tool(window, QStringLiteral("qbProperties")));   // 日常布局默认项
     QCOMPARE(window.shownPathForTest(), path);
+}
+
+// B12 / U02:带路径启动、还没选过模式 → 图片照常打开,模式切换器下出不挡操作的提示;
+// 文件夹推荐「整理与选片」但不自动切;点推荐才切。选过模式的用户不再看到。
+void MainWindowUsageModeTest::launchHintRecommendsWithoutSwitching() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString path = writeImage(temp, QStringLiteral("launch.png"));
+    QVERIFY(!path.isEmpty());
+    {
+        Config cfg;
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        ui::MainWindow window(&ctx);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.noteLaunchPaths({temp.path()});
+        window.openImage(path);
+        QFrame* hint = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            (hint = window.findChild<QFrame*>(QStringLiteral("launchModeHint"))) && hint->isVisible(), 5000);
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Daily);   // 只推荐,不自动切
+        auto* title = hint->findChild<QLabel*>(QStringLiteral("launchModeHintTitle"));
+        QVERIFY(title && title->text().contains(QStringLiteral("整理与选片")));
+        auto* primary = hint->findChild<QPushButton*>(QStringLiteral("launchModeHintPrimary"));
+        QVERIFY(primary);
+        primary->click();
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Organize);
+        QVERIFY(!hint->isVisible());
+        QVERIFY(cfg.get(QStringLiteral("ui/usageModeOnboardingDone")).toBool());
+    }
+    {
+        Config cfg;
+        cfg.set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+        ui::MainWindow window(&ctx);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.noteLaunchPaths({path});
+        window.openImage(path);
+        QTest::qWait(1200);
+        auto* hint = window.findChild<QFrame*>(QStringLiteral("launchModeHint"));
+        QVERIFY(!hint || !hint->isVisible());   // 选过模式:不打扰
+    }
 }
 
 void MainWindowUsageModeTest::persistedModeRestoresAndUnknownFallsBack() {

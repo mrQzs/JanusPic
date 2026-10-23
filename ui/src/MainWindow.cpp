@@ -1604,6 +1604,127 @@ UpdateDialog* MainWindow::updateDialog() {
     return m_updateDialog;
 }
 
+void MainWindow::noteLaunchPaths(const QStringList& paths) {
+    if (paths.isEmpty()) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg) return;
+    // 选过模式(或明确说过不再提示)的用户不再看到;老配置只有 ui/usageMode 也算选过。
+    const QVariant done = cfg->get(QStringLiteral("ui/usageModeOnboardingDone"));
+    if (done.isValid() ? done.toBool() : cfg->get(QStringLiteral("ui/usageMode")).isValid()) return;
+    m_launchHintPath = paths.last();
+    m_launchHintTries = 0;
+    // 先让图片显示出来,再出提示(提示不抢文件参数,也不挡看图)。
+    QTimer::singleShot(700, this, &MainWindow::showLaunchModeHint);
+}
+
+void MainWindow::showLaunchModeHint() {
+    auto* modeButton = findChild<QToolButton*>(QStringLiteral("qbMode"));
+    if (!isVisible() || !modeButton || !modeButton->isVisible()) {
+        if (++m_launchHintTries < 10) QTimer::singleShot(400, this, &MainWindow::showLaunchModeHint);
+        return;
+    }
+    delete m_launchHint;
+    const int fh = fontMetrics().height();
+    const QFileInfo info(m_launchHintPath);
+    static const QStringList kArchives{QStringLiteral("zip"), QStringLiteral("cbz"), QStringLiteral("rar"),
+                                       QStringLiteral("cbr"), QStringLiteral("7z"), QStringLiteral("cb7")};
+    const bool folder = info.isDir();
+    const bool archive = !folder && kArchives.contains(info.suffix().toLower());
+    const QString current = qtTrId(usageModeInfo(m_usageMode).title);
+    const UsageMode recommended = folder ? UsageMode::Organize : UsageMode::Reader;
+    const QString recName = qtTrId(usageModeInfo(recommended).title);
+
+    m_launchHint = new QFrame(this);
+    m_launchHint->setObjectName(QStringLiteral("launchModeHint"));
+    m_launchHint->setProperty("janusLaunchHint", true);
+    m_launchHint->setAccessibleName(qtTrId("选择使用模式"));
+    auto* lay = new QVBoxLayout(m_launchHint);
+    lay->setContentsMargins(qRound(fh * 0.8), qRound(fh * 0.8), qRound(fh * 0.8), qRound(fh * 0.8));
+    lay->setSpacing(qRound(fh * 0.55));
+    auto* top = new QHBoxLayout;
+    top->setSpacing(qRound(fh * 0.66));
+    auto* tile = new QLabel(m_launchHint);
+    tile->setObjectName(QStringLiteral("launchModeHintTile"));
+    tile->setFixedSize(qRound(fh * 1.8), qRound(fh * 1.8));
+    tile->setAlignment(Qt::AlignCenter);
+    tile->setPixmap(IconRepository::pixmap(QStringLiteral("layout-grid"), palette().color(QPalette::Link),
+                                           qRound(fh * 1.0)));
+    top->addWidget(tile, 0, Qt::AlignTop);
+    auto* texts = new QVBoxLayout;
+    texts->setSpacing(qRound(fh * 0.2));
+    auto* title = new QLabel(folder ? qtTrId("打开的是文件夹，推荐「%1」").arg(recName)
+                             : archive ? qtTrId("打开的是压缩包，推荐「%1」").arg(recName)
+                             : qtTrId("选择使用模式，让常用工具排在前面"), m_launchHint);
+    title->setObjectName(QStringLiteral("launchModeHintTitle"));
+    title->setProperty("janusRole", QStringLiteral("launchHintTitle"));
+    title->setWordWrap(true);
+    auto* body = new QLabel(folder
+        ? qtTrId("「%1」：整理与选片会把文件浏览、对比选片排在前面。当前仍是「%2」。")
+              .arg(info.fileName(), current)
+        : archive
+        ? qtTrId("「%1」：漫画与长图会把双页阅读、阅读方向排在前面。当前仍是「%2」。")
+              .arg(info.fileName(), current)
+        : qtTrId("图片已正常打开。当前为「%1」，以后也可以从左上角的模式切换器随时更改。").arg(current),
+        m_launchHint);
+    body->setObjectName(QStringLiteral("launchModeHintBody"));
+    body->setProperty("janusRole", QStringLiteral("rowDesc"));
+    body->setWordWrap(true);
+    texts->addWidget(title);
+    texts->addWidget(body);
+    top->addLayout(texts, 1);
+    auto* close = new QToolButton(m_launchHint);
+    close->setObjectName(QStringLiteral("launchModeHintClose"));
+    close->setAutoRaise(true);
+    close->setIcon(IconRepository::icon(QStringLiteral("close"), palette().color(QPalette::WindowText), 12));
+    close->setAccessibleName(qtTrId("关闭提示"));
+    close->setToolTip(qtTrId("关闭提示"));
+    connect(close, &QToolButton::clicked, m_launchHint, &QWidget::hide);   // 只关这一次
+    top->addWidget(close, 0, Qt::AlignTop);
+    lay->addLayout(top);
+
+    auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(qRound(fh * 0.45));
+    buttons->addStretch(1);
+    auto* never = new QPushButton(qtTrId("不再提示"), m_launchHint);
+    never->setObjectName(QStringLiteral("launchModeHintNever"));
+    never->setProperty("janusGhostBtn", true);
+    connect(never, &QPushButton::clicked, this, [this] {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+        if (m_launchHint) m_launchHint->hide();
+    });
+    buttons->addWidget(never);
+    if (folder || archive) {
+        auto* keep = new QPushButton(qtTrId("保持「%1」").arg(current), m_launchHint);
+        keep->setObjectName(QStringLiteral("launchModeHintKeep"));
+        connect(keep, &QPushButton::clicked, this, [this] {
+            setUsageMode(m_usageMode);   // 记下这个选择(之后不再提示)
+            if (m_launchHint) m_launchHint->hide();
+        });
+        buttons->addWidget(keep);
+    }
+    auto* primary = new QPushButton(folder || archive ? qtTrId("切到「%1」").arg(recName) : qtTrId("选择…"),
+                                    m_launchHint);
+    primary->setObjectName(QStringLiteral("launchModeHintPrimary"));
+    primary->setProperty("janusPrimary", true);
+    connect(primary, &QPushButton::clicked, this, [this, folder, archive, recommended] {
+        if (m_launchHint) m_launchHint->hide();
+        if (folder || archive) switchUsageMode(recommended);
+        else if (auto* button = findChild<QToolButton*>(QStringLiteral("qbMode")))   // 工具栏可能已重建
+            button->showMenu();
+    });
+    buttons->addWidget(primary);
+    for (QPushButton* b : {never, primary}) b->setAutoDefault(false);
+    lay->addLayout(buttons);
+
+    m_launchHint->setFixedWidth(qRound(fh * (folder || archive ? 24.0 : 21.0)));
+    m_launchHint->adjustSize();
+    const QPoint at = modeButton->mapTo(this, QPoint(0, modeButton->height() + qRound(fh * 0.45)));
+    m_launchHint->move(std::max(8, at.x()), at.y());
+    m_launchHint->show();
+    m_launchHint->raise();
+}
+
 void MainWindow::showUpdateFound(const UpdateRelease& release) {
     m_pendingRelease = std::make_unique<UpdateRelease>(release);
     UpdateDialog* dialog = updateDialog();
@@ -3163,6 +3284,7 @@ void MainWindow::setUsageMode(UsageMode mode) {
         cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
     }
     if (m_stateView) m_stateView->setDailyModePromptVisible(false);
+    if (m_launchHint) m_launchHint->hide();   // B12 / U02:选过模式,启动提示收起
     if (mode == m_usageMode) return;
     if (m_modeToast) m_modeToast->dismiss();   // 别的途径切换过,旧提示的「撤销」已不对
     m_usageMode = mode;

@@ -847,6 +847,10 @@ QLabel[janusRole="marketWarn"] {
     background-color: %warning-soft%; border: 1px solid %warning%; border-radius: 8px; padding: 8px 12px; color: %text%;
 }
 QLabel[janusRole="marketEmpty"] { color: %text-muted%; font-size: %font-size-md%; padding: 24px 12px; background: transparent; }
+QFrame[janusLaunchHint="true"] { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame[janusLaunchHint="true"] QLabel { background: transparent; }
+QLabel#launchModeHintTile { background-color: %accent-soft%; border-radius: 8px; }
+QLabel[janusRole="launchHintTitle"] { font-weight: 600; font-size: %font-size-md%; }
 QLabel[janusRole="hubTrust"] {
     background-color: %surface-sunken%; border-radius: 8px; padding: 9px 11px; color: %text-muted%; font-size: %font-size-sm%;
 }

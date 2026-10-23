@@ -320,6 +320,7 @@ int main(int argc, char** argv) {
     // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
     // 与转发到既有主实例的行为一致，按参数顺序交付全部目标；单窗口模式下
     // 最后一个目标成为最终的前台文档。
+    window.noteLaunchPaths(cliPaths);   // B12 / U02:未选模式时图片先开,再弹不挡操作的模式提示
     for (const QString& path : cliPaths) window.openImage(path);
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/

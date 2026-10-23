@@ -7027,6 +7027,56 @@
         <source></source>
         <translation>Save as PDF…</translation>
     </message>
+    <message id="打开的是文件夹，推荐「%1」">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>You opened a folder; "%1" is recommended</translation>
+    </message>
+    <message id="打开的是压缩包，推荐「%1」">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>You opened an archive; "%1" is recommended</translation>
+    </message>
+    <message id="选择使用模式，让常用工具排在前面">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Pick a usage mode to put the tools you use first</translation>
+    </message>
+    <message id="「%1」：整理与选片会把文件浏览、对比选片排在前面。当前仍是「%2」。">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>"%1": Organize &amp; cull puts browsing and comparing first. You are still in "%2".</translation>
+    </message>
+    <message id="「%1」：漫画与长图会把双页阅读、阅读方向排在前面。当前仍是「%2」。">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>"%1": Comics &amp; long images puts two-page reading and reading direction first. You are still in "%2".</translation>
+    </message>
+    <message id="图片已正常打开。当前为「%1」，以后也可以从左上角的模式切换器随时更改。">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>The image is open. The mode is "%1"; change it any time from the mode switcher at the top left.</translation>
+    </message>
+    <message id="关闭提示">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Close hint</translation>
+    </message>
+    <message id="保持「%1」">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Keep "%1"</translation>
+    </message>
+    <message id="切到「%1」">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Switch to "%1"</translation>
+    </message>
+    <message id="选择…">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Choose…</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
