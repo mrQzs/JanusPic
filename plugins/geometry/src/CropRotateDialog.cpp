@@ -277,8 +277,7 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("cropRotateDialog"));
     setWindowTitle(qtTrId("裁剪 / 旋转"));
-    resize(1280, 820);
-    setMinimumSize(1000, 640);
+    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
     m_model.setImageSize(source.size());
 
     auto* root = new QVBoxLayout(this);

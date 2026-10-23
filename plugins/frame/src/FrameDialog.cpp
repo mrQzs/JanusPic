@@ -101,8 +101,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
       m_exifLine2(exifLine2) {
     setObjectName(QStringLiteral("frameDialog"));
     setWindowTitle(qtTrId("加边框"));
-    resize(1120, 720);
-    setMinimumSize(900, 600);
+    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
     m_previewBase = source.width() > 600 || source.height() > 460
         ? source.scaled(600, 460, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -123,6 +122,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     m_preview = new QLabel(stage);
     m_preview->setObjectName(QStringLiteral("frPreview"));
     m_preview->setMinimumSize(240, 180);
+    m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
     m_compare = new janus::ui::CompareSegment(
@@ -207,7 +207,6 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     m_fill = new janus::ui::EditSegment({qtTrId("纯色"), qtTrId("竖向渐变")},
                                         {QStringLiteral("frFillSolid"), QStringLiteral("frFillGradient")},
                                         params);
-    m_fill->setObjectName(QStringLiteral("frFill"));
     params->addRow(qtTrId("填充"), m_fill);
     connect(m_fill, &janus::ui::EditSegment::currentChanged, this, [this]() { updatePreview(); });
 

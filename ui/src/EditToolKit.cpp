@@ -5,6 +5,8 @@
 
 #include <QButtonGroup>
 #include <QEvent>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QPainterPath>
@@ -82,10 +84,26 @@ void pinOverlay(QWidget* overlay, Qt::Corner corner, const QPoint& margin) {
     if (overlay) new CornerPin(overlay, corner, margin);
 }
 
+void fitDialogToScreen(QWidget* dialog, const QSize& preferred, const QSize& minimum) {
+    if (!dialog) return;
+    QScreen* screen = dialog->parentWidget() ? dialog->parentWidget()->screen() : dialog->screen();
+    if (!screen) screen = QGuiApplication::primaryScreen();
+    QSize size = preferred;
+    if (screen) {
+        // 1920×1080 · 150% 的工作区只有约 1280×690:留 8% 余量,底栏不压到任务栏下。
+        const QSize avail = screen->availableGeometry().size() * 0.92;
+        size = preferred.boundedTo(avail);
+    }
+    dialog->setMinimumSize(minimum.boundedTo(size));
+    dialog->resize(size);
+}
+
 // ── EditFooter ──────────────────────────────────────────────────────────────
 
 EditFooter::EditFooter(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("editFooter"));
+    // 样式按属性选(调用方改 objectName 也不掉样式,AGENT_LEARNINGS 第 29 条)。
+    setProperty("janusEditFooter", true);
     setFixedHeight(56);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(16, 0, 16, 0);
@@ -122,6 +140,8 @@ EditFooter::EditFooter(QWidget* parent) : QFrame(parent) {
         b->setFixedHeight(32);
         row->addWidget(b);
     }
+    m_cancel->setProperty("janusFooterMain", true);
+    m_apply->setProperty("janusFooterMain", true);
     retint();
 }
 
@@ -210,6 +230,7 @@ void StageTag::setTag(const QString& text) {
 EditSegment::EditSegment(const QStringList& labels, const QStringList& names, QWidget* parent)
     : QFrame(parent) {
     setObjectName(QStringLiteral("editSeg"));
+    setProperty("janusEditSeg", true);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(2, 2, 2, 2);
     row->setSpacing(2);
@@ -362,6 +383,7 @@ void EditSection::retintChevron() {
 
 EditPanel::EditPanel(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("editPanel"));
+    setProperty("janusEditPanel", true);
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
@@ -577,6 +599,7 @@ void EditSwitch::paintEvent(QPaintEvent*) {
 
 EditNote::EditNote(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("editNote"));
+    setProperty("janusEditNote", true);
     setProperty("janusMsg", QStringLiteral("info"));
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(10, 8, 10, 8);

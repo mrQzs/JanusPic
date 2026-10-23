@@ -617,9 +617,12 @@ public:
             return false;
         const QPointer<ImageEditUiService> self(this);
         const auto snapshot = captureSnapshot();
-        if (!self || !snapshot.isValid()) return false;
+        if (!self || !snapshot.isValid()) {
+            if (self && m_window && m_window->m_view) m_window->m_view->setCropHint({}, {}, {}, 0);
+            return false;
+        }
         ImageView* view = m_window->m_view;
-        if (view->cropSelectionActive()) return false;
+        if (view->cropSelectionActive()) return false;   // 进行中的圈选保留自己的提示
 
         // 单次会话：选择或取消任一信号触发后即断开（以临时上下文对象承载连接）。
         auto* once = new QObject(view);
@@ -638,6 +641,7 @@ public:
         view->beginCropSelection(aspectRatio);
         m_window->updatePixelResidency();
         if (!view->cropSelectionActive()) {   // 无图等原因未进入圈选
+            view->setCropHint({}, {}, {}, 0);   // 提示不能留给下一次圈选
             once->deleteLater();
             return false;
         }

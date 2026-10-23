@@ -154,7 +154,6 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent, const QStrin
     m_k = new janus::ui::EditSegment({QStringLiteral("5"), QStringLiteral("8"), QStringLiteral("12")},
                                      {QStringLiteral("palK5"), QStringLiteral("palK8"),
                                       QStringLiteral("palK12")}, this);
-    m_k->setObjectName(QStringLiteral("palK"));
     m_k->setAccessibleName(qtTrId("主色数"));
     for (int i = 0; i < m_k->count(); ++i) m_k->button(i)->setFixedWidth(44);
     m_k->setCurrent(kDefaultIndex);

@@ -92,14 +92,14 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
       m_save(std::move(saver)), m_list(std::move(lister)), m_read(std::move(reader)) {
     setObjectName(QStringLiteral("colorAdjustDialog"));
     setWindowTitle(qtTrId("调色"));
-    resize(1280, 820);
-    setMinimumSize(1000, 640);
+    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
     // 预览缩略基图：实时预览只在缩略图上跑管线（规格的缩略路径）。
     // 16e(设计 D4):预览显式降 8——高位深源若直通会让 apply 走 16-bit
     // 分支(65536 级 LUT 每次重建),防抖预览无谓变慢;「应用」时仍以全尺寸
     // 高位深原帧走 16-bit 管线,精度不受预览影响。B6-03 工作台画布更大,
-    // 缩略上限放到 720×480(仍在 200ms 防抖内算完)。
+    // 缩略上限放到 720×480,像素数约为原 360×240 的 4 倍。清晰度 / 锐化 / 降噪用的
+    // 盒式模糊是滑动窗口(耗时只随像素数线性增长,与半径无关);尚未单独计时。
     m_previewBase = source.width() > 720 || source.height() > 480
         ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
@@ -122,6 +122,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_preview = new QLabel(stage);
     m_preview->setObjectName(QStringLiteral("caPreview"));
     m_preview->setMinimumSize(240, 160);
+    m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
     m_preview->installEventFilter(this);   // 白平衡吸管取样

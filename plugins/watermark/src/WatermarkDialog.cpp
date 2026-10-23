@@ -106,8 +106,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("watermarkDialog"));
     setWindowTitle(qtTrId("添加水印"));
-    resize(1120, 720);
-    setMinimumSize(900, 600);
+    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
     // 预览基图:放进 640×480 的预览框(设计 T1 预览尺寸)。
     m_previewBase = source.width() > 640 || source.height() > 480
@@ -129,6 +128,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_preview = new QLabel(stage);
     m_preview->setObjectName(QStringLiteral("wmPreview"));
     m_preview->setMinimumSize(240, 160);
+    m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     // 片6:预览上拖拽微调水印位置(offset);抓手光标提示可拖。规则 6:设计的
     // 「可拖动水印调整位置」读数胶囊改作提示。

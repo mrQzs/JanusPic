@@ -143,8 +143,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
       m_cubeForPreset(std::move(cubeForPreset)), m_apply(std::move(applyFn)) {
     setObjectName(QStringLiteral("filterDialog"));
     setWindowTitle(qtTrId("滤镜库"));
-    resize(1280, 820);
-    setMinimumSize(1000, 640);
+    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
     m_previewBase = source.width() > 720 || source.height() > 480
         ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -168,6 +167,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     m_preview = new QLabel(stage);
     m_preview->setObjectName(QStringLiteral("filterPreview"));
     m_preview->setMinimumSize(360, 240);
+    m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
     // 片10b:三态段选(原图/对比/结果)。

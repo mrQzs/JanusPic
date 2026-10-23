@@ -121,8 +121,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
         ? double(srcSize.width()) / double(srcSize.height()) : 1.0;
 
     // ── B6-02 · T1 工具对话框:左预览(对比胶囊 + 读数胶囊),右分节参数,统一底栏 ──
-    resize(1120, 720);
-    setMinimumSize(900, 600);
+    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);

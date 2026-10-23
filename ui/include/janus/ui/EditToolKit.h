@@ -53,6 +53,9 @@ private:
     QPushButton* m_apply = nullptr;
 };
 
+// 对话框按设计尺寸打开,但不超过所在屏幕工作区的 92%(最小尺寸同步收紧)。
+JANUS_UI_API void fitDialogToScreen(QWidget* dialog, const QSize& preferred, const QSize& minimum);
+
 // 把浮层钉在父件的一角(随父件尺寸变化重新摆放)。margin 为离两条边的距离。
 JANUS_UI_API void pinOverlay(QWidget* overlay, Qt::Corner corner, const QPoint& margin);
 
