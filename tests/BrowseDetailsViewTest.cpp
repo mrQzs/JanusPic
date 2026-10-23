@@ -550,7 +550,7 @@ private slots:
             }
         }
         QVERIFY(vDim.isValid() && picThumb.isValid());
-        QCOMPARE(m->data(vType).toString(), QStringLiteral("MP4"));
+        QCOMPARE(m->data(vType).toString(), QStringLiteral("MP4 视频"));   // 类型列写「扩展名 视频」
         QCOMPARE(m->data(vDim).toString(), QStringLiteral("—"));   // 未回补
 
         // 图片行正常回填;期间视频行不得进 WIC 管线(failed 无 v.mp4)。

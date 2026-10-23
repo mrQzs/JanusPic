@@ -156,11 +156,11 @@ private slots:
         QVERIFY(pinBtn->isChecked());                // P → 固定
         QTest::keyClick(canvas, Qt::Key_P);
         QVERIFY(!pinBtn->isChecked());
-        QVERIFY(gridBtn->isChecked());               // 默认网格开
+        QVERIFY(!gridBtn->isChecked());              // B3-03:默认网格关
         QTest::keyClick(canvas, Qt::Key_G);
-        QVERIFY(!gridBtn->isChecked());              // G → 关网格
+        QVERIFY(gridBtn->isChecked());               // G → 开网格
         gridAct->trigger();                          // 程序触发路径仍可用
-        QVERIFY(gridBtn->isChecked());
+        QVERIFY(!gridBtn->isChecked());
 
         // HUD 左上让位:开图像信息 HUD → dock 面板到左上 → HUD 隐;离开恢复。
         QAction* hudAct = nullptr;

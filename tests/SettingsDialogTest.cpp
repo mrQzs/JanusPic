@@ -2051,8 +2051,8 @@ private slots:
     }
 
     void tabOrderFollowsVisualOrder() {
-        // 复核修正(中2):性能页构造序(内存组先建)≠视觉序(解码组在前),
-        // 焦点链须按视觉序——threads→memLow 的前向距离应短于反向。
+        // 复核修正(中2):焦点链按视觉序。B10 性能页视觉序 = 缓存与内存在前、解码在后,
+        // 所以 memLow→threads 的前向距离应短于反向。
         SettingsDialog dlg(m_ctx);
         auto* threads = dlg.findChild<QSlider*>(QStringLiteral("decodeThreads"));
         auto* memSeg  = dlg.findChild<janus::ui::SegmentedControl*>(
@@ -2069,7 +2069,7 @@ private slots:
             }
             return 1000;
         };
-        QVERIFY(distance(threads, memLow) < distance(memLow, threads));
+        QVERIFY(distance(memLow, threads) < distance(threads, memLow));
     }
 
     void settingsPagesAllowHorizontalReach() {

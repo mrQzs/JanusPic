@@ -182,7 +182,11 @@ void MainWindowUsageModeTest::switchingSwapsOnlyTheModeSegment() {
     QVERIFY(cfg.get(QStringLiteral("ui/usageModeOnboardingDone")).toBool());
     QVERIFY(!cfg.values.contains(QStringLiteral("ui/dailyToolbarLayout")));   // M1 布局不受影响
     // B2-10:切换反馈是画布底部的提示,不再在状态栏重复一遍。
-    auto* toast = window.findChild<QFrame*>(QStringLiteral("canvasToast"));
+    // 画布上有三个同名提示(模式 / 截图 / 编辑反馈,共用 #canvasToast 样式);raise() 会改子部件
+    // 次序,按名字取第一个不一定是模式提示——取正显示的那个。
+    QFrame* toast = nullptr;
+    for (auto* t : window.findChildren<QFrame*>(QStringLiteral("canvasToast")))
+        if (t->isVisible()) toast = t;
     QVERIFY(toast && toast->isVisible());
     QCOMPARE(toast->accessibleName(), QStringLiteral("已切换到「截图与办公」"));
     QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("已切换到")));

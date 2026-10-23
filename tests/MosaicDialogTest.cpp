@@ -126,8 +126,11 @@ private slots:
         QVERIFY(list->item(0)->text().startsWith(QStringLiteral("区域 1 ")));
         emit list->itemDoubleClicked(list->item(0));
         QCOMPARE(dlg.model()->count(), 0);
-        QCOMPARE(list->count(), 1);            // 空态占位行
-        QVERIFY(list->item(0)->text().contains(QStringLiteral("还没有区域")));
+        // B4-04:空态是列表下的虚线占位卡,不再塞一条假行。
+        QCOMPARE(list->count(), 0);
+        auto* empty = dlg.findChild<QLabel*>(QStringLiteral("mzRegionEmpty"));
+        QVERIFY(empty && !empty->isHidden());
+        QVERIFY(empty->text().contains(QStringLiteral("还没有区域")));
     }
 };
 

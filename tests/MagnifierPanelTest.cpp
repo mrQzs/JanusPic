@@ -39,6 +39,11 @@ QColor loupeCenterPixel(MagnifierPanel& panel) {
     return panel.grab().toImage().pixelColor(panel.loupeRectForTest().center());
 }
 
+// B3-03:中心画了十字线与强调色像素框,取色避开它们(斜下 10px,4× 下约 2.5 个源像素)。
+QColor loupeNearCenterPixel(MagnifierPanel& panel) {
+    return panel.grab().toImage().pixelColor(panel.loupeRectForTest().center() + QPoint(10, 10));
+}
+
 // 记录收到的鼠标事件的父件(loupe 区转发观察靶)。
 // 须开 mouseTracking:QApplication::notify 会丢弃「无按键且目标未开
 // tracking」的 MouseMove;真实宿主(viewport)在放大镜激活时恒开 tracking
@@ -90,9 +95,9 @@ private slots:
         QVERIFY(seg);
         QCOMPARE(seg->count(), 3);
         QCOMPARE(seg->currentIndex(), 1);
-        // loupe 视口:正方形,在头部栏之下、面板界内。
+        // loupe 视口(B3-03):4:3 横向,在头部栏之下、面板界内。
         const QRect lr = panel.loupeRectForTest();
-        QCOMPARE(lr.width(), lr.height());
+        QVERIFY(lr.width() > lr.height());
         QVERIFY(lr.top() > 0);
         QVERIFY(panel.rect().contains(lr));
     }
@@ -298,12 +303,12 @@ private slots:
         QVERIFY(panel.hasSource());
 
         panel.setFocusPoint(QPoint(100, 200));   // 红区深处(x<200)
-        QVERIFY2(nearColor(loupeCenterPixel(panel), Qt::red),
-                 qPrintable(loupeCenterPixel(panel).name()));
+        QVERIFY2(nearColor(loupeNearCenterPixel(panel), Qt::red),
+                 qPrintable(loupeNearCenterPixel(panel).name()));
 
         panel.setFocusPoint(QPoint(300, 200));   // 蓝区深处
-        QVERIFY2(nearColor(loupeCenterPixel(panel), Qt::blue),
-                 qPrintable(loupeCenterPixel(panel).name()));
+        QVERIFY2(nearColor(loupeNearCenterPixel(panel), Qt::blue),
+                 qPrintable(loupeNearCenterPixel(panel).name()));
     }
 
     void edgeFocusDoesNotCrash() {
@@ -401,29 +406,31 @@ private slots:
     }
 
     void gridPaintsOnlyAtZoom4Plus() {
-        // 网格线:1px 白 16%,间距=倍率(1 格=1 源像素);仅 zoom>=4 显示。
-        // 黑图上网格线亮度≈41,取「线上/线间」两点对比。
+        // B3-03:像素网格默认关;开后各倍率都画(黑 35%,间距 = 倍率)——白图上网格线变暗。
         MagnifierPanel panel;
-        QImage black(400, 400, QImage::Format_RGB32);
-        black.fill(Qt::black);
-        panel.setSource(black);
+        QImage white(400, 400, QImage::Format_RGB32);
+        white.fill(Qt::white);
+        panel.setSource(white);
         panel.setFocusPoint(QPoint(200, 200));
         panel.setZoom(8);
-        const QPoint c = panel.loupeRectForTest().center();
-        auto sample = [&](int dx, int dy) {
-            return panel.grab().toImage().pixelColor(c.x() + dx, c.y() + dy);
+        QVERIFY(!panel.pixelGridEnabled());   // 默认关
+        const QRect lr = panel.loupeRectForTest();
+        // loupe 上部一行、中心十字线左侧一段:数偏暗的像素。
+        const auto darkCount = [&]() {
+            const QImage shot = panel.grab().toImage();
+            const int y = lr.top() + lr.height() / 4 + 1;
+            int n = 0;
+            for (int x = lr.left() + 4; x < lr.center().x() - 12; ++x)
+                if (shot.pixelColor(x, y).red() < 200) ++n;
+            return n;
         };
-        // 垂直线锚定源像素边界(与 -zoom/2 半格修正同相):x≡中心-4 (mod 8)
-        // → +20 在线上,+16 在线间;dy=2 避开横向网格线(y≡中心-4 mod 8,
-        // dy=4 正落线上)与中心刻度线行。
-        QVERIFY2(sample(20, 2).red() >= 20,
-                 qPrintable(sample(20, 2).name()));
-        QVERIFY2(sample(16, 2).red() <= 8, qPrintable(sample(16, 2).name()));
-        panel.setZoom(2);                       // zoom<4:即使开着也不画
-        QVERIFY(sample(20, 2).red() <= 8);
-        panel.setZoom(8);
-        panel.setPixelGridEnabled(false);       // 关网格
-        QVERIFY(sample(20, 2).red() <= 8);
+        QCOMPARE(darkCount(), 0);              // 关:纯白
+        panel.setPixelGridEnabled(true);
+        QVERIFY(darkCount() >= 3);             // 开:每 8px 一条竖线
+        panel.setZoom(2);
+        QVERIFY(darkCount() >= 3);             // 低倍率照画
+        panel.setPixelGridEnabled(false);
+        QCOMPARE(darkCount(), 0);
     }
 
     void singlePixelCenteredUnderPixBox() {

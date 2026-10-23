@@ -651,6 +651,7 @@ private slots:
         QPalette pal = view.palette();
         const QColor kProbe(25, 179, 196);
         pal.setColor(QPalette::Highlight, kProbe);
+        pal.setColor(QPalette::PlaceholderText, kProbe);   // B5-01:悬停环 = 次级字色 1px
         view.setPalette(pal);
 
         const QPoint inCell0(22 + 84, 36 + 84);
@@ -668,7 +669,7 @@ private slots:
             view.viewport()->render(&shot);
             // 格 0 顶缘行带(y 33..40,布局取整余量):alpha120 青在浅底
             // ≈蓝绿显著高于红。
-            for (int y = 33; y <= 40; ++y)
+            for (int y = 28; y <= 40; ++y)   // B5-01 卡片外扩 4px
                 for (int x = 24; x < 22 + 166; ++x) {
                     const QColor c = shot.pixelColor(x, y);
                     // alpha120 青混灰占位底(altBase)后 b≈174:判「蓝绿

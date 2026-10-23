@@ -469,13 +469,15 @@ private slots:
                 rows << list->item(i);
         QVERIFY(rows.size() >= 2);
         QCOMPARE(list->currentItem(), rows.at(0));
+        // B10-01 功能组卡片让列表变高,首行选中时可能已滚动一点;契约是悬停换选不再滚。
+        const int scrollBefore = list->verticalScrollBar()->value();
         const QPoint pt = list->visualItemRect(rows.at(1)).center();
         QMouseEvent mv(QEvent::MouseMove, QPointF(pt), QPointF(pt),
                        list->viewport()->mapToGlobal(pt), Qt::NoButton,
                        Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(list->viewport(), &mv);
         QCOMPARE(list->currentItem(), rows.at(1));
-        QCOMPARE(list->verticalScrollBar()->value(), 0);   // 换选不滚动
+        QCOMPARE(list->verticalScrollBar()->value(), scrollBefore);   // 换选不滚动
         // 复核低1:hover 换选保存并恢复原 autoScroll(不改写复用态)。
         list->setAutoScroll(false);
         const QPoint pt0 = list->visualItemRect(rows.at(0)).center();

@@ -517,7 +517,7 @@ private slots:
         // 片5:副行说明为设计原文。
         bool hasSub = false;
         for (QLabel* l : v.findChildren<QLabel*>())
-            if (l->text() == QStringLiteral("未找到 JanusPic 可显示的图片文件"))
+            if (l->text() == QStringLiteral("未找到 JanusPic 可显示的图片文件。"))
                 hasSub = true;
         QVERIFY(hasSub);
         const auto chips = v.findChildren<QLabel*>(
@@ -686,7 +686,7 @@ private slots:
         QVERIFY(i >= 0);
         const QString block = ss.mid(i, ss.indexOf(QLatin1Char('}'), i) - i);
         QVERIFY(block.contains(QStringLiteral("font-size:10px")));
-        QVERIFY(block.contains(QStringLiteral("border-radius:4px")));
+        QVERIFY(block.contains(QStringLiteral("border-radius:9px")));   // B3-11:格式药丸全圆角
     }
 
     void emptyRegistryDoesNotClaimFormats() {

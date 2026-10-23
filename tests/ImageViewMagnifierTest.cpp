@@ -269,7 +269,8 @@ private slots:
         // F04 片3:面板停靠右下时鸟瞰让位(同设计「左上让位信息 HUD」);
         // 离开右下即恢复。大图+放大到局部可见令鸟瞰现身。
         ImageView view;
-        prepareView(view, 400, 300);
+        // B3-03 面板变大(4:3 视口 + 头 + 脚):视口太小时停左下也会盖到右下的鸟瞰。
+        prepareView(view, 640, 480);
         view.setImage(solid(2000, 1500, Qt::blue));
         view.setZoom(1.0);   // 局部可见 → 鸟瞰应显示
         auto* overlay = view.findChild<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
@@ -325,7 +326,7 @@ private slots:
         QTest::keyClick(&view, Qt::Key_P);
         QVERIFY(!panel->isPinned());
         QTest::keyClick(&view, Qt::Key_G);
-        QVERIFY(!panel->pixelGridEnabled());
+        QVERIFY(panel->pixelGridEnabled());   // B3-03:网格默认关,G 打开
         view.setMagnifierEnabled(false);
         QTest::keyClick(&view, Qt::Key_P);   // 关面板:不消费不置位
         QVERIFY(!panel->isPinned());

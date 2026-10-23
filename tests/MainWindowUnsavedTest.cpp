@@ -180,13 +180,16 @@ private slots:
             frozenQuitRejected = e.window.isVisible();
         });
         DialogDriver driver([&](QWidget* d) {
+            // B3-12:离开未保存编辑的确认是品牌 ChoiceDialog(按钮名不变),不再是 QMessageBox。
+            if (d->objectName() == QStringLiteral("unsavedEditsBox")) {
+                ++leavePrompts;
+                rejectedWhilePrompting = !e.edit->applyImage(
+                    tile(Qt::green), e.edit->captureSnapshot().version);
+                press(d, cancel || cancelLaterQuit ? "cancelLeaveEditedImage" : "discardEdits");
+                return;
+            }
             if (auto* box = qobject_cast<QMessageBox*>(d)) {
-                if (box->objectName() == QStringLiteral("unsavedEditsBox")) {
-                    ++leavePrompts;
-                    rejectedWhilePrompting = !e.edit->applyImage(
-                        tile(Qt::green), e.edit->captureSnapshot().version);
-                    press(box, cancel || cancelLaterQuit ? "cancelLeaveEditedImage" : "discardEdits");
-                } else if (box->standardButtons().testFlag(QMessageBox::Yes)) {
+                if (box->standardButtons().testFlag(QMessageBox::Yes)) {
                     ++consentPrompts;
                     box->button(QMessageBox::Yes)->click();
                 } else {

@@ -56,10 +56,10 @@ private slots:
         QVERIFY(!primary->isEnabled());          // 空输入:主钮禁用
         QVERIFY(primary->isDefault());           // Enter=主钮
         QCOMPARE(primary->text(), QStringLiteral("下载并打开"));
-        // 提示行:格式指引在位。
+        // B3-14:格式指引并进副题(「支持 http / https」),不再单列一行。
         bool hintFound = false;
         for (auto* l : dlg.findChildren<QLabel*>())
-            if (l->text().contains(QStringLiteral("http://"))) hintFound = true;
+            if (l->text().contains(QStringLiteral("http / https"))) hintFound = true;
         QVERIFY(hintFound);
     }
 

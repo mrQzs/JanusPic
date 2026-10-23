@@ -207,8 +207,10 @@ private slots:
             const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
             const QString ink = chromeColor(ChromeToken::AccentInk, m).name();
             QVERIFY(qss.contains(QStringLiteral("QLabel[janusRole=\"groupTitle\"] { color: %1;").arg(ink)));
+            // B10:设置窗导航选中项 = 强调浅底 + 正文色(左缘强调条由委托画)。
             QVERIFY(qss.contains(QStringLiteral("::item:selected { background-color: %1; color: %2;")
-                                     .arg(tokenColor(ThemeToken::AccentCyanSoft, m).name(), ink)));
+                                     .arg(tokenColor(ThemeToken::AccentCyanSoft, m).name(),
+                                          tokenColor(ThemeToken::Text, m).name())));
             QVERIFY(qss.contains(QStringLiteral("stop:0 %1, stop:0.55 %2, stop:1 %3")
                                      .arg(chromeColor(ChromeToken::AccentFillTop, m).name(),
                                           tokenColor(ThemeToken::AccentCyan, m).name(),

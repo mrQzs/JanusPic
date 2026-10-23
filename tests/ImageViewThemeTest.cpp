@@ -88,8 +88,9 @@ void ImageViewThemeTest::checkerboardPaintsUnderAlphaImage() {
 
     view.setCheckerboardEnabled(true);
     const auto [shot, colors] = sampleCenter();
-    QVERIFY2(colors.contains(qRgb(46, 50, 58)), "深舞台棋盘暗格应在场");
-    QVERIFY2(colors.contains(qRgb(64, 69, 79)), "深舞台棋盘亮格应在场");
+    // B3-13:深舞台棋盘格 #2A2A2E / #3A3A3E。
+    QVERIFY2(colors.contains(qRgb(0x2A, 0x2A, 0x2E)), "深舞台棋盘暗格应在场");
+    QVERIFY2(colors.contains(qRgb(0x3A, 0x3A, 0x3E)), "深舞台棋盘亮格应在场");
     // 图外(视口角落)不垫格:仍是兜底舞台色。
     QCOMPARE(shot.pixel(3, 3), qRgb(32, 32, 32));
 

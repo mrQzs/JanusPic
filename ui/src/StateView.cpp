@@ -1163,10 +1163,10 @@ void StateView::applyTheme() {
         "#stateErrPath{color:%6;background:%3;border-radius:10px;padding:3px 10px;"
         "font-family:'JetBrains Mono','Consolas',monospace;font-size:%22;}"
         // 片5(设计 .sub/.fmt):路径行 12px mono faint;格式药丸 10px
-        // mono、radius 4、sunken 底 hairline 边 faint 字。
+        // mono、全圆角(B3-11)、sunken 底 faint 字。
         "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:%21;}"
         "#stateFormatChip{color:%1;border:none;border-radius:9px;"
-        "padding:3px 8px;font-size:%22;background:%3;"
+        "padding:3px 8px;font-size:%23;background:%3;"
         "font-family:'JetBrains Mono','Consolas',monospace;}"
         // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
         // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
@@ -1205,7 +1205,9 @@ void StateView::applyTheme() {
         "#stateRecentChip{border:1px solid %10;background:%11;color:%5;"
         "border-radius:16px;padding:6px 12px 6px 8px;font-size:%21;}"
         "#stateRecentChip:hover{border:1px solid %12;background:%13;color:%5;}")
-        .arg(faint.name(), hair.name(), sunken.name(), danger.name(), text.name(),
+        // QString::arg 按「剩下的最小编号」依次填:模板里已没有 %4,这里就不能再传
+        // 第四个参数,否则 %5 之后整体错一位(标题字号会变成颜色值)。
+        .arg(faint.name(), hair.name(), sunken.name(), text.name(),
              muted.name(), cyan.name(), active.name(), hoverc.name())
         .arg(hairSoft.name(), raised.name(),
              accLine.name(QColor::HexArgb), accSoft.name(QColor::HexArgb),

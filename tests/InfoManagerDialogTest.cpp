@@ -173,7 +173,7 @@ void InfoManagerDialogTest::properties_withImageShowsHistogram() {
     QCOMPARE(histo->histogram().total, 256u);
     auto* dims = dlg.findChild<QLabel*>(QStringLiteral("propDims"));
     QVERIFY(dims && dims->text().contains(QStringLiteral("16 × 16")));
-    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("propHistogramLabel"))->text(), qtTrId("直方图 · RGB"));
+    QCOMPARE(dlg.findChild<QLabel*>(QStringLiteral("propHistogramLabel"))->text(), qtTrId("RGB 直方图"));   // B5-10
     auto* aside = dlg.findChild<QWidget*>(QStringLiteral("propAside"));
     QVERIFY(aside && !aside->isHidden());
 }

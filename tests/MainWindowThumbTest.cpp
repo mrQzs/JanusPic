@@ -166,7 +166,11 @@ void MainWindowThumbTest::errorClearsLoadingPlaceholder() {
     QVERIFY(ctx.document()->open(broken));
     QTRY_VERIFY_WITH_TIMEOUT(errBox->isVisible(), 5000);
     QCOMPARE(errTitle->text(), cannotOpenText());
-    QVERIFY(errBox->text().contains(QStringLiteral("broken.png")));
+    // B3-11:文件路径在路径胶囊里(明细框写原因 / 格式 / 大小)。
+    bool pathShown = false;
+    for (auto* l : window.findChildren<QLabel*>(QStringLiteral("stateErrPath")))
+        if (l->isVisible() && l->text().contains(QStringLiteral("broken.png"))) pathShown = true;
+    QVERIFY(pathShown);
 }
 
 void MainWindowThumbTest::openingBrokenImageClearsPreviousThumbnails() {

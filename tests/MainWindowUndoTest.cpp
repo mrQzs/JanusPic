@@ -318,7 +318,7 @@ private slots:
         auto* bar = e.window->findChild<QWidget*>(QStringLiteral("compareBar"));
         QVERIFY(ba && bar);
         QVERIFY(bar->isHidden());                        // 未对比:控制条隐
-        QVERIFY(e.window->findChild<QWidget*>(QStringLiteral("cmpBarStyle")));   // 段选就位
+        QVERIFY(e.window->findChild<QWidget*>(QStringLiteral("cmpBarMode")));   // B3-05 模式胶囊就位
 
         QVERIFY(e.edit->applyImage(tile(Qt::red)));
         ba->trigger();                                   // 开对比

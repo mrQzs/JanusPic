@@ -188,22 +188,22 @@ private slots:
         QVERIFY(waitMovieRunning(e));
         auto* hud = e.window->findChild<QLabel*>(QStringLiteral("hudLabel"));
         QVERIFY(hud);
-        QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("动图")),
-                                 5000);
-        QVERIFY(hud->text().contains(QStringLiteral("GIF")));
+        // B3-01:动图行并成「格式 GIF · N fps」「帧 N 帧 · 时长 · 循环」;播放状态在状态栏帧段。
+        QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("GIF")), 5000);
         // 帧数后台计数(复核 高1),就绪后经 playStateChanged 刷新 HUD。
         QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("2 帧")),
                                  5000);
-        QVERIFY(hud->text().contains(QStringLiteral("帧率")));
+        QVERIFY(hud->text().contains(QStringLiteral("fps")));
         QVERIFY(hud->text().contains(QStringLiteral("循环")));
         QVERIFY(!hud->isHidden());
-        // 播放中 live 绿点在;暂停(经 QMovie 原生 API,适配器转发状态)后灭。
-        QVERIFY(hud->text().contains(QStringLiteral("#35c26a")));
+        // 播放中 / 暂停(经 QMovie 原生 API,适配器转发状态)写在状态栏帧段。
+        auto* frameSeg = e.window->findChild<QLabel*>(QStringLiteral("sbFrame"));
+        QVERIFY(frameSeg);
+        QTRY_VERIFY_WITH_TIMEOUT(frameSeg->text().contains(QStringLiteral("播放中")), 5000);
         QMovie* m = movieOf(e);
         QVERIFY(m);
         m->setPaused(true);
-        QTRY_VERIFY_WITH_TIMEOUT(
-            !hud->text().contains(QStringLiteral("#35c26a")), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(frameSeg->text().contains(QStringLiteral("已暂停")), 5000);
         // 切静态图 → 动画行消失,HUD 回常规字段。
         const QString png =
             QDir(tmp.path()).absoluteFilePath(QStringLiteral("still.png"));
@@ -211,8 +211,8 @@ private slots:
         e.window->openImage(png);
         QVERIFY(waitPixel(e, Qt::green));
         QTRY_VERIFY_WITH_TIMEOUT(
-            !hud->text().contains(QStringLiteral("动图")), 5000);
-        QVERIFY(!hud->text().contains(QStringLiteral("帧率")));
+            !hud->text().contains(QStringLiteral("GIF")), 5000);
+        QVERIFY(!hud->text().contains(QStringLiteral("fps")));
     }
 
     // F18 片3:playbar 显隐与控制——动画在场即显;播放键暂停;帧数后台

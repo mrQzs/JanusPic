@@ -374,7 +374,7 @@ void AnnotationPluginUiTest::repeatedWorkbenchCopyKeepsHostAndSourceUnchanged() 
                 error = QStringLiteral("Workbench controls missing");
                 return;
             }
-            if (count->text() != QStringLiteral("0")) {
+            if (count->text() != QStringLiteral("0 层")) {   // B4-03 图层计数「N 层」
                 error = QStringLiteral("A reopened workbench retained old layers");
                 return;
             }
@@ -397,7 +397,7 @@ void AnnotationPluginUiTest::repeatedWorkbenchCopyKeepsHostAndSourceUnchanged() 
             const QImage image = QApplication::clipboard()->image();
             copied = image.size() == QSize(80, 60)
                 && image.pixelColor(40, 30) == expected;
-            if (!dialog->isVisible() || count->text() != QStringLiteral("1"))
+            if (!dialog->isVisible() || count->text() != QStringLiteral("1 层"))
                 error = QStringLiteral("Copy closed the editor or changed its layers");
             else if (!edit->isCurrent(baseline.version)
                      || edit->currentImage() != baseline.image)
