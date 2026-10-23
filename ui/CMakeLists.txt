@@ -5,6 +5,7 @@ set(_public_headers
     include/janus/ui/GpuProbe.h
     include/janus/ui/IconRepository.h
     include/janus/ui/JanusSlider.h
+    include/janus/ui/EditToolKit.h
     include/janus/ui/IThumbnailStripUiService.h
     include/janus/ui/IDocumentChangeUiService.h
     include/janus/ui/MainWindow.h
@@ -31,6 +32,7 @@ set(_sources
     src/SegmentedControl.cpp
     src/SegmentedControl.h
     src/JanusSlider.cpp
+    src/EditToolKit.cpp
     src/ThumbSizeSelector.cpp
     src/ThumbSizeSelector.h
     src/AboutDialog.cpp

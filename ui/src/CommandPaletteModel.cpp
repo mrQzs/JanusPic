@@ -57,7 +57,7 @@ const DesignMeta kDesignMeta[] = {
     {QT_TRID_NOOP("裁剪旋转"), "crop rotate caijian", "P11"},
     {QT_TRID_NOOP("无损旋转 JPEG"), "lossless rotate wusun jpeg", "P11"},
     {QT_TRID_NOOP("调色"), "color adjust tiaose curves", "P13"},
-    {QT_TRID_NOOP("缩放尺寸"), "resize scale suofang chicun", "P12"},
+    {QT_TRID_NOOP("调整尺寸"), "resize scale suofang tiaozheng chicun", "P12"},
     {QT_TRID_NOOP("滤镜库"), "filter lut lvjing cube", "P19"},
     {QT_TRID_NOOP("自动白平衡（灰世界）"), "auto white balance baipingheng", "P14"},
     {QT_TRID_NOOP("自动增强"), "auto enhance zengqiang retinex clahe", "P14"},

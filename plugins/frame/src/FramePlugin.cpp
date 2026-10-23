@@ -5,6 +5,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFrameService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -151,7 +152,13 @@ private:
             const QImage out = frame::apply(source, m_dialog->spec());
             // 内容比较:四边全 0 的纯圆角/投影尺寸不变但内容已变
             // (Codex review 高级项:尺寸判定会丢弃该路径)。
-            if (!out.isNull() && out != source) m_edit->applyImage(out, version);
+            if (!out.isNull() && out != source && !m_edit->applyImage(out, version)) return;
+            // B6-08「应用并另存为…」:图像应用成功后再进入另存为。
+            if (m_dialog->saveAsRequested() && m_ctx->eventBus())
+                m_ctx->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

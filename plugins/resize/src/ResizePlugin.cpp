@@ -85,7 +85,7 @@ public:
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kResizeCommandId);
-        cmd.title    = qtTrId("缩放尺寸(&R)...");
+        cmd.title    = qtTrId("调整尺寸(&R)...");
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+S");
         cmd.trigger  = [this]() { onResize(); };

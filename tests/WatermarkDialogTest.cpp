@@ -5,13 +5,15 @@
 
 #include <QtTest>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPushButton>
+
+#include <cmath>
 
 namespace {
 QImage makeSource() {
-    QImage img(720, 480, QImage::Format_ARGB32);   // previewBase 缩至 360×240,scale=0.5
+    QImage img(720, 480, QImage::Format_ARGB32);   // previewBase 缩进 640×480 预览框
     img.fill(QColor(40, 90, 160));
     return img;
 }
@@ -41,8 +43,10 @@ private slots:
                   Qt::NoButton, Qt::LeftButton);
         sendMouse(preview, QEvent::MouseButtonRelease, start + QPoint(20, 10),
                   Qt::LeftButton, Qt::NoButton);
-        // 预览 delta(20,10) ÷ scale 0.5 → 源图偏移(40,20)。
-        QCOMPARE(dlg.placement().offset, QPoint(40, 20));
+        // 预览 delta ÷ 预览缩放比 → 源图偏移(B6-07 预览框 640×480,720 宽源图 scale = 640/720)。
+        const double s = double(preview->pixmap().deviceIndependentSize().width()) / 720.0;
+        const auto src = [s](int d) { return int(std::lround(d / s)); };
+        QCOMPARE(dlg.placement().offset, QPoint(src(20), src(10)));
 
         // 二次拖拽继续累计。
         sendMouse(preview, QEvent::MouseButtonPress, start,
@@ -51,7 +55,7 @@ private slots:
                   Qt::NoButton, Qt::LeftButton);
         sendMouse(preview, QEvent::MouseButtonRelease, start + QPoint(-10, 5),
                   Qt::LeftButton, Qt::NoButton);
-        QCOMPARE(dlg.placement().offset, QPoint(20, 30));
+        QCOMPARE(dlg.placement().offset, QPoint(src(20) + src(-10), src(10) + src(5)));
     }
 
     // Codex 片6中级项:QLabel 居中留白不算画布——留白处按下不进入拖拽。
@@ -100,7 +104,7 @@ private slots:
         dlg.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dlg));
         auto* preview = dlg.findChild<QLabel*>(QStringLiteral("wmPreview"));
-        auto* anchor = dlg.findChild<QComboBox*>(QStringLiteral("wmAnchor"));
+        auto* anchor = dlg.findChild<QPushButton*>(QStringLiteral("wmAnchor0"));   // 九宫格左上
         QVERIFY(preview && anchor);
 
         const QPoint start = preview->rect().center();
@@ -112,8 +116,7 @@ private slots:
                   Qt::LeftButton, Qt::NoButton);
         QVERIFY(dlg.placement().offset != QPoint(0, 0));
 
-        anchor->setCurrentIndex((anchor->currentIndex() + 1)
-                                % anchor->count());   // 换锚点 → 复位
+        anchor->click();   // 换锚点(默认右下 → 左上) → 复位
         QCOMPARE(dlg.placement().offset, QPoint(0, 0));
     }
 };

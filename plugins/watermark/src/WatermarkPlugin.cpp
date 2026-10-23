@@ -4,6 +4,7 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -142,7 +143,13 @@ private:
                       source, m_dialog->textStyle(), m_dialog->placement())
                 : watermark::applyImageWatermark(
                       source, logo, m_dialog->placement());
-            if (!out.isNull() && out != source) m_edit->applyImage(out, version);
+            if (!out.isNull() && out != source && !m_edit->applyImage(out, version)) return;
+            // B6-07「应用并另存为…」:图像应用成功后再进入另存为。
+            if (m_dialog->saveAsRequested() && m_ctx->eventBus())
+                m_ctx->eventBus()->publish(
+                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
+                    {{QStringLiteral("editorVersion"),
+                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
         });
         m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
         m_dialog->show();

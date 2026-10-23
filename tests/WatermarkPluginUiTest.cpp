@@ -21,7 +21,6 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFontDatabase>
 #include <QImage>
@@ -130,7 +129,7 @@ void WatermarkPluginUiTest::serviceImageWatermarkAndDialogTextApply() {
         (dlg = window.findChild<QDialog*>(QStringLiteral("watermarkDialog"))) != nullptr
             && dlg->isVisible(), 5000);
     auto* text   = dlg->findChild<QLineEdit*>(QStringLiteral("wmText"));
-    auto* anchor = dlg->findChild<QComboBox*>(QStringLiteral("wmAnchor"));
+    auto* anchor = dlg->findChild<QPushButton*>(QStringLiteral("wmAnchor0"));   // 九宫格左上
     QVERIFY(text);
     QVERIFY(anchor);
 
@@ -140,10 +139,10 @@ void WatermarkPluginUiTest::serviceImageWatermarkAndDialogTextApply() {
     }
 
     text->setText(QStringLiteral("MARK"));
-    anchor->setCurrentIndex(0);   // 左上（Anchor 枚举序 TopLeft=0）
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    anchor->click();   // 左上（Anchor 枚举序 TopLeft=0）
+    auto* buttons = dlg->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    buttons->click();
 
     // 左上区域应出现明显偏亮像素（白色水印文字落在深色底上）。
     QTRY_VERIFY_WITH_TIMEOUT([edit]() {

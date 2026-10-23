@@ -21,7 +21,6 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QImage>
 #include <QMenu>
@@ -112,9 +111,9 @@ void FramePluginUiTest::serviceAndDialogAddBorder() {
     for (const char* n : {"frLeft", "frTop", "frRight", "frBottom"})
         dlg->findChild<QSpinBox*>(QString::fromLatin1(n))->setValue(5);
 
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    auto* buttons = dlg->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    buttons->click();
 
     // 显示图扩张 5px 四边 → 50x40。
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(50, 40), 5000);

@@ -10,9 +10,16 @@
 
 class QCheckBox;
 class QComboBox;
+class QFrame;
 class QSlider;
 class QLabel;
 class QSpinBox;
+
+namespace janus::ui {
+class CompareSegment;
+class EditSegment;
+class StageTag;
+}
 
 // P12 缩放对话框：像素宽高（纵横比锁定联动）、算法选择、目标 DPI、
 // 实时小图预览 + 导出组(片11a:格式卡/质量/体积估算)。
@@ -41,12 +48,18 @@ public:
 
     void done(int result) override;
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
     void applyPresetSize(int w, int h);   // 预设 chips(w<0=百分比)
     void syncFromWidth();    // 比例锁定时由宽推高
     void syncFromHeight();   // 比例锁定时由高推宽
     void syncScaleSlider();  // 手改宽高回写比例滑杆
-    void updatePreview();
+    void updatePreview();       // 参数变化:重画预览并让导出文件失效
+    void renderPreview();       // 只重画预览(切换对比、窗口尺寸变化)
+    void resetAll();            // B6-02 底栏「重置」:回到原图尺寸与默认导出参数
+    void setSizeTone(const char* tone);   // 体积提示块语气:info / success / warning
     void updateEstimate();      // 片11a:重启防抖(200ms 后真算)
     void updateEstimateNow();   // 小图真实编码按像素比外推体积
     resize_export::Parameters exportParameters() const;
@@ -65,6 +78,20 @@ private:
     QSlider*   m_scalePct = nullptr;   // P12 比例滑杆 5-200%
     QSpinBox*  m_dpi    = nullptr;
     QLabel*    m_preview = nullptr;
+    // B6-02:对比胶囊、预览读数、预设芯片、单位分段(像素 / 百分比两组行互换)。
+    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::ui::StageTag*       m_tag = nullptr;
+    janus::ui::EditSegment*    m_unit = nullptr;
+    QVector<QPushButton*>      m_presetChips;
+    QWidget*   m_pxRows = nullptr;
+    QWidget*   m_pctRow = nullptr;
+    QLabel*    m_pctValue = nullptr;
+    QLabel*    m_qualityValue = nullptr;
+    QFrame*    m_sizeNote = nullptr;
+    QImage     m_previewBase;      // 预览用缩小源(按预览框缓存,免每次从全尺寸重采样)
+    QSize      m_previewBaseBox;
+    QString    m_saveAsTip;
+    bool       m_previewPending = false;
 
     // 片11a:导出组。
     QVector<QPushButton*> m_fmtCards;

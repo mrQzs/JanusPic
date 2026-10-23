@@ -4677,6 +4677,276 @@
         <source></source>
         <translation>%1 in total</translation>
     </message>
+    <message id="重置全部参数">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Reset all settings</translation>
+    </message>
+    <message id="写入当前编辑结果，不改原文件；保存请用「应用并另存为…」或「安全另存」">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Writes the result to the current edit without touching the original file; to save, use "Apply and Save As…" or "Safe Save"</translation>
+    </message>
+    <message id="已展开">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Expanded</translation>
+    </message>
+    <message id="已折叠">
+        <location filename="../ui/src/EditToolKit.cpp"/>
+        <source></source>
+        <translation>Collapsed</translation>
+    </message>
+    <message id="锁定宽高比">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Lock aspect ratio</translation>
+    </message>
+    <message id="预设">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Presets</translation>
+    </message>
+    <message id="原图 %1 × %2">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Original %1 × %2</translation>
+    </message>
+    <message id="像素">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Pixels</translation>
+    </message>
+    <message id="百分比">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Percent</translation>
+    </message>
+    <message id="单位">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Unit</translation>
+    </message>
+    <message id="Lanczos（清晰，推荐）">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Lanczos (sharp, recommended)</translation>
+    </message>
+    <message id="算法">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Algorithm</translation>
+    </message>
+    <message id="输出格式">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Output format</translation>
+    </message>
+    <message id="体积小，无透明">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Small, no transparency</translation>
+    </message>
+    <message id="无损，体积大">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Lossless, large</translation>
+    </message>
+    <message id="兼顾体积与质量">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Balances size and quality</translation>
+    </message>
+    <message id="体积最小">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Smallest</translation>
+    </message>
+    <message id="本构建不可导出">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Not available in this build</translation>
+    </message>
+    <message id="色彩">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Color</translation>
+    </message>
+    <message id="追加尺寸后缀">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Add size suffix</translation>
+    </message>
+    <message id="体积">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>File size</translation>
+    </message>
+    <message id="按当前格式与质量另存为新文件，然后应用到画布；导出不携带 EXIF/GPS 元数据">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Saves a new file with the current format and quality, then applies the result to the canvas; exports carry no EXIF/GPS metadata</translation>
+    </message>
+    <message id="应用并另存为">
+        <location filename="../ui/src/ResizeDialog.cpp"/>
+        <source></source>
+        <translation>Apply and Save As</translation>
+    </message>
+    <message id="调整尺寸(&amp;R)...">
+        <location filename="../ui/src/ResizePlugin.cpp"/>
+        <source></source>
+        <translation>&amp;Resize...</translation>
+    </message>
+    <message id="拖动水印调整位置">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Drag the watermark to reposition it</translation>
+    </message>
+    <message id="未选择">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>None selected</translation>
+    </message>
+    <message id="更换…">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Change…</translation>
+    </message>
+    <message id="字体">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Font</translation>
+    </message>
+    <message id="外观">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Appearance</translation>
+    </message>
+    <message id="自定义颜色…">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Custom color…</translation>
+    </message>
+    <message id="自定义颜色">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Custom color</translation>
+    </message>
+    <message id="效果">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Effect</translation>
+    </message>
+    <message id="描边宽度">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Outline width</translation>
+    </message>
+    <message id="位置">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Position</translation>
+    </message>
+    <message id="九宫格">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Grid</translation>
+    </message>
+    <message id="旋转">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Rotation</translation>
+    </message>
+    <message id="边距">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Margin</translation>
+    </message>
+    <message id="整图重复">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Repeats across the image</translation>
+    </message>
+    <message id="平铺时不可用">
+        <location filename="../ui/src/WatermarkDialog.cpp"/>
+        <source></source>
+        <translation>Unavailable while tiling</translation>
+    </message>
+    <message id="米白">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Off-white</translation>
+    </message>
+    <message id="参数">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Settings</translation>
+    </message>
+    <message id="宽度">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Width</translation>
+    </message>
+    <message id="圆角">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Corner radius</translation>
+    </message>
+    <message id="投影">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Shadow</translation>
+    </message>
+    <message id="四边">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Edges</translation>
+    </message>
+    <message id="EXIF 铭牌">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>EXIF plate</translation>
+    </message>
+    <message id="这张图片没有可用的拍摄参数">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>This image has no shooting data</translation>
+    </message>
+    <message id="在底边加一行拍摄参数（读自原文件）">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Adds a line of shooting data along the bottom edge (read from the original file)</translation>
+    </message>
+    <message id="无边框">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>No border</translation>
+    </message>
+    <message id="四边各 %1 px">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>%1 px on every edge</translation>
+    </message>
+    <message id="左右上各 %1 px，底边 %2 px">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>%1 px left, right and top, %2 px bottom</translation>
+    </message>
+    <message id="左 %1 · 上 %2 · 右 %3 · 下 %4 px">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Left %1 · Top %2 · Right %3 · Bottom %4 px</translation>
+    </message>
+    <message id="%1 · 输出 %2 × %3">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>%1 · Output %2 × %3</translation>
+    </message>
+    <message id="输出 %1 × %2">
+        <location filename="../ui/src/FrameDialog.cpp"/>
+        <source></source>
+        <translation>Output %1 × %2</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -8819,7 +9089,7 @@
     <message id="调整尺寸">
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="124"/>
         <source></source>
-        <translation>Adjust size</translation>
+        <translation>Resize</translation>
     </message>
     <message id="调色预设">
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="125"/>

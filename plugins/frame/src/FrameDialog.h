@@ -5,16 +5,23 @@
 #include <QDialog>
 #include <QImage>
 
-class QCheckBox;
-class QSlider;
-class QComboBox;
+class QButtonGroup;
 class QLabel;
 class QPushButton;
-class QLineEdit;
+class QSlider;
 class QSpinBox;
 
-// P18 边框对话框：四边宽度、纯色/渐变、预设（纯白/纯黑/Polaroid/渐变）、
-// 底边 EXIF 文字，实时预览。accept 后由调用方取 spec() 应用全图。
+namespace janus::ui {
+class CompareSegment;
+class EditSection;
+class EditSegment;
+class EditSwitch;
+class StageTag;
+}
+
+// P18 边框对话框(B6-08 · T1 工具对话框):样式卡六选、底色(内容色)、宽度 / 圆角 /
+// 投影、底边 EXIF 铭牌;四边像素在可折叠的「四边」里微调。实时预览按源图比例缩放,
+// accept 后由调用方取 spec() 应用全图。
 class FrameDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -23,12 +30,13 @@ public:
                 const QString& exifLine2 = QString(), QWidget* parent = nullptr);
 
     frame::Spec spec() const;
+    bool saveAsRequested() const { return m_saveAsRequested; }   // 底栏「应用并另存为…」
 
 private:
-    void applyPreset(int idx);
     void selectLook(frame::Look look);
     void applyWidthPct();   // 百分比→四边像素(拍立得厚底)
     void updatePreview();
+    void resetAll();
 
     QImage     m_source;
     QImage     m_previewBase;
@@ -36,22 +44,29 @@ private:
     QSpinBox*  m_top = nullptr;
     QSpinBox*  m_right = nullptr;
     QSpinBox*  m_bottom = nullptr;
-    QComboBox* m_fill = nullptr;
-    QComboBox* m_preset = nullptr;
-    QCheckBox* m_embedExif = nullptr;
+    janus::ui::EditSegment* m_fill = nullptr;   // 纯色 / 竖向渐变
+    janus::ui::EditSwitch*  m_embedExif = nullptr;
     QColor     m_color = Qt::white;
     QColor     m_color2 = QColor(200, 200, 200);
     QString    m_exifCaption;
     QLabel*    m_preview = nullptr;
+    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::ui::StageTag*       m_tag = nullptr;
+    QLabel*    m_readout = nullptr;   // 「四边各 120 px · 输出 4272 × 3264」
 
-    // P18 扩容:样式六选/百分比宽度/圆角/投影/EXIF 布局。
-    QVector<QPushButton*> m_lookSeg;
+    QVector<QPushButton*> m_lookCards;
     frame::Look m_look = frame::Look::Solid;
-    QVector<QPushButton*> m_swatches;
+    QButtonGroup* m_swatches = nullptr;
+    QWidget*    m_colorRow = nullptr;
     QSlider*    m_widthPct = nullptr;    // 0..36 = 0..18%(step 0.5)
+    QLabel*     m_widthValue = nullptr;
     QSlider*    m_corner   = nullptr;    // 0..40
+    QLabel*     m_cornerValue = nullptr;
     QSlider*    m_shadow   = nullptr;    // 0..100
-    QVector<QPushButton*> m_exifSeg;     // 精简/详细/徽标
+    QLabel*     m_shadowValue = nullptr;
+    janus::ui::EditSegment* m_exifSeg = nullptr;   // 精简/详细/徽标
+    QWidget*    m_exifLayoutRow = nullptr;
     frame::ExifLayout m_exifLayout = frame::ExifLayout::Compact;
     QString     m_exifLine2;
+    bool        m_saveAsRequested = false;
 };

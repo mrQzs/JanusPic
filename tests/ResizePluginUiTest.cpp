@@ -1,4 +1,4 @@
-// P12 缩放插件端到端：插件装载 → IResizeService 注册可用 → "缩放尺寸"对话框
+// P12 缩放插件端到端：插件装载 → IResizeService 注册可用 → "调整尺寸"对话框
 // 宽高联动（纵横比锁定）→ 确认后当前显示图变为目标尺寸。
 
 #include "MenuTestSupport.h"
@@ -20,7 +20,6 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QImage>
 #include <QMenu>
@@ -107,7 +106,7 @@ void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
 
     QAction* resizeAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
-        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("调整尺寸"))) != nullptr,
         5000);
     resizeAct->trigger();
 
@@ -125,9 +124,9 @@ void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
     width->setValue(32);                  // 纵横比锁定：高自动跟随 24
     QCOMPARE(height->value(), 24);
 
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    auto* buttons = dlg->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    buttons->click();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(32, 24), 5000);
     QCOMPARE(edit->currentImage().pixelColor(16, 12), QColor(90, 140, 60));
 }
@@ -169,7 +168,7 @@ void ResizePluginUiTest::staleDialogDoesNotApplyToDifferentImage() {
 
     QAction* resizeAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
-        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("调整尺寸"))) != nullptr,
         5000);
     resizeAct->trigger();
     QDialog* dlg = nullptr;
@@ -185,9 +184,9 @@ void ResizePluginUiTest::staleDialogDoesNotApplyToDifferentImage() {
     QVERIFY(ctx.document()->open(b));
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(40, 40), 5000);
 
-    auto* buttons = dlg->findChild<QDialogButtonBox*>();
+    auto* buttons = dlg->findChild<QPushButton*>(QStringLiteral("editApply"));
     QVERIFY(buttons);
-    buttons->button(QDialogButtonBox::Ok)->click();
+    buttons->click();
     QTest::qWait(200);
     // B 的显示图必须保持 40x40，不得被 A 的 32x24 缩放结果覆盖。
     QCOMPARE(edit->currentImage().size(), QSize(40, 40));
@@ -225,7 +224,7 @@ void ResizePluginUiTest::presetChipsAndScaleSlider() {
 
     QAction* resizeAct = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT(
-        (resizeAct = findPluginActionByText(&window, QStringLiteral("缩放尺寸"))) != nullptr,
+        (resizeAct = findPluginActionByText(&window, QStringLiteral("调整尺寸"))) != nullptr,
         5000);
     resizeAct->trigger();
     QDialog* dlg = nullptr;
@@ -336,7 +335,7 @@ void ResizePluginUiTest::exactExportInvalidatesAndPreservesSource() {
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
     QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
-    auto* action = findPluginActionByText(&window, QStringLiteral("缩放尺寸"));
+    auto* action = findPluginActionByText(&window, QStringLiteral("调整尺寸"));
     QVERIFY(action);
     action->trigger();
     auto* dialog = window.findChild<QDialog*>(QStringLiteral("resizeDialog"));
@@ -414,7 +413,7 @@ void ResizePluginUiTest::repeatedCloseWhilePreparingAndPluginUnload() {
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
     QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
-    auto* action = findPluginActionByText(&window, QStringLiteral("缩放尺寸"));
+    auto* action = findPluginActionByText(&window, QStringLiteral("调整尺寸"));
     QVERIFY(action);
     for (int cycle = 0; cycle < 12; ++cycle) {
         action->trigger();

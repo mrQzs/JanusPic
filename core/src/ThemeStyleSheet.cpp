@@ -78,6 +78,10 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["danger-press"]        = chrome(ChromeToken::DangerPress);
     v["chrome"]              = chrome(ChromeToken::Chrome);
     v["stage"]               = css(tokenColor(ThemeToken::Stage, mode));
+    v["overlay-canvas"]      = chrome(ChromeToken::OverlayCanvas);
+    v["overlay-text"]        = chrome(ChromeToken::OverlayText);
+    v["overlay-accent"]      = chrome(ChromeToken::OverlayAccent);
+    v["overlay-accent-ink"]  = chrome(ChromeToken::OverlayAccentInk);
     // 金属栏上的前景(底色由 MetalBar 自绘,QSS 无法叠拉丝与高光)。
     v["bar-ink"]         = css(title.ink);
     v["bar-hover"]       = css(title.hover);
@@ -589,6 +593,66 @@ QFrame[janusMsg="success"] { background-color: %success-soft%; }
 QFrame[janusMsg="warning"] { background-color: %warning-soft%; }
 QFrame[janusMsg="danger"]  { background-color: %danger-soft%; }
 QFrame[janusMsg] QLabel { background: transparent; }
+)");
+
+    // M4 页(编辑):B6-01 模板套件——舞台、参数栏、分节、凹槽分段、标签芯片、
+    // 统一底栏、预览上的对比胶囊与读数胶囊(浮层底不随主题)。
+    qss += QStringLiteral(R"(
+QFrame#editStage { background-color: %stage%; border: none; }
+QFrame#editPanel { background-color: %surface%; border: none; border-left: 1px solid %hairline%; }
+QFrame#editPanelHeader { background: transparent; border: none; border-bottom: 1px solid %hairline%; }
+QLabel#editPanelTitle { background: transparent; font-weight: 600; }
+QLabel#editPanelSub {
+    background: transparent; color: %text-faint%; font-size: %font-size-xs%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+QScrollArea#editPanelScroll, QWidget#editPanelContent { background: transparent; border: none; }
+QFrame[janusEditSection="true"] { background: transparent; border: none; border-bottom: 1px solid %hairline%; }
+QFrame[janusEditSection="true"] QLabel { background: transparent; }
+QLabel[janusRole="editSectionTitle"] { color: %text-muted%; font-size: %font-size-sm%; font-weight: 600; }
+QToolButton[janusRole="editSectionToggle"] {
+    background: transparent; border: none; padding: 0px; text-align: left;
+    color: %text%; font-size: %font-size-sm%; font-weight: 600;
+}
+QLabel[janusRole="editSectionNote"] { color: %text-faint%; font-size: %font-size-xs%; }
+QLabel[janusRole="editSectionNote"][janusTone="warning"] { color: %warning%; }
+QLabel[janusRole="editRowLabel"] { color: %text-muted%; font-size: %font-size-sm%; }
+QFrame#editSeg { background-color: %surface-sunken%; border: 1px solid %hairline%; border-radius: 7px; }
+QFrame#editSeg QPushButton {
+    background: transparent; border: 1px solid transparent; border-radius: 5px;
+    min-height: 24px; padding: 0px 8px; color: %text-muted%; font-size: %font-size-sm%;
+}
+QFrame#editSeg QPushButton:hover { color: %text%; }
+QFrame#editSeg QPushButton:checked {
+    background-color: %surface-raised%; color: %text%; font-weight: 600; border-color: %hairline-strong%;
+}
+QPushButton[janusChip="true"] {
+    min-height: 24px; max-height: 24px; padding: 0px 10px; border-radius: 13px;
+    border: 1px solid %hairline-strong%; background-color: %surface%; color: %text%; font-size: %font-size-sm%;
+}
+QPushButton[janusChip="true"]:hover { border-color: %accent-ring%; }
+QPushButton[janusChip="true"]:checked { background-color: %accent-soft%; border-color: %accent-ring%; font-weight: 600; }
+QFrame#editFooter { background-color: %surface%; border: none; border-top: 1px solid %hairline%; }
+QFrame#editFooter QPushButton { padding: 0px 10px; font-size: %font-size-sm%; }
+QFrame#editFooter QPushButton#editCancel, QFrame#editFooter QPushButton[janusPrimary="true"] { padding: 0px 14px; font-size: %font-size%; }
+QFrame#editCompare { background-color: %overlay-canvas%; border: none; border-radius: 15px; }
+QFrame#editCompare QPushButton {
+    background: transparent; border: none; border-radius: 13px; min-height: 26px; max-height: 26px;
+    padding: 0px 12px; color: %overlay-text%; font-size: %font-size-sm%;
+}
+QFrame#editCompare QPushButton:checked { background-color: %overlay-accent%; color: %overlay-accent-ink%; font-weight: 600; }
+QLabel#editCompareNote {
+    background-color: %overlay-canvas%; color: %overlay-text%; border-radius: 13px;
+    min-height: 26px; max-height: 26px; padding: 0px 10px; font-size: %font-size-sm%;
+}
+QLabel#editStageTag {
+    background-color: %overlay-canvas%; color: %overlay-text%; border-radius: 6px; padding: 4px 8px;
+    font-size: %font-size-xs%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+QFrame[janusMsg="plain"] { background: transparent; }
+QFrame#editNote QLabel#editNoteText { color: %text-muted%; font-size: %font-size-sm%; }
+QFrame#editNote[janusMsg="plain"] QLabel#editNoteText { color: %text-faint%; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

@@ -1477,7 +1477,7 @@ add_executable(tColorAdjustDialog
 )
 target_include_directories(tColorAdjustDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
 # 16e:引擎/对话框用 janus::core 精度工具(isDeepColor 分派/预览降 8)。
-target_link_libraries(tColorAdjustDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_link_libraries(tColorAdjustDialog PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # B6-03 编辑模板套件
 add_test(NAME ColorAdjustDialog COMMAND tColorAdjustDialog)
 set_tests_properties(ColorAdjustDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1499,7 +1499,7 @@ add_executable(tWatermarkDialog
     ${CMAKE_SOURCE_DIR}/plugins/watermark/src/WatermarkEngine.h
 )
 target_include_directories(tWatermarkDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/watermark/src)
-target_link_libraries(tWatermarkDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16h
+target_link_libraries(tWatermarkDialog PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)   # 16h;B6-07 编辑模板套件
 add_test(NAME WatermarkDialog COMMAND tWatermarkDialog)
 set_tests_properties(WatermarkDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1513,7 +1513,7 @@ add_executable(tFilterDialog
     ${CMAKE_SOURCE_DIR}/plugins/filters/src/FilterPresets.h
 )
 target_include_directories(tFilterDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/filters/src)
-target_link_libraries(tFilterDialog PRIVATE Qt6::Widgets Qt6::Test)
+target_link_libraries(tFilterDialog PRIVATE janus::janus-ui janus::janus-core Qt6::Widgets Qt6::Test)   # B6-04 编辑模板套件
 add_test(NAME FilterDialog COMMAND tFilterDialog)
 set_tests_properties(FilterDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
