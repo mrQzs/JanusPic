@@ -1473,11 +1473,11 @@ void BatchDialog::processNext() {
                 // 目标格式没有透明通道时,带透明的图会被压成实底:按设计跳过并说明。
                 if (spec.format == QStringLiteral("jpg") && out.hasAlphaChannel()
                     && src.hasAlphaChannel() && !src.isNull()) {
+                    // 64×64 网格直接取样(不整帧转格式:4000×2000 也只读 4096 个像素)。
                     bool transparent = false;
-                    const QImage probe = src.convertToFormat(QImage::Format_ARGB32);
-                    for (int y = 0; y < probe.height() && !transparent; y += std::max(1, probe.height() / 64))
-                        for (int x = 0; x < probe.width(); x += std::max(1, probe.width() / 64))
-                            if (qAlpha(probe.pixel(x, y)) < 250) { transparent = true; break; }
+                    for (int y = 0; y < src.height() && !transparent; y += std::max(1, src.height() / 64))
+                        for (int x = 0; x < src.width(); x += std::max(1, src.width() / 64))
+                            if (qAlpha(src.pixel(x, y)) < 250) { transparent = true; break; }
                     if (transparent)
                         return {index, WorkState::Skip,
                                 qtTrId("目标格式 JPG 不支持透明背景。改用 PNG / WebP 输出可保留透明。"), {}};

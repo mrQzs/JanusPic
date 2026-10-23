@@ -253,6 +253,8 @@ ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     m_summary = m_footer->statusLabel();
     m_summary->setObjectName(QStringLiteral("pdfSummary"));
     m_summary->setTextFormat(Qt::RichText);
+    m_summary->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_summary->show();   // 底栏状态行默认藏着(空串不占位);这里恒有页数
     m_footer->cancelButton()->setObjectName(QStringLiteral("pdfCancel"));
     connect(m_footer->cancelButton(), &QPushButton::clicked, this, &QDialog::reject);
     m_exportBtn = m_footer->applyButton();

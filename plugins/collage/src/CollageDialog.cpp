@@ -193,6 +193,8 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     m_footer->applySaveAsButton()->hide();
     m_info = m_footer->statusLabel();
     m_info->setObjectName(QStringLiteral("clInfo"));
+    m_info->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_info->show();   // 底栏状态行默认藏着(空串不占位);这里恒有读数
     m_export = m_footer->applyButton();
     m_export->setObjectName(QStringLiteral("clExport"));
     m_export->setText(qtTrId("导出拼接图…"));

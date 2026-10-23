@@ -44,7 +44,7 @@ SplitPreview::SplitPreview(QWidget* parent) : QWidget(parent) {
 
 void SplitPreview::setContent(const QImage& img, const QVector<SliceRange>& ranges,
                               const QStringList& names) {
-    if (img.cacheKey() != m_img.cacheKey()) m_scaled = {};
+    if (img.cacheKey() != m_img.cacheKey()) { m_scaled = {}; m_pieceScaled = {}; }
     m_img = img;
     m_ranges = ranges;
     m_names = names;
@@ -132,14 +132,20 @@ void SplitPreview::paintEvent(QPaintEvent*) {
                        / (double(m_img.width()) * shown);
     const double s = std::max(0.001, std::min({byH, byW, 1.0}));
     const int pw = std::max(8, int(m_img.width() * s));
+    const QSize piecePx = (QSizeF(pw, m_img.height() * s) * dpr).toSize();
+    if (m_pieceScaled.isNull() || m_pieceFor != piecePx) {
+        m_pieceScaled = QPixmap::fromImage(m_img.scaled(piecePx, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        m_pieceScaled.setDevicePixelRatio(dpr);
+        m_pieceFor = piecePx;
+    }
     int x = pieces.left();
     for (int i = 0; i < shown; ++i) {
         const SliceRange& r = m_ranges[i];
         const QRect target(x, pieces.top(), pw, std::max(2, int(r.h * s + 0.5)));
-        // 从原图细条里切这一片(只画,不再缩原图):细条分辨率不够时略软,换来移动 / 改参不卡。
-        const QRectF from(0, r.y * sy * dpr, m_scaled.width(), std::max(1.0, r.h * sy * dpr));
+        // 各片从按「片缩放比」缩好的一张图里切(缓存,改参 / 重绘不再缩原图);细条太窄,放大会糊。
+        const QRectF from(0, r.y * s * dpr, m_pieceScaled.width(), std::max(1.0, r.h * s * dpr));
         p.fillRect(target.translated(0, 2).adjusted(-1, 0, 1, 2), QColor(0, 0, 0, 40));
-        p.drawPixmap(QRectF(target), m_scaled, from);
+        p.drawPixmap(QRectF(target), m_pieceScaled, from);
         // 序号角标
         const QString badge = QString::number(i + 1);
         const QRect badgeRect(target.left() + 6, target.top() + 6, sfm.horizontalAdvance(badge) + 10,
@@ -278,6 +284,8 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     m_info = m_footer->statusLabel();
     m_info->setObjectName(QStringLiteral("lsInfo"));
     m_info->setTextFormat(Qt::RichText);
+    m_info->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_info->show();   // 底栏状态行默认藏着(空串不占位);这里恒有说明
     m_export = m_footer->applyButton();
     m_export->setObjectName(QStringLiteral("lsExport"));
     root->addWidget(m_footer);
@@ -353,7 +361,11 @@ void LongImageSplitDialog::recompute() {
     m_info->setText(QStringLiteral("<b>%1</b>%2%3")
                         .arg(qtTrId("将切为 %1 片").arg(n).toHtmlEscaped(),
                              qtTrId("（原高 %1 px）").arg(h).toHtmlEscaped(), detail.toHtmlEscaped()));
-    m_export->setText(m_lastDir.isEmpty() ? qtTrId("导出 %1 片").arg(n) : qtTrId("再导出一次"));
+    // 只有切法 / 格式和上次导出一样时才是「再导出一次」,改了参数就回到「导出 N 片」。
+    QString signature = currentSuffix();
+    for (const SliceRange& r : std::as_const(m_ranges)) signature += QStringLiteral("|%1").arg(r.h);
+    m_export->setText(!m_lastDir.isEmpty() && signature == m_exportedSignature ? qtTrId("再导出一次")
+                                                                              : qtTrId("导出 %1 片").arg(n));
     m_export->setEnabled(n > 0);
 }
 
@@ -387,6 +399,8 @@ QStringList LongImageSplitDialog::exportTo(const QString& dir) {
 
 void LongImageSplitDialog::showDone(int count, const QString& dir) {
     m_lastDir = dir;
+    m_exportedSignature = currentSuffix();
+    for (const SliceRange& r : std::as_const(m_ranges)) m_exportedSignature += QStringLiteral("|%1").arg(r.h);
     m_doneText->setText(QStringLiteral("%1 <span style=\"font-family:'JetBrains Mono','Consolas'\">%2</span>")
                             .arg(qtTrId("已导出 %1 片到").arg(count).toHtmlEscaped(),
                                  QDir::toNativeSeparators(dir).toHtmlEscaped()));

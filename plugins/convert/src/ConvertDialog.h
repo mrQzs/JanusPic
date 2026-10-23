@@ -159,6 +159,8 @@ private:
     // 预览与直方图
     QLabel*  m_preview = nullptr;
     QImage   m_shown;                    // 当前视图(原图 / 对比 / 冲洗后)的预览图
+    qint64   m_shownKey = 0;             // 已贴到预览上的那张图与尺寸(没变就不重缩)
+    QSize    m_shownFor;
     QWidget* m_histogram = nullptr;
     QLabel*  m_clipShadow = nullptr;
     QLabel*  m_clipHighlight = nullptr;

@@ -213,3 +213,11 @@
 ### 42. 第 36 / 39 条第三次:用了套件头里只前置声明的类,测试也没把新符号引进来
 - **错误**:PDF 对话框调 `StagePill::prevButton()->setEnabled()`,`QToolButton` 只经 EditToolKit.h 前置声明,C2027;同一轮给 PdfBuilder 加了 `pageGeometry`,测试文件靠逐个 `using` 引名字,没补就 C2065。
 - **更优**:调用套件返回的任何 Qt 部件指针的成员前,在本文件 include 该类;往被测命名空间加新函数 / 类型时,同步 grep 测试顶部的 `using janus::…` 清单一起补。
+
+### 43. 新成员名和类里已有成员撞名
+- **错误**:批处理效果预览新加读数标签 `QLabel* m_previewMeta`,类里早有 `ImageMetadata m_previewMeta`(EXIF 缓存),C2040。
+- **更优**:往大类里加成员前先 grep 名字;同一概念的界面件与数据分开命名(`…Info` 标签 / `…Meta` 数据)。
+
+### 44. 第 37 条又犯:凭印象写类型名
+- **错误**:订阅句柄写成 `janus::plugin::SubscriptionId`,实际是嵌套类型 `IEventBus::SubscriptionId`,编译报错。
+- **更优**:用接口里的类型 / 函数前先打开它的头文件看一眼声明,别按「应该叫这个」写。

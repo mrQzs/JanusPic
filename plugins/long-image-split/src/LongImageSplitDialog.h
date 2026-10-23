@@ -42,6 +42,8 @@ private:
     QStringList         m_names;
     QPixmap             m_scaled;        // 原图按当前高度 / DPR 缩好的缩略
     QSize               m_scaledFor;
+    QPixmap             m_pieceScaled;   // 原图按各片缩放比缩好的整图(各片从这里切)
+    QSize               m_pieceFor;
 };
 
 // B9-08 长图分割(T3 工具:中间预览 · 右参数 · 底栏):等分份数 / 按高度上限,实时看切点与各片,
@@ -75,6 +77,7 @@ private:
     QString             m_baseName;
     QVector<SliceRange> m_ranges;
     QString             m_lastDir;
+    QString             m_exportedSignature;   // 上次导出时的格式 + 各片高度
 
     SplitPreview*          m_preview  = nullptr;
     janus::ui::EditSegment* m_strategy = nullptr;

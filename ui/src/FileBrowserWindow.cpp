@@ -30,6 +30,7 @@
 #include "janus/core/QuickSaver.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
+#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFavoritesService.h"   // B1:star 收藏角标数据源
 #include "janus/plugin/IThemeService.h"
@@ -1372,7 +1373,15 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (d->moveAct) d->moveAct->setEnabled(idle && !archive && files > 0);
         if (d->deleteAct) d->deleteAct->setEnabled(idle && !archive && files > 0);
         if (d->slideshowAct) d->slideshowAct->setEnabled(idle && !archive && images > 0);
-        if (d->selBatch) d->selBatch->setEnabled(idle && !archive && images > 0);
+        if (d->selBatch) {
+            // 批处理插件停用时没有订阅者,按钮就是死的:查命令表决定显隐。
+            bool batchAvailable = false;
+            if (auto* commands = d->ctx ? d->ctx->commands() : nullptr)
+                for (const auto& cmd : commands->all())
+                    if (cmd.id == QLatin1String("com.janus.batch.dialog")) { batchAvailable = true; break; }
+            d->selBatch->setVisible(batchAvailable);
+            d->selBatch->setEnabled(idle && !archive && images > 0);
+        }
 
         if (d->selBar) {
             d->selBar->setVisible(entries.size() > 1 && !archive);

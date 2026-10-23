@@ -141,8 +141,8 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
 
     // 16f(设计 D4):预览基图显式降 8——防抖预览不进 16-bit 冲洗分支;
     // 「转换」仍以全尺寸高位深原帧冲洗,精度不受预览影响。
-    m_previewBase = (m_source.width() > 1200 || m_source.height() > 900)
-        ? m_source.scaled(1200, 900, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = (m_source.width() > 720 || m_source.height() > 540)
+        ? m_source.scaled(720, 540, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : m_source;
     if (janus::core::isDeepColor(m_previewBase))
         m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
@@ -766,6 +766,9 @@ void ConvertDialog::renderShown() {
     const qreal dpr = m_preview->devicePixelRatioF();
     const QSize target = (QSizeF(m_preview->size()) * dpr).toSize();
     if (target.isEmpty()) return;
+    if (m_shownKey == m_shown.cacheKey() && m_shownFor == target) return;   // 尺寸与内容都没变
+    m_shownKey = m_shown.cacheKey();
+    m_shownFor = target;
     QPixmap pm = QPixmap::fromImage(m_shown.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     pm.setDevicePixelRatio(dpr);
     m_preview->setPixmap(pm);
