@@ -26,6 +26,9 @@ public:
     void setBottomInset(int inset);          // 底部被其它浮条占住的高度
     void setTimeout(int ms) { m_timeoutMs = ms; }
     void setIconColor(const QColor& color);  // ✓ 的颜色(主题 success)
+    // B6-09 一键命令反馈:贴画布顶部居中;处理中把图标换成转圈。
+    void setTopAnchored(bool on);
+    void setBusy(bool on);
 
 signals:
     void actionTriggered();
@@ -47,6 +50,10 @@ private:
     QToolButton* m_action2 = nullptr;
     QString      m_iconId = QStringLiteral("check");
     QTimer       m_timer;
+    QTimer       m_spin;           // 处理中转圈(只在可见且 busy 时走)
+    int          m_spinAngle = 0;
+    bool         m_busy = false;
+    bool         m_top = false;
     QColor       m_iconColor;
     int          m_inset = 0;
     int          m_timeoutMs = 4000;

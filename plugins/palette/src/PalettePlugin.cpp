@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "PaletteDialog.h"
+#include "janus/core/IDocumentSession.h"
+#include <QFileInfo>
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
@@ -84,7 +86,8 @@ private:
             m_dialog->activateWindow();
             return;
         }
-        m_dialog = new PaletteDialog(source, mainWindowParent());
+        const QString path = m_ctx->document() ? m_ctx->document()->currentPath() : QString();
+        m_dialog = new PaletteDialog(source, mainWindowParent(), QFileInfo(path).fileName());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         m_edit->adoptEditorDialog(m_dialog);   // 可见期编辑态主题(品红)
         m_dialog->show();

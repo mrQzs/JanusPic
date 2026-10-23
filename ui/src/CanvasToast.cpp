@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QToolButton>
 
 #include <algorithm>
@@ -57,6 +58,12 @@ CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
 
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &CanvasToast::onTimeout);
+    m_spin.setInterval(60);
+    connect(&m_spin, &QTimer::timeout, this, [this] {
+        if (!isVisible()) { m_spin.stop(); return; }
+        m_spinAngle = (m_spinAngle + 30) % 360;
+        renderIcon();
+    });
     if (parent) parent->installEventFilter(this);   // 画布尺寸变化时重新贴底居中
     m_iconColor = palette().color(QPalette::WindowText);
     renderIcon();
@@ -88,7 +95,20 @@ void CanvasToast::popup(const QString& text, const QString& detail, const QStrin
 
 void CanvasToast::dismiss() {
     m_timer.stop();
+    m_spin.stop();
     hide();
+}
+
+void CanvasToast::setTopAnchored(bool on) {
+    m_top = on;
+    if (isVisible()) place();
+}
+
+void CanvasToast::setBusy(bool on) {
+    m_busy = on;
+    if (on) m_spin.start();
+    else m_spin.stop();
+    renderIcon();
 }
 
 void CanvasToast::setBottomInset(int inset) {
@@ -110,6 +130,23 @@ void CanvasToast::setIconId(const QString& iconId) {
 
 void CanvasToast::renderIcon() {
     const int side = std::max(12, int(std::lround(fontMetrics().height() * 0.9)));
+    if (m_busy) {
+        // 处理中:浅环 + 一段强调色弧,每 60ms 转 30°。
+        const qreal dpr = devicePixelRatioF();
+        QPixmap pm(QSize(side, side) * dpr);
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r(1.5, 1.5, side - 3.0, side - 3.0);
+        QColor faint = palette().color(QPalette::Mid);
+        p.setPen(QPen(faint, 2.5));
+        p.drawEllipse(r);
+        p.setPen(QPen(palette().color(QPalette::Accent), 2.5, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(r, -m_spinAngle * 16, 90 * 16);
+        m_icon->setPixmap(pm);
+        return;
+    }
     m_icon->setPixmap(IconRepository::pixmap(m_iconId, m_iconColor, side));
 }
 
@@ -117,9 +154,10 @@ void CanvasToast::place() {
     QWidget* p = parentWidget();
     if (!p) return;
     adjustSize();
-    // 设计稿离底 20px;底部有别的浮条时站在它上面。
+    // 设计稿离底 20px;底部有别的浮条时站在它上面。B6-09 一键命令反馈贴顶 20px。
     const int gap = std::max(12, int(std::lround(fontMetrics().height() * 1.2)));
-    move((p->width() - width()) / 2, p->height() - m_inset - gap - height());
+    move((p->width() - width()) / 2,
+         m_top ? gap : p->height() - m_inset - gap - height());
 }
 
 void CanvasToast::onTimeout() {
@@ -127,6 +165,7 @@ void CanvasToast::onTimeout() {
         m_timer.start(1000);
         return;
     }
+    m_spin.stop();
     hide();
 }
 

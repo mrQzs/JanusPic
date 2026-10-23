@@ -142,6 +142,8 @@ private:
 
     void beginShape(annotation::Type type) {
         if (!m_edit || m_edit->currentImage().isNull()) return;
+        m_edit->setRegionSelectionHint(qtTrId("标注"), qtTrId("拖动绘制，松开即放下"),
+                                       QStringLiteral("annotate"), 2);
         m_edit->beginRegionSelection(0.0, [this, type](const QRect& rect) {
             if (!rect.isValid()) return;   // Esc 取消
             annotation::Item it;
@@ -165,6 +167,8 @@ private:
             nullptr, qtTrId("文字标注"), qtTrId("内容:"),
             QLineEdit::Normal, QString(), &ok);
         if (!ok || text.isEmpty() || !m_edit->isCurrent(snapshot.version)) return;
+        m_edit->setRegionSelectionHint(qtTrId("文字标注"), qtTrId("框高决定字号，松开即放下"),
+                                       QStringLiteral("type"), 2);
         m_edit->beginRegionSelection(0.0, [this, text](const QRect& rect) {
             if (!rect.isValid()) return;
             annotation::Item it;

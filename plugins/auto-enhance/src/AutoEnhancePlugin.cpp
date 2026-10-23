@@ -9,14 +9,31 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
+#include <QApplication>
 #include <QImage>
 #include <QFutureWatcher>
+#include <QMainWindow>
+#include <QTimer>
 #include <QStringList>
 #include <QThreadPool>
 #include <QtConcurrentRun>
 #include <memory>
 
 namespace {
+
+// B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
+void editFeedback(const char* kind, const QString& title, const QString& detail = {},
+                  const QString& commandId = {}) {
+    const auto tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        if (!qobject_cast<QMainWindow*>(w)) continue;
+        if (QMetaObject::invokeMethod(w, "showEditFeedback",
+                                      Q_ARG(QString, QString::fromLatin1(kind)),
+                                      Q_ARG(QString, title), Q_ARG(QString, detail),
+                                      Q_ARG(QString, commandId)))
+            return;
+    }
+}
 
 auto_enhance::Strategy toEngine(janus::plugin::IAutoEnhanceService::Strategy s) {
     using S = janus::plugin::IAutoEnhanceService::Strategy;
@@ -105,11 +122,11 @@ private:
         cmd.title    = title;
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = shortcut;
-        cmd.trigger  = [this, strategy]() { applyStrategy(strategy); };
+        cmd.trigger  = [this, strategy, title]() { applyStrategy(strategy, title); };
         if (m_ctx->commands()->registerCommand(cmd)) m_commandIds << id;
     }
 
-    void applyStrategy(auto_enhance::Strategy strategy) {
+    void applyStrategy(auto_enhance::Strategy strategy, const QString& title) {
         if (!m_edit || !m_ctx || m_watcher) return;
         auto* doc = m_ctx->document();
         if (!doc || !doc->isOpen()) return;
@@ -121,15 +138,20 @@ private:
 
         auto* watcher = new QFutureWatcher<QImage>();
         m_watcher = watcher;
+        // B6-09:超过 300ms 才显示「正在应用 …」(定时器挂在 watcher 上,完成即作废)。
+        QTimer::singleShot(300, watcher, [title] { editFeedback("busy", title); });
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, version, generation] {
+                         [this, watcher, version, generation, title] {
             QImage out;
             try { out = watcher->future().takeResult(); } catch (...) {}
             if (m_watcher == watcher) m_watcher = nullptr;
             watcher->deleteLater();
-            if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
+            if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit) {
+                editFeedback("clear", QString());
                 return;
-            m_edit->applyImage(out, version);
+            }
+            if (m_edit->applyImage(out, version)) editFeedback("applied", title);
+            else editFeedback("clear", QString());
         });
         watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {
             janus::base::HeavyWorkPermit permit;

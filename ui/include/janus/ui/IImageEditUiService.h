@@ -47,6 +47,13 @@ public:
     // Plugin-specific undo/redo entry points share the same editor history.
     virtual bool undo() = 0;
     virtual bool redo() = 0;
+    // B6-06:下一次 beginRegionSelection 的画布提示——动作名、一句说明、图标 id
+    // 与选框样式(0 裁剪 / 1 标记 / 2 标注)。ABI 追加:保持尾部,名字独立
+    // (MSVC 同名重载在虚表里归组);默认不做事。
+    virtual void setRegionSelectionHint(const QString& action, const QString& hint,
+                                        const QString& iconId, int style) {
+        (void)action; (void)hint; (void)iconId; (void)style;
+    }
 };
 
 }  // namespace janus::ui

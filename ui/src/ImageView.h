@@ -27,7 +27,6 @@ class QMouseEvent;
 class QMovie;
 class QPoint;
 class QResizeEvent;
-class QRubberBand;
 class QWheelEvent;
 
 namespace janus::plugin { class IThemeService; }
@@ -225,6 +224,10 @@ public slots:
     // aspectRatio>0 锁定屏幕纵横比（w/h）。松开发出 cropSelected（源图坐标，
     // 已按显示朝向逆变换），Esc 取消发出 cropCanceled。无图时调用无效。
     void beginCropSelection(double aspectRatio);
+    // B6-06:下一次圈选的顶部提示(动作、说明、图标)与选框样式(0 裁剪:压暗框外、
+    // 白框;1 标记:强调色框;2 标注:红框)。圈选结束后清空,回到通用提示。
+    void setCropHint(const QString& action, const QString& hint, const QPixmap& icon,
+                     int style);
     void cancelCropSelection();
     bool cropSelectionActive() const noexcept { return m_cropMode; }
 
@@ -435,7 +438,9 @@ private:
     quint64 m_animInstallGen = 0;   // 联审:装载重入世代(stop* 发信号期)
     base::PerfContext m_perfContext;
     bool m_perfPendingPaint = false;
-    QRubberBand*         m_rubber          = nullptr;  // P11 裁剪圈选框（懒创建）
+    QWidget*             m_rubber          = nullptr;  // B6-06 圈选浮层(提示胶囊 + 选框 + 角标,懒创建)
+    struct CropHint { QString action, hint; QPixmap icon; int style = 0; };
+    CropHint             m_cropHint;
     bool                 m_cropMode        = false;
     bool                 m_cropDragging    = false;
     double               m_cropAspect      = 0.0;      // 0 = 自由比例

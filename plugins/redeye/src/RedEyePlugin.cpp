@@ -8,13 +8,29 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
+#include <QApplication>
 #include <QImage>
+#include <QMainWindow>
 #include <QRect>
 #include <QStringList>
 #include <algorithm>
 #include <utility>
 
 namespace {
+
+// B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
+void editFeedback(const char* kind, const QString& title, const QString& detail = {},
+                  const QString& commandId = {}) {
+    const auto tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        if (!qobject_cast<QMainWindow*>(w)) continue;
+        if (QMetaObject::invokeMethod(w, "showEditFeedback",
+                                      Q_ARG(QString, QString::fromLatin1(kind)),
+                                      Q_ARG(QString, title), Q_ARG(QString, detail),
+                                      Q_ARG(QString, commandId)))
+            return;
+    }
+}
 
 class RedEyePlugin final : public janus::plugin::IPlugin {
 public:
@@ -81,6 +97,8 @@ private:
 
     void beginFix() {
         if (!m_edit || m_edit->currentImage().isNull()) return;
+        m_edit->setRegionSelectionHint(qtTrId("红眼消除"), qtTrId("框住双眼，松开即修正"),
+                                       QStringLiteral("redeye"), 1);
         m_edit->beginRegionSelection(0.0, [this](const QRect& rect) {
             if (!rect.isValid()) return;   // Esc 取消
             const auto snapshot = m_edit->captureSnapshot();
@@ -91,8 +109,13 @@ private:
             const int radius = std::max(1, std::min(rect.width(), rect.height()) / 2);
             QImage after = redeye::correct(before, center, radius,
                                            strengthPercent() / 100.0);
-            if (after.isNull() || after == before) return;   // 无红眼可改
-            m_edit->applyImage(after, snapshot.version);
+            if (after.isNull() || after == before) {   // 无红眼可改
+                editFeedback("nochange", qtTrId("未检测到红眼"), qtTrId("图片没有变化"),
+                             QStringLiteral("com.janus.redeye.fix"));
+                return;
+            }
+            if (m_edit->applyImage(after, snapshot.version))
+                editFeedback("applied", qtTrId("红眼消除"));
         });
     }
 

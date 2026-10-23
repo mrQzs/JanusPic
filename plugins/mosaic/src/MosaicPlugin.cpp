@@ -138,6 +138,8 @@ private:
     void beginMosaic(mosaic::Style style) {
         if (!m_edit || m_edit->currentImage().isNull()) return;
         const int s = strength();
+        m_edit->setRegionSelectionHint(qtTrId("马赛克"), qtTrId("拖出要打码的区域"),
+                                       QStringLiteral("mosaic"), 1);
         m_edit->beginRegionSelection(0.0, [this, style, s](const QRect& rect) {
             if (!rect.isValid() || !m_edit) return;   // Esc 取消
             const auto snapshot = m_edit->captureSnapshot();

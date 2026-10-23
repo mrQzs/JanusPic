@@ -17,6 +17,7 @@
 #include <QFutureWatcher>
 #include <QImage>
 #include <QInputDialog>
+#include <QMainWindow>
 #include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryFile>
@@ -26,6 +27,20 @@
 #include <utility>
 
 namespace {
+
+// B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
+void editFeedback(const char* kind, const QString& title, const QString& detail = {},
+                  const QString& commandId = {}) {
+    const auto tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        if (!qobject_cast<QMainWindow*>(w)) continue;
+        if (QMetaObject::invokeMethod(w, "showEditFeedback",
+                                      Q_ARG(QString, QString::fromLatin1(kind)),
+                                      Q_ARG(QString, title), Q_ARG(QString, detail),
+                                      Q_ARG(QString, commandId)))
+            return;
+    }
+}
 
 // jpegtran 随 geometry 插件部署到 exe 目录（CMake POST_BUILD）。
 QString jpegtranPath() {
@@ -203,7 +218,9 @@ private:
         cmd.title    = title;
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = shortcut;
-        cmd.trigger  = [this, title, op = std::move(op)]() { applyTransform(title, op); };
+        cmd.trigger  = [this, title, op = std::move(op)]() {
+            applyTransform(title, op, {}, {}, /*announce=*/true);
+        };
         m_ctx->commands()->registerCommand(cmd);
         m_commandIds << id;
     }
@@ -213,8 +230,10 @@ private:
         cmd.id      = id;
         cmd.title   = title;
         cmd.anchor  = QStringLiteral("main_menu/plugins");
-        cmd.trigger = [this, aspect]() {
+        cmd.trigger = [this, aspect, title]() {
             if (!m_edit) return;
+            m_edit->setRegionSelectionHint(title, qtTrId("拖出选框，松开即裁剪"),
+                                           QStringLiteral("crop"), 0);
             m_edit->beginRegionSelection(aspect, [this](const QRect& rect) {
                 if (!rect.isValid()) return;   // Esc 取消
                 applyTransform(qtTrId("裁剪"), [rect](const QImage& img) {
@@ -241,8 +260,8 @@ private:
     void applyTransform(const QString& title,
                         std::function<QImage(const QImage&)> op,
                         std::function<void()> afterApply = {},
-                        janus::core::EditorSnapshot snapshot = {}) {
-        Q_UNUSED(title);
+                        janus::core::EditorSnapshot snapshot = {},
+                        bool announce = false) {
         if (!m_edit || !m_ctx || m_transformWatcher || m_losslessWatcher) return;
         auto* doc = m_ctx->document();
         if (!doc || !doc->isOpen()) return;
@@ -257,7 +276,7 @@ private:
         m_transformWatcher = watcher;
         QObject::connect(
             watcher, &QFutureWatcher<QImage>::finished, watcher,
-            [this, watcher, version, generation,
+            [this, watcher, version, generation, title, announce, beforeSize = before.size(),
              afterApply = std::move(afterApply)]() mutable {
                 QImage after;
                 try { after = watcher->future().takeResult(); } catch (...) {}
@@ -267,6 +286,11 @@ private:
                     !m_ctx || !m_edit)
                     return;
                 if (!m_edit->applyImage(after, version)) return;
+                // B6-09:一键旋转 / 翻转在画布顶部反馈,尺寸变了写出前后尺寸。
+                if (announce)
+                    editFeedback("applied", title, after.size() == beforeSize ? QString()
+                        : QStringLiteral("%1 × %2 → %3 × %4").arg(beforeSize.width())
+                              .arg(beforeSize.height()).arg(after.width()).arg(after.height()));
                 if (afterApply) afterApply();
             });
         watcher->setFuture(QtConcurrent::run(

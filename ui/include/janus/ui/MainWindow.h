@@ -144,6 +144,11 @@ public:
     Q_INVOKABLE void showKeptCapture(const QString& path);
     // 上一张截图还在写盘:画布底部「上一张截图正在保存，请稍候。」
     Q_INVOKABLE void showCaptureBusy();
+    // B6-09 一键命令反馈(插件经 invokeMethod 调):kind = busy(处理中,超过 300ms
+    // 才由插件发)/ applied(已应用 …· Ctrl+Z 撤销)/ nochange(图片没有变化,
+    // commandId 非空时给「重新框选」)/ clear。
+    Q_INVOKABLE void showEditFeedback(const QString& kind, const QString& title,
+                                      const QString& detail, const QString& commandId);
     // `--tray-start` 主实例静默启动态:不 show,仅置驻留位并广播(预算本
     // 空无需收敛动作,设计 T9)。
     void startInTrayResidency();
@@ -418,6 +423,8 @@ private:
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
     CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
+    CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)
+    QString                                   m_editToastCommand;         // 「重新框选」要重跑的命令
     QString                                   m_keptCapturePath;
     CanvasBanner*                             m_sourceBanner = nullptr; // B3-12 源文件已被移除提示条
     PagePill*                                 m_pagePill = nullptr;     // B3-07 多页文档页码胶囊

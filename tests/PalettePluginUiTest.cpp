@@ -94,15 +94,17 @@ private slots:
                 && dlg->isVisible(), 5000);
 
         // 默认 8 主色:色块就位(渐变多色 → 恰好 8)。
-        auto* kCombo = dlg->findChild<QComboBox*>(QStringLiteral("palK"));
-        QVERIFY(kCombo);
-        QCOMPARE(kCombo->currentData().toInt(), 8);
+        // B6-10:主色数是 5 / 8 / 12 分段。
+        auto* k8 = dlg->findChild<QPushButton*>(QStringLiteral("palK8"));
+        auto* k5 = dlg->findChild<QPushButton*>(QStringLiteral("palK5"));
+        QVERIFY(k8 && k5);
+        QVERIFY(k8->isChecked());
         const int n8 = dlg->findChildren<QPushButton*>(QStringLiteral("palSwatch")).size();
         QVERIFY2(n8 > 0 && n8 <= 8, qPrintable(QString::number(n8)));
 
         // 切到 5 → 主色数不超过 5 且减少。
-        kCombo->setCurrentIndex(0);   // "5"
-        QCOMPARE(kCombo->currentData().toInt(), 5);
+        k5->click();   // "5"
+        QVERIFY(k5->isChecked());
         const int n5 = dlg->findChildren<QPushButton*>(QStringLiteral("palSwatch")).size();
         QVERIFY2(n5 > 0 && n5 <= 5 && n5 <= n8, qPrintable(QString::number(n5)));
 

@@ -170,6 +170,8 @@
 #include <QScopeGuard>
 #include <QEventLoop>
 #include <optional>
+#include <QWidgetAction>
+#include <span>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStringList>
@@ -272,6 +274,7 @@ struct QuickEditTool {
     const char* pluginId;
     const char* title;
     const char* icon;
+    int         group = -1;   // B6-01:修图与创作模式的分组(-1 = 不分组)
 };
 constexpr QuickEditTool kQuickEditTools[] = {
     {"com.janus.geometry.crop-rotate", "com.janus.geometry", QT_TRID_NOOP("裁剪…"), "crop"},
@@ -280,6 +283,35 @@ constexpr QuickEditTool kQuickEditTools[] = {
     {"com.janus.mosaic.workbench", "com.janus.mosaic", QT_TRID_NOOP("马赛克…"), "mosaic"},
     {"com.janus.ocr.extract", "com.janus.ocr", QT_TRID_NOOP("提取文字（OCR）…"), "type"},
 };
+// B6-01 / M4「修图与创作」:编辑菜单展开为三组(基础调整 · 效果与叠加 · AI 修图)。
+constexpr QuickEditTool kCreateEditTools[] = {
+    {"com.janus.geometry.crop-rotate", "com.janus.geometry", QT_TRID_NOOP("裁剪 / 旋转…"), "crop", 0},
+    {"com.janus.resize.dialog", "com.janus.resize", QT_TRID_NOOP("调整尺寸…"), "resize", 0},
+    {"com.janus.color-adjust.dialog", "com.janus.color-adjust", QT_TRID_NOOP("调色…"), "adjust", 0},
+    {"com.janus.auto-enhance.retinex", "com.janus.auto-enhance", QT_TRID_NOOP("自动增强"), "enhance", 0},
+    {"com.janus.filters.dialog", "com.janus.filters", QT_TRID_NOOP("滤镜库…"), "filter", 0},
+    {"com.janus.redeye.fix", "com.janus.redeye", QT_TRID_NOOP("红眼消除…"), "redeye", 0},
+    {"com.janus.annotation.workbench", "com.janus.annotation", QT_TRID_NOOP("标注…"), "annotate", 1},
+    {"com.janus.mosaic.workbench", "com.janus.mosaic", QT_TRID_NOOP("马赛克…"), "mosaic", 1},
+    {"com.janus.watermark.dialog", "com.janus.watermark", QT_TRID_NOOP("添加水印…"), "watermark", 1},
+    {"com.janus.frame.dialog", "com.janus.frame", QT_TRID_NOOP("加边框…"), "border", 1},
+    {"com.janus.collage.create", "com.janus.collage", QT_TRID_NOOP("图片拼接…"), "collage", 1},
+    {"com.janus.palette.extract", "com.janus.palette", QT_TRID_NOOP("调色板提取…"), "palette", 1},
+    {"com.janus.ai-matting.remove-background", "com.janus.ai-matting", QT_TRID_NOOP("抠图 / 移除背景…"), "ai", 2},
+    {"com.janus.ai-upscale.dialog", "com.janus.ai-upscale", QT_TRID_NOOP("AI 超分辨率…"), "ai", 2},
+    {"com.janus.ai-inpaint.dialog", "com.janus.ai-inpaint", QT_TRID_NOOP("AI 消除…"), "ai", 2},
+};
+struct QuickEditGroup { const char* title; const char* icon; };
+constexpr QuickEditGroup kCreateEditGroups[] = {
+    {QT_TRID_NOOP("基础调整"), "adjust"},
+    {QT_TRID_NOOP("效果与叠加"), "stack"},
+    {QT_TRID_NOOP("AI 修图"), "ai"},
+};
+
+std::span<const QuickEditTool> quickEditTools(janus::ui::UsageMode mode) {
+    if (mode == janus::ui::UsageMode::Create) return kCreateEditTools;
+    return kQuickEditTools;
+}
 
 using janus::ui::DailyToolbarLayout;
 using janus::ui::DailyToolbarLayoutModel;
@@ -568,6 +600,17 @@ public:
             && m_window->moveEditorHistory(true);
     }
 
+    void setRegionSelectionHint(const QString& action, const QString& hint,
+                                const QString& iconId, int style) override {
+        if (QThread::currentThread() != thread() || !m_window || !m_window->m_view) return;
+        // 图标在这里按浮层强调色栅格化,画布本身不依赖图标库。
+        const QPixmap icon = iconId.isEmpty() ? QPixmap()
+            : janus::ui::IconRepository::pixmap(
+                  iconId, janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
+                                                   m_window->chromeThemeMode()), 15);
+        m_window->m_view->setCropHint(action, hint, icon, style);
+    }
+
     bool beginRegionSelection(double aspectRatio,
                               std::function<void(const QRect&)> done) override {
         if (QThread::currentThread() != thread() || !m_window || !m_window->m_view || !done)
@@ -766,6 +809,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(m_captureToast, &CanvasToast::secondaryTriggered, this, [this] {
         QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(m_keptCapturePath));
         notify(qtTrId("已复制路径"));
+    });
+    // B6-09 一键命令反馈:画布顶部居中;「撤销」走编辑历史,「重新框选」重跑命令。
+    m_editToast = new CanvasToast(m_view->viewport());
+    m_editToast->setProperty("editToast", true);
+    m_editToast->setTopAnchored(true);
+    connect(m_editToast, &CanvasToast::actionTriggered, this, [this] {
+        if (!m_editToastCommand.isEmpty()) {
+            if (QAction* command = m_commandActions.value(m_editToastCommand)) command->trigger();
+        } else if (m_undoAct && m_undoAct->isEnabled()) {
+            m_undoAct->trigger();
+        }
     });
     // B3-12:编辑中的源文件被移走时,画布顶部常驻提示,直到另存 / 放弃 / 换图。
     m_sourceBanner = new CanvasBanner(m_view->viewport());
@@ -2677,8 +2731,26 @@ QWidget* MainWindow::buildQuickBar() {
     m_quickEditMenu = new QMenu(this);
     m_quickEditMenu->setObjectName(QStringLiteral("quickEditMenu"));
     m_quickEditMenu->setToolTipsVisible(true);
-    for (const auto& tool : kQuickEditTools) {
+    int lastGroup = -1;
+    for (const auto& tool : quickEditTools(m_usageMode)) {
         const QString id = QString::fromLatin1(tool.commandId);
+        if (tool.group >= 0 && tool.group != lastGroup) {
+            // 分组标题:不可选的标签行(键盘上下键跳过),读屏读作分组名。
+            lastGroup = tool.group;
+            auto* header = new QWidgetAction(m_quickEditMenu);
+            auto* label = new QLabel(qtTrId(kCreateEditGroups[tool.group].title), m_quickEditMenu);
+            label->setObjectName(QStringLiteral("quickEditGroup%1").arg(tool.group));
+            label->setProperty("janusRole", QStringLiteral("menuGroupTitle"));
+            label->setContentsMargins(12, 8, 12, 4);
+            QFont f = label->font();
+            f.setPixelSize(12);
+            f.setWeight(QFont::DemiBold);
+            label->setFont(f);
+            label->setForegroundRole(QPalette::PlaceholderText);
+            header->setDefaultWidget(label);
+            header->setEnabled(false);
+            m_quickEditMenu->addAction(header);
+        }
         auto* action = m_quickEditMenu->addAction(qtTrId(tool.title));
         action->setData(id);
         action->setObjectName(QStringLiteral("quickEdit.") + id);
@@ -2695,7 +2767,7 @@ QWidget* MainWindow::buildQuickBar() {
     auto* toolStatus = m_quickEditMenu->addMenu(qtTrId("工具状态与管理…"));
     toolStatus->setObjectName(QStringLiteral("quickEditToolStatusMenu"));
     toolStatus->setToolTipsVisible(true);
-    for (const auto& tool : kQuickEditTools) {
+    for (const auto& tool : quickEditTools(m_usageMode)) {
         const QString id = QString::fromLatin1(tool.commandId);
         const QString pluginId = QString::fromLatin1(tool.pluginId);
         auto* status = toolStatus->addAction(qtTrId(tool.title));
@@ -2918,7 +2990,7 @@ void MainWindow::refreshQuickEditActions() {
     const auto document = busy ? EditDocumentState::Busy
         : ready ? EditDocumentState::Ready : EditDocumentState::NoImage;
     const auto plugins = m_pluginManager ? toHubItems(m_pluginManager->entries()) : QVector<HubItem>{};
-    for (const auto& tool : kQuickEditTools) {
+    for (const auto& tool : quickEditTools(m_usageMode)) {
         const QString id = QString::fromLatin1(tool.commandId);
         QAction* action = m_quickEditActions.value(id);
         if (!action) continue;
@@ -3019,6 +3091,41 @@ void MainWindow::showCaptureBusy() {
                                                          chromeThemeMode()));
     m_captureToast->setTimeout(3000);
     m_captureToast->popup(qtTrId("上一张截图正在保存，请稍候。"));
+}
+
+void MainWindow::showEditFeedback(const QString& kind, const QString& title,
+                                  const QString& detail, const QString& commandId) {
+    if (!m_editToast) return;
+    const auto mode = chromeThemeMode();
+    m_editToastCommand.clear();
+    if (kind == QLatin1String("clear")) {
+        m_editToast->dismiss();
+        return;
+    }
+    if (kind == QLatin1String("busy")) {
+        m_editToast->setBusy(true);
+        m_editToast->setTimeout(60000);   // 完成 / 失败时由插件换成结果或 clear
+        m_editToast->popup(qtTrId("正在应用 %1…").arg(title));
+        return;
+    }
+    m_editToast->setBusy(false);
+    const QString rest = detail.isEmpty() ? QString() : QStringLiteral(" · ") + detail.toHtmlEscaped();
+    if (kind == QLatin1String("nochange")) {
+        m_editToast->setIconId(QStringLiteral("info"));
+        m_editToast->setIconColor(janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted, mode));
+        m_editToast->setTimeout(6000);
+        m_editToastCommand = commandId;
+        m_editToast->popup(QStringLiteral("<b>%1</b>%2").arg(title.toHtmlEscaped(), rest), QString(),
+                           commandId.isEmpty() ? QString() : qtTrId("重新框选"), QString());
+        notify(detail.isEmpty() ? title : title + QStringLiteral(" · ") + detail);
+        return;
+    }
+    m_editToast->setIconId(QStringLiteral("check"));
+    m_editToast->setIconColor(janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode));
+    m_editToast->setTimeout(5000);
+    m_editToast->popup(QStringLiteral("<b>%1</b> %2%3").arg(qtTrId("已应用"), title.toHtmlEscaped(), rest),
+                       qtTrId("Ctrl+Z 撤销"), qtTrId("撤销"), QString());
+    notify(qtTrId("已应用 %1 · Ctrl+Z 撤销").arg(title));
 }
 
 void MainWindow::retintCanvasToast() {
@@ -3515,7 +3622,7 @@ void MainWindow::retintQuickBar() {
     }
     if (m_quickEditMenu) {
         const QColor textColor = m_quickEditMenu->palette().color(QPalette::WindowText);
-        for (const auto& tool : kQuickEditTools) {
+        for (const auto& tool : quickEditTools(m_usageMode)) {
             if (QAction* action = m_quickEditActions.value(QString::fromLatin1(tool.commandId)))
                 action->setIcon(IconRepository::icon(QString::fromLatin1(tool.icon), textColor, 18));
         }

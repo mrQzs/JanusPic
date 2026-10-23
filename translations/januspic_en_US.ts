@@ -5142,6 +5142,146 @@
         <source></source>
         <translation>Readout</translation>
     </message>
+    <message id="裁剪 / 旋转…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Crop / Rotate…</translation>
+    </message>
+    <message id="调色…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Color Adjust…</translation>
+    </message>
+    <message id="滤镜库…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Filter Library…</translation>
+    </message>
+    <message id="红眼消除…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Red-eye Removal…</translation>
+    </message>
+    <message id="添加水印…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Add Watermark…</translation>
+    </message>
+    <message id="加边框…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Add Border…</translation>
+    </message>
+    <message id="基础调整">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Basic adjustments</translation>
+    </message>
+    <message id="效果与叠加">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Effects and overlays</translation>
+    </message>
+    <message id="正在应用 %1…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Applying %1…</translation>
+    </message>
+    <message id="重新框选">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Select again</translation>
+    </message>
+    <message id="已应用">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Applied</translation>
+    </message>
+    <message id="Ctrl+Z 撤销">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Ctrl+Z to undo</translation>
+    </message>
+    <message id="已应用 %1 · Ctrl+Z 撤销">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Applied %1 · Ctrl+Z to undo</translation>
+    </message>
+    <message id="框选区域">
+        <location filename="../ui/src/ImageView.cpp"/>
+        <source></source>
+        <translation>Select an area</translation>
+    </message>
+    <message id="拖出选框，松开即确定">
+        <location filename="../ui/src/ImageView.cpp"/>
+        <source></source>
+        <translation>Drag a box and release to confirm</translation>
+    </message>
+    <message id="已复制 ✓">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Copied ✓</translation>
+    </message>
+    <message id="主色占比">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Color share</translation>
+    </message>
+    <message id="复制全部 HEX，每行一个">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Copies every HEX value, one per line</translation>
+    </message>
+    <message id="已复制 %1 到剪贴板">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Copied %1 to the clipboard</translation>
+    </message>
+    <message id="已复制 %1 个颜色到剪贴板">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Copied %1 colors to the clipboard</translation>
+    </message>
+    <message id="已导出色卡">
+        <location filename="../ui/src/PaletteDialog.cpp"/>
+        <source></source>
+        <translation>Color card exported</translation>
+    </message>
+    <message id="框住双眼，松开即修正">
+        <location filename="../ui/src/RedEyePlugin.cpp"/>
+        <source></source>
+        <translation>Frame both eyes and release to fix</translation>
+    </message>
+    <message id="未检测到红眼">
+        <location filename="../ui/src/RedEyePlugin.cpp"/>
+        <source></source>
+        <translation>No red eye found</translation>
+    </message>
+    <message id="图片没有变化">
+        <location filename="../ui/src/RedEyePlugin.cpp"/>
+        <source></source>
+        <translation>The image is unchanged</translation>
+    </message>
+    <message id="拖出选框，松开即裁剪">
+        <location filename="../ui/src/GeometryPlugin.cpp"/>
+        <source></source>
+        <translation>Drag a box and release to crop</translation>
+    </message>
+    <message id="拖出要打码的区域">
+        <location filename="../ui/src/MosaicPlugin.cpp"/>
+        <source></source>
+        <translation>Drag over the area to obscure</translation>
+    </message>
+    <message id="拖动绘制，松开即放下">
+        <location filename="../ui/src/AnnotationPlugin.cpp"/>
+        <source></source>
+        <translation>Drag to draw, release to place</translation>
+    </message>
+    <message id="框高决定字号，松开即放下">
+        <location filename="../ui/src/AnnotationPlugin.cpp"/>
+        <source></source>
+        <translation>Box height sets the font size; release to place</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
