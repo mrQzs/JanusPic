@@ -15,6 +15,7 @@
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <algorithm>
+#include <utility>
 #include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
@@ -150,6 +151,7 @@ struct FileBrowserWindow::Impl {
 
     QString focusPath;
     QStringList selectedPaths;
+    QString pendingReveal;   // S16:等目录扫描完成后要选中的文件(下一次非 Loading 的 reset 消费)
     bool syncingSelection = false;
     std::function<void()> refreshSelectionUi;
     std::function<void()> refreshFocusedEntry;
@@ -1641,6 +1643,20 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->grid, &ThumbnailGridView::focusEntryChanged, this, onFocusChanged);
     connect(d->details, &BrowseDetailsView::focusEntryChanged, this, onFocusChanged);
 
+    // S16:revealPath 的待选文件在扫描完成那次 reset 消费;排队到视图各自重排之后再选中、滚动。
+    // 期间用户换了目录也无妨:新目录里没有它,同样在那次 reset 清掉。
+    connect(d->model, &BrowseModel::reset, this, [this] {
+        if (d->pendingReveal.isEmpty() || d->model->state() == BrowseModel::State::Loading) return;
+        const QString path = std::exchange(d->pendingReveal, QString());
+        QMetaObject::invokeMethod(this, [this, path] {
+            BrowseModel::Entry e;
+            if (!entryByPath(d->model, path, e)) return;
+            d->grid->selectPaths({path}, path);
+            d->grid->scrollToPath(path);
+            d->grid->setFocus();
+        }, Qt::QueuedConnection);
+    });
+
     // F27 片5:提帧队列元数据回补单点入旁表——entryMetaUpdated 联动网格
     // 胶囊/详情时长列;焦点条目再喂面板刷新字段组。
     connect(VideoThumbQueue::instance(), &VideoThumbQueue::videoMetaReady, this,
@@ -1831,6 +1847,17 @@ void FileBrowserWindow::showEvent(QShowEvent* event) {
     if (!d->thumbnailsSuspended) return;
     d->thumbnailsSuspended = false;
     if (d->refreshFocusedEntry) d->refreshFocusedEntry();
+}
+
+void FileBrowserWindow::revealPath(const QString& path) {
+    const QFileInfo fi(path);
+    if (fi.isDir()) {
+        d->pendingReveal.clear();
+        setDirectory(QDir::cleanPath(fi.absoluteFilePath()));
+        return;
+    }
+    d->pendingReveal = QDir::cleanPath(fi.absoluteFilePath());
+    setDirectory(QDir::cleanPath(fi.absolutePath()));   // 同目录也重扫:扫描完成那次 reset 消费待选
 }
 
 void FileBrowserWindow::setDirectory(const QString& dir) {

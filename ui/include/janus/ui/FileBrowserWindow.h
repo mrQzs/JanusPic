@@ -21,6 +21,8 @@ public:
     ~FileBrowserWindow() override;
 
     void setDirectory(const QString& dir);
+    // S16「使用 JanusPic 浏览」:文件夹直接进入;文件则进入所在文件夹,扫描完成后选中并滚到它。
+    void revealPath(const QString& path);
 
 signals:
     void openImageRequested(const QString& path);   // 双击图片/打开 → 交看图窗

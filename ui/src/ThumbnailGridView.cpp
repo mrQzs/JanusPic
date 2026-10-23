@@ -749,6 +749,27 @@ void ThumbnailGridView::selectPaths(const QStringList& paths,
     applySelection(valid, focus, true);
 }
 
+void ThumbnailGridView::scrollToPath(const QString& path) {
+    if (!m_model || path.isEmpty()) return;
+    const int cols = std::max(1, m_cols);
+    const int pitch = rowPitch();
+    int y = 0;
+    for (int g = 0; g < m_model->groupCount(); ++g) {
+        y += kHeaderH;
+        const int n = m_model->itemCount(g);
+        for (int i = 0; i < n; ++i) {
+            if (m_model->entryAt(g, i).path != path) continue;
+            const int top = y + (i / cols) * pitch;
+            const int viewH = viewport()->height();
+            QScrollBar* sb = verticalScrollBar();
+            if (top < sb->value() || top + pitch > sb->value() + viewH)
+                sb->setValue(std::max(0, top - (viewH - pitch) / 2));
+            return;
+        }
+        y += ((n + cols - 1) / cols) * pitch;
+    }
+}
+
 void ThumbnailGridView::selectWithModifiers(
     const QString& path, Qt::KeyboardModifiers modifiers) {
     if (path.isEmpty()) {

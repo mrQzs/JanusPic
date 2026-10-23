@@ -149,6 +149,7 @@ int main(int argc, char** argv) {
             request.descending = cli.descending;
             request.slideshow = cli.slideshow;
             request.fullscreen = cli.fullscreen;
+            request.browse = cli.browse;
             if (instanceGuard.sendRequestToPrimary(request)) {
                 logger.info("janus.app",
                             QStringLiteral("forwarded %1 path(s) to primary instance, exiting")
@@ -239,7 +240,8 @@ int main(int argc, char** argv) {
     // 文件浏览窗：懒建,首次「浏览…」时创建。声明在 ctx/theme/window 之后,
     // 故其析构(会退订 ctx.eventBus())先于 ctx 销毁,顺序安全。
     std::unique_ptr<janus::ui::FileBrowserWindow> browser;
-    auto ensureBrowser = [&]() -> janus::ui::FileBrowserWindow* {
+    // seedDefaultDir=false:调用方随即 revealPath,省掉默认目录那一次扫描。
+    auto ensureBrowser = [&](bool seedDefaultDir = true) -> janus::ui::FileBrowserWindow* {
         if (browser) return browser.get();
         browser = std::make_unique<janus::ui::FileBrowserWindow>(&ctx);
         // 关浏览窗=隐藏,且永不令 app 退出（看图窗仍是唯一的 quit-on-close 窗口）。
@@ -271,6 +273,7 @@ int main(int argc, char** argv) {
             browser.get(), [](const QString& path) {
                 QDesktopServices::openUrl(QUrl::fromLocalFile(path));
             });
+        if (!seedDefaultDir) return browser.get();
         // 初始目录：优先当前文档所在目录,否则图片库,再退回主目录。
         QString initialDir;
         if (auto* doc = ctx.document()) {
@@ -291,13 +294,26 @@ int main(int argc, char** argv) {
                          b->raise();
                          b->activateWindow();
                      });
+    // S16:资源管理器「使用 JanusPic 浏览」(--browse):进浏览窗并定位/选中,不在主窗打开。
+    const auto browseTo = [&ensureBrowser](const QStringList& paths) {
+        auto* b = ensureBrowser(paths.isEmpty());
+        if (!paths.isEmpty()) b->revealPath(paths.first());
+        b->show();
+        b->raise();
+        b->activateWindow();
+    };
 
     // A3:主实例收到次实例转投的路径 → 先离驻留(恢复预算/动画,F14 顺序
     //     契约)再逐张打开;空列表 = 次实例无参启动,仅激活既有窗口。
     QObject::connect(&instanceGuard,
                      &janus::base::SingleInstanceGuard::requestReceived,
-                     &window, [&window, &ctx](const janus::base::LaunchRequest& request) {
+                     &window, [&window, &ctx, &browseTo](const janus::base::LaunchRequest& request) {
+                         // 先离驻留:驻留时浏览窗已销毁(residencyEntered),不在驻留态里留着它。
                          window.leaveResidencyAndShow();
+                         if (request.browse) {
+                             browseTo(request.paths);
+                             return;
+                         }
                          if (auto* nav = ctx.navigator(); nav
                              && (!request.sortMode.isEmpty() || request.descending))
                              nav->setSortMode(request.sortMode.isEmpty()
@@ -320,8 +336,10 @@ int main(int argc, char** argv) {
     // 命令行带图启动(资源管理器双击/「打开方式」):覆盖会话恢复的当前图。
     // 与转发到既有主实例的行为一致，按参数顺序交付全部目标；单窗口模式下
     // 最后一个目标成为最终的前台文档。
-    window.noteLaunchPaths(cliPaths);   // B12 / U02:未选模式时图片先开,再弹不挡操作的模式提示
-    for (const QString& path : cliPaths) window.openImage(path);
+    if (!cli.browse) {
+        window.noteLaunchPaths(cliPaths);   // B12 / U02:未选模式时图片先开,再弹不挡操作的模式提示
+        for (const QString& path : cliPaths) window.openImage(path);
+    }
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/
     // 关联引导,不 show 直接驻留;托盘不可达则回落正常启动(防不可达)。
@@ -345,6 +363,7 @@ int main(int argc, char** argv) {
 
     if (cli.slideshow)
         QMetaObject::invokeMethod(&window, "onSlideshow", Qt::QueuedConnection);
+    if (cli.browse && !silentTrayLaunch) browseTo(cliPaths);   // 主窗之后显示,浏览窗在前
 
     const int rc = app.exec();
 

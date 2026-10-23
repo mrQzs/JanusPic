@@ -18,6 +18,7 @@ namespace {
 //   投递都新建连接,不会出现)。
 constexpr quint32 kProtocolMagic = 0x4A505349;   // "JPSI"
 constexpr quint32 kProtocolMagicV2 = 0x4A505332; // "JPS2"
+constexpr quint32 kProtocolMagicV3 = 0x4A505333; // "JPS3":V2 + browse
 // 单帧上限:路径列表远小于 1MB。异常对端声明超大长度时,数据会持续
 // 累积在读缓冲(QDataStream 事务反复回滚等待),此上限触发前置切断。
 constexpr qint64 kMaxFrameBytes = 1 << 20;
@@ -100,8 +101,9 @@ bool SingleInstanceGuard::sendRequestToPrimary(const LaunchRequest& request,
     {
         QDataStream out(&blob, QIODevice::WriteOnly);
         out.setVersion(QDataStream::Qt_6_0);
-        out << kProtocolMagicV2 << request.paths << request.sortMode
-            << request.descending << request.slideshow << request.fullscreen;
+        out << kProtocolMagicV3 << request.paths << request.sortMode
+            << request.descending << request.slideshow << request.fullscreen
+            << request.browse;
     }
     if (sock.write(blob) != blob.size()) return false;
     while (sock.bytesToWrite() > 0) {
@@ -159,16 +161,17 @@ void SingleInstanceGuard::tryReadFrom(QLocalSocket* client, QTimer* watchdog) {
     if (magic == kProtocolMagic) {
         in >> paths;
         request.paths = paths;
-    } else if (magic == kProtocolMagicV2) {
+    } else if (magic == kProtocolMagicV2 || magic == kProtocolMagicV3) {
         in >> request.paths >> request.sortMode >> request.descending
            >> request.slideshow >> request.fullscreen;
+        if (magic == kProtocolMagicV3) in >> request.browse;
         paths = request.paths;
     }
     if (!in.commitTransaction()) return;
 
     watchdog->stop();           // 整帧已收:先停看门狗再收尾,边界显式
     client->disconnect(this);   // 退订避免重复触发
-    if (magic == kProtocolMagic || magic == kProtocolMagicV2) {
+    if (magic == kProtocolMagic || magic == kProtocolMagicV2 || magic == kProtocolMagicV3) {
         // Windows can observe the receiver's close before the sender observes
         // its completed pipe write. Keep the accepted connection alive until
         // the sender disconnects; otherwise a delivered request reports failure.
@@ -176,7 +179,7 @@ void SingleInstanceGuard::tryReadFrom(QLocalSocket* client, QTimer* watchdog) {
         // both idle lifetime and unread trailing data for peers that never close.
         client->setReadBufferSize(kMaxFrameBytes);
         watchdog->start(kClientTimeoutMs);
-        emit pathsReceived(paths);       // compatibility signal
+        if (!request.browse) emit pathsReceived(paths);   // compatibility signal(浏览请求不是「打开」)
         emit requestReceived(request);   // full CLI intent
     } else {
         client->deleteLater();

@@ -18,6 +18,7 @@ struct CommandLineOptions {
     bool slideshow = false;
     bool fullscreen = false;
     bool trayStart = false;
+    bool browse = false;    // S16:资源管理器「使用 JanusPic 浏览」——进文件浏览窗,不在主窗打开
     bool newInstance = false;
 };
 

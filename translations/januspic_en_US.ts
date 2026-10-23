@@ -7067,6 +7067,16 @@
         <source></source>
         <translation>Manage in Plugin Center…</translation>
     </message>
+    <message id="在文件浏览窗中打开：文件夹直接进入，文件则进入所在文件夹并选中它。">
+        <location filename="../ui/src/CommandLine.cpp"/>
+        <source></source>
+        <translation>Open in the file browser: a folder opens directly; a file opens its folder with the file selected.</translation>
+    </message>
+    <message id="--browse 不能与 --slideshow 或 --fullscreen 同时使用。">
+        <location filename="../ui/src/CommandLine.cpp"/>
+        <source></source>
+        <translation>--browse cannot be combined with --slideshow or --fullscreen.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -22,6 +22,7 @@ struct JANUS_BASE_API LaunchRequest {
     bool descending = false;
     bool slideshow = false;
     bool fullscreen = false;
+    bool browse = false;   // V3:进文件浏览窗(资源管理器「使用 JanusPic 浏览」)
 };
 
 // 单实例守卫:主实例持 QLockFile(锁内记录 pid,崩溃后新实例可自动抢占)

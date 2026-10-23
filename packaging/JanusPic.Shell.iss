@@ -12,12 +12,12 @@
 
 [CustomMessages]
 english.ExplorerIntegration=Windows Explorer integration
-english.ShellContextMenu=Add "Open with JanusPic" to Explorer
+english.ShellContextMenu=Add "Open with JanusPic" and "Browse with JanusPic" to the Explorer context menu
 english.ExplorerThumbnails=Generate Explorer thumbnails with JanusPic (keeps format-specific providers)
 english.ShellOpenWith=Open with JanusPic
 english.ShellBrowseWith=Browse with JanusPic
 chinesesimp.ExplorerIntegration=Windows 资源管理器集成
-chinesesimp.ShellContextMenu=添加“使用 JanusPic 打开”右键菜单
+chinesesimp.ShellContextMenu=在资源管理器右键菜单中加入「使用 JanusPic 打开 / 浏览」
 chinesesimp.ExplorerThumbnails=使用 JanusPic 生成资源管理器缩略图（保留格式专用处理器）
 chinesesimp.ShellOpenWith=使用 JanusPic 打开
 chinesesimp.ShellBrowseWith=使用 JanusPic 浏览
@@ -40,21 +40,30 @@ Source: "{#SourceDir}\JanusPicThumbnailProvider.dll"; DestDir: "{app}"; Flags: i
 ; a selection without disabling the verb; JanusPic's CLI/single-instance layer
 ; safely coalesces individual invocations on older shell versions.
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellOpenWith}"; Flags: uninsdeletekey; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: shellcontext
+; S16「使用 JanusPic 浏览」:进文件浏览窗、定位到所在文件夹并选中这张图(--browse)。单选才出现。
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellBrowseWith}"; Flags: uninsdeletekey; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --browse ""%1"""; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Open"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellOpenWith}"; Flags: uninsdeletekey; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Open"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Open"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Open"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Browse"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellBrowseWith}"; Flags: uninsdeletekey; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Browse"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --browse ""%1"""; Tasks: shellcontext
 
-; Folder and folder-background entry points reuse the CLI directory path.
+; Folder and folder-background entry points open the file browser window there (--browse).
 Root: HKCU; Subkey: "Software\Classes\Directory\shell\JanusPic.Browse"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellBrowseWith}"; Flags: uninsdeletekey; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\Directory\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --browse ""%1"""; Tasks: shellcontext
 Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\JanusPic.Browse"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:ShellBrowseWith}"; Flags: uninsdeletekey; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: shellcontext
-Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%V"""; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\JanusPic.Browse"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},1"; Tasks: shellcontext
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\JanusPic.Browse\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" --browse ""%V"""; Tasks: shellcontext
 
 ; COM server registration is per-user and opt-in.  Apartment threading matches
 ; the provider's single-stream instance contract.  Do not set
@@ -196,6 +205,10 @@ begin
     'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open');
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
     'Software\Classes\{#ProgId}\shell\JanusPic.Open');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
+    'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
+    'Software\Classes\{#ProgId}\shell\JanusPic.Browse');
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
     'Software\Classes\Directory\shell\JanusPic.Browse');
   RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,

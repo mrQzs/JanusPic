@@ -47,6 +47,7 @@ public:
     void    selectByPath(const QString& path);              // 程序化选中 + 发 focusEntryChanged
     void    selectPaths(const QStringList& paths,
                         const QString& focusPath = QString());
+    void    scrollToPath(const QString& path);              // S16:不在视口内时滚到居中(entryPathAt 的逆)
     void    activateFocused();                              // 发 activated(focusPath)
 
     // B1:收藏路径集(星角标数据源)。窗口层从 IFavoritesService 建集注入,

@@ -40,8 +40,11 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
         QStringLiteral("locale"));
     const QCommandLineOption newInstance(
         QStringLiteral("new-instance"), qtTrId("绕过单实例设置，启动独立窗口。"));
+    const QCommandLineOption browse(
+        QStringLiteral("browse"),
+        qtTrId("在文件浏览窗中打开：文件夹直接进入，文件则进入所在文件夹并选中它。"));
     parser.addOptions({trayStart, slideshow, fullscreen, sort, descending,
-                       language, newInstance});
+                       language, newInstance, browse});
 
     if (!parser.parse(arguments)) {
         out.result = CommandLineOptions::Result::Error;
@@ -67,9 +70,15 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
     out.fullscreen = parser.isSet(fullscreen);
     out.descending = parser.isSet(descending);
     out.newInstance = parser.isSet(newInstance);
+    out.browse = parser.isSet(browse);
     if (out.slideshow && out.fullscreen) {
         out.result = CommandLineOptions::Result::Error;
         out.message = qtTrId("--slideshow 与 --fullscreen 不能同时使用。");
+        return out;
+    }
+    if (out.browse && (out.slideshow || out.fullscreen)) {
+        out.result = CommandLineOptions::Result::Error;
+        out.message = qtTrId("--browse 不能与 --slideshow 或 --fullscreen 同时使用。");
         return out;
     }
 
