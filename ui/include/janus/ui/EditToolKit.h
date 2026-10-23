@@ -14,6 +14,7 @@
 #include <functional>
 
 class QButtonGroup;
+class QListWidget;
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
@@ -361,6 +362,66 @@ private:
     QPushButton* m_primary = nullptr;
     QTimer*      m_spin = nullptr;
     int          m_angle = 0;
+};
+
+// B9 输出工具(T3:左清单 · 中预览 · 右参数 · 底栏)的左栏清单:标题 + 计数芯片 + 「添加…」,
+// 可选一条警示,行 = 拖柄 · 序号 · 缩略 · 名称 / 等宽读数,底部 上移 · 下移 · 删除 · 清空。
+// list 由调用方建好传入(保留它的 objectName / 拖放 / 数据角色),本件只换外观与行绘制;
+// 缩略取 item 的 icon,第二行读数取 MetaRole,ExcludedRole = true 的行淡显、描警示边、序号写「—」。
+class JANUS_UI_API ToolListPane : public QFrame {
+    Q_OBJECT
+public:
+    static constexpr int MetaRole = Qt::UserRole + 20;
+    static constexpr int ExcludedRole = Qt::UserRole + 21;
+
+    ToolListPane(const QString& title, QListWidget* list, QWidget* parent = nullptr);
+
+    QListWidget* list() const { return m_list; }
+    QPushButton* addButton() const { return m_add; }
+    QPushButton* upButton() const { return m_up; }
+    QPushButton* downButton() const { return m_down; }
+    QPushButton* removeButton() const { return m_remove; }
+    QPushButton* clearButton() const { return m_clear; }
+
+    void setCount(const QString& text, bool warning = false);
+    void setWarning(const QString& text);   // 空串 = 不显示
+
+private:
+    QListWidget* m_list = nullptr;
+    QLabel*      m_count = nullptr;
+    EditNote*    m_warning = nullptr;
+    QPushButton* m_add = nullptr;
+    QPushButton* m_up = nullptr;
+    QPushButton* m_down = nullptr;
+    QPushButton* m_remove = nullptr;
+    QPushButton* m_clear = nullptr;
+};
+
+// 预览底部居中的深色读数胶囊(「4 张 · 网格 2 列 · 输出 2480 × 1860」),不随主题;
+// navigation = true 时两侧带 ‹ ›(PDF 翻页)。
+class JANUS_UI_API StagePill : public QFrame {
+    Q_OBJECT
+public:
+    explicit StagePill(QWidget* stage, bool navigation = false);
+
+    void setText(const QString& text);   // 空串 = 不显示
+    QLabel* label() const { return m_label; }
+    QToolButton* prevButton() const { return m_prev; }
+    QToolButton* nextButton() const { return m_next; }
+
+signals:
+    void prevRequested();
+    void nextRequested();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void place();
+
+    QLabel*      m_label = nullptr;
+    QToolButton* m_prev = nullptr;
+    QToolButton* m_next = nullptr;
 };
 
 // 标签芯片(预设 / 分类):圆角药丸,可勾选。

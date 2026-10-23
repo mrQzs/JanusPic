@@ -4,6 +4,8 @@
 #include "LongImageSplitDialog.h"
 #include "SliceEngine.h"
 
+#include <QPushButton>
+#include <QSlider>
 #include <QtTest>
 #include <QApplication>
 #include <QComboBox>
@@ -32,14 +34,14 @@ class LongImageSplitDialogTest : public QObject {
 private slots:
     void defaultStrategyIsEqualThreeParts() {
         LongImageSplitDialog dlg(tallImage(40, 100), QStringLiteral("t"));
-        QCOMPARE(dlg.findChild<QComboBox*>(QStringLiteral("lsStrategy"))->currentData().toInt(), 0);
-        QCOMPARE(dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->value(), 3);
+        QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("lsStrategyEqual"))->isChecked());
+        QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->value(), 3);
         QCOMPARE(dlg.sliceCountForTest(), 3);
     }
 
     void equalExportWritesAllSlices() {
         LongImageSplitDialog dlg(tallImage(40, 100), QStringLiteral("t"));
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(4);
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(4);
         QCOMPARE(dlg.sliceCountForTest(), 4);
 
         QTemporaryDir out; QVERIFY(out.isValid());
@@ -59,8 +61,8 @@ private slots:
 
     void maxHeightExportRemainderLastSlice() {
         LongImageSplitDialog dlg(tallImage(40, 100), QStringLiteral("t"));
-        dlg.findChild<QComboBox*>(QStringLiteral("lsStrategy"))->setCurrentIndex(1);   // 按高度上限
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(30);
+        dlg.findChild<QPushButton*>(QStringLiteral("lsStrategyHeight"))->click();     // 按高度上限
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(30);
         QCOMPARE(dlg.sliceCountForTest(), 4);     // [30,30,30,10]
 
         QTemporaryDir out; QVERIFY(out.isValid());
@@ -75,8 +77,8 @@ private slots:
 
     void jpgFormatExportsJpg() {
         LongImageSplitDialog dlg(tallImage(40, 100), QStringLiteral("t"));
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(2);
-        dlg.findChild<QComboBox*>(QStringLiteral("lsFormat"))->setCurrentIndex(1);     // JPG
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(2);
+        dlg.findChild<QPushButton*>(QStringLiteral("lsFormatJpg"))->click();     // JPG
         QTemporaryDir out; QVERIFY(out.isValid());
         const QStringList files = dlg.exportTo(out.path());
         QCOMPARE(files.size(), 2);
@@ -85,7 +87,7 @@ private slots:
 
     void zeroPaddedNamingForManySlices() {
         LongImageSplitDialog dlg(tallImage(20, 120), QStringLiteral("t"));
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(12);   // 12 片 → 补零宽度 2
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(12);   // 12 片 → 补零宽度 2
         QCOMPARE(dlg.sliceCountForTest(), 12);
         QTemporaryDir out; QVERIFY(out.isValid());
         const QStringList files = dlg.exportTo(out.path());
@@ -104,7 +106,7 @@ private slots:
 
     void emptyBaseNameFallsBack() {
         LongImageSplitDialog dlg(tallImage(20, 60), QString());   // 空主名 → 「长图」
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(2);
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(2);
         QTemporaryDir out; QVERIFY(out.isValid());
         const QStringList files = dlg.exportTo(out.path());
         QCOMPARE(files.size(), 2);
@@ -126,8 +128,8 @@ private slots:
         QImage src(20, 40, QImage::Format_ARGB32);
         src.fill(Qt::transparent);                                 // 全透明
         LongImageSplitDialog dlg(src, QStringLiteral("t"));
-        dlg.findChild<QSpinBox*>(QStringLiteral("lsParam"))->setValue(2);
-        dlg.findChild<QComboBox*>(QStringLiteral("lsFormat"))->setCurrentIndex(1);   // JPG
+        dlg.findChild<QSlider*>(QStringLiteral("lsParam"))->setValue(2);
+        dlg.findChild<QPushButton*>(QStringLiteral("lsFormatJpg"))->click();   // JPG
         QTemporaryDir out; QVERIFY(out.isValid());
         const QStringList files = dlg.exportTo(out.path());
         QCOMPARE(files.size(), 2);

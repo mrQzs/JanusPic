@@ -624,7 +624,7 @@ add_executable(tImageToPdfDialog
 target_include_directories(tImageToPdfDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/plugins/image-to-pdf/src)
 target_link_libraries(tImageToPdfDialog PRIVATE
-    Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    janus::janus-ui janus::janus-core Qt6::Widgets Qt6::Concurrent Qt6::Test)   # B9 输出工具套件
 add_test(NAME ImageToPdfDialog COMMAND tImageToPdfDialog)
 set_tests_properties(ImageToPdfDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1564,7 +1564,7 @@ add_executable(tCollageDialog
     ${CMAKE_SOURCE_DIR}/plugins/collage/src/CollageEngine.h
 )
 target_include_directories(tCollageDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/collage/src)
-target_link_libraries(tCollageDialog PRIVATE janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+target_link_libraries(tCollageDialog PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)   # B9 输出工具套件
 add_test(NAME CollageDialog COMMAND tCollageDialog)
 set_tests_properties(CollageDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
@@ -1588,7 +1588,7 @@ add_executable(tLongImageSplitDialog
     ${CMAKE_SOURCE_DIR}/plugins/long-image-split/src/SliceEngine.h
 )
 target_include_directories(tLongImageSplitDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/long-image-split/src)
-target_link_libraries(tLongImageSplitDialog PRIVATE janus::janus-core Qt6::Widgets Qt6::Test)
+target_link_libraries(tLongImageSplitDialog PRIVATE janus::janus-ui janus::janus-core Qt6::Widgets Qt6::Test)   # B9 输出工具套件
 add_test(NAME LongImageSplitDialog COMMAND tLongImageSplitDialog)
 set_tests_properties(LongImageSplitDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

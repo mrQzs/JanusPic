@@ -13,6 +13,8 @@
 using janus::imagetopdf::buildPdf;
 using janus::imagetopdf::paperSizeMm;
 using janus::imagetopdf::PageSpec;
+using janus::imagetopdf::PageGeometry;
+using janus::imagetopdf::pageGeometry;
 
 namespace {
 
@@ -47,6 +49,7 @@ private slots:
     void coverAndStretchRender();
     void extremeDpiAndMarginStayRobust();
     void paperSizesAreCorrect();
+    void pageGeometryMatchesSpec();   // B9-06:预览与导出共用的页面几何
 };
 
 void PdfBuilderTest::multiImageProducesPdf() {
@@ -158,6 +161,31 @@ void PdfBuilderTest::paperSizesAreCorrect() {
     QCOMPARE(paperSizeMm(PageSpec::Paper::A3), QSizeF(297.0, 420.0));
     QCOMPARE(paperSizeMm(PageSpec::Paper::Letter), QSizeF(215.9, 279.4));
     QVERIFY(paperSizeMm(PageSpec::Paper::FitImage).isEmpty());
+}
+
+void PdfBuilderTest::pageGeometryMatchesSpec() {
+    PageSpec s;                                   // A4 · 自动方向 · 适应 · 10 mm
+    // 横图(2000×1000)自动 → 横向页 297×210;可打印区四边各扣 10 mm。
+    PageGeometry g = pageGeometry(QSize(2000, 1000), s);
+    QVERIFY(g.landscape);
+    QCOMPARE(g.pageMm, QSizeF(297.0, 210.0));
+    QCOMPARE(g.printableMm, QRectF(10, 10, 277, 190));
+    // 适应:2:1 的图在 277×190 里按宽贴满 → 277×138.5,纵向居中。
+    QVERIFY(qAbs(g.imageMm.width() - 277.0) < 1e-6);
+    QVERIFY(qAbs(g.imageMm.height() - 138.5) < 1e-6);
+    QVERIFY(qAbs(g.imageMm.center().y() - 105.0) < 1e-6);
+    // 竖图自动 → 纵向。
+    QVERIFY(!pageGeometry(QSize(1000, 2000), s).landscape);
+    // 贴合图片:页 = 图(300 dpi),不留边,方向 / 边距不起作用。
+    s.paper = PageSpec::Paper::FitImage;
+    s.orientation = PageSpec::Orientation::Portrait;
+    s.marginMm = 30;
+    g = pageGeometry(QSize(3000, 1500), s);
+    QVERIFY(qAbs(g.pageMm.width() - 254.0) < 1e-6);   // 3000 px / 300 dpi = 10 in
+    QCOMPARE(g.printableMm, QRectF(QPointF(0, 0), g.pageMm));
+    QCOMPARE(g.imageMm, QRectF(QPointF(0, 0), g.pageMm));
+    // 空图 → 空几何。
+    QVERIFY(pageGeometry(QSize(), PageSpec{}).pageMm.isEmpty());
 }
 
 QTEST_MAIN(PdfBuilderTest)

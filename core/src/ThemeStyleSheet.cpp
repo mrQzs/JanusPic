@@ -692,6 +692,30 @@ QFrame#longImageModes QPushButton {
     padding: 0px 12px; color: %overlay-text%; font-size: %font-size-sm%;
 }
 QFrame#longImageModes QPushButton:checked { background-color: %overlay-accent%; color: %overlay-accent-ink%; font-weight: 600; }
+/* B9 输出工具:左栏清单与预览底部读数胶囊。 */
+QFrame[janusToolList="true"] { background-color: %surface%; border: none; border-right: 1px solid %hairline%; }
+QFrame[janusToolListHead="true"] { background: transparent; border: none; border-bottom: 1px solid %hairline%; }
+QFrame[janusToolListFoot="true"] { background: transparent; border: none; border-top: 1px solid %hairline%; }
+QFrame[janusToolList="true"] QLabel { background: transparent; }
+QLabel[janusRole="toolListTitle"] { font-weight: 600; }
+QLabel[janusRole="toolListCount"] {
+    border-radius: 10px; padding: 0px 7px; background-color: %accent-soft%; color: %accent-ink%;
+    font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+QLabel[janusRole="toolListCount"][janusTone="warning"] { background-color: %warning-soft%; color: %warning%; }
+QListWidget[janusToolListView="true"] { background: transparent; border: none; outline: none; }
+QPushButton[janusToolFlat="muted"], QPushButton[janusToolFlat="accent"] { background: transparent; border: none; padding: 4px 8px; font-size: %font-size-sm%; }
+QPushButton[janusToolFlat="muted"] { color: %text-muted%; }
+QPushButton[janusToolFlat="accent"] { color: %accent-ink%; }
+QPushButton[janusToolFlat="muted"]:hover, QPushButton[janusToolFlat="accent"]:hover { color: %text%; }
+QPushButton[janusToolFlat="muted"]:disabled, QPushButton[janusToolFlat="accent"]:disabled { color: %text-faint%; }
+QFrame[janusStagePill="true"] { background-color: %overlay-canvas%; border: none; border-radius: 14px; }
+QFrame[janusStagePill="true"] QLabel {
+    background: transparent; color: %overlay-text%; font-size: %font-size-sm%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+}
+QFrame[janusStagePill="true"] QToolButton { background: transparent; border: none; color: %overlay-text%; padding: 0px 4px; font-size: %font-size-md%; }
+QFrame[janusStagePill="true"] QToolButton:disabled { color: rgba(242,242,244,0.35); }
 QLabel#longImageHint {
     background-color: %overlay-canvas%; color: %overlay-text%; border-radius: 15px;
     padding: 6px 14px; font-size: %font-size-sm%;

@@ -5902,6 +5902,171 @@
         <source></source>
         <translation>Position %1%</translation>
     </message>
+    <message id="原图 %1 px">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Original %1 px</translation>
+    </message>
+    <message id="+%1 片">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>+%1 more</translation>
+    </message>
+    <message id="分割方式">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Split by</translation>
+    </message>
+    <message id="命名">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Names</translation>
+    </message>
+    <message id="高度上限">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Max height</translation>
+    </message>
+    <message id="导出切片">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Export slices</translation>
+    </message>
+    <message id="：最后一片 %1 px">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>: last slice %1 px</translation>
+    </message>
+    <message id="：每片约 %1 px">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>: about %1 px each</translation>
+    </message>
+    <message id="将切为 %1 片">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>%1 slices</translation>
+    </message>
+    <message id="（原高 %1 px）">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation> (original height %1 px)</translation>
+    </message>
+    <message id="导出 %1 片">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Export %1 slices</translation>
+    </message>
+    <message id="再导出一次">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Export again</translation>
+    </message>
+    <message id="已导出 %1 片到">
+        <location filename="../ui/src/LongImageSplitDialog.cpp"/>
+        <source></source>
+        <translation>Exported %1 slices to</translation>
+    </message>
+    <message id="参与清单">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Images</translation>
+    </message>
+    <message id="米">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Cream</translation>
+    </message>
+    <message id="最多 %1 张：其余 %2 张没有放进来。可以先移除一张再加。">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Up to %1 images: %2 more were left out. Remove one to add another.</translation>
+    </message>
+    <message id="图片 (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff *.gif *.heic *.avif)">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Images (*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff *.gif *.heic *.avif)</translation>
+    </message>
+    <message id="网格 %1 列">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Grid, %1 columns</translation>
+    </message>
+    <message id="%1 张 · %2">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>%1 images · %2</translation>
+    </message>
+    <message id="已导出：%1">
+        <location filename="../ui/src/CollageDialog.cpp"/>
+        <source></source>
+        <translation>Exported: %1</translation>
+    </message>
+    <message id="贴合图片">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Fit image</translation>
+    </message>
+    <message id="没有页面">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>No pages</translation>
+    </message>
+    <message id="无法读取">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Can&apos;t read</translation>
+    </message>
+    <message id="正在载入…">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Loading…</translation>
+    </message>
+    <message id="页清单">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Pages</translation>
+    </message>
+    <message id="横图用横向页，竖图用纵向页">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Landscape pages for wide images, portrait for tall ones</translation>
+    </message>
+    <message id="每页跟随图片尺寸">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Each page follows its image</translation>
+    </message>
+    <message id="贴合图片 · %1 × %2 · 无留白">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Fit image · %1 × %2 · no margins</translation>
+    </message>
+    <message id="%1 %2 · 页边距 %3 mm · %4">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>%1 %2 · margin %3 mm · %4</translation>
+    </message>
+    <message id="无法读取 · 导出时跳过">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>Can&apos;t read · skipped on export</translation>
+    </message>
+    <message id="%1×%2 · 第 %3 页">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation>%1×%2 · page %3</translation>
+    </message>
+    <message id=" · 每页尺寸不同">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation> · page sizes vary</translation>
+    </message>
+    <message id=" · %1 张无法读取（会跳过）">
+        <location filename="../ui/src/ImageToPdfDialog.cpp"/>
+        <source></source>
+        <translation> · %1 can&apos;t be read (skipped)</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

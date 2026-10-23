@@ -14,5 +14,6 @@ janus_add_plugin(collage
         Qt6::Widgets
         janus::janus-plugin-sdk
         janus::janus-core
+        janus::janus-ui
         janus::janus-base
 )

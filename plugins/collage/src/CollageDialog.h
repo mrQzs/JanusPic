@@ -6,6 +6,7 @@
 #include <QDialog>
 #include <QFutureWatcher>
 #include <QImage>
+#include <QPixmap>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -15,20 +16,26 @@
 #include <atomic>
 #include <memory>
 
-class QComboBox;
 class QLabel;
 class QListWidget;
 class QPushButton;
-class QSpinBox;
+class QSlider;
 class QTimer;
 class QCloseEvent;
 
 namespace janus::core { class IImageSourceRegistry; }
+namespace janus::ui {
+class EditFooter;
+class EditSegment;
+class EditSwatch;
+class StagePill;
+class ToolListPane;
+}
 
 namespace janus::collage {
 
 // 片I2(F10/P27) 拼接预览控件:把合成图整幅贴合本控件居中显示(浮点缩放,极端比例不消失)。
-// 只读绘制;无 Q_OBJECT(仅重写 paintEvent)。
+// 合成图按控件尺寸 / DPR 缩一次存起来,重绘只贴位图。只读绘制;无 Q_OBJECT。
 class CollagePreview final : public QWidget {
 public:
     explicit CollagePreview(QWidget* parent = nullptr);
@@ -41,11 +48,13 @@ protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
-    QImage m_img;
+    QImage  m_img;
+    QPixmap m_scaled;
+    QSize   m_scaledFor;
 };
 
-// 片I2 图片拼接对话框:左预览合成图,右侧可重排/删除的图片清单 + 布局(横/竖/网格)、间距、
-// 网格列数、底色、格式;导出单张合成图(复用 core QuickSaver)。
+// B9-07 图片拼接(T3 工具:左参与清单 · 中预览 · 右参数 · 底栏):清单可加图 / 重排 / 移除,
+// 布局(横 / 竖 / 网格)、列数、间距、底色、格式;导出单张合成图(复用 core QuickSaver)。
 class CollageDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -66,42 +75,50 @@ public:
     // 已有显式后缀则保留(尊重用户明确输入)。静态,供单测。
     static QString withSuffix(const QString& path, const QString& suffix);
 
-    static constexpr int kMaxImages = 16;   // 拼接张数上限(超则截断,info 提示)
+    static constexpr int kMaxImages = 16;   // 拼接张数上限(超则截断,清单上方提示)
 
 private:
     struct DecodeResult {
         QVector<QImage> images;
+        QVector<QImage> thumbs;   // 清单行缩略(worker 里缩好)
         QStringList names;
-        bool truncated = false;
+        int skipped = 0;          // 超过上限没放进来的张数
+        bool append = false;
     };
     struct ComposeResult {
         quint64 generation = 0;
         QImage image;
     };
 
-    void beginDecode(janus::core::IImageSourceRegistry* sources,
-                     const QStringList& paths);
+    void beginDecode(const QStringList& paths, bool append);
     void rebuild();          // 据控件重算合成 → 刷新预览与提示
     void startCompose();
     void applyComposite(const QImage& image);
     void refreshList();      // 由 m_names 重建清单(保留选中位)
+    void refreshCount();
     void moveCurrent(int delta);
     void removeCurrent();
+    void clearAll();
+    void onAdd();
     void onPickBackground();
+    void setBackground(const QColor& color);
     void onExport();
     CollageOptions optionsFromControls() const;
     QString currentSuffix() const;
+    QString caption() const;
 
 protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
 
+    janus::core::IImageSourceRegistry* m_sources = nullptr;
     QVector<QImage> m_images;
+    QVector<QImage> m_thumbs;
     QStringList     m_names;
     QString         m_baseName;
     QColor          m_background = Qt::white;
-    bool            m_truncated  = false;
+    int             m_skipped = 0;
     bool            m_loading = true;
     bool            m_composeRunning = false;
     bool            m_composePending = false;
@@ -109,19 +126,21 @@ private:
     quint64         m_composeGeneration = 0;
     QImage          m_composite;
 
-    CollagePreview* m_preview = nullptr;
-    QListWidget*    m_list    = nullptr;
-    QComboBox*      m_layout  = nullptr;
-    QSpinBox*       m_spacing = nullptr;
-    QSpinBox*       m_columns = nullptr;
-    QLabel*         m_columnsLabel = nullptr;
-    QPushButton*    m_bgBtn   = nullptr;
-    QComboBox*      m_format  = nullptr;
-    QLabel*         m_info    = nullptr;
-    QPushButton*    m_export  = nullptr;
-    QPushButton*    m_upBtn   = nullptr;
-    QPushButton*    m_downBtn = nullptr;
-    QPushButton*    m_removeBtn = nullptr;
+    CollagePreview*          m_preview = nullptr;
+    janus::ui::StagePill*    m_caption = nullptr;
+    janus::ui::ToolListPane* m_pane    = nullptr;
+    QListWidget*             m_list    = nullptr;
+    janus::ui::EditSegment*  m_layout  = nullptr;
+    QSlider*                 m_spacing = nullptr;
+    QLabel*                  m_spacingValue = nullptr;
+    QSlider*                 m_columns = nullptr;
+    QLabel*                  m_columnsValue = nullptr;
+    QVector<janus::ui::EditSwatch*> m_swatches;
+    QPushButton*             m_bgBtn   = nullptr;
+    janus::ui::EditSegment*  m_format  = nullptr;
+    janus::ui::EditFooter*   m_footer  = nullptr;
+    QLabel*                  m_info    = nullptr;
+    QPushButton*             m_export  = nullptr;
     QTimer*         m_rebuildTimer = nullptr;
     QThreadPool     m_workerPool;
     QFutureWatcher<DecodeResult>* m_decodeWatcher = nullptr;

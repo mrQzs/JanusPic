@@ -15,6 +15,7 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IImageEditUiService.h"
 
+#include <QSlider>
 #include <QtTest>
 #include <QAction>
 #include <QApplication>
@@ -97,9 +98,9 @@ private slots:
                 && dlg->isVisible(), 5000);
 
         // 控件就位:策略/参数/格式/提示/导出。
-        QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("lsStrategy")));
-        QVERIFY(dlg->findChild<QSpinBox*>(QStringLiteral("lsParam")));
-        QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("lsFormat")));
+        QVERIFY(dlg->findChild<QWidget*>(QStringLiteral("lsStrategy")));
+        QVERIFY(dlg->findChild<QSlider*>(QStringLiteral("lsParam")));
+        QVERIFY(dlg->findChild<QWidget*>(QStringLiteral("lsFormat")));
         auto* info = dlg->findChild<QLabel*>(QStringLiteral("lsInfo"));
         QVERIFY(info);
         QVERIFY2(info->text().contains(QStringLiteral("片")), qPrintable(info->text()));

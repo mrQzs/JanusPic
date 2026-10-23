@@ -9,6 +9,8 @@
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 
+#include <QPushButton>
+#include <QSlider>
 #include <QtTest>
 #include <QApplication>
 #include <QComboBox>
@@ -81,18 +83,18 @@ private slots:
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
         QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
-        dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->setValue(2);
-        dlg.findChild<QComboBox*>(QStringLiteral("clLayout"))->setCurrentIndex(2);   // 网格
+        dlg.findChild<QSlider*>(QStringLiteral("clColumns"))->setValue(2);
+        dlg.findChild<QPushButton*>(QStringLiteral("clLayoutGrid"))->click();         // 网格
         // cols2 rows2 cell40 间距8 → w=8*3+80=104,h=8*3+80=104。
         QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(104, 104), 5000);
-        QVERIFY(dlg.findChild<QSpinBox*>(QStringLiteral("clColumns"))->isEnabled());  // 网格才启用
+        QVERIFY(dlg.findChild<QSlider*>(QStringLiteral("clColumns"))->isEnabled());  // 网格才启用
     }
 
     void spacingAffectsSize() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         CollageDialog dlg(sources(), three(QDir(tmp.path())), QStringLiteral("t"));
         QTRY_COMPARE_WITH_TIMEOUT(dlg.imageCount(), 3, 5000);
-        dlg.findChild<QSpinBox*>(QStringLiteral("clSpacing"))->setValue(0);
+        dlg.findChild<QSlider*>(QStringLiteral("clSpacing"))->setValue(0);
         QTRY_COMPARE_WITH_TIMEOUT(dlg.compositeSizeForTest(), QSize(120, 40), 5000);
     }
 

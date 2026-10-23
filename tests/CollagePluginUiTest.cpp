@@ -94,7 +94,7 @@ private slots:
             (dlg = window.findChild<QDialog*>(QStringLiteral("collageDialog"))) != nullptr
                 && dlg->isVisible(), 5000);
 
-        QVERIFY(dlg->findChild<QComboBox*>(QStringLiteral("clLayout")));
+        QVERIFY(dlg->findChild<QWidget*>(QStringLiteral("clLayout")));
         auto* exportBtn = dlg->findChild<QPushButton*>(QStringLiteral("clExport"));
         QVERIFY(exportBtn);
         QTRY_VERIFY_WITH_TIMEOUT(exportBtn->isEnabled(), 5000);

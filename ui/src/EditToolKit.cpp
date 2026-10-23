@@ -10,6 +10,8 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QHBoxLayout>
+#include <QListWidget>
+#include <QStyledItemDelegate>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollArea>
@@ -1165,6 +1167,241 @@ void StageBanner::renderIcon() {
     m_icon->setPixmap(IconRepository::pixmap(warn ? QStringLiteral("alert") : QStringLiteral("x-circle"),
                                              warn ? token(this, ThemeToken::Warning)
                                                   : token(this, ThemeToken::TextMuted), side));
+}
+
+
+// ── B9 · ToolListPane ────────────────────────────────────────────────────────
+
+namespace {
+// 56 px 一行:拖柄 · 序号 · 52×40 缩略 · 名称 / 读数。色取全局令牌(与清单所在面板同主题)。
+class ToolListDelegate final : public QStyledItemDelegate {
+public:
+    explicit ToolListDelegate(QListWidget* view) : QStyledItemDelegate(view), m_view(view) {}
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override {
+        return QSize(option.rect.width(), 56);
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        const QRect r = option.rect.adjusted(2, 2, -2, -2);
+        const bool excluded = index.data(ToolListPane::ExcludedRole).toBool();
+        const bool selected = option.state & QStyle::State_Selected;
+        const bool hover = option.state & QStyle::State_MouseOver;
+        if (selected || excluded) {
+            p->setPen(QPen(excluded ? token(m_view, ThemeToken::Warning)
+                                    : chrome(m_view, janus::core::ChromeToken::AccentRing), 1.5));
+            p->setBrush(selected ? token(m_view, ThemeToken::AccentCyanSoft) : QColor(Qt::transparent));
+            p->drawRoundedRect(QRectF(r).adjusted(0.75, 0.75, -0.75, -0.75), 7, 7);
+        } else if (hover) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(token(m_view, ThemeToken::SurfaceHover));
+            p->drawRoundedRect(r, 7, 7);
+        }
+        if (excluded) p->setOpacity(0.55);
+        const QColor faint = token(m_view, ThemeToken::TextFaint);
+        QFont mono = option.font;
+        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                          QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
+        int x = r.left() + 8;
+        p->setPen(faint);
+        QFont small = option.font;
+        small.setPixelSize(11);
+        p->setFont(small);
+        if (index.flags() & Qt::ItemIsDragEnabled)
+            p->drawText(QRect(x, r.top(), 10, r.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("⋮⋮"));
+        x += 14;
+        QFont monoSmall = mono;
+        monoSmall.setPixelSize(11);
+        p->setFont(monoSmall);
+        p->drawText(QRect(x, r.top(), 20, r.height()), Qt::AlignVCenter | Qt::AlignRight,
+                    excluded ? QStringLiteral("—") : QString::number(index.row() + 1));
+        x += 28;
+        const QRect thumb(x, r.center().y() - 20, 52, 40);
+        p->setPen(Qt::NoPen);
+        p->setBrush(token(m_view, ThemeToken::SurfaceSunken));
+        p->drawRoundedRect(thumb, 4, 4);
+        const QIcon icon = index.data(Qt::DecorationRole).value<QIcon>();
+        if (!icon.isNull()) {
+            const QPixmap pm = icon.pixmap(QSize(48, 36), m_view->devicePixelRatioF());
+            QSizeF s = QSizeF(pm.size()) / pm.devicePixelRatio();
+            s.scale(QSizeF(48, 36), Qt::KeepAspectRatio);
+            QRectF target(QPointF(), s);
+            target.moveCenter(QRectF(thumb).center());
+            p->drawPixmap(target, pm, QRectF(QPointF(), QSizeF(pm.size())));
+        }
+        x = thumb.right() + 11;
+        const QRect text(x, r.top() + 8, r.right() - x - 6, r.height() - 16);
+        QFont nameFont = mono;
+        nameFont.setPixelSize(12);
+        if (selected) nameFont.setWeight(QFont::DemiBold);
+        const QString meta = index.data(ToolListPane::MetaRole).toString();
+        const QFontMetrics nfm(nameFont);
+        p->setFont(nameFont);
+        p->setPen(token(m_view, ThemeToken::Text));
+        const int nameH = meta.isEmpty() ? text.height() : nfm.height();
+        p->drawText(QRect(text.left(), meta.isEmpty() ? text.top() : text.center().y() - nameH,
+                          text.width(), nameH),
+                    Qt::AlignVCenter | Qt::AlignLeft,
+                    nfm.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideMiddle, text.width()));
+        if (!meta.isEmpty()) {
+            QFont metaFont = mono;
+            metaFont.setPixelSize(10);
+            p->setFont(metaFont);
+            p->setPen(excluded ? token(m_view, ThemeToken::Warning) : faint);
+            const QFontMetrics mfm(metaFont);
+            p->drawText(QRect(text.left(), text.center().y() + 1, text.width(), mfm.height()),
+                        Qt::AlignTop | Qt::AlignLeft, mfm.elidedText(meta, Qt::ElideRight, text.width()));
+        }
+        p->restore();
+    }
+
+private:
+    QListWidget* m_view;
+};
+
+QPushButton* toolListButton(const QString& text, const QString& name, QWidget* parent, bool accent = false) {
+    auto* b = new QPushButton(text, parent);
+    b->setObjectName(name);
+    b->setProperty("janusToolFlat", accent ? QStringLiteral("accent") : QStringLiteral("muted"));
+    b->setAutoDefault(false);
+    b->setCursor(Qt::PointingHandCursor);
+    return b;
+}
+}  // namespace
+
+ToolListPane::ToolListPane(const QString& title, QListWidget* list, QWidget* parent)
+    : QFrame(parent), m_list(list) {
+    setProperty("janusToolList", true);
+    setFixedWidth(300);
+    auto* col = new QVBoxLayout(this);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(0);
+
+    auto* head = new QFrame(this);
+    head->setProperty("janusToolListHead", true);
+    head->setFixedHeight(44);
+    auto* headRow = new QHBoxLayout(head);
+    headRow->setContentsMargins(14, 0, 10, 0);
+    headRow->setSpacing(8);
+    auto* titleLabel = new QLabel(title, head);
+    titleLabel->setProperty("janusRole", QStringLiteral("toolListTitle"));
+    m_count = new QLabel(head);
+    m_count->setProperty("janusRole", QStringLiteral("toolListCount"));
+    m_count->setFixedHeight(20);
+    m_add = toolListButton(qtTrId("添加…"), QStringLiteral("toolListAdd"), head, true);
+    headRow->addWidget(titleLabel);
+    headRow->addWidget(m_count);
+    headRow->addStretch(1);
+    headRow->addWidget(m_add);
+    col->addWidget(head);
+
+    m_warning = new EditNote(this);
+    m_warning->hide();
+    auto* warnWrap = new QVBoxLayout;
+    warnWrap->setContentsMargins(12, 10, 12, 0);
+    warnWrap->addWidget(m_warning);
+    col->addLayout(warnWrap);
+
+    list->setParent(this);
+    list->setProperty("janusToolListView", true);
+    list->setItemDelegate(new ToolListDelegate(list));
+    list->setMouseTracking(true);
+    list->setFrameShape(QFrame::NoFrame);
+    list->setSpacing(0);
+    auto* listWrap = new QVBoxLayout;
+    listWrap->setContentsMargins(8, 8, 8, 8);
+    listWrap->addWidget(list, 1);
+    col->addLayout(listWrap, 1);
+
+    auto* foot = new QFrame(this);
+    foot->setProperty("janusToolListFoot", true);
+    foot->setFixedHeight(44);
+    auto* footRow = new QHBoxLayout(foot);
+    footRow->setContentsMargins(10, 0, 10, 0);
+    footRow->setSpacing(4);
+    m_up = toolListButton(qtTrId("上移"), QStringLiteral("toolListUp"), foot);
+    m_down = toolListButton(qtTrId("下移"), QStringLiteral("toolListDown"), foot);
+    m_remove = toolListButton(qtTrId("删除"), QStringLiteral("toolListRemove"), foot);
+    m_clear = toolListButton(qtTrId("清空"), QStringLiteral("toolListClear"), foot);
+    footRow->addWidget(m_up);
+    footRow->addWidget(m_down);
+    footRow->addWidget(m_remove);
+    footRow->addStretch(1);
+    footRow->addWidget(m_clear);
+    col->addWidget(foot);
+}
+
+void ToolListPane::setCount(const QString& text, bool warning) {
+    m_count->setText(text);
+    m_count->setProperty("janusTone", warning ? QStringLiteral("warning") : QString());
+    m_count->style()->unpolish(m_count);
+    m_count->style()->polish(m_count);
+    m_count->setVisible(!text.isEmpty());
+}
+
+void ToolListPane::setWarning(const QString& text) {
+    if (text.isEmpty()) {
+        m_warning->hide();
+        return;
+    }
+    m_warning->setMessage(QString(), text, EditNote::Tone::Warn);
+    m_warning->show();
+}
+
+// ── B9 · StagePill ───────────────────────────────────────────────────────────
+
+StagePill::StagePill(QWidget* stage, bool navigation) : QFrame(stage) {
+    setProperty("janusStagePill", true);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(navigation ? 6 : 12, 0, navigation ? 6 : 12, 0);
+    row->setSpacing(8);
+    const auto arrow = [this](const QString& glyph, const QString& name, const QString& accessible) {
+        auto* b = new QToolButton(this);
+        b->setText(glyph);
+        b->setObjectName(name);
+        b->setAccessibleName(accessible);
+        b->setAutoRaise(true);
+        b->setCursor(Qt::PointingHandCursor);
+        return b;
+    };
+    if (navigation) {
+        m_prev = arrow(QStringLiteral("‹"), QStringLiteral("stagePillPrev"), qtTrId("上一页"));
+        connect(m_prev, &QToolButton::clicked, this, &StagePill::prevRequested);
+        row->addWidget(m_prev);
+    }
+    m_label = new QLabel(this);
+    m_label->setProperty("janusRole", QStringLiteral("stagePillText"));
+    row->addWidget(m_label);
+    if (navigation) {
+        m_next = arrow(QStringLiteral("›"), QStringLiteral("stagePillNext"), qtTrId("下一页"));
+        connect(m_next, &QToolButton::clicked, this, &StagePill::nextRequested);
+        row->addWidget(m_next);
+    }
+    setFixedHeight(28);
+    if (stage) stage->installEventFilter(this);
+    hide();
+}
+
+void StagePill::setText(const QString& text) {
+    m_label->setText(text);
+    setVisible(!text.isEmpty());
+    if (!text.isEmpty()) {
+        adjustSize();
+        place();
+        raise();
+    }
+}
+
+void StagePill::place() {
+    if (!parentWidget()) return;
+    move((parentWidget()->width() - width()) / 2, parentWidget()->height() - height() - 18);
+}
+
+bool StagePill::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == parentWidget() && event->type() == QEvent::Resize && !isHidden()) place();
+    return QFrame::eventFilter(watched, event);
 }
 
 QPushButton* makeEditChip(const QString& text, QWidget* parent) {

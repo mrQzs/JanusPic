@@ -4,23 +4,28 @@
 
 #include <QDialog>
 #include <QImage>
+#include <QPixmap>
 #include <QString>
 #include <QVector>
 #include <QWidget>
 
-class QComboBox;
 class QLabel;
 class QPushButton;
-class QSpinBox;
+class QSlider;
+
+namespace janus::ui {
+class EditFooter;
+class EditSegment;
+}
 
 namespace janus::longsplit {
 
-// 片H2(F09/P26) 分割预览控件:把长图整幅缩放贴合本控件、在切点处画横向分割线。
-// 只读绘制,不拦交互;无 Q_OBJECT(仅重写 paintEvent)。
+// B9-08 分割预览:左边原图缩成一条细长缩略并在切点画红线、标像素位置,右边逐片缩略
+// (序号 · 文件名 · 尺寸)。原图只按控件高度缩一次存起来,各片缩略从这张缩略里切。
 class SplitPreview final : public QWidget {
 public:
     explicit SplitPreview(QWidget* parent = nullptr);
-    void setContent(const QImage& img, const QVector<SliceRange>& ranges);
+    void setContent(const QImage& img, const QVector<SliceRange>& ranges, const QStringList& names);
 
     QSize sizeHint() const override;
 
@@ -34,10 +39,13 @@ protected:
 private:
     QImage              m_img;
     QVector<SliceRange> m_ranges;
+    QStringList         m_names;
+    QPixmap             m_scaled;        // 原图按当前高度 / DPR 缩好的缩略
+    QSize               m_scaledFor;
 };
 
-// 片H2 长图分割对话框:选策略(等分份数 / 按高度上限 px)+ 实时预览分割线 + 选格式(PNG/JPG),
-// 一键把长图批量切片导出到某目录(复用 core QuickSaver 默认参数与命名让位)。
+// B9-08 长图分割(T3 工具:中间预览 · 右参数 · 底栏):等分份数 / 按高度上限,实时看切点与各片,
+// 选格式后把各片导出到一个文件夹(复用 core QuickSaver 默认参数与命名让位);导出完成在预览顶部提示。
 class LongImageSplitDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -55,22 +63,32 @@ public:
 
 private:
     enum Strategy { Equal = 0, MaxHeight = 1 };
-    void reconfigureParamForStrategy();   // 切策略:重设 spin 量程/后缀/默认值
+    void reconfigureParamForStrategy();   // 切策略:重设滑杆量程 / 默认值
     void recompute();                     // 据策略+参数算切点 → 刷新预览与提示
     void onExport();                      // 选目录 → exportTo → 结果提示
-    QString currentSuffix() const;        // 格式 combo → "png"/"jpg"
+    void showDone(int count, const QString& dir);
+    QString currentSuffix() const;
+    QString baseName() const;
+    QString sliceName(int index, int count) const;   // 不含后缀
 
     QImage              m_source;
     QString             m_baseName;
     QVector<SliceRange> m_ranges;
+    QString             m_lastDir;
 
-    SplitPreview* m_preview  = nullptr;
-    QComboBox*    m_strategy = nullptr;
-    QLabel*       m_paramLabel = nullptr;
-    QSpinBox*     m_param    = nullptr;
-    QComboBox*    m_format   = nullptr;
-    QLabel*       m_info     = nullptr;
-    QPushButton*  m_export   = nullptr;
+    SplitPreview*          m_preview  = nullptr;
+    janus::ui::EditSegment* m_strategy = nullptr;
+    QLabel*                m_paramLabel = nullptr;
+    QSlider*               m_param    = nullptr;
+    QLabel*                m_paramValue = nullptr;
+    janus::ui::EditSegment* m_format   = nullptr;
+    QStringList            m_formats;
+    QLabel*                m_names    = nullptr;
+    QLabel*                m_info     = nullptr;
+    QPushButton*           m_export   = nullptr;
+    QWidget*               m_done     = nullptr;
+    QLabel*                m_doneText = nullptr;
+    janus::ui::EditFooter* m_footer   = nullptr;
 };
 
 }  // namespace janus::longsplit

@@ -3,6 +3,8 @@
 #include "ImageToPdfDialog.h"
 #include "PdfBuilder.h"
 
+#include <QPushButton>
+#include <QSlider>
 #include <QtTest>
 #include <QComboBox>
 #include <QDir>
@@ -93,11 +95,12 @@ private slots:
 
     void specMapsFromControls() {
         ImageToPdfDialog dlg({});
-        dlg.findChild<QComboBox*>(QStringLiteral("pdfPaper"))
-            ->setCurrentIndex(5);   // 贴合图片
+        // 方向 / 缩放先选:选了「贴合图片」后这两行停用(页即图,它们不起作用)。
         dlg.findChild<QPushButton*>(QStringLiteral("pdfOri1"))->click();  // 横向
         dlg.findChild<QPushButton*>(QStringLiteral("pdfFit1"))->click();  // 铺满
-        dlg.findChild<QSpinBox*>(QStringLiteral("pdfMargin"))->setValue(20);
+        dlg.findChild<QSlider*>(QStringLiteral("pdfMargin"))->setValue(20);
+        dlg.findChild<QPushButton*>(QStringLiteral("pdfPaperFit"))->click();   // 贴合图片
+        QVERIFY(!dlg.findChild<QPushButton*>(QStringLiteral("pdfOri0"))->isEnabled());
 
         const PageSpec s = dlg.currentSpec();
         QCOMPARE(int(s.paper), int(PageSpec::Paper::FitImage));

@@ -35,47 +35,24 @@ QRectF fitInto(QSizeF imgSize, const QRectF& area, Fit fit) {
     return r;
 }
 
-// 决定某张图对应页面的 QPageLayout（边距置 0，绘制时自管，坐标原点即页
-// 左上，避免 QPdfWriter 边距坐标歧义）。
-QPageLayout layoutFor(const QImage& img, const PageSpec& spec) {
-    QSizeF mm;
-    if (spec.paper == Paper::FitImage) {
-        const double d = spec.dpi > 0 ? spec.dpi : 300;   // 调用方已钳 dpi
-        mm = QSizeF(img.width() * 25.4 / d, img.height() * 25.4 / d);
-        // 钳到 [1, kMaxPaperMm]：极小图兜底 0 尺寸页，极大图/低 dpi 兜底
-        // 超限页面尺寸（Codex 复核）。
-        mm.setWidth(std::clamp(mm.width(), 1.0, kMaxPaperMm));
-        mm.setHeight(std::clamp(mm.height(), 1.0, kMaxPaperMm));
-    } else {
-        mm = paperSizeMm(spec.paper);           // 纵向 w < h
-        bool landscape = false;
-        switch (spec.orientation) {
-        case Orientation::Portrait:  landscape = false; break;
-        case Orientation::Landscape: landscape = true;  break;
-        case Orientation::Auto:      landscape = img.width() > img.height(); break;
-        }
-        if (landscape) mm = QSizeF(mm.height(), mm.width());
-    }
-    QPageSize ps(mm, QPageSize::Millimeter, QString(), QPageSize::ExactMatch);
+// 页面的 QPageLayout(边距置 0,绘制时自管,坐标原点即页左上,避免 QPdfWriter
+// 边距坐标歧义)。
+QPageLayout layoutFor(const PageGeometry& g) {
+    QPageSize ps(g.pageMm, QPageSize::Millimeter, QString(), QPageSize::ExactMatch);
     return QPageLayout(ps, QPageLayout::Portrait,   // 尺寸已含方向
                        QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
 }
 
 // 把一张图绘制到当前页（writer 的 pageLayout 已设好）。
 void drawPage(QPainter& p, QPdfWriter& writer, const QImage& img,
-              const PageSpec& spec) {
+              const PageSpec& spec, const PageGeometry& g) {
     const int res = writer.resolution();
     const QRectF pagePx = writer.pageLayout().fullRectPixels(res);
     p.fillRect(pagePx, spec.background);
-
-    // maxInset 先取 max(0, …)：页面像素 < 2 时上界会变负，直接 std::clamp
-    // 会违反 lo<=hi 前置条件（UB）。Codex 复核。
-    const double minDim = std::min(pagePx.width(), pagePx.height());
-    const double maxInset = std::max(0.0, minDim / 2.0 - 1.0);
-    const double mPx = std::clamp(spec.marginMm / 25.4 * res, 0.0, maxInset);
-    const QRectF printablePx = pagePx.adjusted(mPx, mPx, -mPx, -mPx);
-
-    const QRectF target = fitInto(QSizeF(img.size()), printablePx, spec.fit);
+    const double k = res / 25.4;   // mm → px
+    const QRectF printablePx(g.printableMm.x() * k, g.printableMm.y() * k,
+                             g.printableMm.width() * k, g.printableMm.height() * k);
+    const QRectF target(g.imageMm.x() * k, g.imageMm.y() * k, g.imageMm.width() * k, g.imageMm.height() * k);
     if (target.isEmpty()) return;   // 边距吃满页面：留空白页
 
     p.save();
@@ -86,6 +63,41 @@ void drawPage(QPainter& p, QPdfWriter& writer, const QImage& img,
 }
 
 }  // namespace
+
+PageGeometry pageGeometry(const QSize& imagePx, const PageSpec& spec) {
+    PageGeometry g;
+    if (imagePx.isEmpty()) return g;
+    const double dpi = std::clamp(spec.dpi > 0 ? spec.dpi : 300, kMinDpi, kMaxDpi);
+    const bool fitImage = spec.paper == Paper::FitImage;
+    if (fitImage) {
+        QSizeF mm(imagePx.width() * 25.4 / dpi, imagePx.height() * 25.4 / dpi);
+        // 钳到 [1, kMaxPaperMm]：极小图兜底 0 尺寸页，极大图/低 dpi 兜底
+        // 超限页面尺寸（Codex 复核）。
+        mm.setWidth(std::clamp(mm.width(), 1.0, kMaxPaperMm));
+        mm.setHeight(std::clamp(mm.height(), 1.0, kMaxPaperMm));
+        g.pageMm = mm;
+        g.landscape = mm.width() > mm.height();
+    } else {
+        QSizeF mm = paperSizeMm(spec.paper);           // 纵向 w < h
+        switch (spec.orientation) {
+        case Orientation::Portrait:  g.landscape = false; break;
+        case Orientation::Landscape: g.landscape = true;  break;
+        case Orientation::Auto:      g.landscape = imagePx.width() > imagePx.height(); break;
+        }
+        if (g.landscape) mm = QSizeF(mm.height(), mm.width());
+        g.pageMm = mm;
+    }
+    // 边距钳到页面一半减 1 px:maxInset 先取 max(0, …)——页面不足 2 px 时上界会变负,
+    // 直接 std::clamp 违反 lo<=hi(UB,Codex 复核)。贴合图片不留边。
+    const double pxMm = 25.4 / dpi;
+    const double minDim = std::min(g.pageMm.width(), g.pageMm.height());
+    const double maxInset = std::max(0.0, minDim / 2.0 - pxMm);
+    const double m = fitImage ? 0.0 : std::clamp(spec.marginMm, 0.0, maxInset);
+    g.printableMm = QRectF(QPointF(0, 0), g.pageMm).adjusted(m, m, -m, -m);
+    g.imageMm = fitImage ? QRectF(QPointF(0, 0), g.pageMm)
+                         : fitInto(QSizeF(imagePx), g.printableMm, spec.fit);
+    return g;
+}
 
 QSizeF paperSizeMm(PageSpec::Paper paper) {
     switch (paper) {
@@ -119,7 +131,8 @@ int buildPdf(const QStringList& imagePaths, const PageSpec& spec,
         const QImage img = reader.read();
         if (img.isNull()) continue;             // 跳过无法解码/超限的图
 
-        const QPageLayout layout = layoutFor(img, s);
+        const PageGeometry geometry = pageGeometry(img.size(), s);
+        const QPageLayout layout = layoutFor(geometry);
         if (rendered == 0) {
             writer.setPageLayout(layout);
             if (!painter.begin(&writer)) return -1;   // 输出无法打开
@@ -130,7 +143,7 @@ int buildPdf(const QStringList& imagePaths, const PageSpec& spec,
                 return -1;
             }
         }
-        drawPage(painter, writer, img, s);
+        drawPage(painter, writer, img, s, geometry);
         ++rendered;
     }
     if (rendered > 0) painter.end();
