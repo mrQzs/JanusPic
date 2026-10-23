@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -11,6 +12,8 @@
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
+class QFrame;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -19,6 +22,7 @@ class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QTimer;
+class QProgressBar;
 class QPushButton;
 class QToolButton;
 
@@ -36,8 +40,10 @@ class CacheUsageBar;
 class DefaultAppsHandoffDialog;
 class GestureMap;
 class SegmentedControl;
+class SettingsGroup;
 class UpdateChecker;
 class UpdateInstaller;
+struct UpdateRelease;
 
 // 偏好对话框:左导航 + 分页,即时生效。仅 MainWindow 使用(内部类,非导出)。
 class SettingsDialog : public QDialog {
@@ -61,6 +67,15 @@ public:
         m_updateInstallFinished = std::move(finished);
     }
     void done(int result) override;
+
+    // B10-10「恢复默认」:pageObjectName 空 = 全部页,否则只恢复那一页(如 "generalPage")。
+    // 底栏按钮先弹范围确认;测试与内部直接调用。
+    void restoreDefaults(const QString& pageObjectName = {});
+    // B10-10:搜不到设置项时「在全部功能中搜索」——MainWindow 打开前开启,关窗后读查询。
+    void setPaletteSearchAvailable(bool available);
+    // B10-08:快捷键页「常用快捷键」(标题, 按键原文);MainWindow 按当前真实绑定注入,只读。
+    void setCommonShortcuts(const QList<QPair<QString, QString>>& items);
+    QString paletteQuery() const { return m_paletteQuery; }
 
     int  pageCountForTest() const;            // 导航/分页项数(测试可见)
     bool hasKeysPageForTest() const;          // 快捷键区是否出现
@@ -124,6 +139,9 @@ signals:
     // F35 片4:手势配置(ui/gestures/*)/映射任一变化——装配层重读应用
     // (applyGestureConfig + GestureMap reload,片5)。
     void gestureConfigChanged();
+    // B10-02 使用模式:换当前模式 / 各模式工具栏回出厂布局(MainWindow 应用)。
+    void usageModeChangeRequested(const QString& configId);
+    void modeLayoutsResetRequested();
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
@@ -153,7 +171,15 @@ private:
     void     refreshAssocBanner();
     void     openAssocHandoff(const QStringList& formats);     // 弹交接对话框
     void     confirmAssocHandoff(const QStringList& formats);  // 注册+深链+toast
-    void     restoreDefaults();
+    void     confirmRestoreDefaults();   // B10-10:范围确认(这一页 / 全部页)后再恢复
+    // B10-02 检查更新的行内状态:状态字 / 进度条 / 发现新版本卡 / 失败后的复制与重试。
+    enum class UpdateState { Idle, Checking, Latest, Found, Downloading, Verified, Failed };
+    void     setUpdateState(UpdateState state, const QString& text = {});
+    void     refreshUpdateDesc();
+    void     startUpdateCheck();
+    void     startUpdateDownload();
+    void     positionSearchHint();       // 搜索框右端「Ctrl+K / N 项」
+    void     refreshPageTitle();
     void     commitFontScale();   // 字号缩放提交:先写 config 再发信号,值未变不动作
 
     janus::core::ICoreContext* m_ctx = nullptr;
@@ -163,6 +189,17 @@ private:
     QLabel*     m_headIcon = nullptr;   // 片4 头部图标牌(accent-soft 底)
     QLineEdit*  m_search   = nullptr;   // 片4 设置搜索框(Ctrl+K 聚焦)
     QLabel*     m_noSearchResults = nullptr;
+    // B10 外壳:搜索框读数、页标题、「也在其他页」跳转卡、无结果态、命中行。
+    QLabel*     m_searchHint = nullptr;
+    QLabel*     m_pageTitle  = nullptr;
+    QFrame*     m_jumpBox    = nullptr;
+    QLabel*     m_jumpTitle  = nullptr;
+    QVector<QPushButton*> m_jumpRows;
+    QVector<int> m_jumpPages;
+    QWidget*    m_emptyState = nullptr;
+    QPushButton* m_paletteSearchBtn = nullptr;
+    QPointer<QWidget> m_hitRow;
+    QString     m_paletteQuery;
     // 片6 「已自动保存」闪现(即时生效模型的落盘反馈,变更后 1.6s 自隐)。
     QWidget* m_savedTag   = nullptr;
     QLabel*  m_savedIcon  = nullptr;    // ✓ 图标(Success 色,主题重打)
@@ -194,7 +231,32 @@ private:
     std::function<bool()> m_beforeUpdateInstall;
     std::function<void(bool)> m_updateInstallFinished;
     bool m_updateInstallPending = false;
-    QLabel*        m_updateNote     = nullptr;   // A4:检查结果即席提示
+    QLabel*        m_updateNote     = nullptr;   // A4:检查状态字(检查中 / 最新 / 发现 / 失败…)
+    QLabel*        m_updateDesc     = nullptr;   // 当前版本 · 上次检查
+    QPushButton*   m_checkUpdateBtn = nullptr;
+    QProgressBar*  m_updateProgress = nullptr;
+    QPushButton*   m_updateCancel   = nullptr;
+    QPushButton*   m_updateCopy     = nullptr;
+    QPushButton*   m_updateRetry    = nullptr;
+    QWidget*       m_updateCard     = nullptr;   // 发现新版本卡(外壳:显隐 + 上方留白)
+    QLabel*        m_updateCardTitle = nullptr;
+    QLabel*        m_updateCardBody = nullptr;
+    QPushButton*   m_updateInstall  = nullptr;
+    QPushButton*   m_updateNotes    = nullptr;
+    std::unique_ptr<UpdateRelease> m_pendingRelease;
+    QString        m_updateError;
+    bool           m_updateRetryDownload = false;
+    bool           m_updateCancelled = false;
+    QComboBox*     m_usageMode      = nullptr;   // B10-02 当前模式
+    QLabel*        m_gpuRestartNote = nullptr;   // B10-06:改了 GPU 渲染后提示重启生效
+    bool           m_gpuInitial     = false;
+    SettingsGroup* m_commonKeysGroup = nullptr;  // B10-08 常用快捷键(只读)
+    QToolButton*   m_trayAutostartRetry  = nullptr;   // B10-03:写入失败后重试
+    QToolButton*   m_trayAutostartSystem = nullptr;   // B10-03:去系统设置管理启动项
+    bool           m_trayAutostartWanted = false;
+    SegmentedControl* m_printOrientation = nullptr;   // B10-09 纵向 / 横向
+    QWidget*       m_printPreview = nullptr;          // B10-09 页边距示意
+    QPushButton*   m_usagePrompt    = nullptr;
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
     QComboBox*     m_language       = nullptr;   // A2:system / zh_CN / en_US
 
@@ -254,7 +316,7 @@ private:
     SegmentedControl* m_gestureTrigger = nullptr;   // 0=右键 1=中键
     SegmentedControl* m_gestureSens    = nullptr;   // 0=低 1=中 2=高
     QWidget*          m_gestureRowsHost = nullptr;  // 映射行容器
-    QVBoxLayout*      m_gestureRowsLay  = nullptr;
+    QGridLayout*      m_gestureRowsLay  = nullptr;
     std::unique_ptr<GestureMap> m_gestureMap;
 
     // 打印默认值页(F06 片2:print/default/*，工作台首次/恢复默认的基线)

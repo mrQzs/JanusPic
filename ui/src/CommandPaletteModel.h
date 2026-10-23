@@ -26,6 +26,10 @@ struct PaletteCommand {
     bool followsActionState = false; // 收集的 QAction 在显示/执行时刷新状态
     QList<QPointer<QMenu>> enabledMenus; // 保留菜单祖先的禁用约束
     QList<QPointer<QAction>> enabledActions; // host availability guards; execution still uses action
+    // B10-01:宿主能说清的不可用原因(插件已禁用 / 需重启…)与下一步。fixLabel 非空时
+    // action 就是那个下一步(如打开插件管理),行照常可执行。
+    QString  unavailableReason;
+    QString  fixLabel;
 };
 
 // 菜单之外的工具栏/右键动作也可加入统一检索；不创建代理 QAction。
@@ -88,5 +92,14 @@ void appendPaletteActions(QList<PaletteCommand>& commands,
 
 // 更新标题、快捷键和可用状态；销毁或禁用的原动作不能执行。
 void refreshCommandActionState(PaletteCommand& command);
+
+// B10-01:不可用的原因。命令自带的原因优先;否则取第一个停用的可用性守卫上宿主写的
+// "janusUnavailableReason" 属性。说不出原因就返回空(行照常置灰,不编原因)。
+QString unavailableReasonFor(const PaletteCommand& command);
+
+// B10-01:搜不到时的「相近的功能」。中文按共有的字(至少一半),英文按单词的编辑
+// 距离(≤1,6 个字母以上 ≤2);只给可用的命令,命中多的在前。
+QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteCommand>& all,
+                                   int limit);
 
 }  // namespace janus::ui

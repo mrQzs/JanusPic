@@ -229,6 +229,7 @@ private slots:
     void onFindClose();         // Esc / 关闭按钮：清除过滤并隐藏搜索栏
     void onRecentHistory();     // P09：打开按时间分组的浏览历史对话框
     void onCommandPalette();    // Ctrl+K：唤出命令面板
+    void showCommandPalette(const QString& query);   // B10-10:设置搜不到时带着查询转过来
     void onLaunchUpdateCheck(); // 片3：启动时静默检查更新（update/checkOnLaunch 开启时）
     void onSlideshow();         // F5：启动全屏幻灯片放映
     void onCompare();           // 对比选片窗口
@@ -479,6 +480,7 @@ private:
     QMenu*                                    m_quickEditMenu = nullptr;
     QHash<QString, QAction*>                  m_quickEditActions;
     QHash<QString, QAction*>                  m_quickEditStatusActions;
+    QHash<QString, QAction*>                  m_paletteFixActions;   // B10-01:未加载插件的工具 → 打开插件中心
     MetalBarDecor*                            m_titleBarDecor = nullptr;   // 标题栏金属底色 + 失焦叠层
     QDockWidget*                              m_thumbDock  = nullptr;
     DockToggleHandle*                         m_dockHandle = nullptr;   // 片2:坞折叠手柄

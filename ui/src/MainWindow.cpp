@@ -3064,6 +3064,9 @@ void MainWindow::refreshQuickEditActions() {
             if (item.id == QLatin1String(tool.pluginId)) { plugin = &item; break; }
         const auto availability = editToolAvailability(plugin, document, command != nullptr,
                                                        command && command->isEnabled());
+        // B10-01:命令面板把这句原因写在置灰的命令旁(属性先于 setEnabled,changed 时已就位)。
+        action->setProperty("janusUnavailableReason",
+                            availability.available() ? QString() : availability.summary);
         action->setEnabled(availability.available());
         QString title = qtTrId(tool.title);
         // Show the effective shortcut without registering a second binding.
@@ -5460,10 +5463,39 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     connect(&dlg, &SettingsDialog::perImageViewChanged, this, [this](bool on) {
         if (m_view) m_view->setViewMemoryEnabled(on);
     });
+    // B10-02 使用模式:换模式走同一入口(工具栏重建);各模式布局回出厂由这里重读。
+    connect(&dlg, &SettingsDialog::usageModeChangeRequested, this, [this](const QString& id) {
+        if (const auto mode = usageModeFromConfigId(id)) setUsageMode(*mode);
+    });
+    connect(&dlg, &SettingsDialog::modeLayoutsResetRequested, this, [this] {
+        applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
+    });
+    // B10-08:快捷键页「常用快捷键」读当前真实绑定(只读;改在管理器里)。
+    {
+        QList<QPair<QString, QString>> common;
+        QList<QAction*> actions{m_paletteAct};
+        for (const char* key : {"saveCopy", "open", "history", "fullscreen", "slideshow", "find"})
+            actions << m_dailyActions.value(QLatin1String(key));
+        for (auto it = m_commandActions.constBegin(); it != m_commandActions.constEnd(); ++it)
+            if (it.key().startsWith(QLatin1String("com.janus.screenshot"))
+                || it.key().startsWith(QLatin1String("com.janus.favorites")))
+                actions << it.value();
+        for (QAction* action : std::as_const(actions)) {
+            if (!action || action->shortcut().isEmpty()) continue;
+            const QPair<QString, QString> item{cleanCommandTitle(action->text()),
+                                               action->shortcut().toString(QKeySequence::NativeText)};
+            if (!common.contains(item)) common << item;
+            if (common.size() >= 6) break;
+        }
+        dlg.setCommonShortcuts(common);
+    }
+    dlg.setPaletteSearchAvailable(true);
     dlg.exec();
     // 复核修正 M1:用户合上设置窗才开始计时,消息可见(状态栏隐藏时
     // showMessage 无害静默)。
     if (!pendingToast.isEmpty()) statusBar()->showMessage(pendingToast, 8000);
+    // B10-10:设置里搜不到、转去「全部功能」接着搜。
+    if (!dlg.paletteQuery().isEmpty()) showCommandPalette(dlg.paletteQuery());
 }
 
 // F34 片4:首运行默认查看器引导。仅 app 入口在 show 后调用一次:
@@ -5585,10 +5617,51 @@ void MainWindow::buildPaletteCommands() {
         if (auto* availability = m_quickEditActions.value(command.id))
             command.enabledActions.append(availability);
     }
+    // B10-01:插件没加载(已禁用 / 待重启 / 加载失败 / 找不到)的编辑工具也列出来,
+    // 写明原因;执行 = 打开插件中心并定位到那个插件。
+    {
+        const auto plugins = m_pluginManager ? toHubItems(m_pluginManager->entries())
+                                             : QVector<HubItem>{};
+        QSet<QString> seen;
+        for (const auto tools : {std::span<const QuickEditTool>(kQuickEditTools),
+                                 std::span<const QuickEditTool>(kCreateEditTools)})
+            for (const auto& tool : tools) {
+                const QString id = QString::fromLatin1(tool.commandId);
+                if (seen.contains(id) || m_commandActions.value(id)) continue;
+                seen.insert(id);
+                const HubItem* plugin = nullptr;
+                for (const auto& item : plugins)
+                    if (item.id == QLatin1String(tool.pluginId)) { plugin = &item; break; }
+                const auto availability =
+                    editToolAvailability(plugin, EditDocumentState::Ready, false, false);
+                if (availability.available()) continue;
+                QAction*& fix = m_paletteFixActions[id];
+                if (!fix) {
+                    fix = new QAction(this);
+                    const QString pluginId = QString::fromLatin1(tool.pluginId);
+                    connect(fix, &QAction::triggered, this,
+                            [this, pluginId] { openQuickEditToolManager(pluginId); });
+                }
+                fix->setText(qtTrId(tool.title));
+                PaletteCommand c;
+                c.id = id;
+                c.action = fix;
+                c.title = cleanCommandTitle(fix->text());
+                c.category = mapCategory(id, {});
+                designMetaFor(c.title, &c.keywords, &c.pluginCode);
+                c.unavailableReason = availability.summary;
+                c.fixLabel = qtTrId("去插件中心");
+                c.followsActionState = true;
+                refreshCommandActionState(c);
+                commands.append(c);
+            }
+    }
     m_palette->setCommands(commands);
 }
 
-void MainWindow::onCommandPalette() {
+void MainWindow::onCommandPalette() { showCommandPalette({}); }
+
+void MainWindow::showCommandPalette(const QString& query) {
     if (!m_ctx) return;
     if (!m_palette) {
         m_palette = new CommandPalette(m_ctx, this);
@@ -5606,7 +5679,7 @@ void MainWindow::onCommandPalette() {
         ? cfg->get(QStringLiteral("ui/palette/recentIds"), QStringList{}).toStringList()
         : QStringList{};
     m_palette->setRecentIds(mru);
-    m_palette->popup();
+    m_palette->popup(query);
 }
 
 // T9.2:扫描窗口的多图入口排队——entries() 此期只含 seed 单条,直接

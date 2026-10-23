@@ -178,7 +178,7 @@ private slots:
                    QStringList{QStringLiteral("ULD=delete")});
         SettingsDialog dlg(m_ctx);
         QSignalSpy spy(&dlg, &SettingsDialog::gestureConfigChanged);
-        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        dlg.restoreDefaults();
         QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/enabled"), false).toBool(), true);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/triggerButton"),
                             QStringLiteral("x")).toString(),
@@ -296,7 +296,7 @@ private slots:
         m_cfg->set(QStringLiteral("ui/tray/hotkeyEnabled"), true);
         SettingsDialog dlg(m_ctx);
         QSignalSpy spy(&dlg, &SettingsDialog::trayConfigChanged);
-        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        dlg.restoreDefaults();
         QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/closeToTray"), true).toBool(), false);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/alwaysShowIcon"), false).toBool(), true);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/tray/clipboardCard"), false).toBool(), true);
@@ -347,7 +347,7 @@ private slots:
         auto* restore =
             dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"));
         QVERIFY(restore);
-        restore->click();
+        dlg.restoreDefaults(QStringLiteral("printPage"));   // B10-10:按钮先问范围;这里只恢复打印页
         QCOMPARE(paper->currentIndex(), 2);
         QCOMPARE(copies->value(), 1);
         QCOMPARE(cfg->get(QStringLiteral("print/default/copies")).toInt(), 1);
@@ -558,7 +558,7 @@ private slots:
         QSignalSpy stripSpy(&dlg, &SettingsDialog::thumbStripVisibleChanged);
         auto* btn = dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"));
         QVERIFY(btn);
-        btn->click();
+        dlg.restoreDefaults();   // B10-10:按钮先弹范围确认;全部页恢复直接调用
         QCOMPARE(m_theme->mode(), ThemeMode::Light);
         QCOMPARE(m_ctx->config()->get(QStringLiteral("memory/preset")).toString(), QStringLiteral("balanced"));
         QCOMPARE(m_ctx->config()->get(QStringLiteral("ui/safeSaveStrategy")).toString(), QStringLiteral("all"));
@@ -900,7 +900,7 @@ private slots:
         QSignalSpy wheelSpy(&dlg, &SettingsDialog::wheelNavigatesChanged);
         QSignalSpy fontSpy(&dlg, &SettingsDialog::fontScalePercentChanged);
         QSignalSpy checkerSpy(&dlg, &SettingsDialog::checkerboardChanged);
-        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        dlg.restoreDefaults();
 
         auto* cfg = m_ctx->config();   // 接口指针:get 带缺省参,键缺失时取反默认值使断言失败
         QCOMPARE(cfg->get(QStringLiteral("ui/general/wheelNavigates"), true).toBool(), false);
@@ -1905,7 +1905,8 @@ private slots:
             if (lab->property("janusRole").toString()
                     == QLatin1String("groupTitle"))
                 groups << lab->text();
-        QVERIFY(groups.contains(QStringLiteral("启动")));
+        QVERIFY(groups.contains(QStringLiteral("启动与更新")));
+        QVERIFY(groups.contains(QStringLiteral("使用模式")));
         QVERIFY(groups.contains(QStringLiteral("浏览")));
         QVERIFY(groups.contains(QStringLiteral("文件操作")));
         // 布尔项文本移入行主文(rowTitle),控件本体不再带文本
@@ -2026,9 +2027,12 @@ private slots:
             if (role == QLatin1String("groupTitle")) groupTitles << lab->text();
             if (role == QLatin1String("rowTitle"))   rowTitles << lab->text();
         }
-        QVERIFY(groupTitles.contains(QStringLiteral("打印默认值")));
-        QVERIFY(rowTitles.contains(QStringLiteral("默认纸张")));
-        QVERIFY(rowTitles.contains(QStringLiteral("默认边距")));
+        // B10-09:默认纸张(纸张 / 方向)、页边距(示意 + 四向)、份数三组。
+        QVERIFY(groupTitles.contains(QStringLiteral("默认纸张")));
+        QVERIFY(groupTitles.contains(QStringLiteral("页边距")));
+        QVERIFY(groupTitles.contains(QStringLiteral("份数")));
+        QVERIFY(rowTitles.contains(QStringLiteral("纸张")));
+        QVERIFY(rowTitles.contains(QStringLiteral("方向")));
         QVERIFY(rowTitles.contains(QStringLiteral("默认份数")));
     }
 
@@ -2093,7 +2097,7 @@ private slots:
             if (role == QLatin1String("dialogTitle")
                 && lab->text() == QStringLiteral("设置")) titleFound = true;
             if (role == QLatin1String("dialogTitleSub")
-                && lab->text() == QStringLiteral("偏好")) subFound = true;
+                && lab->text() == QStringLiteral("偏好 · 改动即时生效")) subFound = true;
         }
         QVERIFY(titleFound);
         QVERIFY(subFound);
@@ -2364,7 +2368,7 @@ private slots:
             // 单位入无障碍名(复核修正 中1:后缀已摘,焦点读屏须报单位)。
             QVERIFY(mT->accessibleName().contains(QStringLiteral("毫米")));
             // 恢复默认:出厂对称 → 锁重回开启,输入框回填 12。
-            dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+            dlg.restoreDefaults();
             QVERIFY(lock->isChecked());
             QCOMPARE(mT->text(), QStringLiteral("12"));
         }
@@ -2606,7 +2610,7 @@ private slots:
         QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
                                       false).toBool(), true);
         // 恢复默认 → 关。
-        dlg.findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults"))->click();
+        dlg.restoreDefaults();
         QVERIFY(!sw->isChecked());
         QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"),
                                       true).toBool(), false);

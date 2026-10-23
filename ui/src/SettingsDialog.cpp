@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "SettingsDialog.h"
+#include "BrandDialog.h"         // B10-10:恢复默认范围确认
+#include "ConfirmDialog.h"
 #include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环数据
 #include "GestureActions.h"      // F35 片4:动作目录(映射行呈现)
 #include "GestureMap.h"          // F35 片4:映射持久层
@@ -10,6 +12,8 @@
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
 #include "UpdateChecker.h"
 #include "UpdateInstaller.h"
+#include "BrandBadge.h"          // B10-02:发现新版本卡的徽标
+#include "janus/ui/UsageModes.h" // B10-02:使用模式组
 #include "janus/ui/GpuProbe.h"       // 片8:GPU 能力探测(开关可用性+描述)
 #include "janus/ui/IconRepository.h"
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
@@ -21,6 +25,7 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include <iterator>
 #include <algorithm>   // 片1:族磁贴 any_of(存档/注册集与卡勾选映射)
 #include <QButtonGroup>
 #include <QComboBox>
@@ -33,7 +38,14 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QClipboard>
+#include <QDateTime>
+#include <QLocale>
 #include <QOperatingSystemVersion>
+#include <QProgressBar>
+#include <QPainter>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
@@ -108,16 +120,98 @@ QVBoxLayout* makePageLayout(QWidget* page) {
     return lay;
 }
 
-// 组间 hairline(设计 .sgroup+.sgroup border-top)。
+// 组间留白(B10 组是独立的卡,不再画组间线)。仍是 janusHairline 部件:搜索过滤
+// 靠它判断组与组的间隔,两个可见组之间才留。
 void addGroup(QVBoxLayout* lay, SettingsGroup* group) {
     if (lay->count() > 0) {
-        auto* sep = new QFrame;
-        sep->setProperty("janusHairline", true);
-        sep->setFrameShape(QFrame::NoFrame);
-        sep->setFixedHeight(1);
-        lay->addWidget(sep);
+        auto* gap = new QFrame;
+        gap->setProperty("janusHairline", true);
+        gap->setProperty("janusGroupGap", true);
+        gap->setFrameShape(QFrame::NoFrame);
+        gap->setFixedHeight(qRound(group->fontMetrics().height() * 0.8));
+        lay->addWidget(gap);
     }
     lay->addWidget(group);
+}
+
+// B10-09 页边距示意:按纸张比例 / 方向画一张纸,虚线框是四边边距(毫米按比例换算),
+// 中间一块示意图片。只画不交互;尺寸由字高派生。
+class PrintMarginPreview final : public QWidget {
+public:
+    explicit PrintMarginPreview(QWidget* parent) : QWidget(parent) {
+        const int fh = fontMetrics().height();
+        setFixedSize(qRound(fh * 7.6), qRound(fh * 10.4));
+    }
+    void setPaper(const QSizeF& mm) { m_paper = mm; update(); }
+    void setMargins(const QMarginsF& mm) { m_margins = mm; update(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (m_paper.isEmpty()) return;
+        const QRectF area = QRectF(rect()).adjusted(6, 6, -6, -8);
+        const qreal k = std::min(area.width() / m_paper.width(), area.height() / m_paper.height());
+        const QSizeF size = m_paper * k;
+        const QRectF sheet(area.center().x() - size.width() / 2, area.center().y() - size.height() / 2,
+                           size.width(), size.height());
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 40));
+        p.drawRect(sheet.translated(0, 2));
+        p.setBrush(Qt::white);
+        p.setPen(QPen(palette().color(QPalette::Mid), 1));
+        p.drawRect(sheet);
+        const QRectF inner = sheet.adjusted(m_margins.left() * k, m_margins.top() * k,
+                                            -m_margins.right() * k, -m_margins.bottom() * k);
+        if (inner.width() > 2 && inner.height() > 2) {
+            QLinearGradient g(inner.topLeft(), inner.bottomLeft());
+            g.setColorAt(0, QColor(0x25, 0x31, 0x4A));
+            g.setColorAt(0.3, QColor(0x7E, 0x6A, 0x80));
+            g.setColorAt(0.55, QColor(0xD9, 0xA0, 0x7E));
+            g.setColorAt(1, QColor(0x26, 0x2E, 0x42));
+            const qreal ih = std::min(inner.height(), inner.width() * 0.75);
+            p.fillRect(QRectF(inner.left(), inner.top() + (inner.height() - ih) / 2, inner.width(), ih), g);
+            QPen dash(palette().color(QPalette::Link), 1, Qt::DashLine);
+            p.setPen(dash);
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(inner);
+        }
+    }
+
+private:
+    QSizeF m_paper{210, 297};
+    QMarginsF m_margins{12, 12, 12, 12};
+};
+
+// 纸张毫米尺寸(与 PrintPreviewDialog::papers() 同序;那张表是打印预览的私有实现)。
+QSizeF paperMm(int index) {
+    static const QSizeF kSizes[] = {{420, 594}, {297, 420}, {210, 297}, {148, 210},
+                                    {215.9, 279.4}, {215.9, 355.6}, {101.6, 152.4}, {127, 177.8}};
+    return kSizes[qBound(0, index, int(std::size(kSizes)) - 1)];
+}
+
+// B10-08 按键小方片:「Ctrl+Shift+S」→ Ctrl / Shift / S 各一枚(读屏念原文)。
+QWidget* keyCaps(QWidget* parent, const QString& nativeText) {
+    auto* box = new QWidget(parent);
+    box->setAccessibleName(nativeText);
+    auto* l = new QHBoxLayout(box);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(4);
+    QStringList keys;
+    for (const QString& chord : nativeText.split(QStringLiteral(", "), Qt::SkipEmptyParts)) {
+        if (!keys.isEmpty()) keys << QStringLiteral(",");
+        QString rest = chord;
+        if (rest.endsWith(QStringLiteral("++"))) { rest.chop(2); keys << rest.split(u'+', Qt::SkipEmptyParts) << QStringLiteral("+"); }
+        else keys << rest.split(u'+', Qt::SkipEmptyParts);
+    }
+    for (const QString& k : std::as_const(keys)) {
+        auto* cap = new QLabel(k, box);
+        cap->setProperty("janusRole", k == QLatin1String(",") ? QStringLiteral("rowDesc")
+                                                              : QStringLiteral("kbd"));
+        cap->setAlignment(Qt::AlignCenter);
+        l->addWidget(cap);
+    }
+    return box;
 }
 
 // 行右侧的控件簇:横排、零边距(单控件也统一走这里,保对齐一致)。
@@ -135,6 +229,119 @@ void styleSliderValueLabel(QLabel* label) {
     label->setProperty("janusRole", QStringLiteral("monoValue"));
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setMinimumWidth(qRound(label->fontMetrics().height() * 2.6));
+}
+}  // namespace
+
+namespace {
+// B10 导航条目:QSS 画底(悬停 / 选中),这里补选中左缘强调条和搜索命中数。
+constexpr int kNavCountRole = Qt::UserRole + 40;
+class SettingsNavDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
+        QStyledItemDelegate::paint(p, opt, idx);
+        const QRect r = opt.rect.adjusted(2, 1, -2, -1);   // QSS ::item margin 1px 2px
+        const QColor ink = opt.palette.color(QPalette::Link);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (opt.state & QStyle::State_Selected) {
+            const int h = qMax(8, r.height() - 16);
+            p->setPen(Qt::NoPen);
+            p->setBrush(ink);
+            p->drawRoundedRect(QRectF(r.left() + 1, r.center().y() - h / 2.0 + 0.5, 3, h), 1.5, 1.5);
+        }
+        const QString count = idx.data(kNavCountRole).toString();
+        if (!count.isEmpty()) {
+            QFont f = opt.font;
+            f.setBold(true);
+            p->setFont(f);
+            p->setPen(ink);
+            p->drawText(r.adjusted(0, 0, -10, 0), Qt::AlignVCenter | Qt::AlignRight, count);
+        }
+        p->restore();
+    }
+};
+
+// B10-10「恢复默认」范围:只这一页 / 全部页。两张单选卡 + 不改动的范围说明。
+class RestoreDefaultsDialog final : public BrandDialog {
+public:
+    RestoreDefaultsDialog(const QString& pageTitle, const QString& pageGroups, int pageCount,
+                          janus::plugin::ThemeMode mode, QWidget* parent)
+        : BrandDialog(frameOf(), mode, parent) {
+        setObjectName(QStringLiteral("restoreDefaultsDialog"));
+        auto* group = new QButtonGroup(this);
+        m_page = addChoice(qtTrId("只恢复「%1」这一页").arg(pageTitle), pageGroups,
+                           QStringLiteral("restoreScopePage"));
+        m_all = addChoice(qtTrId("恢复全部 %1 页").arg(pageCount),
+                          qtTrId("主题会回到「绿白」，字号回到 100%"), QStringLiteral("restoreScopeAll"));
+        group->addButton(m_page);
+        group->addButton(m_all);
+        const bool pageResettable = !pageGroups.isEmpty();
+        m_page->setEnabled(pageResettable);
+        (pageResettable ? m_page : m_all)->setChecked(true);
+        auto* keep = new QLabel(qtTrId("不会改动：文件关联、开机自启动、自定义快捷键、插件启停、收藏夹。"
+                                       "恢复后不能撤销。"), this);
+        keep->setObjectName(QStringLiteral("restoreDefaultsKeep"));
+        keep->setWordWrap(true);
+        keep->setContentsMargins(12, 9, 12, 9);
+        keep->setStyleSheet(QStringLiteral("QLabel#restoreDefaultsKeep { background: %1; color: %2;"
+                                           " border-radius: 8px; }")
+                                .arg(color(janus::plugin::ThemeToken::SurfaceSunken).name(),
+                                     color(janus::plugin::ThemeToken::TextMuted).name()));
+        content()->addWidget(keep);
+        addButtonStretch();
+        auto* cancel = addButton(qtTrId("取消"), ButtonKind::Secondary,
+                                 QStringLiteral("restoreDefaultsCancel"));
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        auto* ok = addButton(qtTrId("恢复默认"), ButtonKind::Danger,
+                             QStringLiteral("restoreDefaultsConfirm"));
+        connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+        setPreferredButton(cancel);   // 不可撤销:回车落在取消
+    }
+    bool allPages() const { return m_all->isChecked(); }
+
+private:
+    static Frame frameOf() {
+        Frame f;
+        f.title = qtTrId("恢复默认");
+        f.heading = qtTrId("恢复默认设置？");
+        f.iconId = QStringLiteral("refresh");
+        f.tone = Tone::Danger;
+        f.part = QStringLiteral("restoreDefaults");
+        return f;
+    }
+    QRadioButton* addChoice(const QString& title, const QString& sub, const QString& name) {
+        auto* box = new QFrame(this);
+        box->setObjectName(name + QStringLiteral("Card"));
+        box->setStyleSheet(QStringLiteral("QFrame#%1 { border: 1px solid %2; border-radius: 8px; }")
+                               .arg(box->objectName(), color(janus::plugin::ThemeToken::Hairline).name()));
+        auto* v = new QVBoxLayout(box);
+        v->setContentsMargins(12, 10, 12, 10);
+        v->setSpacing(2);
+        auto* radio = new QRadioButton(title, box);
+        radio->setObjectName(name);
+        v->addWidget(radio);
+        if (!sub.isEmpty()) {
+            auto* s = new QLabel(sub, box);
+            s->setWordWrap(true);
+            s->setIndent(radio->style()->pixelMetric(QStyle::PM_ExclusiveIndicatorWidth) + 6);
+            s->setStyleSheet(QStringLiteral("color: %1; background: transparent;")
+                                 .arg(color(janus::plugin::ThemeToken::TextFaint).name()));
+            v->addWidget(s);
+        }
+        content()->addWidget(box);
+        return radio;
+    }
+
+    QRadioButton* m_page = nullptr;
+    QRadioButton* m_all = nullptr;
+};
+
+void repolish(QWidget* w) {
+    if (!w) return;
+    w->style()->unpolish(w);
+    w->style()->polish(w);
+    w->update();
 }
 }  // namespace
 
@@ -182,6 +389,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     m_nav->setIconSize(QSize(iconPx, iconPx));
     m_nav->setFrameShape(QFrame::NoFrame);
     m_nav->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_nav->setItemDelegate(new SettingsNavDelegate(m_nav));
     m_stack = new QStackedWidget(this);
     connect(m_nav, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
     // 选中行图标换强调色(icons.js currentColor 语义)。
@@ -219,16 +427,20 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     m_headIcon->setAlignment(Qt::AlignCenter);
     auto* headTitle = new QLabel(qtTrId("设置"), head);
     headTitle->setProperty("janusRole", QStringLiteral("dialogTitle"));
-    auto* headSub = new QLabel(qtTrId("偏好"), head);
+    auto* headSub = new QLabel(qtTrId("偏好 · 改动即时生效"), head);
     headSub->setProperty("janusRole", QStringLiteral("dialogTitleSub"));
     m_search = new QLineEdit(head);
     m_search->setObjectName(QStringLiteral("settingsSearch"));
     // 复核修正(中3):placeholder 只进无障碍描述,Name 须显式给。
     m_search->setAccessibleName(qtTrId("搜索设置项"));
-    m_search->setPlaceholderText(qtTrId("搜索设置项…  Ctrl+K"));
-    m_search->setClearButtonEnabled(true);
+    m_search->setPlaceholderText(qtTrId("搜索设置项…"));
     m_search->installEventFilter(this);
-    m_search->setFixedWidth(qMax(180, qRound(fh * 13.3)));   // 设计 240px
+    m_search->setFixedWidth(qMax(200, qRound(fh * 17.8)));   // 设计 320px
+    // B10:框内右端读数——空时提示 Ctrl+K,搜索时是命中项数(Esc 清空搜索)。
+    m_searchHint = new QLabel(QStringLiteral("Ctrl+K"), m_search);
+    m_searchHint->setObjectName(QStringLiteral("settingsSearchHint"));
+    m_searchHint->setProperty("janusRole", QStringLiteral("searchHint"));
+    m_searchHint->setAttribute(Qt::WA_TransparentForMouseEvents);
     headLay->addWidget(m_headIcon);
     headLay->addWidget(headTitle);
     headLay->addWidget(headSub);
@@ -250,13 +462,94 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     body->setContentsMargins(0, 0, 0, 0);
     body->setSpacing(0);
     body->addWidget(m_nav);
-    body->addWidget(m_stack, 1);
-    m_noSearchResults = new QLabel(qtTrId("未找到匹配的设置项"), this);
-    m_noSearchResults->setObjectName(QStringLiteral("settingsNoResults"));
-    m_noSearchResults->setAlignment(Qt::AlignCenter);
-    m_noSearchResults->setProperty("janusRole", QStringLiteral("rowDesc"));
-    m_noSearchResults->hide();
-    body->addWidget(m_noSearchResults, 1);
+    // B10 右栏:页标题 / 页内容 / 「也在其他页」跳转卡;搜不到时整栏换成无结果态。
+    auto* main = new QVBoxLayout;
+    main->setContentsMargins(0, 0, 0, 0);
+    main->setSpacing(0);
+    m_pageTitle = new QLabel(this);
+    m_pageTitle->setObjectName(QStringLiteral("settingsPageTitle"));
+    m_pageTitle->setProperty("janusRole", QStringLiteral("pageTitle"));
+    m_pageTitle->setContentsMargins(qRound(fh * 1.67), qRound(fh * 1.0), qRound(fh * 1.67), qRound(fh * 0.4));
+    main->addWidget(m_pageTitle);
+    main->addWidget(m_stack, 1);
+    m_jumpBox = new QFrame(this);
+    m_jumpBox->setObjectName(QStringLiteral("settingsJumpBox"));
+    {
+        auto* jl = new QVBoxLayout(m_jumpBox);
+        jl->setContentsMargins(qRound(fh * 1.67), qRound(fh * 0.3), qRound(fh * 1.67), qRound(fh * 0.8));
+        jl->setSpacing(qRound(fh * 0.3));
+        m_jumpTitle = new QLabel(m_jumpBox);
+        m_jumpTitle->setProperty("janusRole", QStringLiteral("groupTitle"));
+        m_jumpTitle->setProperty("janusSettingsGroupTitle", true);
+        jl->addWidget(m_jumpTitle);
+        for (int i = 0; i < 3; ++i) {
+            auto* row = new QPushButton(m_jumpBox);
+            row->setObjectName(QStringLiteral("settingsJumpRow%1").arg(i));
+            row->setProperty("janusJumpRow", true);
+            row->setAutoDefault(false);
+            row->setCursor(Qt::PointingHandCursor);
+            auto* rl = new QHBoxLayout(row);
+            rl->setContentsMargins(qRound(fh * 0.78), 0, qRound(fh * 0.78), 0);
+            auto* text = new QLabel(row);
+            text->setObjectName(QStringLiteral("jumpText"));
+            text->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto* go = new QLabel(qtTrId("跳到这一项 →"), row);
+            go->setProperty("janusRole", QStringLiteral("jumpGo"));
+            go->setAttribute(Qt::WA_TransparentForMouseEvents);
+            rl->addWidget(text, 1);
+            rl->addWidget(go);
+            row->setMinimumHeight(qRound(fh * 2.6));
+            connect(row, &QPushButton::clicked, this, [this, i] {
+                if (i < m_jumpPages.size()) m_nav->setCurrentRow(m_jumpPages.at(i));
+            });
+            jl->addWidget(row);
+            m_jumpRows << row;
+        }
+    }
+    m_jumpBox->hide();
+    main->addWidget(m_jumpBox);
+    m_emptyState = new QWidget(this);
+    m_emptyState->setObjectName(QStringLiteral("settingsEmptyState"));
+    {
+        auto* el = new QVBoxLayout(m_emptyState);
+        el->setContentsMargins(qRound(fh * 1.67), qRound(fh * 3.5), qRound(fh * 1.67), 0);
+        el->setSpacing(qRound(fh * 0.55));
+        auto* icon = new QLabel(m_emptyState);
+        icon->setObjectName(QStringLiteral("settingsEmptyIcon"));
+        icon->setAlignment(Qt::AlignCenter);
+        el->addWidget(icon);
+        m_noSearchResults = new QLabel(qtTrId("未找到匹配的设置项"), m_emptyState);
+        m_noSearchResults->setObjectName(QStringLiteral("settingsNoResults"));
+        m_noSearchResults->setAlignment(Qt::AlignCenter);
+        m_noSearchResults->setProperty("janusRole", QStringLiteral("emptyTitle"));
+        el->addWidget(m_noSearchResults);
+        auto* btns = new QHBoxLayout;
+        btns->setSpacing(qRound(fh * 0.45));
+        btns->addStretch(1);
+        auto* clearBtn = new QPushButton(qtTrId("清除搜索"), m_emptyState);
+        clearBtn->setObjectName(QStringLiteral("settingsClearSearch"));
+        clearBtn->setAutoDefault(false);
+        connect(clearBtn, &QPushButton::clicked, this, [this] {
+            m_search->clear();
+            m_search->setFocus();
+        });
+        btns->addWidget(clearBtn);
+        m_paletteSearchBtn = new QPushButton(qtTrId("在全部功能中搜索"), m_emptyState);
+        m_paletteSearchBtn->setObjectName(QStringLiteral("settingsSearchPalette"));
+        m_paletteSearchBtn->setAutoDefault(false);
+        m_paletteSearchBtn->hide();   // 只有 MainWindow 接得住时才出现
+        connect(m_paletteSearchBtn, &QPushButton::clicked, this, [this] {
+            m_paletteQuery = m_search->text().trimmed();
+            accept();
+        });
+        btns->addWidget(m_paletteSearchBtn);
+        btns->addStretch(1);
+        el->addLayout(btns);
+        el->addStretch(1);
+    }
+    m_emptyState->hide();
+    main->addWidget(m_emptyState, 1);
+    body->addLayout(main, 1);
 
     // 底栏(设计 .pf-foot):恢复默认幽灵钮居左,「关闭」主按钮居右。设置
     // 即时生效,无可回滚事务——设计稿的「取消/确定」在此语义下合并为关闭。
@@ -271,7 +564,7 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     restore->setObjectName(QStringLiteral("btnRestoreDefaults"));
     restore->setProperty("janusGhostBtn", true);
     restore->setAutoDefault(false);   // Enter 恒落在主按钮,不误触重置
-    connect(restore, &QPushButton::clicked, this, &SettingsDialog::restoreDefaults);
+    connect(restore, &QPushButton::clicked, this, &SettingsDialog::confirmRestoreDefaults);
     // 片6 「已自动保存」(设计 .pf-foot .saved):初始隐藏,变更后闪现。
     m_savedTag = new QWidget(foot);
     m_savedTag->setObjectName(QStringLiteral("savedTag"));
@@ -308,6 +601,55 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     root->addWidget(foot);
 
     wireAutoSaveFlash();   // 建页完成后一次挂全(初始化写键均在此之前)
+    refreshPageTitle();
+    positionSearchHint();
+}
+
+void SettingsDialog::setPaletteSearchAvailable(bool available) {
+    if (m_paletteSearchBtn) m_paletteSearchBtn->setVisible(available);
+}
+
+void SettingsDialog::positionSearchHint() {
+    if (!m_search || !m_searchHint) return;
+    m_searchHint->adjustSize();
+    const int pad = qRound(fontMetrics().height() * 0.55);
+    m_searchHint->move(m_search->width() - m_searchHint->width() - pad,
+                       (m_search->height() - m_searchHint->height()) / 2);
+    m_search->setTextMargins(0, 0, m_searchHint->width() + pad, 0);
+}
+
+void SettingsDialog::refreshPageTitle() {
+    if (!m_pageTitle || !m_nav) return;
+    const bool none = m_emptyState && !m_emptyState->isHidden();
+    QListWidgetItem* item = m_nav->currentItem();
+    m_pageTitle->setText(none ? qtTrId("搜索结果") : (item ? item->text() : QString()));
+}
+
+// B10-10:先问范围(当前页 / 全部页)再恢复。当前页的说明列出要恢复的组名;没有可恢复
+// 偏好的页(文件关联、快捷键)只能选全部。
+void SettingsDialog::confirmRestoreDefaults() {
+    static const QStringList kResettable{
+        QStringLiteral("generalPage"), QStringLiteral("trayPage"), QStringLiteral("gesturesPage"),
+        QStringLiteral("appearancePage"), QStringLiteral("perfPage"), QStringLiteral("printPage")};
+    QString pageName, pageTitle, groups;
+    if (auto* scroll = qobject_cast<QScrollArea*>(m_stack->currentWidget())) {
+        QWidget* page = scroll->widget();
+        if (page && page->layout()) {
+            pageName = page->objectName();
+            if (kResettable.contains(pageName)) {
+                QStringList titles;   // 按页面上的顺序
+                for (int i = 0; i < page->layout()->count(); ++i)
+                    if (auto* g = qobject_cast<SettingsGroup*>(page->layout()->itemAt(i)->widget()))
+                        if (!g->property("janusNoReset").toBool()) titles << g->title();
+                groups = titles.join(QStringLiteral("、"));
+            }
+        }
+    }
+    if (QListWidgetItem* item = m_nav->currentItem()) pageTitle = item->text();
+    RestoreDefaultsDialog dlg(pageTitle, groups, m_nav->count(), themeModeOf(this), this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    restoreDefaults(dlg.allPages() ? QString() : pageName);
+    flashSaved();
 }
 
 // 片9:用量条取数——帧缓存占用/预算经会话只读快照,缩略图内存走注入的
@@ -365,8 +707,6 @@ void SettingsDialog::wireAutoSaveFlash() {
         if (slider != m_fontScale)
             connect(slider, &QSlider::valueChanged, this,
                     [this](int) { flashSaved(); });
-    if (auto* restore = findChild<QPushButton*>(QStringLiteral("btnRestoreDefaults")))
-        connect(restore, &QPushButton::clicked, this, [this] { flashSaved(); });
 }
 
 void SettingsDialog::addPage(const QString& title, const QString& iconId,
@@ -403,6 +743,9 @@ void SettingsDialog::retintNavIcons() {
     for (int i = 0; i < m_nav->count() && i < m_navIconIds.size(); ++i)
         m_nav->item(i)->setIcon(IconRepository::icon(
             m_navIconIds.at(i), i == m_nav->currentRow() ? accent : muted, px));
+    if (auto* emptyIcon = findChild<QLabel*>(QStringLiteral("settingsEmptyIcon")))
+        emptyIcon->setPixmap(IconRepository::pixmap(QStringLiteral("search"), muted,
+                                                    qRound(fontMetrics().height() * 2.2)));
     // 片4 头部图标牌:强调色齿轮(accent-soft 底由 QSS),同回路重打。
     if (m_headIcon)
         m_headIcon->setPixmap(IconRepository::pixmap(
@@ -444,6 +787,8 @@ void SettingsDialog::applySearchFilter() {
     int bestPage = -1;
     int bestScore = -1;
     QVector<QWidget*> bestRows(m_stack->count(), nullptr);
+    QVector<int> pageScores(m_stack->count(), -1);
+    QVector<int> pageCounts(m_stack->count(), 0);
     bool currentMatches = false;
     for (int page = 0; page < m_stack->count(); ++page) {
         auto* scroll = qobject_cast<QScrollArea*>(m_stack->widget(page));
@@ -462,13 +807,16 @@ void SettingsDialog::applySearchFilter() {
         int pageScore = -1;
         for (int i = 0; i < groups.size(); ++i) {
             auto* group = groups.at(i);
-            vis[i] = group->applyFilter(q, m_nav->item(page)->text()) > 0;
+            const int shown = group->applyFilter(q, m_nav->item(page)->text());
+            vis[i] = shown > 0;
+            pageCounts[page] += shown;
             group->setVisible(vis.at(i));
             if (group->bestMatchScore() > pageScore) {
                 pageScore = group->bestMatchScore();
                 bestRows[page] = group->bestMatchRow();
             }
         }
+        pageScores[page] = pageScore;
         if (pageScore > bestScore) {
             bestScore = pageScore;
             bestPage = page;
@@ -484,6 +832,9 @@ void SettingsDialog::applySearchFilter() {
         auto* item = m_nav->item(page);
         item->setFlags(matches ? item->flags() | Qt::ItemIsEnabled
                               : item->flags() & ~Qt::ItemIsEnabled);
+        // B10-10:搜索时导航上标出每页命中几项。
+        item->setData(kNavCountRole, q.isEmpty() || pageCounts.at(page) == 0
+                                         ? QString() : QString::number(pageCounts.at(page)));
         if (matches && firstMatch < 0) firstMatch = page;
         if (page == m_stack->currentIndex()) currentMatches = matches;
     }
@@ -496,7 +847,54 @@ void SettingsDialog::applySearchFilter() {
         retintNavIcons();
     }
     m_stack->setVisible(firstMatch >= 0);
-    if (m_noSearchResults) m_noSearchResults->setVisible(firstMatch < 0);
+    if (m_emptyState) m_emptyState->setVisible(firstMatch < 0);
+    int total = 0;
+    for (int n : std::as_const(pageCounts)) total += n;
+    if (m_searchHint) {
+        m_searchHint->setText(q.isEmpty() ? QStringLiteral("Ctrl+K") : qtTrId("%1 项").arg(total));
+        positionSearchHint();
+    }
+    // 最佳匹配行铺底色;别的页的最佳匹配列进「也在…」跳转卡(最多三条,分高的在前)。
+    if (m_hitRow) {
+        m_hitRow->setProperty("janusRowHit", false);
+        repolish(m_hitRow);
+    }
+    m_hitRow = nullptr;
+    const int current = m_stack->currentIndex();
+    if (!q.isEmpty() && current >= 0 && bestRows.at(current)) {
+        m_hitRow = bestRows.at(current);
+        m_hitRow->setProperty("janusRowHit", true);
+        repolish(m_hitRow);
+    }
+    m_jumpPages.clear();
+    if (!q.isEmpty() && firstMatch >= 0) {
+        for (int page = 0; page < pageCounts.size(); ++page)
+            if (page != current && pageCounts.at(page) > 0 && bestRows.at(page)) m_jumpPages << page;
+        std::stable_sort(m_jumpPages.begin(), m_jumpPages.end(),
+                         [&pageScores](int a, int b) { return pageScores.at(a) > pageScores.at(b); });
+        if (m_jumpPages.size() > m_jumpRows.size()) m_jumpPages.resize(m_jumpRows.size());
+    }
+    for (int i = 0; i < m_jumpRows.size(); ++i) {
+        QPushButton* row = m_jumpRows.at(i);
+        if (i >= m_jumpPages.size()) { row->hide(); continue; }
+        const int page = m_jumpPages.at(i);
+        QString rowTitle;
+        for (auto* lab : bestRows.at(page)->findChildren<QLabel*>())
+            if (lab->property("janusRole").toString() == QLatin1String("rowTitle")) { rowTitle = lab->text(); break; }
+        const QString path = m_nav->item(page)->text()
+            + (rowTitle.isEmpty() ? QString() : QStringLiteral(" › ") + rowTitle);
+        if (auto* text = row->findChild<QLabel*>(QStringLiteral("jumpText"))) text->setText(path);
+        row->setAccessibleName(qtTrId("跳到「%1」").arg(path));
+        row->show();
+    }
+    if (m_jumpTitle)
+        m_jumpTitle->setText(m_jumpPages.size() == 1
+            ? qtTrId("也在「%1」页").arg(m_nav->item(m_jumpPages.first())->text())
+            : qtTrId("也在其他页"));
+    if (m_jumpBox) m_jumpBox->setVisible(!m_jumpPages.isEmpty());
+    if (m_updateCard)
+        m_updateCard->setVisible(q.isEmpty() && m_updateCard->property("janusWanted").toBool());
+    refreshPageTitle();
     if (!q.isEmpty() && m_stack->currentIndex() >= 0) {
         auto* scroll = qobject_cast<QScrollArea*>(m_stack->currentWidget());
         QWidget* row = bestRows.at(m_stack->currentIndex());
@@ -539,7 +937,13 @@ bool SettingsDialog::eventFilter(QObject* obj, QEvent* e) {
             e->accept();
             return true;   // 搜索回车不能冒泡触发对话框的默认「关闭」按钮。
         }
+        if (key == Qt::Key_Escape && !m_search->text().isEmpty()) {
+            m_search->clear();   // 有查询时 Esc 先清空,再按一次才关窗
+            e->accept();
+            return true;
+        }
     }
+    if (obj == m_search && e->type() == QEvent::Resize) positionSearchHint();
     if (e->type() == QEvent::FocusOut) {
         for (QLineEdit* ed : {m_printMarginTop, m_printMarginBottom,
                               m_printMarginLeft, m_printMarginRight}) {
@@ -771,9 +1175,11 @@ QWidget* SettingsDialog::buildAppearancePage() {
         cl->addWidget(m_themeDark, 1);
         cl->addWidget(m_themeAuto, 1);
     }
+    themeGroup2->setCardless(true);   // 主题卡自带边框,不再套一层卡
     themeGroup2->addWideRow(cardsHost);
     // 「品牌强调色锚点」行已删除:每套主题只有一个强调族(简报 §2.8 C)。
-    themeGroup2->addRow(qtTrId("界面字号缩放"), {},
+    auto* textGroup = new SettingsGroup(qtTrId("文字"), {}, page);
+    textGroup->addRow(qtTrId("界面字号缩放"), qtTrId("菜单、面板和对话框的文字；不影响图片"),
         controlBox(page, {m_fontScale, fontScaleLabel}));
 
     auto* uiGroup = new SettingsGroup(
@@ -796,6 +1202,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
 
     auto* lay = makePageLayout(page);
     addGroup(lay, themeGroup2);
+    addGroup(lay, textGroup);
     addGroup(lay, uiGroup);
     addGroup(lay, canvasGroup);
     lay->addStretch(1);
@@ -934,6 +1341,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
     decodeGroup->addRow(qtTrId("预加载相邻图片"),
         qtTrId("提前在后台解码前后各 N 张,翻页更顺滑。"),
         controlBox(page, {m_prefetch, prefetchVal}));
+    auto* renderGroup = new SettingsGroup(qtTrId("渲染"), {}, page);
     // Canvas selection is applied at startup; unsupported images keep raster rendering.
     m_gpuCanvas = new JanusSwitch(page);
     m_gpuCanvas->setObjectName(QStringLiteral("gpuCanvas"));
@@ -943,9 +1351,12 @@ QWidget* SettingsDialog::buildPerformancePage() {
         m_gpuCanvas->setChecked(
             c && c->get(QStringLiteral("perf/gpuCanvas"), false).toBool());
     }
+    m_gpuInitial = m_gpuCanvas->isChecked();
     connect(m_gpuCanvas, &QCheckBox::toggled, page, [this](bool on) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("perf/gpuCanvas"), on);
+        // B10-06:画布在启动时选定——改了就说清楚要重启;改回原值提示自动撤下。
+        if (m_gpuRestartNote) m_gpuRestartNote->setVisible(on != m_gpuInitial);
     });
     {
 #ifdef Q_OS_WIN
@@ -973,7 +1384,13 @@ QWidget* SettingsDialog::buildPerformancePage() {
             gpuDesc = qtTrId("当前环境未能创建硬件 OpenGL 上下文,"
                                      "不支持 GPU 加速,将使用软件渲染。");
 #endif
-        decodeGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
+        renderGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
+        m_gpuRestartNote = new QLabel(qtTrId("重启 JanusPic 后生效。"), page);
+        m_gpuRestartNote->setObjectName(QStringLiteral("gpuRestartNote"));
+        m_gpuRestartNote->setProperty("janusRole", QStringLiteral("noteAccent"));
+        m_gpuRestartNote->setProperty("janusTone", QStringLiteral("warning"));
+        m_gpuRestartNote->hide();
+        renderGroup->addWideRow(m_gpuRestartNote);
     }
     decodeGroup->addRow(qtTrId("RAW 解码方式"),
         qtTrId("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
@@ -1015,8 +1432,9 @@ QWidget* SettingsDialog::buildPerformancePage() {
         controlBox(page, {clearNote, clearCache}));
 
     auto* lay = makePageLayout(page);
-    addGroup(lay, decodeGroup);
     addGroup(lay, memGroupBox);
+    addGroup(lay, decodeGroup);
+    addGroup(lay, renderGroup);
     lay->addStretch(1);
 
     // 即时落库 + 调整文档缓存预算
@@ -1190,105 +1608,120 @@ QWidget* SettingsDialog::buildGeneralPage() {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("ui/general/language"),
                    m_language->currentData().toString());
-        if (m_updateNote)
-            m_updateNote->setText(qtTrId("界面语言将在重启后生效"));
     });
 
-    // ---- A4 检查更新:端点可经 update/endpoint 覆写(默认官方清单);
-    //      结果即席提示,网络故障不阻塞 ----
-    auto* checkUpdateBtn = new QPushButton(qtTrId("检查更新…"), page);
-    checkUpdateBtn->setObjectName(QStringLiteral("checkUpdate"));
-    checkUpdateBtn->setAutoDefault(false);
+    // ---- A4 / B10-02 检查更新:端点可经 update/endpoint 覆写(默认官方清单)。结果都在
+    //      行内(状态字 / 进度条 / 发现新版本卡 / 失败附注),不弹框,网络故障不阻塞。----
+    m_checkUpdateBtn = new QPushButton(qtTrId("检查更新…"), page);
+    m_checkUpdateBtn->setObjectName(QStringLiteral("checkUpdate"));
+    m_checkUpdateBtn->setAutoDefault(false);
+    connect(m_checkUpdateBtn, &QPushButton::clicked, this, [this] { startUpdateCheck(); });
     m_updateNote = new QLabel(page);
     m_updateNote->setObjectName(QStringLiteral("updateNote"));
-    // 惰性创建:QNetworkAccessManager 构造在部分环境(离线/offscreen)
-    // 会触发代理/网络会话探测阻塞,首次点击再建。
-    const auto ensureChecker = [this]() -> UpdateChecker* {
-        if (m_updateChecker) return m_updateChecker;
-        m_updateChecker = new UpdateChecker(this);
-        connect(m_updateChecker, &UpdateChecker::releaseAvailable, this,
-                [this](const UpdateRelease& release) {
-            m_updateNote->setText(
-                qtTrId("发现新版本 %1").arg(release.version));
-            if (!release.installer.isUsable()) {
-                const auto ret = QMessageBox::question(
-                    this, qtTrId("发现新版本"),
-                    qtTrId("检测到 JanusPic %1(当前 %2)。%3前往下载页?")
-                        .arg(release.version,
-                             QCoreApplication::applicationVersion(),
-                             QStringLiteral("\n")),
-                    QMessageBox::Yes | QMessageBox::No);
-                if (ret == QMessageBox::Yes
-                    && !release.releaseNotesUrl.isEmpty())
-                    QDesktopServices::openUrl(release.releaseNotesUrl);
-                return;
-            }
-
-            const auto ret = QMessageBox::question(
-                this, qtTrId("下载并安装更新"),
-                qtTrId("检测到 JanusPic %1(当前 %2)。%3"
-                               "是否下载官方签名安装器，校验后开始安装?")
-                    .arg(release.version,
-                         QCoreApplication::applicationVersion(),
-                         QStringLiteral("\n")),
-                QMessageBox::Yes | QMessageBox::No);
-            if (ret != QMessageBox::Yes) return;
-
-            if (!m_updateInstaller) {
-                m_updateInstaller = new UpdateInstaller(this);
-                connect(m_updateInstaller, &UpdateInstaller::progress, this,
-                        [this](qint64 received, qint64 total) {
-                    const int percent = total > 0
-                        ? int((received * 100) / total) : 0;
-                    m_updateNote->setText(
-                        qtTrId("正在下载并校验安装器… %1%").arg(percent));
-                });
-                connect(m_updateInstaller, &UpdateInstaller::failed, this,
-                        [this](const QString& error) {
-                    if (m_updateInstallPending) {
-                        m_updateInstallPending = false;
-                        if (m_updateInstallFinished) m_updateInstallFinished(false);
-                    }
-                    m_updateNote->setText(
-                        qtTrId("更新失败：%1").arg(error));
-                    QMessageBox::warning(this, qtTrId("更新失败"), error);
-                });
-                connect(m_updateInstaller, &UpdateInstaller::ready, this,
-                        [this](const QString& path) {
-                    if (!m_beforeUpdateInstall || !m_updateInstallFinished
-                        || !m_beforeUpdateInstall()) return;
-                    m_updateInstallPending = true;
-                    m_updateNote->setText(qtTrId("签名校验通过，正在启动安装器…"));
-                    m_updateInstaller->launchInstallerAsync(path);
-                });
-                connect(m_updateInstaller, &UpdateInstaller::launched, this,
-                        [this] {
-                    m_updateInstallPending = false;
-                    if (m_updateInstallFinished) m_updateInstallFinished(true);
-                });
-            }
-            m_updateNote->setText(qtTrId("正在下载安装器…"));
-            m_updateInstaller->download(release);
-        });
-        connect(m_updateChecker, &UpdateChecker::upToDate, this, [this] {
-            m_updateNote->setText(qtTrId("已是最新版本"));
-        });
-        connect(m_updateChecker, &UpdateChecker::failed, this,
-                [this](const QString& err) {
-            m_updateNote->setText(qtTrId("检查失败:%1").arg(err));
-        });
-        return m_updateChecker;
-    };
-    connect(checkUpdateBtn, &QPushButton::clicked, this, [this, ensureChecker] {
-        m_updateNote->setText(qtTrId("正在检查…"));
-        auto* c = m_ctx ? m_ctx->config() : nullptr;
-        const QString endpoint = c
-            ? c->get(QStringLiteral("update/endpoint"),
-                     UpdateChecker::officialEndpoint().toString()).toString()
-            : UpdateChecker::officialEndpoint().toString();
-        ensureChecker()->check(UpdateChecker::configuredEndpoint(endpoint),
-                               QCoreApplication::applicationVersion());
+    m_updateNote->setProperty("janusRole", QStringLiteral("updateStatus"));
+    m_updateNote->hide();
+    m_updateCancel = new QPushButton(qtTrId("取消"), page);
+    m_updateCancel->setObjectName(QStringLiteral("updateCancel"));
+    m_updateCancel->setAutoDefault(false);
+    m_updateCancel->hide();
+    connect(m_updateCancel, &QPushButton::clicked, this, [this] {
+        m_updateCancelled = true;
+        if (m_updateInstaller) m_updateInstaller->cancel();
     });
+    m_updateCopy = new QPushButton(qtTrId("复制详情"), page);
+    m_updateCopy->setObjectName(QStringLiteral("updateCopy"));
+    m_updateCopy->setAutoDefault(false);
+    m_updateCopy->hide();
+    connect(m_updateCopy, &QPushButton::clicked, this, [this] {
+        QGuiApplication::clipboard()->setText(m_updateError);
+    });
+    m_updateRetry = new QPushButton(qtTrId("重试"), page);
+    m_updateRetry->setObjectName(QStringLiteral("updateRetry"));
+    m_updateRetry->setAutoDefault(false);
+    m_updateRetry->hide();
+    connect(m_updateRetry, &QPushButton::clicked, this, [this] {
+        if (m_updateRetryDownload && m_pendingRelease) startUpdateDownload();
+        else startUpdateCheck();
+    });
+    m_updateProgress = new QProgressBar(page);
+    m_updateProgress->setObjectName(QStringLiteral("updateProgress"));
+    m_updateProgress->setRange(0, 100);
+    m_updateProgress->setTextVisible(false);
+    m_updateProgress->setFixedHeight(qMax(4, qRound(page->fontMetrics().height() * 0.34)));
+    m_updateProgress->setAccessibleName(qtTrId("下载进度"));
+    m_updateProgress->hide();
+    m_updateDesc = new QLabel(page);
+    m_updateDesc->setObjectName(QStringLiteral("updateDesc"));
+    m_updateDesc->setProperty("janusRole", QStringLiteral("rowDesc"));
+
+    // 发现新版本卡:徽标 + 版本 + 一句说明 + 稍后 / 下载并安装(安装器不可用时是「前往下载页」)。
+    // 外层透明壳管显隐与上方留白,里层是带边的卡(藏起来时不留空隙)。
+    m_updateCard = new QWidget(page);
+    m_updateCard->setObjectName(QStringLiteral("updateFoundCard"));
+    {
+        const int fhU = page->fontMetrics().height();
+        auto* shell = new QVBoxLayout(m_updateCard);
+        shell->setContentsMargins(0, qRound(fhU * 0.8), 0, 0);
+        auto* card = new QFrame(m_updateCard);
+        card->setProperty("janusUpdateCard", true);
+        shell->addWidget(card);
+        auto* cl = new QHBoxLayout(card);
+        cl->setContentsMargins(qRound(fhU * 0.9), qRound(fhU * 0.78), qRound(fhU * 0.9), qRound(fhU * 0.78));
+        cl->setSpacing(qRound(fhU * 0.78));
+        auto* badge = new QLabel(card);
+        badge->setObjectName(QStringLiteral("updateBadge"));
+        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        badge->setPixmap(BrandBadge::composeBadge(
+            qRound(fhU * 2.2), devicePixelRatioF(),
+            dark ? QColor(10, 10, 11) : QColor(Qt::white),
+            dark ? QColor(255, 255, 255, 40) : QColor(6, 34, 43, 46)));
+        cl->addWidget(badge, 0, Qt::AlignTop);
+        auto* texts = new QVBoxLayout;
+        texts->setSpacing(qRound(fhU * 0.15));
+        m_updateCardTitle = new QLabel(card);
+        m_updateCardTitle->setProperty("janusRole", QStringLiteral("updateCardTitle"));
+        m_updateCardBody = new QLabel(card);
+        m_updateCardBody->setWordWrap(true);
+        m_updateCardBody->setProperty("janusRole", QStringLiteral("rowDesc"));
+        texts->addWidget(m_updateCardTitle);
+        texts->addWidget(m_updateCardBody);
+        m_updateNotes = new QPushButton(qtTrId("查看更新说明"), card);
+        m_updateNotes->setObjectName(QStringLiteral("updateNotes"));
+        m_updateNotes->setProperty("janusToolFlat", QStringLiteral("accent"));
+        m_updateNotes->setAutoDefault(false);
+        connect(m_updateNotes, &QPushButton::clicked, this, [this] {
+            if (m_pendingRelease && !m_pendingRelease->releaseNotesUrl.isEmpty())
+                QDesktopServices::openUrl(m_pendingRelease->releaseNotesUrl);
+        });
+        texts->addWidget(m_updateNotes, 0, Qt::AlignLeft);
+        cl->addLayout(texts, 1);
+        auto* later = new QPushButton(qtTrId("稍后"), card);
+        later->setObjectName(QStringLiteral("updateLater"));
+        later->setAutoDefault(false);
+        connect(later, &QPushButton::clicked, this, [this] {
+            m_updateCard->hide();
+            m_updateCard->setProperty("janusWanted", false);
+        });
+        m_updateInstall = new QPushButton(card);
+        m_updateInstall->setObjectName(QStringLiteral("updateInstall"));
+        m_updateInstall->setProperty("janusPrimary", true);
+        m_updateInstall->setAutoDefault(false);
+        connect(m_updateInstall, &QPushButton::clicked, this, [this] {
+            if (!m_pendingRelease) return;
+            if (m_pendingRelease->installer.isUsable()) {
+                startUpdateDownload();
+            } else {
+                if (!m_pendingRelease->releaseNotesUrl.isEmpty())
+                    QDesktopServices::openUrl(m_pendingRelease->releaseNotesUrl);
+                m_updateCard->hide();
+                m_updateCard->setProperty("janusWanted", false);
+            }
+        });
+        cl->addWidget(later, 0, Qt::AlignVCenter);
+        cl->addWidget(m_updateInstall, 0, Qt::AlignVCenter);
+    }
+    m_updateCard->hide();
+    refreshUpdateDesc();
 
     // 片3:启动时自动检查(默认关——不做未经同意的网络请求)。
     m_checkOnLaunch = new JanusSwitch(page);
@@ -1488,9 +1921,70 @@ QWidget* SettingsDialog::buildGeneralPage() {
             c->set(QStringLiteral("ui/slideshow/intervalSec"), v);
     });
 
-    // ---- 片2:行式分组(设计 常规 页:启动/浏览/文件操作) ----
+    // ---- B10-02 使用模式:模式只决定入口排序与工具栏,不限制功能 ----
+    m_usageMode = new QComboBox(page);
+    m_usageMode->setObjectName(QStringLiteral("usageModeCombo"));
+    for (const auto& info : usageModes())
+        m_usageMode->addItem(qtTrId(info.title), QLatin1String(info.configId));
+    {
+        QSignalBlocker b(m_usageMode);
+        const auto mode = usageModeFromConfigId(
+            cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString())
+                              .value_or(UsageMode::Daily);
+        m_usageMode->setCurrentIndex(
+            qMax(0, m_usageMode->findData(QLatin1String(usageModeInfo(mode).configId))));
+    }
+    connect(m_usageMode, &QComboBox::currentIndexChanged, page, [this](int) {
+        const QString id = m_usageMode->currentData().toString();
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("ui/usageMode"), id);
+            c->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+        }
+        emit usageModeChangeRequested(id);
+    });
+    m_usagePrompt = new QPushButton(qtTrId("显示"), page);
+    m_usagePrompt->setObjectName(QStringLiteral("usageModePromptAgain"));
+    m_usagePrompt->setAutoDefault(false);
+    connect(m_usagePrompt, &QPushButton::clicked, this, [this] {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("ui/usageModeOnboardingDone"), false);
+        m_usagePrompt->setText(qtTrId("已安排"));
+        m_usagePrompt->setEnabled(false);
+    });
+    auto* layoutReset = new QPushButton(qtTrId("恢复…"), page);
+    layoutReset->setObjectName(QStringLiteral("usageModeLayoutReset"));
+    layoutReset->setAutoDefault(false);
+    connect(layoutReset, &QPushButton::clicked, this, [this] {
+        ConfirmDialog::Spec spec;
+        spec.title = qtTrId("恢复默认布局");
+        spec.heading = qtTrId("六种模式的工具栏都回到出厂布局？");
+        spec.body = qtTrId("主题、快捷键和文件关联不受影响。");
+        spec.confirmText = qtTrId("恢复");
+        spec.iconId = QStringLiteral("refresh");
+        spec.tone = ConfirmDialog::Tone::Warning;
+        spec.confirmIsDefault = false;
+        ConfirmDialog dlg(spec, themeModeOf(this), this);
+        if (dlg.exec() != QDialog::Accepted) return;
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->remove(QStringLiteral("ui/dailyToolbarLayout"));
+            for (const auto& info : usageModes())
+                c->remove(QStringLiteral("ui/modeToolbarLayout/") + QLatin1String(info.configId));
+        }
+        emit modeLayoutsResetRequested();
+        flashSaved();
+    });
+    auto* modeGroup = new SettingsGroup(qtTrId("使用模式"), {}, page);
+    modeGroup->setProperty("janusNoReset", true);   // 「恢复默认」不动模式:它有自己的恢复入口
+    modeGroup->addRow(qtTrId("当前模式"),
+        qtTrId("模式只决定入口排序和工具栏，不限制功能"), m_usageMode);
+    modeGroup->addRow(qtTrId("重新显示模式选择页"),
+        qtTrId("下次打开空窗口时再出现六张模式卡"), m_usagePrompt);
+    modeGroup->addRow(qtTrId("恢复所有模式的默认布局"),
+        qtTrId("工具栏回到六种模式的出厂布局"), layoutReset);
+
+    // ---- 片2:行式分组(设计 常规 页:启动与更新/浏览/文件操作) ----
     auto* startGroup = new SettingsGroup(
-        qtTrId("启动"), QStringLiteral("open"), page);
+        qtTrId("启动与更新"), QStringLiteral("open"), page);
     auto* languageRow = startGroup->addRow(qtTrId("界面语言"),
         qtTrId("简体中文与 English；更改后重启生效。"), m_language);
     languageRow->setProperty("janusSearchKeywords", QStringList{
@@ -1508,9 +2002,28 @@ QWidget* SettingsDialog::buildGeneralPage() {
     startGroup->addRow(qtTrId("启动时检查更新"),
         qtTrId("仅发现新版本时提示,不做未经同意的网络请求。"),
         m_checkOnLaunch);
-    startGroup->addRow(qtTrId("检查更新"),
-        qtTrId("立即检查一次是否有新版本。"),
-        controlBox(page, {m_updateNote, checkUpdateBtn}));
+    {
+        // 「检查更新」行:左边当前版本 / 上次检查,右边状态字与当前可做的事;下载时行下进度条。
+        auto* updateRow = new QWidget(page);
+        auto* ul = new QVBoxLayout(updateRow);
+        ul->setContentsMargins(0, 0, 0, 0);
+        ul->setSpacing(qRound(page->fontMetrics().height() * 0.45));
+        auto* top = new QHBoxLayout;
+        top->setSpacing(qRound(page->fontMetrics().height() * 1.33));
+        auto* labels = new QVBoxLayout;
+        labels->setSpacing(qRound(page->fontMetrics().height() * 0.17));
+        auto* title = new QLabel(qtTrId("检查更新"), updateRow);
+        title->setProperty("janusRole", QStringLiteral("rowTitle"));
+        labels->addWidget(title);
+        labels->addWidget(m_updateDesc);
+        top->addLayout(labels, 1);
+        top->addWidget(controlBox(page, {m_updateNote, m_updateCancel, m_updateCopy,
+                                         m_updateRetry, m_checkUpdateBtn}), 0, Qt::AlignVCenter);
+        ul->addLayout(top);
+        ul->addWidget(m_updateProgress);
+        title->setBuddy(m_checkUpdateBtn);
+        startGroup->addWideRow(updateRow);
+    }
 
     auto* browseGroup = new SettingsGroup(
         qtTrId("浏览"), QStringLiteral("next"), page);
@@ -1543,11 +2056,143 @@ QWidget* SettingsDialog::buildGeneralPage() {
         m_safeSeg);
 
     auto* lay = makePageLayout(page);
+    addGroup(lay, modeGroup);
     addGroup(lay, startGroup);
+    // 发现新版本时卡片紧跟在「启动与更新」组下(不是组的一行:搜索时由过滤收起)。
+    lay->addWidget(m_updateCard);
     addGroup(lay, browseGroup);
     addGroup(lay, fileGroup);
     lay->addStretch(1);
     return wrapSettingsPage(page);
+}
+
+void SettingsDialog::refreshUpdateDesc() {
+    if (!m_updateDesc) return;
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const QDateTime last = cfg
+        ? QDateTime::fromString(cfg->get(QStringLiteral("update/lastCheckedAt")).toString(), Qt::ISODate)
+        : QDateTime();
+    QString when;
+    if (!last.isValid()) when = qtTrId("从未");
+    else if (last.secsTo(QDateTime::currentDateTime()) < 60) when = qtTrId("刚刚");
+    else when = QLocale().toString(last, QLocale::ShortFormat);
+    m_updateDesc->setText(qtTrId("当前版本 %1 · 上次检查：%2")
+                              .arg(QCoreApplication::applicationVersion(), when));
+}
+
+void SettingsDialog::setUpdateState(UpdateState state, const QString& text) {
+    static const char* const kTone[] = {"", "accent", "success", "accent", "accent", "success", "danger"};
+    m_updateNote->setText(text);
+    m_updateNote->setVisible(!text.isEmpty());
+    m_updateNote->setProperty("janusTone", QLatin1String(kTone[int(state)]));
+    repolish(m_updateNote);
+    m_checkUpdateBtn->setVisible(state == UpdateState::Idle || state == UpdateState::Latest
+                                 || state == UpdateState::Found);
+    m_updateCancel->setVisible(state == UpdateState::Downloading);
+    m_updateProgress->setVisible(state == UpdateState::Downloading);
+    m_updateCopy->setVisible(state == UpdateState::Failed && !m_updateError.isEmpty());
+    m_updateRetry->setVisible(state == UpdateState::Failed);
+    const bool card = state == UpdateState::Found;
+    m_updateCard->setProperty("janusWanted", card);
+    m_updateCard->setVisible(card && (!m_search || m_search->text().trimmed().isEmpty()));
+    refreshUpdateDesc();
+}
+
+void SettingsDialog::startUpdateCheck() {
+    // 惰性创建:QNetworkAccessManager 构造在部分环境(离线/offscreen)
+    // 会触发代理/网络会话探测阻塞,首次点击再建。
+    if (!m_updateChecker) {
+        m_updateChecker = new UpdateChecker(this);
+        const auto stamp = [this] {
+            if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+                c->set(QStringLiteral("update/lastCheckedAt"),
+                       QDateTime::currentDateTime().toString(Qt::ISODate));
+        };
+        connect(m_updateChecker, &UpdateChecker::releaseAvailable, this,
+                [this, stamp](const UpdateRelease& release) {
+            stamp();
+            m_pendingRelease = std::make_unique<UpdateRelease>(release);
+            const bool usable = release.installer.isUsable();
+            m_updateCardTitle->setText(qtTrId("发现新版本 %1").arg(release.version));
+            m_updateCardBody->setText(usable
+                ? qtTrId("检测到 JanusPic %1（当前 %2）。下载官方签名安装器，校验通过后开始安装。")
+                      .arg(release.version, QCoreApplication::applicationVersion())
+                : qtTrId("检测到 JanusPic %1（当前 %2）。这个版本请从下载页获取。")
+                      .arg(release.version, QCoreApplication::applicationVersion()));
+            m_updateInstall->setText(usable ? qtTrId("下载并安装") : qtTrId("前往下载页"));
+            m_updateNotes->setVisible(usable && !release.releaseNotesUrl.isEmpty());
+            setUpdateState(UpdateState::Found, qtTrId("发现新版本 %1").arg(release.version));
+        });
+        connect(m_updateChecker, &UpdateChecker::upToDate, this, [this, stamp] {
+            stamp();
+            setUpdateState(UpdateState::Latest, qtTrId("已是最新版本"));
+        });
+        connect(m_updateChecker, &UpdateChecker::failed, this, [this](const QString& err) {
+            m_updateError = err;
+            m_updateRetryDownload = false;
+            setUpdateState(UpdateState::Failed, qtTrId("检查失败：%1").arg(err));
+        });
+    }
+    setUpdateState(UpdateState::Checking, qtTrId("正在检查…"));
+    auto* c = m_ctx ? m_ctx->config() : nullptr;
+    const QString endpoint = c
+        ? c->get(QStringLiteral("update/endpoint"),
+                 UpdateChecker::officialEndpoint().toString()).toString()
+        : UpdateChecker::officialEndpoint().toString();
+    m_updateChecker->check(UpdateChecker::configuredEndpoint(endpoint),
+                           QCoreApplication::applicationVersion());
+}
+
+void SettingsDialog::startUpdateDownload() {
+    if (!m_pendingRelease) return;
+    if (!m_updateInstaller) {
+        m_updateInstaller = new UpdateInstaller(this);
+        connect(m_updateInstaller, &UpdateInstaller::progress, this,
+                [this](qint64 received, qint64 total) {
+            const int percent = total > 0 ? int((received * 100) / total) : 0;
+            m_updateProgress->setValue(percent);
+            setUpdateState(UpdateState::Downloading,
+                           qtTrId("正在下载并校验安装器… %1%").arg(percent));
+        });
+        connect(m_updateInstaller, &UpdateInstaller::failed, this,
+                [this](const QString& error) {
+            if (m_updateInstallPending) {
+                m_updateInstallPending = false;
+                if (m_updateInstallFinished) m_updateInstallFinished(false);
+            }
+            if (m_updateCancelled) {
+                m_updateCancelled = false;
+                m_updateError.clear();
+                setUpdateState(UpdateState::Found, qtTrId("已取消下载"));
+                return;
+            }
+            m_updateError = error;
+            m_updateRetryDownload = true;
+            setUpdateState(UpdateState::Failed,
+                           qtTrId("更新失败：%1。当前版本不受影响。").arg(error));
+        });
+        connect(m_updateInstaller, &UpdateInstaller::ready, this,
+                [this](const QString& path) {
+            if (!m_beforeUpdateInstall || !m_updateInstallFinished
+                || !m_beforeUpdateInstall()) {
+                setUpdateState(UpdateState::Found, qtTrId("已取消安装"));
+                return;
+            }
+            m_updateInstallPending = true;
+            setUpdateState(UpdateState::Verified, qtTrId("签名校验通过，正在启动安装器…"));
+            m_updateInstaller->launchInstallerAsync(path);
+        });
+        connect(m_updateInstaller, &UpdateInstaller::launched, this,
+                [this] {
+            m_updateInstallPending = false;
+            if (m_updateInstallFinished) m_updateInstallFinished(true);
+        });
+    }
+    m_updateCancelled = false;
+    m_updateError.clear();
+    m_updateProgress->setValue(0);
+    setUpdateState(UpdateState::Downloading, qtTrId("正在下载并校验安装器… %1%").arg(0));
+    m_updateInstaller->download(*m_pendingRelease);
 }
 
 // ---- F14 片4:托盘与后台(设计 托盘常驻 稿:5 开关 + 点击行为说明卡)。
@@ -1602,7 +2247,19 @@ QWidget* SettingsDialog::buildTrayPage() {
     m_trayAutostart->setObjectName(QStringLiteral("trayAutostart"));
     m_trayAutostartClear = new QToolButton(page);
     m_trayAutostartClear->setObjectName(QStringLiteral("trayAutostartClear"));
-    m_trayAutostartClear->setText(qtTrId("清除"));
+    m_trayAutostartClear->setText(qtTrId("清理这一项"));
+    m_trayAutostartRetry = new QToolButton(page);
+    m_trayAutostartRetry->setObjectName(QStringLiteral("trayAutostartRetry"));
+    m_trayAutostartRetry->setText(qtTrId("重试"));
+    m_trayAutostartRetry->setCursor(Qt::PointingHandCursor);
+    m_trayAutostartRetry->hide();
+    m_trayAutostartSystem = new QToolButton(page);
+    m_trayAutostartSystem->setObjectName(QStringLiteral("trayAutostartSystem"));
+    m_trayAutostartSystem->setText(qtTrId("在系统设置里管理"));
+    m_trayAutostartSystem->setCursor(Qt::PointingHandCursor);
+    m_trayAutostartSystem->hide();
+    for (QToolButton* b : {m_trayAutostartClear, m_trayAutostartRetry, m_trayAutostartSystem})
+        b->setProperty("janusNoteAction", true);
     m_trayAutostartClear->setToolTip(
         qtTrId("移除旧安装遗留的自启动注册表值"));
     m_trayAutostartClear->setCursor(Qt::PointingHandCursor);
@@ -1613,6 +2270,7 @@ QWidget* SettingsDialog::buildTrayPage() {
     connect(m_trayAutostart, &QCheckBox::toggled, page, [this](bool on) {
         if (!m_autostart) return;   // 程序化刷新/回弹均走 QSignalBlocker,
                                     // 到达此处的必是用户动作
+        m_trayAutostartWanted = on;
         if (!m_autostart->setEnabled(on)) {
             // 复核修正(片4低2):blocker 回弹——裸 setChecked 会再触 toggled,
             // 通配 flashSaved 把失败闪成「已自动保存」。
@@ -1621,8 +2279,13 @@ QWidget* SettingsDialog::buildTrayPage() {
                 m_trayAutostart->setChecked(!on);   // 回弹:呈现=注册表实态
             }
             m_trayAutostartNote->setText(qtTrId(
-                "自启动设置写入失败(可能被系统策略限制),未做任何更改。"));
+                "开机启动项写入失败，可能被安全软件或系统策略拦截；设置没有改变。"));
+            m_trayAutostartNote->setProperty("janusTone", QStringLiteral("danger"));
+            repolish(m_trayAutostartNote);
             m_trayAutostartNote->setVisible(true);
+            m_trayAutostartClear->setVisible(false);
+            m_trayAutostartRetry->setVisible(true);
+            m_trayAutostartSystem->setVisible(true);
             if (m_savedTag) m_savedTag->setVisible(false);   // 撤已闪的假保存
             return;
         }
@@ -1632,25 +2295,42 @@ QWidget* SettingsDialog::buildTrayPage() {
         if (m_autostart) m_autostart->clearStaleEntry();
         refreshAutostartRow();
     });
+    connect(m_trayAutostartRetry, &QToolButton::clicked, page, [this]() {
+        if (!m_autostart) return;
+        if (m_autostart->setEnabled(m_trayAutostartWanted)) refreshAutostartRow();
+    });
+    connect(m_trayAutostartSystem, &QToolButton::clicked, page, []() {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:startupapps")));
+    });
 
+    // B10-03:窗口与托盘 / 开机与热键 两组;自启附注(旧启动项 / 写入失败)紧跟在自启行下,
+    // 附注右侧就是下一步(清理 / 重试 / 去系统设置)。
     auto* trayGroup = new SettingsGroup(
-        qtTrId("托盘与后台"), QStringLiteral("inbox"), page);
-    trayGroup->setDescription(qtTrId(
-        "让 JanusPic 常驻系统托盘,随时快速打开图片或读取剪贴板,"
-        "而不必保持主窗口开启。"));
+        qtTrId("窗口与托盘"), QStringLiteral("inbox"), page);
     trayGroup->addRow(qtTrId("关闭窗口时最小化到托盘"),
         qtTrId("点击 × 不退出程序,继续后台运行。"),
         m_trayCloseToTray);
-    trayGroup->addRow(qtTrId("开机自启动"),
-        qtTrId("登录 Windows 后自动在托盘启动(写入当前用户注册表)。"),
-        controlBox(page, {m_trayAutostartClear, m_trayAutostart}));
-    trayGroup->addWideRow(m_trayAutostartNote);
     trayGroup->addRow(qtTrId("始终显示托盘图标"),
         qtTrId("关闭后仅在后台驻留期间显示图标。"), m_trayAlwaysShow);
     trayGroup->addRow(qtTrId("快捷面板显示剪贴板图片"),
         qtTrId("打开快捷面板时检测剪贴板中的图片并提示可直接打开。"),
         m_trayClipboardCard);
-    trayGroup->addRow(qtTrId("全局热键快速呼出"),
+    auto* bootGroup = new SettingsGroup(qtTrId("开机与热键"), {}, page);
+    bootGroup->addRow(qtTrId("开机自启动"),
+        qtTrId("登录 Windows 后自动在托盘启动(写入当前用户注册表)。"),
+        m_trayAutostart);
+    {
+        auto* noteRow = new QWidget(page);
+        auto* nl = new QHBoxLayout(noteRow);
+        nl->setContentsMargins(0, 0, 0, 0);
+        nl->setSpacing(qRound(page->fontMetrics().height() * 0.6));
+        nl->addWidget(m_trayAutostartNote, 1);
+        nl->addWidget(m_trayAutostartClear);
+        nl->addWidget(m_trayAutostartRetry);
+        nl->addWidget(m_trayAutostartSystem);
+        bootGroup->addWideRow(noteRow);
+    }
+    bootGroup->addRow(qtTrId("全局热键快速呼出"),
         qtTrId("Ctrl+Alt+J 随时呼出或隐藏主窗口;"
                        "热键被其他程序占用时自动停用。"), m_trayHotkey);
 
@@ -1668,6 +2348,7 @@ QWidget* SettingsDialog::buildTrayPage() {
 
     auto* lay = makePageLayout(page);
     addGroup(lay, trayGroup);
+    addGroup(lay, bootGroup);
     addGroup(lay, clickGroup);
     lay->addStretch(1);
     refreshAutostartRow();
@@ -1742,15 +2423,25 @@ QWidget* SettingsDialog::buildGesturesPage() {
 
     auto* mapGroup = new SettingsGroup(
         qtTrId("手势映射"), QStringLiteral("grip"), page);
-    m_gestureRowsHost = new QWidget(page);
+    mapGroup->setCardless(true);   // 映射栅格自己是一张两列卡
+    auto* gridCard = new QFrame(page);
+    gridCard->setProperty("janusSettingsCard", true);
+    m_gestureRowsHost = new QWidget(gridCard);
     m_gestureRowsHost->setObjectName(QStringLiteral("gestureMappingRows"));
-    m_gestureRowsLay = new QVBoxLayout(m_gestureRowsHost);
+    m_gestureRowsLay = new QGridLayout(m_gestureRowsHost);
     m_gestureRowsLay->setContentsMargins(0, 0, 0, 0);
-    m_gestureRowsLay->setSpacing(4);
-    mapGroup->addWideRow(m_gestureRowsHost);
+    m_gestureRowsLay->setSpacing(0);
+    m_gestureRowsLay->setColumnStretch(0, 1);
+    m_gestureRowsLay->setColumnStretch(1, 1);
+    auto* gridLay = new QVBoxLayout(gridCard);
+    gridLay->setContentsMargins(0, 0, 0, 0);
+    gridLay->addWidget(m_gestureRowsHost);
+    mapGroup->addWideRow(gridCard);
 
     auto* recordBtn = new QPushButton(qtTrId("录制手势…"), page);
     recordBtn->setObjectName(QStringLiteral("gestureRecordBtn"));
+    recordBtn->setProperty("janusToolFlat", QStringLiteral("accent"));
+    recordBtn->setAutoDefault(false);
     connect(recordBtn, &QPushButton::clicked, page, [this]() {
         const int sens = m_gestureSens ? m_gestureSens->currentIndex() : 1;
         GestureRecordDialog dlg(m_gestureMap.get(),
@@ -1763,19 +2454,16 @@ QWidget* SettingsDialog::buildGesturesPage() {
     });
     auto* resetBtn = new QPushButton(qtTrId("恢复默认映射"), page);
     resetBtn->setObjectName(QStringLiteral("gestureResetBtn"));
+    resetBtn->setProperty("janusToolFlat", QStringLiteral("muted"));
+    resetBtn->setAutoDefault(false);
     connect(resetBtn, &QPushButton::clicked, page, [this]() {
         if (!m_gestureMap) return;
         m_gestureMap->resetToDefaults();
         rebuildGestureMappingRows();
         emit gestureConfigChanged();
     });
-    auto* btnRow = new QWidget(page);
-    auto* btnLay = new QHBoxLayout(btnRow);
-    btnLay->setContentsMargins(0, 0, 0, 0);
-    btnLay->addWidget(recordBtn);
-    btnLay->addWidget(resetBtn);
-    btnLay->addStretch(1);
-    mapGroup->addWideRow(btnRow);
+    mapGroup->setHeaderTrailing(recordBtn);
+    mapGroup->setHeaderTrailing(resetBtn);
 
     auto* lay = makePageLayout(page);
     addGroup(lay, mainGroup);
@@ -1801,17 +2489,37 @@ void SettingsDialog::rebuildGestureMappingRows() {
         return out;
     };
     int i = 0;
+    const int fhG = fontMetrics().height();
     for (const auto& e : m_gestureMap->entries()) {
         auto* row = new QWidget(m_gestureRowsHost);
         row->setObjectName(QStringLiteral("gestureMapRow%1").arg(i));
+        // 两列栅格:左列带右分隔,首行之外带上分隔(卡边已是外框)。
+        row->setAttribute(Qt::WA_StyledBackground);
+        row->setProperty("janusGestureCell",
+                         QString::fromLatin1(i % 2 ? "r" : "l") + (i < 2 ? QStringLiteral("t") : QString()));
+        row->setMinimumHeight(qRound(fhG * 2.55));
         auto* rl = new QHBoxLayout(row);
-        rl->setContentsMargins(4, 2, 4, 2);
+        rl->setContentsMargins(qRound(fhG * 0.78), 0, qRound(fhG * 0.5), 0);
+        rl->setSpacing(qRound(fhG * 0.66));
+        // 方向序列:读屏念整串箭头;画面上每个箭头一枚小方片。
         auto* seqLabel = new QLabel(arrows(e.first), row);
         seqLabel->setObjectName(QStringLiteral("gestureMapSeq%1").arg(i));
-        seqLabel->setMinimumWidth(fontMetrics().horizontalAdvance(
-            QStringLiteral("→→→→→→")));
-        seqLabel->setStyleSheet(QStringLiteral("font-weight:700;"));
+        seqLabel->hide();
+        auto* chips = new QWidget(row);
+        chips->setAccessibleName(arrows(e.first));
+        auto* cl = new QHBoxLayout(chips);
+        cl->setContentsMargins(0, 0, 0, 0);
+        cl->setSpacing(4);
+        for (const QChar a : arrows(e.first)) {
+            auto* chip = new QLabel(QString(a), chips);
+            chip->setProperty("janusRole", QStringLiteral("gestureArrow"));
+            chip->setAlignment(Qt::AlignCenter);
+            chip->setFixedSize(qRound(fhG * 1.33), qRound(fhG * 1.33));
+            cl->addWidget(chip);
+        }
+        chips->setMinimumWidth(qRound(fhG * 1.33) * 3 + 8);
         rl->addWidget(seqLabel);
+        rl->addWidget(chips);
         const auto* info = GestureActions::find(e.second);
         auto* nameLabel = new QLabel(info ? info->title : e.second, row);
         nameLabel->setObjectName(QStringLiteral("gestureMapName%1").arg(i));
@@ -1829,7 +2537,7 @@ void SettingsDialog::rebuildGestureMappingRows() {
             emit gestureConfigChanged();
         });
         rl->addWidget(delBtn);
-        m_gestureRowsLay->addWidget(row);
+        m_gestureRowsLay->addWidget(row, i / 2, i % 2);
         ++i;
     }
 }
@@ -1843,12 +2551,17 @@ void SettingsDialog::refreshAutostartRow() {
         m_trayAutostart->setChecked(st == Status::EnabledHere);
     }
     const bool stale = st == Status::StaleOrForeign;
+    // 旧启动项:写明它指向哪里;打开开关会改成当前程序,或直接清理这一项。
     m_trayAutostartNote->setText(stale
-        ? qtTrId("检测到旧安装的自启动残留:打开开关即以当前程序路径"
-                         "修复,或点「清除」移除。")
+        ? qtTrId("注册表里有一条旧的开机启动项：%1。打开开关会改成当前程序。")
+              .arg(m_autostart->registeredCommand())
         : QString());
+    m_trayAutostartNote->setProperty("janusTone", QStringLiteral("warning"));
+    repolish(m_trayAutostartNote);
     m_trayAutostartNote->setVisible(stale);
     m_trayAutostartClear->setVisible(stale);
+    if (m_trayAutostartRetry) m_trayAutostartRetry->setVisible(false);
+    if (m_trayAutostartSystem) m_trayAutostartSystem->setVisible(false);
 }
 
 void SettingsDialog::setAutostartManagerForTest(
@@ -2043,6 +2756,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     for (const fileassoc::FormatGroup& g : fileassoc::formatCatalog()) {
         auto* grp = new SettingsGroup(g.title, groupIcon(g.id), page);
         grp->setObjectName(QStringLiteral("assocGroup_") + g.id);
+        grp->setCardless(true);   // 磁贴自带边框
         grp->setDescription(g.hint);
         auto* cnt = new QLabel(grp);
         cnt->setObjectName(QStringLiteral("assocGroupCount_") + g.id);
@@ -2225,6 +2939,7 @@ QWidget* SettingsDialog::buildFileAssocPage() {
     // ---- 组装(F34 片2):汇总条 → 三格式分组 → 注册到系统 ----
     auto* summaryGroup = new SettingsGroup(
         qtTrId("关联状态"), QStringLiteral("check"), page);
+    summaryGroup->setCardless(true);
     summaryGroup->setDescription(qtTrId(
         "环形进度为已注册到系统的扩展名数;勾选磁贴选择要注册的格式族。"));
     summaryGroup->addWideRow(summaryHost);
@@ -2417,22 +3132,44 @@ QWidget* SettingsDialog::buildKeysPage() {
     for (const auto& c : m_ctx->commands()->all())
         if (c.id == QLatin1String(kKeybindingsCommandId)) { found = true; break; }
     if (!found) return nullptr;
+    QString managerKeys;
+    for (const auto& c : m_ctx->commands()->all())
+        if (c.id == QLatin1String(kKeybindingsCommandId))
+            managerKeys = QKeySequence::fromString(c.shortcut).toString(QKeySequence::NativeText);
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("keysPage"));
-    auto* btn = new QPushButton(qtTrId("打开快捷键管理器…"), page);
+    auto* btn = new QPushButton(qtTrId("打开…"), page);
+    btn->setObjectName(QStringLiteral("keysOpenManager"));
+    btn->setProperty("janusPrimary", true);
+    btn->setAutoDefault(false);
     connect(btn, &QPushButton::clicked, this, [this] {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->trigger(QString::fromLatin1(kKeybindingsCommandId));
     });
     // ---- 片2:行式分组(设计 快捷键 页;完整编辑器在独立管理器) ----
     auto* keysGroup = new SettingsGroup(
-        qtTrId("快捷键"), QStringLiteral("type"), page);
+        qtTrId("快捷键管理"), QStringLiteral("type"), page);
+    keysGroup->setProperty("janusNoReset", true);
     keysGroup->addRow(qtTrId("打开快捷键管理器"),
-        qtTrId("集中查看、搜索并重新绑定全部命令的按键。"), btn);
+        qtTrId("集中查看、搜索并重新绑定全部命令的按键。"),
+        managerKeys.isEmpty() ? static_cast<QWidget*>(btn)
+                              : controlBox(page, {keyCaps(page, managerKeys), btn}));
+    m_commonKeysGroup = new SettingsGroup(qtTrId("常用快捷键"), {}, page);
+    m_commonKeysGroup->setProperty("janusNoReset", true);
+    m_commonKeysGroup->setDescription(qtTrId("在快捷键管理器里修改"));
+    m_commonKeysGroup->hide();   // MainWindow 注入真实绑定后才出现
     auto* lay = makePageLayout(page);
     addGroup(lay, keysGroup);
+    addGroup(lay, m_commonKeysGroup);
     lay->addStretch(1);
     return wrapSettingsPage(page);
+}
+
+void SettingsDialog::setCommonShortcuts(const QList<QPair<QString, QString>>& items) {
+    if (!m_commonKeysGroup || items.isEmpty()) return;
+    for (const auto& item : items)
+        m_commonKeysGroup->addRow(item.first, {}, keyCaps(m_commonKeysGroup, item.second));
+    m_commonKeysGroup->show();
 }
 
 void SettingsDialog::setViewerState(int size, bool hud, bool strip) {
@@ -2472,6 +3209,18 @@ QWidget* SettingsDialog::buildPrintPage() {
     connect(m_printPaper, &QComboBox::currentIndexChanged, page, [this](int i) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("print/default/paperIndex"), i);
+    });
+    // B10-09 方向(纵向 / 横向):打印预览的初始方向。
+    m_printOrientation = new SegmentedControl(page);
+    m_printOrientation->setObjectName(QStringLiteral("printDefaultOrientation"));
+    m_printOrientation->setSegments({qtTrId("纵向"), qtTrId("横向")});
+    {
+        QSignalBlocker b(m_printOrientation);
+        m_printOrientation->setCurrentIndex(def.landscape ? 1 : 0);
+    }
+    connect(m_printOrientation, &SegmentedControl::currentIndexChanged, page, [this](int i) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("print/default/landscape"), i == 1);
     });
 
     // 页边距四向（mm，0–60，存 double 与序列化一致）。设计 .mrg 是裸数字
@@ -2568,52 +3317,105 @@ QWidget* SettingsDialog::buildPrintPage() {
             c->set(QStringLiteral("print/default/copies"), v);
     });
 
-    // ---- 片2/片5:行式分组(设计 打印 页 §10,.mrg-grid 一行四向+联动锁) ----
+    // ---- B10-09 打印页:默认纸张(纸张 + 方向)/ 页边距(纸面示意 + 四向 + 联动 + 预设)/ 份数 ----
     const int fh2 = page->fontMetrics().height();
-    auto* marginsHost = new QWidget(page);
+    auto* preview = new PrintMarginPreview(page);
+    preview->setObjectName(QStringLiteral("printMarginPreview"));
+    preview->setAccessibleName(qtTrId("页边距示意"));
+    m_printPreview = preview;
+    const auto refreshPreview = [this, preview] {
+        QSizeF mm = paperMm(m_printPaper ? m_printPaper->currentIndex() : 2);
+        if (m_printOrientation && m_printOrientation->currentIndex() == 1) mm.transpose();
+        preview->setPaper(mm);
+        const auto val = [](QLineEdit* e) { return e ? e->property("janusLastGood").toDouble() : 12.0; };
+        preview->setMargins(QMarginsF(val(m_printMarginLeft), val(m_printMarginTop),
+                                      val(m_printMarginRight), val(m_printMarginBottom)));
+    };
+    connect(m_printPaper, &QComboBox::currentIndexChanged, preview, refreshPreview);
+    connect(m_printOrientation, &SegmentedControl::currentIndexChanged, preview, refreshPreview);
+    for (QLineEdit* e : {m_printMarginTop, m_printMarginBottom, m_printMarginLeft, m_printMarginRight})
+        connect(e, &QLineEdit::textChanged, preview, refreshPreview);
+
+    auto* marginsHost = new QFrame(page);
+    marginsHost->setProperty("janusSettingsCard", true);
     auto* marginsRow = new QHBoxLayout(marginsHost);
-    marginsRow->setContentsMargins(0, 0, 0, 0);
-    marginsRow->setSpacing(qMax(6, qRound(fh2 * 0.44)));
-    const auto marginCell = [page, marginsRow, fh2](QLineEdit* edit,
-                                                    const QString& name) {
-        auto* cell = new QWidget(page);
-        auto* col = new QVBoxLayout(cell);
-        col->setContentsMargins(0, 0, 0, 0);
-        col->setSpacing(qRound(fh2 * 0.2));
-        auto* tag = new QLabel(name, cell);
+    marginsRow->setContentsMargins(qRound(fh2 * 0.9), qRound(fh2 * 0.9), qRound(fh2 * 0.9), qRound(fh2 * 0.9));
+    marginsRow->setSpacing(qRound(fh2 * 1.55));
+    marginsRow->addWidget(preview, 0, Qt::AlignVCenter);
+    auto* sides = new QGridLayout;
+    sides->setHorizontalSpacing(qRound(fh2 * 0.66));
+    sides->setVerticalSpacing(qRound(fh2 * 0.55));
+    const auto marginCell = [page, sides](QLineEdit* edit, const QString& name, int row, int col) {
+        auto* tag = new QLabel(name, page);
         tag->setProperty("janusRole", QStringLiteral("rowDesc"));
-        tag->setAlignment(Qt::AlignHCenter);
+        tag->setBuddy(edit);
         // 复核修正(中1):单位入无障碍名——后缀已摘,持焦读屏否则只报裸数。
         edit->setAccessibleName(name + qtTrId("边距(毫米)"));
-        col->addWidget(edit);
-        col->addWidget(tag);
-        marginsRow->addWidget(cell);
+        sides->addWidget(tag, row, col * 2);
+        sides->addWidget(edit, row, col * 2 + 1);
     };
-    marginCell(m_printMarginTop,    qtTrId("上"));
-    marginCell(m_printMarginBottom, qtTrId("下"));
-    marginCell(m_printMarginLeft,   qtTrId("左"));
-    marginCell(m_printMarginRight,  qtTrId("右"));
-    marginsRow->addWidget(m_printLock, 0, Qt::AlignTop);
+    marginCell(m_printMarginTop,    qtTrId("上"), 0, 0);
+    marginCell(m_printMarginBottom, qtTrId("下"), 0, 1);
+    marginCell(m_printMarginLeft,   qtTrId("左"), 1, 0);
+    marginCell(m_printMarginRight,  qtTrId("右"), 1, 1);
+    marginsRow->addLayout(sides);
+    auto* side = new QVBoxLayout;
+    side->setSpacing(qRound(fh2 * 0.45));
+    m_printLock->setText(qtTrId("四边联动"));
+    m_printLock->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    side->addWidget(m_printLock, 0, Qt::AlignLeft);
+    // 预设:窄 5 / 标准 10 / 宽 20 mm,一键写四边。
+    auto* presets = new QHBoxLayout;
+    presets->setSpacing(qRound(fh2 * 0.3));
+    const struct { const char* name; int mm; } kPresets[] = {
+        {QT_TRID_NOOP("窄"), 5}, {QT_TRID_NOOP("标准"), 10}, {QT_TRID_NOOP("宽"), 20}};
+    for (const auto& preset : kPresets) {
+        auto* b = new QPushButton(qtTrId("%1 %2").arg(qtTrId(preset.name)).arg(preset.mm), page);
+        b->setObjectName(QStringLiteral("printMarginPreset%1").arg(preset.mm));
+        b->setProperty("janusToolFlat", QStringLiteral("muted"));
+        b->setAccessibleName(qtTrId("四边 %1 毫米").arg(preset.mm));
+        b->setAutoDefault(false);
+        const int mm = preset.mm;
+        connect(b, &QPushButton::clicked, this, [this, mm] {
+            for (QLineEdit* e : {m_printMarginTop, m_printMarginBottom, m_printMarginLeft, m_printMarginRight})
+                if (e) e->setText(e->locale().toString(mm));
+            flashSaved();
+        });
+        presets->addWidget(b);
+    }
+    presets->addStretch(1);
+    side->addLayout(presets);
+    side->addStretch(1);
+    marginsRow->addLayout(side, 1);
+    refreshPreview();
 
-    auto* printGroup = new SettingsGroup(
-        qtTrId("打印默认值"), QStringLiteral("print"), page);
-    printGroup->setDescription(qtTrId(
-        "打印预览首次打开与「恢复默认」时使用的基线;「上次使用的设置」优先,"
-        "打印时的临时修改不回写这里。"));
-    printGroup->addRow(qtTrId("默认纸张"), {}, m_printPaper);
-    printGroup->addRow(qtTrId("默认边距"),
-        qtTrId("毫米;开联动锁改一向即同步四向。"), marginsHost);
-    printGroup->addRow(qtTrId("默认份数"), {}, copiesStepper);
+    auto* paperGroup = new SettingsGroup(
+        qtTrId("默认纸张"), QStringLiteral("print"), page);
+    paperGroup->setDescription(qtTrId("打印预览的初始值；每次打印仍可在预览里改"));
+    paperGroup->addRow(qtTrId("纸张"), {}, m_printPaper);
+    paperGroup->addRow(qtTrId("方向"), {}, m_printOrientation);
+    auto* marginGroup = new SettingsGroup(qtTrId("页边距"), {}, page);
+    marginGroup->setCardless(true);
+    marginGroup->addWideRow(marginsHost);
+    auto* copiesGroup = new SettingsGroup(qtTrId("份数"), {}, page);
+    copiesGroup->addRow(qtTrId("默认份数"), {}, copiesStepper);
 
     auto* lay = makePageLayout(page);
-    addGroup(lay, printGroup);
+    addGroup(lay, paperGroup);
+    addGroup(lay, marginGroup);
+    addGroup(lay, copiesGroup);
     lay->addStretch(1);
     return wrapSettingsPage(page);
 }
 
-void SettingsDialog::restoreDefaults() {
+void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    // B10-10:空 = 全部页;否则只动那一页的键(各页键互不交叉)。
+    const auto page = [&pageObjectName](const char* name) {
+        return pageObjectName.isEmpty() || pageObjectName == QLatin1String(name);
+    };
 
+    if (page("appearancePage")) {
     // 主题 → Light(经服务即时生效);单选 UI 无论有无主题服务都同步,
     // 否则无服务场景下 followSystem 已写回 false 而 UI 仍显示"跟随系统"(Codex 低级项)。
     if (m_ctx && m_ctx->services()) {
@@ -2621,7 +3423,35 @@ void SettingsDialog::restoreDefaults() {
             ts->setMode(janus::plugin::ThemeMode::Light);
     }
     if (m_themeLight) { QSignalBlocker b(m_themeLight); m_themeLight->setChecked(true); }
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
+        cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
+        cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+        cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
+    }
+    // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
+    setViewerState(96, false, true);
+    emit thumbnailSizeChanged(96);
+    emit hudDefaultChanged(false);
+    emit thumbStripVisibleChanged(true);
+    if (m_fontScale) {
+        m_fontScale->setValue(100);   // 不阻塞:valueChanged 刷新标签并启动防抖表
+        // 写键在上面、发信号在下面由本函数显式完成;同步已提交值并停表,
+        // 防止防抖到期后按旧值二次提交/二次发射。
+        if (m_fontScaleCommitTimer) m_fontScaleCommitTimer->stop();
+        m_fontScaleCommitted = 100;
+    }
+    if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
+    if (m_thumbAreaSeg)   { QSignalBlocker b(m_thumbAreaSeg);   m_thumbAreaSeg->setCurrentIndex(0); }
+    if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(false); }
+    emit fontScalePercentChanged(100);
+    emit statusBarVisibleChanged(true);
+    emit thumbStripAreaChanged(Qt::BottomDockWidgetArea);
+    emit checkerboardChanged(false);
+    }
 
+    if (page("perfPage")) {
     // 内存 → balanced(256/32):显式写 config + 应用 + 同步 UI
     if (cfg) {
         cfg->set(QStringLiteral("memory/preset"), QStringLiteral("balanced"));
@@ -2634,11 +3464,78 @@ void SettingsDialog::restoreDefaults() {
     if (m_memPresetSeg) { QSignalBlocker b(m_memPresetSeg); m_memPresetSeg->setCurrentIndex(1); }
     if (m_memBudget)  { QSignalBlocker b(m_memBudget);  m_memBudget->setValue(256); m_memBudget->setEnabled(false); }
     if (m_memMaxMp)   { QSignalBlocker b(m_memMaxMp);   m_memMaxMp->setValue(32);   m_memMaxMp->setEnabled(false); }
+    if (cfg) {
+        cfg->set(QStringLiteral("perf/decodeThreads"), 2);
+        cfg->set(QStringLiteral("perf/rawFullDecode"), false);
+        cfg->set(QStringLiteral("perf/gpuCanvas"), false);   // 片8:默认软件视口
+        cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
+    }
+    // 片7:滑杆不 block——值标签在同一连接里刷新;键已在上面写入,处理器
+    // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
+    if (m_decodeThreads)  m_decodeThreads->setValue(2);
+    if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
+    if (m_gpuRestartNote) m_gpuRestartNote->setVisible(m_gpuInitial);
+    if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
+    if (m_prefetch)       m_prefetch->setValue(1);
+    }
 
+    if (page("generalPage")) {
     // 安全另存 → all(显式写 + 同步 UI)
     if (cfg) cfg->set(QStringLiteral("ui/safeSaveStrategy"), QStringLiteral("all"));
     if (m_safeSeg) { QSignalBlocker b(m_safeSeg); m_safeSeg->setCurrentIndex(0); }
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/general/restoreSession"), true);
+        // 片2:启动三选/启动文件夹随恢复默认复位。
+        cfg->set(QStringLiteral("ui/general/startupMode"),
+                 QStringLiteral("restore"));
+        cfg->set(QStringLiteral("ui/general/startupFolder"), QString());
+        cfg->set(QStringLiteral("ui/general/singleInstance"), true);
+        cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);   // 默认滚轮=缩放
+        cfg->set(QStringLiteral("ui/general/wrapAround"), true);
+        cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
+        cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
+        cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), false);
+        cfg->set(QStringLiteral("ui/viewer/perImageView"), true);
+        cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
+        cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
+        cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
+        cfg->set(QStringLiteral("ui/general/confirmTrash"), true);
+        cfg->set(QStringLiteral("update/checkOnLaunch"), false);
+        cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
+    }
+    if (m_startupMode) {   // 片2:回「恢复上次的图片」并停用文件夹行
+        QSignalBlocker b(m_startupMode);
+        m_startupMode->setCurrentIndex(0);
+        if (m_startupFolder) {
+            m_startupFolder->clear();
+            m_startupFolder->setEnabled(false);
+        }
+        if (m_startupFolderBrowse) m_startupFolderBrowse->setEnabled(false);
+    }
+    if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
+    // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
+    if (m_wheelSeg)       { QSignalBlocker b(m_wheelSeg);       m_wheelSeg->setCurrentIndex(1); }
+    if (m_wrapAround)     { QSignalBlocker b(m_wrapAround);     m_wrapAround->setChecked(true); }
+    if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
+    if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
+                            m_lockPan->setEnabled(true); }
+    if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
+    if (m_perImageView)   { QSignalBlocker b(m_perImageView);   m_perImageView->setChecked(true); }
+    if (m_slideInterval)  m_slideInterval->setValue(5);   // 片7:不 block 同步值标签
+    if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
+    if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
+    if (m_confirmTrash)   { QSignalBlocker b(m_confirmTrash);   m_confirmTrash->setChecked(true); }
+    if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
+    if (m_language)       { QSignalBlocker b(m_language);       m_language->setCurrentIndex(0); }
+    emit wheelNavigatesChanged(false);   // 默认滚轮=缩放
+    emit wrapAroundChanged(true);
+    emit lockZoomChanged(true);
+    emit lockPanChanged(true);
+    emit upscaleSmallChanged(false);
+    emit perImageViewChanged(true);
+    }
 
+    if (page("trayPage")) {
     // F14 复核修正(片4中):托盘四键回默认(关窗驻留关/图标常显/剪贴板卡
     // 开/热键关)+ blocked 同步四开关 + 发一次 trayConfigChanged 交装配层
     // 应用。自启不动:注册表是系统级用户显式动作,非 app 配置。
@@ -2653,7 +3550,9 @@ void SettingsDialog::restoreDefaults() {
     if (m_trayClipboardCard) { QSignalBlocker b(m_trayClipboardCard); m_trayClipboardCard->setChecked(true); }
     if (m_trayHotkey)        { QSignalBlocker b(m_trayHotkey);        m_trayHotkey->setChecked(false); }
     emit trayConfigChanged();
+    }
 
+    if (page("gesturesPage")) {
     // F35 片4:手势键回默认(开/右键/中灵敏度)+ 映射重置 + blocked 同步
     // (F14 片4「恢复默认漏新页」教训前置)。
     if (cfg) {
@@ -2670,89 +3569,15 @@ void SettingsDialog::restoreDefaults() {
         rebuildGestureMappingRows();
     }
     emit gestureConfigChanged();
+    }
 
-    // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
-    setViewerState(96, false, true);
-    emit thumbnailSizeChanged(96);
-    emit hudDefaultChanged(false);
-    emit thumbStripVisibleChanged(true);
-
-    // P13 补债:此前"恢复默认"遗漏了浏览/查看/外观扩容/性能扩容/文件操作各键,
-    // 统一按「显式写 config + blocked 同步 UI + 有信号的发一次」补齐。
-    if (cfg) {
-        cfg->set(QStringLiteral("ui/theme/followSystem"), false);
-        cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
-        cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
-        cfg->set(QStringLiteral("perf/decodeThreads"), 2);
-        cfg->set(QStringLiteral("perf/rawFullDecode"), false);
-        cfg->set(QStringLiteral("perf/gpuCanvas"), false);   // 片8:默认软件视口
-        cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
-        cfg->set(QStringLiteral("ui/general/restoreSession"), true);
-        // 片2:启动三选/启动文件夹/缩略图栏位置/棋盘格随恢复默认复位。
-        cfg->set(QStringLiteral("ui/general/startupMode"),
-                 QStringLiteral("restore"));
-        cfg->set(QStringLiteral("ui/general/startupFolder"), QString());
-        cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
-        cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
-        cfg->set(QStringLiteral("ui/general/singleInstance"), true);
-        cfg->set(QStringLiteral("ui/general/wheelNavigates"), false);   // 默认滚轮=缩放
-        cfg->set(QStringLiteral("ui/general/wrapAround"), true);
-        cfg->set(QStringLiteral("ui/viewer/lockZoom"), true);
-        cfg->set(QStringLiteral("ui/viewer/lockPan"), true);
-        cfg->set(QStringLiteral("ui/viewer/upscaleSmall"), false);
-        cfg->set(QStringLiteral("ui/viewer/perImageView"), true);
-        cfg->set(QStringLiteral("ui/slideshow/intervalSec"), 5);
-        cfg->set(QStringLiteral("ui/general/deleteMode"), QStringLiteral("trash"));
-        cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
-        cfg->set(QStringLiteral("ui/general/confirmTrash"), true);
-        cfg->set(QStringLiteral("update/checkOnLaunch"), false);
-        cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
-        // F06 打印默认值 → 完整出厂 Options{}。写全量(23 字段)而非仅暴露的
-        // 纸张/边距/份数,避免 print/default/ 残留隐藏字段污染 baseline(Codex 复核)。
-        savePrintOptions(*cfg, PrintPreviewDialog::Options{},
-                         QStringLiteral("print/default/"));
-    }
-    if (m_fontScale) {
-        m_fontScale->setValue(100);   // 不阻塞:valueChanged 刷新标签并启动防抖表
-        // 写键在上面、发信号在下面由本函数显式完成;同步已提交值并停表,
-        // 防止防抖到期后按旧值二次提交/二次发射。
-        if (m_fontScaleCommitTimer) m_fontScaleCommitTimer->stop();
-        m_fontScaleCommitted = 100;
-    }
-    if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
-    // 片7:滑杆不 block——值标签在同一连接里刷新;键已在上面写入,处理器
-    // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
-    if (m_decodeThreads)  m_decodeThreads->setValue(2);
-    if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
-    if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
-    if (m_prefetch)       m_prefetch->setValue(1);
-    if (m_startupMode) {   // 片2:回「恢复上次的图片」并停用文件夹行
-        QSignalBlocker b(m_startupMode);
-        m_startupMode->setCurrentIndex(0);
-        if (m_startupFolder) {
-            m_startupFolder->clear();
-            m_startupFolder->setEnabled(false);
-        }
-        if (m_startupFolderBrowse) m_startupFolderBrowse->setEnabled(false);
-    }
-    if (m_thumbAreaSeg)   { QSignalBlocker b(m_thumbAreaSeg);   m_thumbAreaSeg->setCurrentIndex(0); }
-    if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(false); }
-    if (m_singleInstance) { QSignalBlocker b(m_singleInstance); m_singleInstance->setChecked(true); }
-    // 滚轮默认=缩放(索引 1);block 防重复发 wheelNavigatesChanged(下面显式发一次)。
-    if (m_wheelSeg)       { QSignalBlocker b(m_wheelSeg);       m_wheelSeg->setCurrentIndex(1); }
-    if (m_wrapAround)     { QSignalBlocker b(m_wrapAround);     m_wrapAround->setChecked(true); }
-    if (m_lockZoom)       { QSignalBlocker b(m_lockZoom);       m_lockZoom->setChecked(true); }
-    if (m_lockPan)        { QSignalBlocker b(m_lockPan);        m_lockPan->setChecked(true);
-                            m_lockPan->setEnabled(true); }
-    if (m_upscaleSmall)   { QSignalBlocker b(m_upscaleSmall);   m_upscaleSmall->setChecked(false); }
-    if (m_perImageView)   { QSignalBlocker b(m_perImageView);   m_perImageView->setChecked(true); }
-    if (m_slideInterval)  m_slideInterval->setValue(5);   // 片7:不 block 同步值标签
-    if (m_deleteSeg)      { QSignalBlocker b(m_deleteSeg);      m_deleteSeg->setCurrentIndex(0); }
-    if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
-    if (m_confirmTrash)   { QSignalBlocker b(m_confirmTrash);   m_confirmTrash->setChecked(true); }
-    if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
-    if (m_language)       { QSignalBlocker b(m_language);       m_language->setCurrentIndex(0); }
+    if (page("printPage")) {
+    // F06 打印默认值 → 完整出厂 Options{}。写全量(23 字段)而非仅暴露的
+    // 纸张/边距/份数,避免 print/default/ 残留隐藏字段污染 baseline(Codex 复核)。
+    if (cfg)
+        savePrintOptions(*cfg, PrintPreviewDialog::Options{}, QStringLiteral("print/default/"));
     if (m_printPaper)        { QSignalBlocker b(m_printPaper);        m_printPaper->setCurrentIndex(2); }
+    if (m_printOrientation)  { QSignalBlocker b(m_printOrientation);  m_printOrientation->setCurrentIndex(0); }
     // 边距回 12(键已由上面 savePrintOptions 全量写回):block 下 textChanged
     // 不跑,失焦回填基准 janusLastGood 须手动同步,否则清空离焦回填旧值。
     const auto resetMargin = [](QLineEdit* e) {
@@ -2768,18 +3593,11 @@ void SettingsDialog::restoreDefaults() {
     // 出厂四向对称 → 联动锁重回开启(不 block:toggled 只挂图标重打)。
     if (m_printLock)         m_printLock->setChecked(true);
     if (m_printCopies)       { QSignalBlocker b(m_printCopies);       m_printCopies->setValue(1); }
-    emit fontScalePercentChanged(100);
-    emit statusBarVisibleChanged(true);
-    // prefetchNeighborsChanged 由上面未 block 的 setValue(1) 在有变化时发出。
-    emit wheelNavigatesChanged(false);   // 默认滚轮=缩放
-    emit wrapAroundChanged(true);
-    emit lockZoomChanged(true);
-    emit lockPanChanged(true);
-    emit upscaleSmallChanged(false);
-    emit perImageViewChanged(true);
-    // 片2:即时生效项各发一次交 MainWindow 应用(键已在上面写)。
-    emit thumbStripAreaChanged(Qt::BottomDockWidgetArea);
-    emit checkerboardChanged(false);
+    if (auto* preview = static_cast<PrintMarginPreview*>(m_printPreview)) {
+        preview->setPaper(paperMm(2));
+        preview->setMargins(QMarginsF(12, 12, 12, 12));
+    }
+    }
 }
 
 int  SettingsDialog::pageCountForTest() const { return m_stack->count(); }

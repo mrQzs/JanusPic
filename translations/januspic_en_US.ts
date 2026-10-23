@@ -6392,6 +6392,376 @@
         <source></source>
         <translation>Finished output is kept</translation>
     </message>
+    <message id="全部功能">
+        <location filename="../ui/src/ui/src/CommandPalette.cpp"/>
+        <source></source>
+        <translation>All features</translation>
+    </message>
+    <message id="相近的功能">
+        <location filename="../ui/src/ui/src/CommandPalette.cpp"/>
+        <source></source>
+        <translation>Similar features</translation>
+    </message>
+    <message id="全部功能 · %1 个功能组">
+        <location filename="../ui/src/ui/src/CommandPalette.cpp"/>
+        <source></source>
+        <translation>All features · %1 groups</translation>
+    </message>
+    <message id="命令结果 · %1 项">
+        <location filename="../ui/src/ui/src/CommandPalette.cpp"/>
+        <source></source>
+        <translation>Commands · %1</translation>
+    </message>
+    <message id="去插件中心">
+        <location filename="../ui/src/ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Open Plugin Center</translation>
+    </message>
+    <message id="只恢复「%1」这一页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Only this page (%1)</translation>
+    </message>
+    <message id="恢复全部 %1 页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>All %1 pages</translation>
+    </message>
+    <message id="主题会回到「绿白」，字号回到 100%">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The theme returns to Cyan &amp; White and text size to 100%</translation>
+    </message>
+    <message id="恢复默认设置？">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Restore default settings?</translation>
+    </message>
+    <message id="偏好 · 改动即时生效">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Preferences · changes apply immediately</translation>
+    </message>
+    <message id="搜索设置项…">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Search settings…</translation>
+    </message>
+    <message id="跳到这一项 →">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Go to setting →</translation>
+    </message>
+    <message id="清除搜索">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Clear search</translation>
+    </message>
+    <message id="在全部功能中搜索">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Search all features</translation>
+    </message>
+    <message id="搜索结果">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Search results</translation>
+    </message>
+    <message id="跳到「%1」">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Go to %1</translation>
+    </message>
+    <message id="也在「%1」页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Also on the %1 page</translation>
+    </message>
+    <message id="也在其他页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Also on other pages</translation>
+    </message>
+    <message id="菜单、面板和对话框的文字；不影响图片">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Text in menus, panels and dialogs; images are not affected</translation>
+    </message>
+    <message id="渲染">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Rendering</translation>
+    </message>
+    <message id="重启 JanusPic 后生效。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Takes effect after JanusPic restarts.</translation>
+    </message>
+    <message id="复制详情">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Copy details</translation>
+    </message>
+    <message id="下载进度">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Download progress</translation>
+    </message>
+    <message id="查看更新说明">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Release notes</translation>
+    </message>
+    <message id="已安排">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Scheduled</translation>
+    </message>
+    <message id="恢复…">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Restore…</translation>
+    </message>
+    <message id="恢复默认布局">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Restore default layouts</translation>
+    </message>
+    <message id="六种模式的工具栏都回到出厂布局？">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Return the toolbars of all six modes to their default layouts?</translation>
+    </message>
+    <message id="主题、快捷键和文件关联不受影响。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Theme, shortcuts and file associations are not affected.</translation>
+    </message>
+    <message id="恢复">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Restore</translation>
+    </message>
+    <message id="使用模式">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Usage mode</translation>
+    </message>
+    <message id="当前模式">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Current mode</translation>
+    </message>
+    <message id="模式只决定入口排序和工具栏，不限制功能">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>A mode only orders entry points and the toolbar; every feature stays available</translation>
+    </message>
+    <message id="重新显示模式选择页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Show the mode picker again</translation>
+    </message>
+    <message id="下次打开空窗口时再出现六张模式卡">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The six mode cards appear the next time the window is empty</translation>
+    </message>
+    <message id="恢复所有模式的默认布局">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Restore default layouts for all modes</translation>
+    </message>
+    <message id="工具栏回到六种模式的出厂布局">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Toolbars return to the default layout of each mode</translation>
+    </message>
+    <message id="启动与更新">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Startup and updates</translation>
+    </message>
+    <message id="从未">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>never</translation>
+    </message>
+    <message id="刚刚">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>just now</translation>
+    </message>
+    <message id="当前版本 %1 · 上次检查：%2">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Version %1 · last checked: %2</translation>
+    </message>
+    <message id="检测到 JanusPic %1（当前 %2）。下载官方签名安装器，校验通过后开始安装。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>JanusPic %1 is available (current %2). The official signed installer is downloaded and verified before it starts.</translation>
+    </message>
+    <message id="检测到 JanusPic %1（当前 %2）。这个版本请从下载页获取。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>JanusPic %1 is available (current %2). Get this version from the download page.</translation>
+    </message>
+    <message id="下载并安装">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Download and install</translation>
+    </message>
+    <message id="前往下载页">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Open download page</translation>
+    </message>
+    <message id="检查失败：%1">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Check failed: %1</translation>
+    </message>
+    <message id="更新失败：%1。当前版本不受影响。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Update failed: %1. The current version is unaffected.</translation>
+    </message>
+    <message id="已取消安装">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Installation cancelled</translation>
+    </message>
+    <message id="清理这一项">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Remove this entry</translation>
+    </message>
+    <message id="在系统设置里管理">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Manage in Windows Settings</translation>
+    </message>
+    <message id="窗口与托盘">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Window and tray</translation>
+    </message>
+    <message id="开机与热键">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Startup and hotkey</translation>
+    </message>
+    <message id="注册表里有一条旧的开机启动项：%1。打开开关会改成当前程序。">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>An old startup entry is in the registry: %1. Turning the switch on points it to this program.</translation>
+    </message>
+    <message id="打开…">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Open…</translation>
+    </message>
+    <message id="快捷键管理">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Shortcut management</translation>
+    </message>
+    <message id="常用快捷键">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Common shortcuts</translation>
+    </message>
+    <message id="在快捷键管理器里修改">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Change them in the Shortcut Manager</translation>
+    </message>
+    <message id="页边距示意">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Margin preview</translation>
+    </message>
+    <message id="四边联动">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Link all sides</translation>
+    </message>
+    <message id="%1 %2">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>%1 %2</translation>
+    </message>
+    <message id="四边 %1 毫米">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>All sides %1 mm</translation>
+    </message>
+    <message id="打印预览的初始值；每次打印仍可在预览里改">
+        <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Initial values for print preview; each print can still change them</translation>
+    </message>
+    <message id="搜索命令或按键">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Search commands or keys</translation>
+    </message>
+    <message id="已修改">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Modified</translation>
+    </message>
+    <message id="冲突">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Conflicts</translation>
+    </message>
+    <message id="新快捷键">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>New shortcut</translation>
+    </message>
+    <message id="恢复此预设默认">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Reset to this preset</translation>
+    </message>
+    <message id="快捷键冲突">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Shortcut conflict</translation>
+    </message>
+    <message id="%1 同时分配给「%2」和「%3」，按下时哪个都不会执行。">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>%1 is assigned to both "%2" and "%3"; pressing it runs neither.</translation>
+    </message>
+    <message id="保留给「%1」">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Keep for "%1"</translation>
+    </message>
+    <message id="给「%1」换一个…">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Rebind "%1"…</translation>
+    </message>
+    <message id="冲突 %1">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Conflicts %1</translation>
+    </message>
+    <message id="%1 条命令 · %2 处冲突">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>%1 commands · %2 conflicts</translation>
+    </message>
+    <message id="快捷键 %1 已被「%2」占用">
+        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Shortcut %1 is already used by "%2"</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

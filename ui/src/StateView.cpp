@@ -910,9 +910,11 @@ void StateView::showWelcome() {
     bool onboardingDone = true;
     if (m_ctx && m_ctx->config()) {
         const auto* config = m_ctx->config();
-        onboardingDone = config
-            ->get(QStringLiteral("ui/usageModeOnboardingDone"), false).toBool()
-            || config->get(QStringLiteral("ui/usageMode")).isValid();
+        // 显式写过就听它的(设置 › 使用模式「重新显示模式选择页」会写 false);
+        // 老配置没有这个键时,选过模式就算完成。
+        const QVariant done = config->get(QStringLiteral("ui/usageModeOnboardingDone"));
+        onboardingDone = done.isValid() ? done.toBool()
+                                        : config->get(QStringLiteral("ui/usageMode")).isValid();
     }
     setDailyModePromptVisible(!onboardingDone);
     m_stack->setCurrentWidget(m_welcome);

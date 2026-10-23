@@ -722,26 +722,34 @@ SettingsGroup::SettingsGroup(const QString& title, const QString& iconId,
     : QWidget(parent), m_iconId(iconId), m_title(title) {
     const int fh = fontMetrics().height();
     m_lay = new QVBoxLayout(this);
-    // 设计 .sgroup padding 22px 0 4px @ fm≈18。
-    m_lay->setContentsMargins(0, qRound(fh * 1.2), 0, qRound(fh * 0.22));
-    m_lay->setSpacing(0);
+    m_lay->setContentsMargins(0, 0, 0, 0);
+    m_lay->setSpacing(qRound(fh * 0.25));   // 组头与卡之间 ≈ 4px
 
+    // B10:组头不带图标,组名与描述同一行(描述可折行,挂件靠右)。
     auto* head = new QWidget(this);
     auto* headLay = new QHBoxLayout(head);
-    headLay->setContentsMargins(0, 0, 0, 0);
-    headLay->setSpacing(qRound(fh * 0.4));
-    if (IconRepository::has(m_iconId)) {
-        m_iconLabel = new QLabel(head);
-        headLay->addWidget(m_iconLabel);
-    }
+    headLay->setContentsMargins(qRound(fh * 0.12), 0, 0, 0);
+    headLay->setSpacing(qRound(fh * 0.45));
     auto* titleLabel = new QLabel(title, head);
     titleLabel->setProperty("janusRole", QStringLiteral("groupTitle"));
-    headLay->addWidget(titleLabel);
+    titleLabel->setProperty("janusSettingsGroupTitle", true);
+    headLay->addWidget(titleLabel, 0, Qt::AlignVCenter);
     headLay->addStretch(1);
     m_headLay = headLay;
     m_lay->addWidget(head);
-    m_lay->addSpacing(qRound(fh * 0.22));
-    retintIcon();
+
+    m_card = new QFrame(this);
+    m_card->setProperty("janusSettingsCard", true);
+    m_card->setFrameShape(QFrame::NoFrame);
+    m_cardLay = new QVBoxLayout(m_card);
+    m_cardLay->setContentsMargins(0, 0, 0, 0);
+    m_cardLay->setSpacing(0);
+    m_lay->addWidget(m_card);
+}
+
+void SettingsGroup::setCardless(bool cardless) {
+    m_cardless = cardless;
+    m_card->setVisible(!cardless);
 }
 
 void SettingsGroup::setHeaderTrailing(QWidget* w) {
@@ -754,8 +762,9 @@ void SettingsGroup::setDescription(const QString& text) {
     auto* desc = new QLabel(text, this);
     desc->setProperty("janusRole", QStringLiteral("groupDesc"));
     desc->setWordWrap(true);
-    // 插在组头(index 0)与首行之间;spacing 项占 index 1。
-    m_lay->insertWidget(1, desc);
+    // 紧跟组名(index 1),占掉原来的弹性空白。
+    m_headLay->insertWidget(1, desc, 1, Qt::AlignVCenter);
+    m_headLay->setStretch(2, 0);
 }
 
 QWidget* SettingsGroup::addRow(const QString& title, const QString& desc,
@@ -763,9 +772,11 @@ QWidget* SettingsGroup::addRow(const QString& title, const QString& desc,
     const int fh = fontMetrics().height();
     auto* row = new QWidget(this);
     row->setProperty("janusSettingsRow", true);
+    row->setAttribute(Qt::WA_StyledBackground);   // 搜索命中 / 刚改动的行要铺底色
     auto* lay = new QHBoxLayout(row);
-    // 设计 .srow padding 13px 0、左右块 gap 24px @ fm≈18。
-    lay->setContentsMargins(0, qRound(fh * 0.72), 0, qRound(fh * 0.72));
+    // B10 行:卡内左右 14px、上下 13px,左右块间距 24px @ fm≈18。
+    const int padX = m_cardless ? 0 : qRound(fh * 0.78);
+    lay->setContentsMargins(padX, qRound(fh * 0.72), padX, qRound(fh * 0.72));
     lay->setSpacing(qRound(fh * 1.33));
     auto* labels = new QVBoxLayout;
     labels->setContentsMargins(0, 0, 0, 0);
@@ -807,24 +818,27 @@ QWidget* SettingsGroup::addWideRow(QWidget* content) {
     const int fh = fontMetrics().height();
     auto* row = new QWidget(this);
     row->setProperty("janusSettingsRow", true);
+    row->setAttribute(Qt::WA_StyledBackground);
     auto* lay = new QVBoxLayout(row);
-    lay->setContentsMargins(0, qRound(fh * 0.72), 0, qRound(fh * 0.72));
+    const int padX = m_cardless ? 0 : qRound(fh * 0.78);
+    lay->setContentsMargins(padX, qRound(fh * 0.72), padX, qRound(fh * 0.72));
     lay->setSpacing(0);
     lay->addWidget(content);
     return appendRow(row);
 }
 
 QWidget* SettingsGroup::appendRow(QWidget* row) {
+    QVBoxLayout* target = m_cardless ? m_lay : m_cardLay;
     if (m_rowCount > 0) {
         // 行间 hairline(设计 .srow border-bottom,末行无线 → 只在行间插)。
         auto* sep = new QFrame(this);
         sep->setProperty("janusHairline", true);
         sep->setFrameShape(QFrame::NoFrame);
         sep->setFixedHeight(1);
-        m_lay->addWidget(sep);
+        target->addWidget(sep);
         m_seps.push_back(sep);
     }
-    m_lay->addWidget(row);
+    target->addWidget(row);
     m_rows.push_back(row);
     ++m_rowCount;
     return row;
@@ -880,24 +894,8 @@ int SettingsGroup::applyFilter(const QString& query, const QString& pageTitle) {
         m_seps.at(i)->setVisible(anyBefore && vis.at(i + 1));
         anyBefore = anyBefore || vis.at(i + 1);
     }
+    if (!m_cardless) m_card->setVisible(visible > 0);   // 整组没命中时别留一张空卡
     return visible;
-}
-
-// 组头图标随主题重着色:强调字色 accent.ink(调色板 Link,由 buildPalette
-// 按主题给出;青填充当图标只有 1.5:1),无须依赖主题服务。
-void SettingsGroup::retintIcon() {
-    if (!m_iconLabel) return;
-    const int px = qMax(10, qRound(fontMetrics().height() * 0.78));   // 设计 14px
-    m_iconLabel->setPixmap(IconRepository::pixmap(
-        m_iconId, palette().color(QPalette::Link), px));
-}
-
-void SettingsGroup::changeEvent(QEvent* e) {
-    QWidget::changeEvent(e);
-    if (e->type() == QEvent::PaletteChange
-        || e->type() == QEvent::ApplicationPaletteChange
-        || e->type() == QEvent::FontChange)
-        retintIcon();
 }
 
 namespace {

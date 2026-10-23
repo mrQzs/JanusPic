@@ -6,8 +6,10 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IconRepository.h"
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QGridLayout>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
@@ -35,6 +37,11 @@ enum Roles {
     CmdIndexRole,
     IsEmptyRole,        // 片3:空态大块行(34px 图标+居中文案)
     FallbackIconRole,   // 片4:动作无图标时的分类图标 id(delegate 按态染色)
+    CategoryRole,       // B10-01:最近执行行右侧的分组名
+    ReasonRole,         // B10-01:不可用原因(警示描边小签)
+    FixRole,            // B10-01:原因后的下一步(强调色文字)
+    IsGridRole,         // B10-01:功能组卡片行(行内放部件,委托不画)
+    CategoryKeyRole,    // B10-01:分组头对应的分类(卡片跳转定位)
 };
 
 // 片3(设计 palette.js CATS):分组头 13px 分类图标映射;未知分类无图。
@@ -51,6 +58,8 @@ const char* headerIconId(const QString& title) {
         {qtTrId("帮助"), "info"},
         {qtTrId("最近执行"), "clock"},
         {qtTrId("命令结果"), "plugins"},
+        {qtTrId("全部功能"), "grid"},
+        {qtTrId("相近的功能"), "search"},
     };
     return kMap.value(title, nullptr);
 }
@@ -65,6 +74,8 @@ struct PaletteColors {
     QColor onAccent   = QColor(0xff, 0xff, 0xff);
     QColor sunken     = QColor(0xf1, 0xf2, 0xf4);
     QColor hairline   = QColor(0xe2, 0xe4, 0xe8);
+    QColor warning    = QColor(0x9a, 0x58, 0x00);
+    QColor hover      = QColor(0xf1, 0xf2, 0xf4);
 };
 PaletteColors g_colors;
 
@@ -86,6 +97,8 @@ public:
         // 片4:行高 fontMetrics 派生(字号缩放/大字体下不裁切),设计
         // 值为下限(空态150/头28/行44≈设计48-视觉余量)。
         const int fh = opt.fontMetrics.height();
+        if (idx.data(IsGridRole).toBool())
+            return idx.data(Qt::SizeHintRole).toSize();
         if (idx.data(IsEmptyRole).toBool())
             return QSize(0, qMax(150, fh * 2 + 118));
         if (idx.data(IsHeaderRole).toBool())
@@ -96,6 +109,7 @@ public:
     void paint(QPainter* p, const QStyleOptionViewItem& opt, const QModelIndex& idx) const override {
         const PaletteColors& c = *m_c;
         const QRect r = opt.rect;
+        if (idx.data(IsGridRole).toBool()) return;   // 卡片是行内部件,自己画
         p->save();
         p->setRenderHint(QPainter::Antialiasing, true);
 
@@ -207,6 +221,9 @@ public:
         const int titleMinW = fm.horizontalAdvance(QChar(0x4E2D)) * 8;
         const int codeReserve =
             code.isEmpty() ? 0 : fm.horizontalAdvance(code) + 10 + 8;
+        // B10-01:有下一步时它占快捷键的位置(这类行本来就没有可用快捷键)。
+        const QString fix = idx.data(FixRole).toString();
+        if (!fix.isEmpty()) keys.clear();
         if (!keys.isEmpty()
             && keysTotal + 22 + codeReserve
                    > r.width() - 56 - 14 - titleMinW) {
@@ -215,6 +232,31 @@ public:
             keysTotal = 0;
         }
         int rightReserve = keys.isEmpty() ? 14 : keysTotal + 22;
+        QFont smallFont = opt.font;
+        scaleFont(smallFont, 0.85);
+        const QFontMetrics sfm(smallFont);
+        QRect fixRect;
+        if (!fix.isEmpty()) {
+            QFont bold = smallFont; bold.setBold(true);
+            const int fw = QFontMetrics(bold).horizontalAdvance(fix);
+            fixRect = QRect(r.right() - 14 - fw, r.top(), fw, r.height());
+            rightReserve = fw + 14 + 10;
+        }
+        const QString reason = idx.data(ReasonRole).toString();
+        QRect reasonRect;
+        if (!reason.isEmpty()) {
+            const int rw = sfm.horizontalAdvance(reason) + 16;
+            reasonRect = QRect(r.right() - rightReserve - rw,
+                               r.center().y() - (sfm.height() + 6) / 2, rw, sfm.height() + 6);
+            rightReserve += rw + 8;
+        }
+        const QString category = idx.data(CategoryRole).toString();
+        QRect categoryRect;
+        if (!category.isEmpty()) {
+            const int cw = sfm.horizontalAdvance(category);
+            categoryRect = QRect(r.right() - rightReserve - cw, r.top(), cw, r.height());
+            rightReserve += cw + 12;
+        }
         // 插件码徽标(设计 .pl,mono 小字,快捷键左侧)。
         QRect codeRect;
         if (!code.isEmpty()) {
@@ -252,6 +294,23 @@ public:
             p->setPen(c.textFaint);
             p->drawText(codeRect, Qt::AlignCenter, code);
         }
+        p->setFont(smallFont);
+        if (!categoryRect.isNull()) {
+            p->setPen(c.textFaint);
+            p->drawText(categoryRect, Qt::AlignVCenter | Qt::AlignRight, category);
+        }
+        if (!reasonRect.isNull()) {
+            p->setPen(QPen(c.warning, 1));
+            p->setBrush(Qt::NoBrush);
+            p->drawRoundedRect(QRectF(reasonRect).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
+            p->drawText(reasonRect, Qt::AlignCenter, reason);
+        }
+        if (!fixRect.isNull()) {
+            QFont bold = smallFont; bold.setBold(true);
+            p->setFont(bold);
+            p->setPen(c.accent);
+            p->drawText(fixRect, Qt::AlignVCenter | Qt::AlignRight, fix);
+        }
 
         // 快捷键逐键 kbd chips(片4)。
         if (!keys.isEmpty()) {
@@ -283,12 +342,12 @@ private:
 };
 
 QListWidgetItem* makeHeader(const QString& title, qreal dpr,
-                            const QColor& tint) {
+                            const QColor& tint, const QString& iconKey = {}) {
     auto* it = new QListWidgetItem(title);
     it->setData(IsHeaderRole, true);
     // 片3:分类图标在建行时按当前主题色/DPR 生成一次(rebuild 每次
     // popup 都重跑,主题切换自然重出;绘制期不做 SVG 渲染)。
-    if (const char* icon = headerIconId(title))
+    if (const char* icon = headerIconId(iconKey.isEmpty() ? title : iconKey))
         it->setData(Qt::DecorationRole,
                     IconRepository::pixmap(QLatin1String(icon), tint, 13, dpr));
     it->setFlags(Qt::NoItemFlags);
@@ -304,8 +363,12 @@ QListWidgetItem* makeEmpty(const QString& text, qreal dpr, const QColor& tint) {
     it->setFlags(Qt::NoItemFlags);
     return it;
 }
-QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, int matchLen) {
+QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, int matchLen,
+                         bool showCategory = false) {
     auto* it = new QListWidgetItem();
+    if (showCategory) it->setData(CategoryRole, c.category);
+    it->setData(ReasonRole, unavailableReasonFor(c));
+    if (!c.unavailableReason.isEmpty()) it->setData(FixRole, c.fixLabel);
     it->setData(IsHeaderRole, false);
     it->setData(TitleRole, c.title);
     it->setData(ShortcutRole, c.shortcut);
@@ -318,8 +381,75 @@ QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, 
     else if (const char* fid = headerIconId(c.category))
         it->setData(FallbackIconRole, QLatin1String(fid));   // 片4:分类兜底图
     it->setFlags(c.enabled ? (Qt::ItemIsEnabled | Qt::ItemIsSelectable) : Qt::NoItemFlags);
+    // 读屏:原因和下一步也要念出来(画在行里的小签读屏看不到)。
+    QString spoken = c.title;
+    if (const QString reason = unavailableReasonFor(c); !reason.isEmpty())
+        spoken += QStringLiteral(" · ") + reason;
+    if (!c.unavailableReason.isEmpty() && !c.fixLabel.isEmpty())
+        spoken += QStringLiteral(" · ") + c.fixLabel;
+    it->setData(Qt::AccessibleTextRole, spoken);
     return it;
 }
+
+// B10-01 功能组卡片:分类图标 + 组名 + 组里前几条命令(真数据)。悬停洗色,点按跳到该组。
+class GroupTile : public QAbstractButton {
+public:
+    GroupTile(const QString& name, const QString& examples, QWidget* parent)
+        : QAbstractButton(parent), m_examples(examples) {
+        setText(name);
+        setAccessibleName(name);
+        setAccessibleDescription(examples);
+        setToolTip(examples);
+        setFocusPolicy(Qt::NoFocus);   // 焦点留在搜索框(键盘照常上下选命令)
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+    }
+    QSize sizeHint() const override {
+        const int fh = fontMetrics().height();
+        return {fh * 7, qMax(64, fh * 2 + 30)};
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        const PaletteColors& c = g_colors;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        p.setPen(QPen(c.hairline, 1));
+        p.setBrush(underMouse() ? c.hover : QColor(Qt::transparent));
+        p.drawRoundedRect(box, 8, 8);
+        const int pad = 10;
+        int x = pad;
+        const QFontMetrics fm(font());
+        const int lineY = pad;
+        if (const char* icon = headerIconId(text())) {
+            const qreal dpr = devicePixelRatioF();
+            const QString key = QStringLiteral("cmdpal-tile:%1:%2:%3")
+                                    .arg(QLatin1String(icon), c.textFaint.name()).arg(dpr);
+            QPixmap pm;
+            if (!QPixmapCache::find(key, &pm)) {
+                pm = IconRepository::pixmap(QLatin1String(icon), c.textFaint, 15, dpr);
+                QPixmapCache::insert(key, pm);
+            }
+            p.drawPixmap(x, lineY + (fm.height() - 15) / 2, pm);
+            x += 15 + 6;
+        }
+        QFont bold = font(); bold.setBold(true);
+        p.setFont(bold);
+        p.setPen(c.text);
+        p.drawText(QRect(x, lineY, width() - x - pad, fm.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                   QFontMetrics(bold).elidedText(text(), Qt::ElideRight, width() - x - pad));
+        QFont small = font();
+        scaleFont(small, 0.85);
+        p.setFont(small);
+        p.setPen(c.textFaint);
+        const QRect exRect(pad, lineY + fm.height() + 4, width() - 2 * pad, height() - lineY - fm.height() - 4 - pad / 2);
+        p.drawText(exRect, Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, m_examples);
+    }
+
+private:
+    QString m_examples;
+};
 }  // namespace
 
 CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
@@ -465,11 +595,11 @@ void CommandPalette::setCommands(const QList<PaletteCommand>& cmds) {
 }
 void CommandPalette::setRecentIds(const QStringList& ids)           { m_recentIds = ids; }
 
-void CommandPalette::popup() {
+void CommandPalette::popup(const QString& query) {
     if (parentWidget()) setGeometry(parentWidget()->rect());
     applyTheme();
     m_search->blockSignals(true);
-    m_search->clear();
+    m_search->setText(query);
     m_search->blockSignals(false);
     rebuild();
     show();
@@ -495,6 +625,8 @@ void CommandPalette::applyTheme() {
         g_colors.onAccent   = C(ThemeToken::TextOnAccent);
         g_colors.sunken     = C(ThemeToken::SurfaceSunken);
         g_colors.hairline   = C(ThemeToken::Hairline);
+        g_colors.warning    = C(ThemeToken::Warning);
+        g_colors.hover      = C(ThemeToken::SurfaceHover);
         const QColor raised  = C(ThemeToken::SurfaceRaised);
         const QColor accLine = C(ThemeToken::AccentCyanLine);
         const QColor surface = C(ThemeToken::Surface);
@@ -605,7 +737,7 @@ void CommandPalette::rebuild() {
                                        g_colors.textFaint));
             for (const auto& c : recent) {
                 const int idx = m_commands.indexOf(c);
-                m_list->addItem(makeRow(c, idx, -1, 0));
+                m_list->addItem(makeRow(c, idx, -1, 0, /*showCategory=*/true));
             }
         }
         // 其余按固定分类序
@@ -613,13 +745,36 @@ void CommandPalette::rebuild() {
             qtTrId("文件"), qtTrId("视图"), qtTrId("几何变换"),
             qtTrId("调整"), qtTrId("标注 · 修饰"), qtTrId("工具"),
             qtTrId("设置"), qtTrId("插件"), qtTrId("帮助")};
+        // B10-01:先给一屏总览——每个功能组一张卡片(组名 + 组里前三条命令),
+        // 点卡片跳到下面这一组;完整列表照旧在后面,键盘上下照常走。
+        QList<QPair<QString, QString>> groups;
+        for (const QString& cat : kOrder) {
+            QStringList examples;
+            for (const auto& c : std::as_const(m_commands))
+                if (c.category == cat && examples.size() < 3) examples << c.title;
+            if (!examples.isEmpty()) groups.append({cat, examples.join(QStringLiteral(" · "))});
+        }
+        if (groups.size() > 1) {
+            m_list->addItem(makeHeader(qtTrId("全部功能 · %1 个功能组").arg(groups.size()),
+                                       devicePixelRatioF(), g_colors.textFaint,
+                                       qtTrId("全部功能")));
+            auto* gridItem = new QListWidgetItem;
+            gridItem->setData(IsHeaderRole, true);
+            gridItem->setData(IsGridRole, true);
+            gridItem->setFlags(Qt::NoItemFlags);
+            QWidget* grid = buildGroupGrid(groups);
+            gridItem->setData(Qt::SizeHintRole, QSize(0, grid->sizeHint().height()));
+            m_list->addItem(gridItem);
+            m_list->setItemWidget(gridItem, grid);
+        }
         for (const QString& cat : kOrder) {
             bool head = false;
             for (int i = 0; i < m_commands.size(); ++i) {
                 if (m_commands[i].category != cat) continue;
                 if (!head) {
-                    m_list->addItem(makeHeader(cat, devicePixelRatioF(),
-                                               g_colors.textFaint));
+                    auto* header = makeHeader(cat, devicePixelRatioF(), g_colors.textFaint);
+                    header->setData(CategoryKeyRole, cat);
+                    m_list->addItem(header);
                     head = true;
                 }
                 m_list->addItem(makeRow(m_commands[i], i, -1, 0));
@@ -640,10 +795,18 @@ void CommandPalette::rebuild() {
             m_list->addItem(makeEmpty(
                 qtTrId("没有匹配「%1」的命令").arg(q),
                 devicePixelRatioF(), g_colors.textFaint));
+            // B10-01:按字 / 拼写相近给几条能用的(没有就不出这一段)。
+            const auto near = nearCommands(q, m_commands, 3);
+            if (!near.isEmpty()) {
+                m_list->addItem(makeHeader(qtTrId("相近的功能"), devicePixelRatioF(),
+                                           g_colors.textFaint));
+                for (const auto& c : near)
+                    m_list->addItem(makeRow(c, m_commands.indexOf(c), -1, 0));
+            }
         } else {
-            m_list->addItem(makeHeader(qtTrId("命令结果"),
+            m_list->addItem(makeHeader(qtTrId("命令结果 · %1 项").arg(ranked.size()),
                                        devicePixelRatioF(),
-                                       g_colors.textFaint));
+                                       g_colors.textFaint, qtTrId("命令结果")));
             const QString ql = q.toLower();
             for (const auto& c : ranked) {
                 const int idx = m_commands.indexOf(c);
@@ -657,6 +820,8 @@ void CommandPalette::rebuild() {
     int cmdRows = 0;
     for (int i = 0; i < m_list->count(); ++i)
         if (m_list->item(i)->flags() & Qt::ItemIsSelectable) ++cmdRows;
+    // 搜不到时「相近的功能」只是建议:计数仍按命中算。
+    if (!q.isEmpty() && rankCommands(q, m_commands).isEmpty()) cmdRows = 0;
     // 片2 计数口径(设计 palette.js):搜索无结果「0 条结果」,否则
     // 「N 条命令」;hint 移入页脚 chips,不再挤在同一串。
     m_count->setText(!q.isEmpty() && cmdRows == 0
@@ -665,6 +830,40 @@ void CommandPalette::rebuild() {
     // 确认轮低1:计数文本变宽可能挤爆临界宽度,可见态重算页脚折叠
     // (popup 路径 rebuild 时尚未 show,由随后的 positionPanel 统一算)。
     if (isVisible()) positionPanel();
+}
+
+QWidget* CommandPalette::buildGroupGrid(const QList<QPair<QString, QString>>& groups) {
+    auto* host = new QWidget;
+    host->setAttribute(Qt::WA_TranslucentBackground);
+    auto* grid = new QGridLayout(host);
+    grid->setContentsMargins(10, 2, 10, 8);
+    grid->setSpacing(6);
+    constexpr int kColumns = 4;
+    for (int i = 0; i < groups.size(); ++i) {
+        auto* tile = new GroupTile(groups.at(i).first, groups.at(i).second, host);
+        tile->setObjectName(QStringLiteral("cmdPaletteGroupTile"));
+        const QString category = groups.at(i).first;
+        connect(tile, &QAbstractButton::clicked, this, [this, category] { jumpToCategory(category); });
+        grid->addWidget(tile, i / kColumns, i % kColumns);
+    }
+    for (int c = 0; c < kColumns; ++c) grid->setColumnStretch(c, 1);
+    host->adjustSize();
+    return host;
+}
+
+void CommandPalette::jumpToCategory(const QString& category) {
+    for (int i = 0; i < m_list->count(); ++i) {
+        QListWidgetItem* header = m_list->item(i);
+        if (header->data(CategoryKeyRole).toString() != category) continue;
+        for (int j = i + 1; j < m_list->count(); ++j)
+            if (m_list->item(j)->flags() & Qt::ItemIsSelectable) {
+                m_list->setCurrentRow(j);
+                break;
+            }
+        m_list->scrollToItem(header, QAbstractItemView::PositionAtTop);
+        break;
+    }
+    m_search->setFocus();
 }
 
 void CommandPalette::selectFirstCommand() {

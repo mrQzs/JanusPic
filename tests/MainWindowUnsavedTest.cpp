@@ -210,6 +210,8 @@ private slots:
                                      QByteArray(64, 'a'), 1, QStringLiteral("authenticode")};
                 invoked = checker && QMetaObject::invokeMethod(checker, "releaseAvailable",
                     Qt::DirectConnection, Q_ARG(janus::ui::UpdateRelease, release));
+                // B10-02:发现新版本是设置页里的一张卡,点「下载并安装」才建安装器(不再弹确认框)。
+                if (auto* go = d->findChild<QPushButton*>("updateInstall")) go->click();
                 installer = childWithClass(d, "janus::ui::UpdateInstaller");
                 invoked = invoked && installer && QMetaObject::invokeMethod(installer, "ready",
                     Qt::DirectConnection, Q_ARG(QString, e.temp.filePath("never-run.exe")));
@@ -237,8 +239,9 @@ private slots:
             exercised = true;
         }
         QVERIFY(exercised); QVERIFY(invoked); QVERIFY(!driver.expired);
-        QCOMPARE(consentPrompts, 1); QCOMPARE(leavePrompts, 1);
-        QCOMPARE(failures, cancel ? 1 : 2);
+        // 设置页路径的同意与失败都在页内(卡片 / 失败附注),不再弹框。
+        QCOMPARE(consentPrompts, settings ? 0 : 1); QCOMPARE(leavePrompts, 1);
+        QCOMPARE(failures, settings ? 0 : (cancel ? 1 : 2));
         QVERIFY(rejectedWhilePrompting);
         QCOMPARE(e.ctx.document()->stateRevision(), revision);
         QCOMPARE(e.edit->captureSnapshot().version, version);

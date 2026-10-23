@@ -178,10 +178,11 @@ private:
     QGridLayout* m_chipGrid = nullptr;
 };
 
-// 行式设置组(设计稿 JanusPic 设置.html 的 .sgroup/.srow):
-//   组头 = 强调色小字标题(可带 icons.js 同源图标)+ 可选组描述;
-//   行   = 左标签块(主文 rowTitle + 可选描述 rowDesc)/ 右控件,行间 hairline。
-// 视觉走全局 QSS 的 janusRole/janusHairline 属性段;尺寸按字高派生不写死。
+// 行式设置组(B10 设置页):
+//   组头 = 小字组名 + 同行的组描述(可选);
+//   行   = 左标签块(主文 rowTitle + 可选描述 rowDesc)/ 右控件,收在一张细边圆角卡里,行间 hairline。
+// 卡里放自带边框的大块(主题卡、关联磁贴)时用 setCardless 退回无卡平铺。
+// 视觉走全局 QSS 的 janusRole/janusHairline/janusSettingsCard 属性段;尺寸按字高派生不写死。
 // 仅设置窗使用(内部类,非导出)。
 class SettingsGroup final : public QWidget {
     Q_OBJECT
@@ -189,7 +190,8 @@ public:
     explicit SettingsGroup(const QString& title, const QString& iconId,
                            QWidget* parent = nullptr);
 
-    void setDescription(const QString& text);   // 组描述(标题下,faint 小字)
+    void setDescription(const QString& text);   // 组描述(与组名同行,faint 小字)
+    void setCardless(bool cardless);             // 行不进卡(内容自带边框时),须在加行前调用
     // 组头尾部挂件(如组计数标签):置于标题行右端(stretch 之后)。
     void setHeaderTrailing(QWidget* w);
     // 标准行:控件靠右垂直居中;desc 空则单行主文。返回行容器(搜索过滤用)。
@@ -202,21 +204,21 @@ public:
     int bestMatchScore() const { return m_bestMatchScore; }
     QWidget* bestMatchRow() const { return m_bestMatchRow; }
 
-protected:
-    void changeEvent(QEvent* e) override;   // 主题/字号变化重打组头图标(位图非 QSS)
+    QString title() const { return m_title; }
 
 private:
     QWidget* appendRow(QWidget* row);   // 行间插 hairline 后入列
-    void retintIcon();
 
     QString      m_iconId;
     QString      m_title;
     QString      m_description;
     int          m_bestMatchScore = -1;
     QWidget*     m_bestMatchRow = nullptr;
-    QLabel*      m_iconLabel = nullptr;
     QVBoxLayout* m_lay       = nullptr;
     QHBoxLayout* m_headLay   = nullptr;   // 组头行(setHeaderTrailing 挂点)
+    QFrame*      m_card      = nullptr;   // 行所在的细边圆角卡(cardless 时不用)
+    QVBoxLayout* m_cardLay   = nullptr;
+    bool         m_cardless  = false;
     int          m_rowCount  = 0;
     QVector<QWidget*> m_rows;   // 行容器(applyFilter 遍历)
     QVector<QWidget*> m_seps;   // 行间分隔线,m_seps[i] 在 m_rows[i]/[i+1] 之间

@@ -2632,6 +2632,15 @@ add_executable(tSettingsDialog
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecognizer.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/GestureRecordDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp          # B10-10:恢复默认范围确认
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp           # B10-02:发现新版本卡的品牌徽标
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
 target_compile_definitions(tSettingsDialog PRIVATE
     JANUS_UI_API_STATIC_DEFINE

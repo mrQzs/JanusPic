@@ -124,7 +124,8 @@ void KeybindingsPluginUiTest::managerRebindsAndDetectsConflicts() {
     edit->setKeySequence(QKeySequence(Qt::Key_J));
     apply->click();
     QTRY_VERIFY_WITH_TIMEOUT(!conflict->text().isEmpty(), 3000);
-    QVERIFY2(conflict->text().contains(toggleId), "冲突提示应指出占用方命令");
+    // B10-08:冲突提示写占用方的命令名(不再露命令 id)。
+    QVERIFY2(conflict->text().contains(QStringLiteral("收藏/取消收藏")), "冲突提示应指出占用方命令");
     QCOMPARE(cfg.get(QStringLiteral("keybindings/overrides/") + panelId,
                      QStringLiteral("<none>")).toString(), QStringLiteral("<none>"));
     QAction* panelAct = findActionByText(&window, QStringLiteral("收藏夹"));

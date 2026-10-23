@@ -25,7 +25,7 @@ public:
 
     void setCommands(const QList<PaletteCommand>& cmds);
     void setRecentIds(const QStringList& ids);
-    void popup();   // 取主题色 → 覆盖整窗 → 清空查询 → 重建 → 显示 → 聚焦搜索
+    void popup(const QString& query = {});   // 取主题色 → 覆盖整窗 → 填查询 → 重建 → 显示 → 聚焦搜索
 
     // ---- 测试钩子 ----
     int     rowCountForTest() const;          // 列表总行数（含分组头）
@@ -53,6 +53,8 @@ private:
     bool executeItem(QListWidgetItem* it);   // 执行指定行（按可选性守卫）
     void executeCurrent();                   // = executeItem(当前行)
     void dismiss();
+    void jumpToCategory(const QString& category);   // 功能组卡片:滚到该组并选中首条
+    QWidget* buildGroupGrid(const QList<QPair<QString, QString>>& groups);
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QFrame*      m_panel  = nullptr;

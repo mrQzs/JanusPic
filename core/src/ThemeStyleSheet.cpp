@@ -143,6 +143,7 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["font-size-sm"]   = scaledPx(12.0);
     v["font-size-md"]   = scaledPx(14.0);
     v["font-size-lg"]   = scaledPx(16.0);
+    v["font-size-xl"]   = scaledPx(20.0);
     // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
     QString qss = QStringLiteral(R"(
 QWidget {
@@ -420,7 +421,8 @@ QListWidget[janusNavRail="true"]::item {
     margin: 1px 2px;
 }
 QListWidget[janusNavRail="true"]::item:hover { background-color: %surface-hover%; color: %text%; }
-QListWidget[janusNavRail="true"]::item:selected { background-color: %accent-soft%; color: %accent-ink%; font-weight: 600; }
+QListWidget[janusNavRail="true"]::item:selected { background-color: %accent-soft%; color: %text%; font-weight: 600; }
+QListWidget[janusNavRail="true"]::item:disabled { color: %text-faint%; }
 /* 幽灵按钮(B1-01 幽灵):透明无边、secondary 字,悬停/按下为中性洗色。 */
 QPushButton[janusGhostBtn="true"] { background: transparent; border: 1px solid transparent; color: %text-muted%; }
 QPushButton[janusGhostBtn="true"]:hover { background-color: %hover-wash%; color: %text%; }
@@ -745,6 +747,69 @@ QFrame[janusKpi="fail"] QLabel[janusRole="kpiValue"] { color: %danger%; font-wei
 QFrame[janusSourceBar="true"] { background-color: %accent-soft%; border: none; border-bottom: 1px solid %accent-ring%; }
 QFrame[janusSourceBar="true"] QLabel { background: transparent; }
 QLineEdit[janusInvalid="true"] { border: 1px solid %danger%; }
+)");
+
+    // B10 设置:组是细边圆角卡(组名小字 muted),组间留白;页标题;搜索框读数;
+    // 搜索命中行铺底;「也在其他页」虚线跳转卡;无结果态标题。
+    qss += QStringLiteral(R"(
+QFrame[janusSettingsCard="true"] { background: transparent; border: 1px solid %hairline%; border-radius: 10px; }
+QLabel[janusRole="groupTitle"][janusSettingsGroupTitle="true"] { color: %text-muted%; font-size: %font-size-sm%; font-weight: 600; }
+QLabel[janusRole="groupDesc"] { font-size: %font-size-xs%; }
+QFrame[janusHairline="true"][janusGroupGap="true"] { background: transparent; }
+QWidget[janusSettingsRow="true"] { background: transparent; }
+QWidget[janusSettingsRow="true"][janusRowHit="true"] { background-color: %accent-soft%; border-radius: 9px; }
+QLabel[janusRole="pageTitle"] { font-size: %font-size-xl%; font-weight: 600; background: transparent; }
+QLabel[janusRole="searchHint"] {
+    color: %text-faint%; background: transparent; font-size: %font-size-xs%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+QPushButton[janusJumpRow="true"] {
+    background: transparent; border: 1px dashed %hairline-strong%; border-radius: 10px; text-align: left; padding: 0px;
+}
+QPushButton[janusJumpRow="true"]:hover { background-color: %hover-wash%; }
+QPushButton[janusJumpRow="true"] QLabel { background: transparent; }
+QLabel[janusRole="jumpGo"] { color: %accent-ink%; font-weight: 600; font-size: %font-size-sm%; }
+QLabel[janusRole="emptyTitle"] { font-size: %font-size-md%; font-weight: 600; background: transparent; }
+QLabel[janusRole="updateStatus"] { background: transparent; font-weight: 600; }
+QLabel[janusRole="updateStatus"][janusTone="accent"] { color: %accent-ink%; }
+QLabel[janusRole="updateStatus"][janusTone="success"] { color: %success%; }
+QLabel[janusRole="updateStatus"][janusTone="danger"] { color: %danger%; }
+QFrame[janusUpdateCard="true"] { background-color: %accent-soft%; border: 1px solid %accent-ring%; border-radius: 10px; }
+QFrame[janusUpdateCard="true"] QLabel { background: transparent; }
+QLabel[janusRole="updateCardTitle"] { font-size: %font-size-md%; font-weight: 600; }
+QPushButton[janusPrimary="true"] {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
+    color: %text-on-accent%; border-color: %accent-line%; font-weight: 600;
+}
+QPushButton[janusPrimary="true"]:hover {
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-hover-top%, stop:0.55 %accent-hover%, stop:1 %accent-hover-bottom%);
+}
+QPushButton[janusPrimary="true"]:pressed { background-color: %accent-press%; }
+QLabel[janusRole="kbd"] {
+    color: %text-muted%; background: transparent; border: 1px solid %hairline-strong%; border-bottom-width: 2px;
+    border-radius: 5px; padding: 1px 7px; font-size: %font-size-xs%;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+QLabel[janusRole="gestureArrow"] {
+    color: %accent-ink%; background-color: %surface-sunken%; border: 1px solid %hairline%;
+    border-radius: 6px; font-weight: 700;
+}
+QWidget[janusGestureCell="l"] { border-top: 1px solid %hairline%; border-right: 1px solid %hairline%; }
+QWidget[janusGestureCell="r"] { border-top: 1px solid %hairline%; }
+QWidget[janusGestureCell="lt"] { border-right: 1px solid %hairline%; }
+QLabel[janusRole="noteAccent"] { background: transparent; }
+QLabel[janusRole="noteAccent"][janusTone="warning"] { color: %warning%; }
+QLabel[janusRole="noteAccent"][janusTone="danger"] { color: %danger%; }
+QToolButton[janusNoteAction="true"] { background: transparent; border: none; color: %accent-ink%; font-weight: 600; padding: 2px 4px; }
+QToolButton[janusNoteAction="true"]:hover { color: %text%; }
+QToolButton[janusFilterChip="true"] {
+    background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 3px 10px; color: %text-muted%;
+}
+QToolButton[janusFilterChip="true"]:hover { background-color: %hover-wash%; }
+QToolButton[janusFilterChip="true"]:checked { background-color: %surface%; border-color: %hairline-strong%; color: %text%; font-weight: 600; }
+QFrame[janusWarnBanner="true"] { background-color: %warning-soft%; border: 1px solid %warning%; border-radius: 8px; }
+QFrame[janusWarnBanner="true"] QLabel { background: transparent; }
+QLabel[janusRole="faint"] { color: %text-faint%; background: transparent; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

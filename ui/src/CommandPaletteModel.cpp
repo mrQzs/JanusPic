@@ -5,6 +5,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 #include <iterator>
 
@@ -345,6 +346,85 @@ void refreshCommandActionState(PaletteCommand& c) {
     if (!c.action) return;
     c.title = cleanCommandTitle(c.action->text());
     c.shortcut = c.action->shortcut().toString(QKeySequence::NativeText);
+}
+
+QString unavailableReasonFor(const PaletteCommand& c) {
+    if (!c.unavailableReason.isEmpty()) return c.unavailableReason;
+    if (c.enabled) return {};
+    for (const auto& guard : c.enabledActions)
+        if (guard && !guard->isEnabled()) {
+            const QString reason = guard->property("janusUnavailableReason").toString();
+            if (!reason.isEmpty()) return reason;
+        }
+    return {};
+}
+
+namespace {
+bool isCjk(QChar ch) { return ch.unicode() >= 0x2E80; }
+
+int editDistance(const QString& a, const QString& b) {
+    QVector<int> prev(b.size() + 1), cur(b.size() + 1);
+    for (int j = 0; j <= b.size(); ++j) prev[j] = j;
+    for (int i = 1; i <= a.size(); ++i) {
+        cur[0] = i;
+        for (int j = 1; j <= b.size(); ++j)
+            cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1,
+                               prev[j - 1] + (a.at(i - 1) == b.at(j - 1) ? 0 : 1)});
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+}  // namespace
+
+QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteCommand>& all,
+                                   int limit) {
+    const QString q = query.trimmed().toCaseFolded();
+    if (q.isEmpty() || limit <= 0) return {};
+    static const QRegularExpression kSplit(QStringLiteral("[^\\p{L}\\p{N}]+"));
+    QSet<QChar> chars;
+    for (const QChar ch : q)
+        if (isCjk(ch)) chars.insert(ch);
+    QStringList words;
+    for (const QString& w : q.split(kSplit, Qt::SkipEmptyParts)) {
+        QString latin;
+        for (const QChar ch : w)
+            if (!isCjk(ch)) latin += ch;
+        if (latin.size() >= 3) words << latin;
+    }
+    if (chars.isEmpty() && words.isEmpty()) return {};
+    struct Hit { int score; int index; };
+    QVector<Hit> hits;
+    for (int i = 0; i < all.size(); ++i) {
+        const PaletteCommand& c = all.at(i);
+        if (!c.enabled || !c.action) continue;
+        const QString hay = (c.title + QLatin1Char(' ') + c.keywords).toCaseFolded();
+        int charHits = 0;
+        for (const QChar ch : std::as_const(chars))
+            if (hay.contains(ch)) ++charHits;
+        if (!chars.isEmpty() && charHits * 2 < chars.size()) charHits = 0;
+        int wordHits = 0;
+        if (!words.isEmpty()) {
+            const QStringList tokens = hay.split(kSplit, Qt::SkipEmptyParts);
+            for (const QString& w : std::as_const(words)) {
+                const int allowed = w.size() >= 6 ? 2 : 1;
+                for (const QString& t : tokens)
+                    if (!isCjk(t.at(0)) && qAbs(t.size() - w.size()) <= allowed
+                        && editDistance(w, t) <= allowed) { ++wordHits; break; }
+            }
+        }
+        const int score = charHits * 2 + wordHits * 3;
+        if (score > 0) hits.push_back({score, i});
+    }
+    std::stable_sort(hits.begin(), hits.end(), [&all](const Hit& a, const Hit& b) {
+        if (a.score != b.score) return a.score > b.score;
+        return all.at(a.index).title.size() < all.at(b.index).title.size();
+    });
+    QList<PaletteCommand> out;
+    for (const Hit& h : std::as_const(hits)) {
+        out.append(all.at(h.index));
+        if (out.size() >= limit) break;
+    }
+    return out;
 }
 
 void appendPaletteActions(QList<PaletteCommand>& commands,
