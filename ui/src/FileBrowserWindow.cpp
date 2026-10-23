@@ -127,6 +127,7 @@ struct FileBrowserWindow::Impl {
     BrowseStatePage*   statePage = nullptr;   // B5-03/05 空文件夹 / 读取失败 / 压缩包打不开
     int                lastViewIndex = 0;     // 状态页收起后回到的视图(0 网格 / 1 详情)
     QWidget*           selBar = nullptr;      // B5-04 多选操作条
+    QPushButton*       selBatch = nullptr;    // B9-09 选中集合 → 批量处理
     QLabel*            selText = nullptr;
 
     QLabel* statusLeft  = nullptr;   // 总计 / 状态
@@ -1288,6 +1289,32 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         del->setProperty("janusDangerBtn", true);
         sl->addWidget(del);
         sl->addWidget(actionButton(tr("放映选中"), d->slideshowAct, QStringLiteral("fbSelSlideshow")));
+        // B9-09:选中的图带进批量处理(批处理插件订阅;同文件夹全部图一并带上,可在那边切回)。
+        d->selBatch = new QPushButton(tr("批量处理…"), d->selBar);
+        d->selBatch->setObjectName(QStringLiteral("fbSelBatch"));
+        d->selBatch->setAutoDefault(false);
+        connect(d->selBatch, &QPushButton::clicked, this, [this] {
+            auto* bus = d->ctx ? d->ctx->eventBus() : nullptr;
+            if (!bus || !d->model) return;
+            const QSet<QString> wanted(d->selectedPaths.begin(), d->selectedPaths.end());
+            QStringList selected, folder;
+            for (int g = 0; g < d->model->groupCount(); ++g)
+                for (int r = 0; r < d->model->itemCount(g); ++r) {
+                    const auto& entry = d->model->entryAt(g, r);
+                    if (entry.kind != BrowseModel::Kind::Image && entry.kind != BrowseModel::Kind::Raw
+                        && entry.kind != BrowseModel::Kind::Gif)
+                        continue;
+                    folder << entry.path;
+                    if (wanted.contains(entry.path)) selected << entry.path;
+                }
+            if (selected.isEmpty()) return;
+            const QString dir = selected.isEmpty() ? QString() : QFileInfo(selected.first()).absolutePath();
+            bus->publish(QString::fromUtf8(janus::core::topics::kBatchRequested),
+                         {{QStringLiteral("paths"), selected},
+                          {QStringLiteral("folderPaths"), folder},
+                          {QStringLiteral("folderName"), QFileInfo(dir).fileName()}});
+        });
+        sl->addWidget(d->selBatch);
         auto* clearSel = new QPushButton(tr("取消选择"), d->selBar);
         clearSel->setObjectName(QStringLiteral("fbSelClear"));
         clearSel->setAutoDefault(false);
@@ -1345,6 +1372,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (d->moveAct) d->moveAct->setEnabled(idle && !archive && files > 0);
         if (d->deleteAct) d->deleteAct->setEnabled(idle && !archive && files > 0);
         if (d->slideshowAct) d->slideshowAct->setEnabled(idle && !archive && images > 0);
+        if (d->selBatch) d->selBatch->setEnabled(idle && !archive && images > 0);
 
         if (d->selBar) {
             d->selBar->setVisible(entries.size() > 1 && !archive);

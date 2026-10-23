@@ -2,6 +2,8 @@
 #include "BatchDialog.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
+#include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -51,7 +53,15 @@ public:
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = QStringLiteral("Ctrl+Alt+T");
         cmd.trigger  = [this]() { onBatch(); };
-        return m_ctx->commands()->registerCommand(cmd);
+        if (!m_ctx->commands()->registerCommand(cmd)) return false;
+        // B9-09:文件浏览把选中集合带进来。
+        if (auto* bus = m_ctx->eventBus()) {
+            m_batchSub = bus->subscribe(QString::fromUtf8(janus::core::topics::kBatchRequested),
+                                        [this](const QVariantMap& payload) {
+                                            onBatchRequested(payload);
+                                        });
+        }
+        return true;
     }
 
     // PluginManager 两阶段关停会先调用所有 deactivate；在任何兄弟服务进入
@@ -59,6 +69,9 @@ public:
     void deactivate() override { destroyDialog(); }
 
     void shutdown() override {
+        if (m_ctx && m_ctx->eventBus() && m_batchSub)
+            m_ctx->eventBus()->unsubscribe(m_batchSub);
+        m_batchSub = {};
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kBatchCommandId));
         destroyDialog();
@@ -77,7 +90,24 @@ private:
         m_archiveLease.reset();
     }
 
-    void onBatch() {
+    void onBatchRequested(const QVariantMap& payload) {
+        const QStringList paths = payload.value(QStringLiteral("paths")).toStringList();
+        if (!m_ctx || paths.isEmpty()) return;
+        // 正在跑的那一批不打断:前置已有窗口即可。
+        if (m_dialog && m_dialog->isVisible()) {
+            m_dialog->setSource(paths, payload.value(QStringLiteral("folderPaths")).toStringList(),
+                                payload.value(QStringLiteral("folderName")).toString());
+            m_dialog->raise();
+            m_dialog->activateWindow();
+            return;
+        }
+        onBatch(/*prefillFromNavigator=*/false);
+        if (m_dialog)
+            m_dialog->setSource(paths, payload.value(QStringLiteral("folderPaths")).toStringList(),
+                                payload.value(QStringLiteral("folderName")).toString());
+    }
+
+    void onBatch(bool prefillFromNavigator = true) {
         if (!m_ctx) return;
         if (m_dialog && !m_dialog->isVisible()) {
             destroyDialog();
@@ -90,7 +120,7 @@ private:
         m_dialog = new BatchDialog(m_ctx, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         // 预填当前浏览目录的清单（有打开目录时）。
-        if (m_ctx->navigator()) {
+        if (prefillFromNavigator && m_ctx->navigator()) {
             const QStringList entries = m_ctx->navigator()->entries();
             if (!entries.isEmpty()) m_dialog->addFiles(entries);
         }
@@ -110,6 +140,7 @@ private:
 
     janus::core::ICoreContext* m_ctx = nullptr;
     QPointer<BatchDialog>      m_dialog;
+    janus::plugin::IEventBus::SubscriptionId m_batchSub = 0;
     // F21(工作流复审中):从压缩包上下文启动时持会话 lease,令临时目录存活至对话框
     // 关闭——否则主 navigator 切走后 batch 懒消费读已删临时文件。
     std::shared_ptr<void>      m_archiveLease;

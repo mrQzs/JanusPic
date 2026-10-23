@@ -722,6 +722,31 @@ QLabel#longImageHint {
 }
 )");
 
+    // B9 批量处理:三栏卡片、流水线步骤卡、虚线「添加操作」、结果读数块、来源条。
+    qss += QStringLiteral(R"(
+QWidget[janusBatchBody="true"] { background-color: %chrome%; }
+QFrame[janusBatchCol="true"] { background-color: %surface%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame[janusBatchCol="true"] QLabel { background: transparent; }
+QFrame[janusBatchCol="true"] QTreeWidget, QFrame[janusBatchCol="true"] QListWidget { background: transparent; border: none; }
+QFrame[janusBatchStep="on"], QFrame[janusBatchStep="off"] { background-color: %surface%; border: 1px solid %hairline%; border-radius: 8px; }
+QFrame[janusBatchStep="off"] QLabel { color: %text-faint%; }
+QLabel[janusRole="batchStepIcon"] { background-color: %accent-soft%; border-radius: 7px; }
+QPushButton[janusDashed="true"] {
+    background: transparent; border: 1px dashed %hairline-strong%; border-radius: 6px;
+    min-height: 30px; padding: 0px 12px; color: %accent-ink%; font-size: %font-size-sm%;
+}
+QPushButton[janusDashed="true"]:hover { border-color: %accent-ring%; background-color: %accent-soft%; }
+QFrame[janusKpi="ok"] { background-color: %success-soft%; border: none; border-radius: 8px; }
+QFrame[janusKpi="skip"] { background-color: %warning-soft%; border: none; border-radius: 8px; }
+QFrame[janusKpi="fail"] { background-color: %danger-soft%; border: none; border-radius: 8px; }
+QFrame[janusKpi="ok"] QLabel[janusRole="kpiValue"] { color: %success%; font-weight: 700; }
+QFrame[janusKpi="skip"] QLabel[janusRole="kpiValue"] { color: %warning%; font-weight: 700; }
+QFrame[janusKpi="fail"] QLabel[janusRole="kpiValue"] { color: %danger%; font-weight: 700; }
+QFrame[janusSourceBar="true"] { background-color: %accent-soft%; border: none; border-bottom: 1px solid %accent-ring%; }
+QFrame[janusSourceBar="true"] QLabel { background: transparent; }
+QLineEdit[janusInvalid="true"] { border: 1px solid %danger%; }
+)");
+
     for (auto it = v.cbegin(); it != v.cend(); ++it)
         qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
     return qss;

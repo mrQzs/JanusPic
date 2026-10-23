@@ -117,6 +117,21 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
     QVERIFY(foot);
     QVERIFY(foot->text().contains(QStringLiteral("共 2 张")));
 
+    // B9-09:从文件浏览带入选中集合 → 来源条,队列只剩选中的;切「当前文件夹」换回整夹。
+    QVERIFY(QMetaObject::invokeMethod(dlg, "setSource", Qt::DirectConnection,
+                                      Q_ARG(QStringList, QStringList{b}),
+                                      Q_ARG(QStringList, (QStringList{a, b})),
+                                      Q_ARG(QString, QStringLiteral("tmp"))));
+    QVERIFY(QMetaObject::invokeMethod(dlg, "queueCount", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, count)));
+    QCOMPARE(count, 1);
+    auto* sourceBar = dlg->findChild<QWidget*>(QStringLiteral("batchSourceBar"));
+    QVERIFY(sourceBar && !sourceBar->isHidden());
+    dlg->findChild<QPushButton*>(QStringLiteral("batchSourceFolder"))->click();
+    QVERIFY(QMetaObject::invokeMethod(dlg, "queueCount", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, count)));
+    QCOMPARE(count, 2);   // 顺序同文件夹:a, b
+
     // 默认流水线 3 步（调整尺寸 / 调色预设 / 添加水印）。
     auto* badge = dlg->findChild<QLabel*>(QStringLiteral("batchPipeBadge"));
     QVERIFY(badge);

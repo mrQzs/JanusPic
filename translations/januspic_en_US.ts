@@ -6227,6 +6227,171 @@
         <source></source>
         <translation>Developing %1</translation>
     </message>
+    <message id="输入来源">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Input</translation>
+    </message>
+    <message id="输入：「%1」里的全部 %2 张">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Input: all %2 images in "%1"</translation>
+    </message>
+    <message id="输入：文件浏览里选中的 %1 张">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Input: the %1 images selected in the browser</translation>
+    </message>
+    <message id="只处理这 %1 张；「%2」里其余 %3 张不受影响。">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Only these %1 are processed; the other %3 in "%2" are left alone.</translation>
+    </message>
+    <message id="当前文件夹 · %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Current folder · %1</translation>
+    </message>
+    <message id="浏览窗选中 · %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Browser selection · %1</translation>
+    </message>
+    <message id="+ 添加操作">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>+ Add step</translation>
+    </message>
+    <message id="已在步骤 %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Already step %1</translation>
+    </message>
+    <message id="需要启用背景移除插件">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Needs the background removal plugin</translation>
+    </message>
+    <message id="效果预览（近似）">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Preview (approximate)</translation>
+    </message>
+    <message id="插入到命名规则">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Insert into the naming rule</translation>
+    </message>
+    <message id="通用">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Universal</translation>
+    </message>
+    <message id="最小">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Smallest</translation>
+    </message>
+    <message id="保留 EXIF">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Keep EXIF</translation>
+    </message>
+    <message id="处理结果">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Results</translation>
+    </message>
+    <message id="成功">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Succeeded</translation>
+    </message>
+    <message id="步骤 %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>step %1</translation>
+    </message>
+    <message id="停用 / 启用">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Turn off / on</translation>
+    </message>
+    <message id="预览：%1 → %2.%3">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Preview: %1 → %2.%3</translation>
+    </message>
+    <message id="约 %1 · 输出 %2 到 %3">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>About %1 · %2 to %3</translation>
+    </message>
+    <message id="输出到">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Output to</translation>
+    </message>
+    <message id="用时">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Time</translation>
+    </message>
+    <message id="%1 个文件 · 共 %2">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>%1 files · %2 total</translation>
+    </message>
+    <message id="输出到 %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Output to %1</translation>
+    </message>
+    <message id="失败 · %1 · %2">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Failed · %1 · %2</translation>
+    </message>
+    <message id="跳过 · %1 · %2">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Skipped · %1 · %2</translation>
+    </message>
+    <message id="无法解码：图像数据不完整。原文件没有被改动。">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Can&apos;t decode: the image data is incomplete. The original wasn&apos;t changed.</translation>
+    </message>
+    <message id="目标格式 JPG 不支持透明背景。改用 PNG / WebP 输出可保留透明。">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>JPG can&apos;t keep a transparent background. Output PNG or WebP to keep it.</translation>
+    </message>
+    <message id="已取消 · %1 成功 · %2 跳过 · %3 失败 · %4 未处理">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Cancelled · %1 succeeded · %2 skipped · %3 failed · %4 not processed</translation>
+    </message>
+    <message id="已完成的输出保留在 %1">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Finished output stays in %1</translation>
+    </message>
+    <message id="用时 %1 秒">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Took %1 s</translation>
+    </message>
+    <message id="取消中…">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Cancelling…</translation>
+    </message>
+    <message id="已完成的输出会保留">
+        <location filename="../ui/src/BatchDialog.cpp"/>
+        <source></source>
+        <translation>Finished output is kept</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -13436,6 +13601,11 @@ Browse images by folder; double-click to open them in the viewer.</translation>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
         <source>筛选：视频 — %1 段 · 共 %2 张图片中</source>
         <translation>Filter: videos — %1 · among %2 images</translation>
+    </message>
+    <message>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1"/>
+        <source>批量处理…</source>
+        <translation>Batch Process…</translation>
     </message>
 </context>
 </TS>

@@ -7,7 +7,10 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QFutureWatcher>
+#include <QHash>
+#include <QImage>
 #include <QList>
+#include <QSet>
 #include <QStringList>
 #include <QThreadPool>
 #include <QVector>
@@ -16,13 +19,14 @@
 #include <memory>
 
 class QCheckBox;
-class QComboBox;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSlider;
+class QStackedWidget;
 class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -32,11 +36,16 @@ namespace janus::core {
 class ICoreContext;
 class IImageSourceRegistry;
 }
+namespace janus::ui {
+class EditCard;
+class EditSegment;
+}
 
-// P20 批处理工作台：三栏（任务队列 | 处理流水线 | 输出设置）+ 底部进度。
-// 流水线复用跨插件服务（IResizeService/IFilterService/IWatermarkService/
-// IFrameService/IAutoEnhanceService/IMattingService，缺席步骤降级）；逐张事件循环推进，
-// 可取消；全部操作非破坏，仅写输出副本。
+// P20 / B9-01..03 批处理工作台：三栏卡片（任务队列 | 处理流水线 | 输出设置 / 处理结果）+
+// 底栏(状态点 · 进度 · 关闭 / 开始)。流水线复用跨插件服务（IResizeService/IFilterService/
+// IWatermarkService/IFrameService/IAutoEnhanceService/IMattingService，缺席步骤降级）；
+// 逐张事件循环推进，可取消；全部操作非破坏，仅写输出副本。B9-09:从文件浏览带入选中集合时
+// 顶部出一条来源条,可在「浏览窗选中 / 当前文件夹」之间切换。
 class BatchDialog final : public QDialog {
     Q_OBJECT
 public:
@@ -48,6 +57,9 @@ public:
     Q_INVOKABLE void setOutputDir(const QString& dir);
     Q_INVOKABLE void startProcessing();
     Q_INVOKABLE int  queueCount() const;
+    // B9-09:输入来自文件浏览的选中集合(folder 为同文件夹全部图片,可切回去)。
+    Q_INVOKABLE void setSource(const QStringList& selection, const QStringList& folder,
+                               const QString& folderName);
 
 private:
     enum class ItemState { Wait, Run, Done, Err, Skip, Cancelled };
@@ -56,26 +68,32 @@ private:
         int index = -1;
         WorkState state = WorkState::Err;
         QString detail;
+        QString output;          // 写出的文件(成功时)
     };
     struct PreviewResult {
         quint64 generation = 0;
         QString path;
         QImage before;
         QImage after;
+        QSize sourceSize;
         janus::core::ImageMetadata metadata;
     };
     struct QueueItem {
         QString   path;
         ItemState state = ItemState::Wait;
         QString   detail;
+        QString   output;
         qint64    bytes = 0;
     };
 
     QWidget* buildQueueColumn();
     QWidget* buildPipelineColumn();
     QWidget* buildOutputColumn();
+    QWidget* buildResultPage();
     QWidget* buildFooter();
+    QWidget* buildSourceBar();
 
+    void replaceQueue(const QStringList& paths);
     void refreshQueueFoot();
     void refreshQueueRow(int index);
     void refreshPipelineList();
@@ -83,13 +101,20 @@ private:
     void updateEffectPreview();    // 片9:原图→输出 对比条
     void refreshNamePreview();
     void refreshFooterIdle();
+    void refreshOutputValidity();
+    void requestVisibleThumbnails();   // 只解码队列里看得见的行
+    void showSettings();               // 右栏回到「输出设置」
+    void showResult();                 // 右栏换成「处理结果」
     void addStep(batch_engine::StepType type);
+    void moveStep(int index, int delta);
+    void setFormat(const QString& id);
     batch_engine::OutputSpec outputSpec() const;
     batch_engine::Services services() const;
     void processNext();
     void consumeResult(const WorkResult& result);
     void finishRun();
     void cancelRun();
+    QString reportText() const;
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -101,16 +126,36 @@ private:
     QVector<QueueItem>              m_queue;
     QVector<batch_engine::Step>     m_steps;
 
+    // 来源条(B9-09)
+    QFrame*      m_sourceBar = nullptr;
+    QLabel*      m_sourceTitle = nullptr;
+    QLabel*      m_sourceSub = nullptr;
+    janus::ui::EditSegment* m_sourceSeg = nullptr;
+    QStringList  m_selectionPaths;
+    QStringList  m_folderPaths;
+    QString      m_folderName;
+
     // 队列列
     QTreeWidget* m_queueList = nullptr;
     QLabel*      m_queueCountBadge = nullptr;
     QLabel*      m_queueFoot = nullptr;
+    QPushButton* m_addFiles = nullptr;
+    QPushButton* m_clearFiles = nullptr;
+    QThreadPool  m_thumbPool;
+    QHash<QString, QImage> m_thumbs;
+    QSet<QString> m_thumbPending;
+    QList<QFutureWatcherBase*> m_thumbWatchers;
+    std::shared_ptr<std::atomic_bool> m_thumbCancel;
+    QTimer*      m_thumbTimer = nullptr;
 
     // 流水线列
+    QWidget*     m_pipeColumn = nullptr;
     QListWidget* m_pipeList = nullptr;
     QLabel*      m_pipeBadge = nullptr;
+    QPushButton* m_addOp = nullptr;
     QLabel*      m_previewBefore = nullptr;   // 片9:效果预览 原图
     QLabel*      m_previewAfter  = nullptr;   // 片9:效果预览 输出
+    QLabel*      m_previewInfo   = nullptr;
     QTimer*      m_previewTimer  = nullptr;   // 片9:debounce
     QString      m_previewMetaPath;           // 片9:metadata 缓存键
     janus::core::ImageMetadata m_previewMeta; // 片9:按 path 缓存的 EXIF
@@ -118,21 +163,28 @@ private:
     QList<QFutureWatcher<PreviewResult>*> m_previewWatchers;
     std::shared_ptr<std::atomic<quint64>> m_previewGeneration;
 
-    // 输出列
+    // 输出列 / 结果
+    QStackedWidget* m_rightStack = nullptr;
+    QWidget*   m_settingsPage = nullptr;
     QLineEdit* m_outDir = nullptr;
+    QLabel*    m_outDirError = nullptr;
     QCheckBox* m_keepSubdirs = nullptr;
     QLineEdit* m_nameTemplate = nullptr;
     QLabel*    m_namePreview = nullptr;
-    QVector<QPushButton*> m_fmtCards;
+    QVector<janus::ui::EditCard*> m_fmtCards;
     QString    m_fmt = QStringLiteral("jpg");
     QWidget*   m_qualityRow = nullptr;
     QSlider*   m_quality = nullptr;
-    QVector<QPushButton*> m_conflictSeg;
-    int        m_conflict = 2;   // 0 覆盖 1 跳过 2 自动改名（设计默认）
+    janus::ui::EditSegment* m_conflictSeg = nullptr;
     QCheckBox* m_keepExif = nullptr;
     QCheckBox* m_stripGps = nullptr;
     QCheckBox* m_toSrgb = nullptr;
     QCheckBox* m_openWhenDone = nullptr;
+    QLabel*    m_kpiOk = nullptr;
+    QLabel*    m_kpiSkip = nullptr;
+    QLabel*    m_kpiFail = nullptr;
+    QLabel*    m_problems = nullptr;
+    QLabel*    m_resultInfo = nullptr;
 
     // 底栏
     QLabel*       m_statusDot = nullptr;
@@ -149,6 +201,7 @@ private:
     int           m_cursor = 0;
     int           m_okCount = 0, m_skipCount = 0, m_failCount = 0;
     int           m_seq = 0;
+    qint64        m_lastRunMs = 0;
     QElapsedTimer m_elapsed;
 
     // 一张一张处理以保持输出命名/冲突语义确定，同时把整条重活链移出 GUI。

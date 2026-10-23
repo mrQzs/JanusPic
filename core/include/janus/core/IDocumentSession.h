@@ -106,6 +106,11 @@ inline constexpr auto kSlideshowRequested = "slideshow.requested";
 // MainWindow 订阅并走既有另存为流程)。payload: {"editorVersion": EditorVersion}，
 // 排队期间版本变更则丢弃，避免另存为被错误转移到后打开的图片。
 inline constexpr auto kSaveAsRequested = "save-as.requested";
+
+// B9-09 请求用指定文件打开批量处理(文件浏览「批量处理…」发布,批处理插件订阅)。
+// payload: {"paths": QStringList(选中的图), "folderPaths": QStringList(同文件夹全部图),
+//           "folderName": QString}
+inline constexpr auto kBatchRequested = "batch.requested";
 }  // namespace topics
 
 }  // namespace janus::core
