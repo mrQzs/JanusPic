@@ -19,6 +19,7 @@
 template <typename T> class QFutureWatcher;
 namespace janus::core { struct ApngResult; }
 
+class QAbstractButton;
 class QLabel;
 class QMenu;
 class QDockWidget;
@@ -276,6 +277,8 @@ private:
     void invalidateApngCandidate();
     void updatePageUi();                         // T8.2:翻页动作启停+状态栏页段
     void refreshBookInfo();                      // B8-04:压缩包停在封面时的书册信息卡
+    void refreshLongImageUi();                   // B8-05:长图缩放胶囊 / 位置读数 / 首次提示
+    void showLongImageHint(const QString& html);
     void openNextSiblingOf(const QString& path); // B8-04:压缩包错误页「跳到下一个」
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
     // 记 pending,scanCompleted/opened(文档有效态)统一执行。
@@ -434,6 +437,13 @@ private:
     BookInfoCard*                             m_bookInfo = nullptr;     // B8-04 书册信息卡
     QString                                   m_bookInfoSig;            // 卡片内容签名(没变就不重填)
     int                                       m_dualPageStart = -1;     // 「从第 N 页继续」的起始页
+    QWidget*                                  m_longModes = nullptr;    // B8-05 长图缩放胶囊
+    QAbstractButton*                          m_longFitWidth = nullptr;
+    QAbstractButton*                          m_longFitWindow = nullptr;
+    QAbstractButton*                          m_longActual = nullptr;
+    QLabel*                                   m_longHint = nullptr;     // 底部临时键位提示
+    QTimer*                                   m_longHintTimer = nullptr;
+    bool                                      m_longHintShown = false;  // 键位提示每次启动只出一次
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;

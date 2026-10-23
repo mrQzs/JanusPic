@@ -45,6 +45,9 @@ public:
     // T8.2:多页「页 x/N」段——total<=1 隐藏(单页/无文档不占位)。
     void setPageInfo(int page1Based, int total);
     void clearPage();
+    // B8-05 单张长图「位置 23%」段(可见区上沿 / 图高);非长图 clearPosition 隐藏。
+    void setPositionInfo(int percent);
+    void clearPosition();
     // F18 片4:动图「帧 x / N」段(设计 状态栏帧计数);total≤0=未知只显
     // 帧号,非动画 clearFrame 隐藏。
     // playing:1 播放中 / 0 已暂停 / -1 不写状态。
@@ -63,6 +66,7 @@ public:
     QColor  swatchColor() const { return m_swatchColor; }
     QString zoomText()    const;
     QString pageText()    const;   // T8.2:页段文本(隐藏时空串)
+    QString positionText() const;  // B8-05:位置段文本(隐藏时空串)
     QString frameText()   const;   // F18 片4:帧段文本(隐藏时空串)
     QString magnifierText() const; // F04 片2:画中画段文本(隐藏时空串)
     QColor  magnifierSwatchColor() const { return m_magSwatchColor; }   // 终轮低4
@@ -89,6 +93,7 @@ private:
 
     QLabel* m_camera  = nullptr;   // 「相机 · 日期」常驻组
     QLabel* m_page    = nullptr;   // T8.2:「页 x/N」段(多页才可见)
+    QLabel* m_position = nullptr;  // B8-05:「位置 x%」段(长图才可见)
     QLabel* m_frame   = nullptr;   // F18 片4:「帧 x / N」段(动画才可见)
     QLabel* m_magnifier = nullptr; // F04 片2:画中画镜像段(面板开着才可见)
     QLabel* m_magSwatch = nullptr; // 终轮低4:画中画采样色小块

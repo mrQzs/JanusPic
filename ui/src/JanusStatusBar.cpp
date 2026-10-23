@@ -58,6 +58,11 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_page->setProperty("janusSbSeg", true);
     m_page->hide();
     addPermanentWidget(m_page);
+    m_position = new QLabel(this);
+    m_position->setObjectName(QStringLiteral("sbPosition"));
+    m_position->setProperty("janusSbSeg", true);
+    m_position->hide();
+    addPermanentWidget(m_position);
 
     // F18 片4:动图帧计数段(设计 状态栏「帧 N / T」,mono tabular)。
     m_frame = new QLabel(this);
@@ -170,7 +175,7 @@ void JanusStatusBar::paintEvent(QPaintEvent* e) {
     option.initFrom(this);
     style()->drawPrimitive(QStyle::PE_PanelStatusBar, &option, &p, this);
     int right = width() - 12;
-    const QWidget* segments[] = {m_page, m_frame, m_compare, m_magSeg, m_readoutSeg, m_zoom};
+    const QWidget* segments[] = {m_page, m_position, m_frame, m_compare, m_magSeg, m_readoutSeg, m_zoom};
     for (const QWidget* seg : segments)
         if (seg && seg->isVisible()) right = std::min(right, seg->x() - 2);
     QRect area(6, 0, std::max(0, right - 6), height());
@@ -271,6 +276,18 @@ void JanusStatusBar::clearPage() {
     m_page->setVisible(false);
 }
 
+void JanusStatusBar::setPositionInfo(int percent) {
+    if (!m_position) return;
+    m_position->setText(qtTrId("位置 %1%").arg(qBound(0, percent, 100)));
+    m_position->setVisible(true);
+}
+
+void JanusStatusBar::clearPosition() {
+    if (!m_position || m_position->isHidden()) return;
+    m_position->clear();
+    m_position->setVisible(false);
+}
+
 void JanusStatusBar::setFrameInfo(int frame1Based, int total, int playing) {
     if (!m_frame) return;
     QString text = total > 0 ? qtTrId("帧 %1 / %2").arg(frame1Based).arg(total)
@@ -338,6 +355,9 @@ QString JanusStatusBar::readoutText() const { return m_mono ? m_mono->text() : Q
 QString JanusStatusBar::zoomText()    const { return m_zoom ? m_zoom->text() : QString(); }
 QString JanusStatusBar::pageText()    const {
     return (m_page && m_page->isVisible()) ? m_page->text() : QString();
+}
+QString JanusStatusBar::positionText() const {
+    return (m_position && !m_position->isHidden()) ? m_position->text() : QString();
 }
 int     JanusStatusBar::swatchSide()  const { return m_swatch ? m_swatch->width() : 0; }
 

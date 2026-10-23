@@ -25,6 +25,18 @@ private slots:
     void flashAndWarningTakePriority();
     void frameAndCompareSegments();
 
+    // B8-05:长图「位置 x%」段,钳到 0–100,清掉即隐藏。
+    void positionSegmentFormatsAndClears() {
+        JanusStatusBar bar;
+        QCOMPARE(bar.positionText(), QString());
+        bar.setPositionInfo(23);
+        QCOMPARE(bar.positionText(), QStringLiteral("位置 23%"));
+        bar.setPositionInfo(140);
+        QCOMPARE(bar.positionText(), QStringLiteral("位置 100%"));
+        bar.clearPosition();
+        QCOMPARE(bar.positionText(), QString());
+    }
+
     // B3-10 第 06 行:画中画段「画中画 4× · x, y」(+「· 已固定」),颜色不在段里重复。
     void magnifierSegmentFormatsAndClears() {
         janus::ui::JanusStatusBar bar;

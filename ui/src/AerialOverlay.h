@@ -32,6 +32,8 @@ public:
 
     void setAccent(const QColor& accent);     // 可视框颜色(overlay.accent,随主题)
     void setZoomPercent(double pct);          // 底行读数
+    void setFooterText(const QString& text);  // 非空时底行改写它(长图写位置百分比)
+    void setStripMode(bool strip);            // B8-05 长图竖条:底行居中、小字
 
     QSize imageSize() const noexcept { return m_imageSize; }
     static constexpr int kPad = 6;
@@ -51,6 +53,8 @@ private:
 
     QColor m_accent{0x52, 0xE4, 0xFC};
     QString m_zoomText;
+    QString m_footerText;
+    bool m_strip = false;
     QImage m_preview;
     QSize  m_imageSize;
     QRectF m_visibleInImage;

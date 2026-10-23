@@ -685,6 +685,17 @@ QLabel[bookInfoRole="meta"] { color: %text-muted%; font-size: %font-size-sm%; }
 QLabel[bookInfoRole="key"] { color: %text-faint%; font-size: %font-size-sm%; }
 QLabel[bookInfoRole="value"] { font-size: %font-size-sm%; }
 QFrame#bookInfoActions { background: transparent; border: none; border-top: 1px solid %hairline%; }
+/* B8-05 单张长图:画布顶部的缩放胶囊与底部临时键位提示(浮层底,不随主题)。 */
+QFrame#longImageModes { background-color: %overlay-canvas%; border: none; border-radius: 15px; }
+QFrame#longImageModes QPushButton {
+    background: transparent; border: none; border-radius: 13px; min-height: 26px; max-height: 26px;
+    padding: 0px 12px; color: %overlay-text%; font-size: %font-size-sm%;
+}
+QFrame#longImageModes QPushButton:checked { background-color: %overlay-accent%; color: %overlay-accent-ink%; font-weight: 600; }
+QLabel#longImageHint {
+    background-color: %overlay-canvas%; color: %overlay-text%; border-radius: 15px;
+    padding: 6px 14px; font-size: %font-size-sm%;
+}
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)

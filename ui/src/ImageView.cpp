@@ -672,9 +672,7 @@ void ImageView::setDisplayImage(const QImage& shown) {
     if (display.isNull()) m_itemHasAlpha = false;
 
     if (!display.isNull()) {
-        QImage thumb = display.scaled(
-            kOverlayMaxEdge, kOverlayMaxEdge,
-            Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QImage thumb = overlayThumb(display);
         if (useRhi) thumb = orientedCopy(thumb);
         if (m_overlay) m_overlay->setImageData(thumb, m_displaySize);
     } else if (m_overlay) {
@@ -851,8 +849,7 @@ void ImageView::refreshPyramidGeometry() {
     m_displaySize = m_rotation % 180 ? QSize(source.height(), source.width()) : source;
     m_scene->setSceneRect(QRectF(QPointF(), imageSize()));
     const QImage shown = orientedCopy(m_pyramidPreview);
-    if (m_overlay) m_overlay->setImageData(shown.scaled(kOverlayMaxEdge, kOverlayMaxEdge,
-        Qt::KeepAspectRatio, Qt::SmoothTransformation), imageSize());
+    if (m_overlay) m_overlay->setImageData(overlayThumb(shown), imageSize());
     refreshMagnifierSource();
     refreshPyramidSamples();
 }
@@ -940,6 +937,10 @@ void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize
         case Mode::Fit:    fitToWindow();          break;   // 锁定的是模式：各图自适应
         case Mode::Actual: actualSize();           break;
         case Mode::Free:   setZoom(prior.scale);   break;   // 倍率锁定
+        case Mode::FitWidth:
+            if (isLongImage()) { fitToWidth(); return; }    // 长图从顶端读起,不映射旧平移
+            fitToWindow();
+            break;
         }
         // 平移：比例映射保持视野区域；不锁平移则显式居中，避免残留旧滚动位置。
         const QPointF ratio = m_lockPan ? prior.centerRatio : QPointF(0.5, 0.5);
@@ -947,6 +948,8 @@ void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize
                           ratio.y() * displaySize.height()));
         return;
     }
+    // B8-05:单张长图默认适应宽度、从顶端开始(缩到整窗只剩一条细线,看不清)。
+    if (isLongImage()) { fitToWidth(); return; }
     // 默认策略：大于视口 → 适应窗口，否则 1:1；开启小图放大(P13c)后小图也进
     // 适应窗口（fitInView 会放大铺满）。
     const QSize vp = viewport()->size();
@@ -1613,6 +1616,13 @@ void ImageView::mouseDoubleClickEvent(QMouseEvent* e) {
         e->accept();   // 同上:活动中重复到达不漏基类(片4/5 复核低)
         return;
     }
+    // B8-05:长图双击回到适应宽度。
+    if (e->button() == Qt::LeftButton && !m_cropMode && !m_pickerMode && isLongImage()
+        && m_mode != Mode::FitWidth) {
+        fitToWidth();
+        e->accept();
+        return;
+    }
     QGraphicsView::mouseDoubleClickEvent(e);
 }
 
@@ -1746,7 +1756,7 @@ void ImageView::applyOrientation() {
     // 片F5:对比活动时 before 缓存也随朝向重建,保持与 after 对齐。
     if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
 
-    if (m_mode == Mode::Fit) refit();
+    if (m_mode == Mode::Fit || m_mode == Mode::FitWidth) refit();
     else                     setAbsoluteScale(m_scale);
     updateOverlay();
 }
@@ -2105,6 +2115,7 @@ void ImageView::applyViewMemState(const ViewMemState& s) {
     case Mode::Fit:    fitToWindow();         break;
     case Mode::Actual: actualSize();          break;
     case Mode::Free:   setZoom(s.view.scale); break;
+    case Mode::FitWidth: if (isLongImage()) fitToWidth(); else fitToWindow(); break;
     }
     const QSizeF sz = imageSize();
     if (sz.width() > 0.0 && sz.height() > 0.0)
@@ -2234,6 +2245,7 @@ void ImageView::zoomBy(qreal factor) { setAbsoluteScale(m_scale * factor); }
 
 void ImageView::refit() {
     if (imageSize().isEmpty()) return;
+    if (m_mode == Mode::FitWidth) { refitWidth(false); return; }
     fitInView(QRectF(QPointF(), imageSize()), Qt::KeepAspectRatio);
     const qreal newScale = transform().m11();
     if (!qFuzzyCompare(newScale, m_scale)) {
@@ -2245,6 +2257,50 @@ void ImageView::refit() {
 }
 
 void ImageView::fitToWindow() { m_mode = Mode::Fit;    refit(); }
+
+void ImageView::fitToWidth() { m_mode = Mode::FitWidth; refitWidth(true); }
+
+void ImageView::refitWidth(bool toTop) {
+    const QSize img = imageSize();
+    if (img.isEmpty()) return;
+    const QPointF before = mapToScene(viewport()->rect().center());
+    const qreal ratioY = std::clamp(before.y() / img.height(), 0.0, 1.0);
+    qreal s = qreal(std::max(1, viewport()->width() - 2)) / img.width();
+    if (!m_upscaleSmallFit) s = std::min<qreal>(s, 1.0);   // 窄图不放大(同适应窗口)
+    setAbsoluteScale(s);
+    const qreal halfVisible = viewport()->height() / (2.0 * m_scale);
+    setCenter(QPointF(img.width() / 2.0, toTop ? halfVisible : ratioY * img.height()));
+}
+
+bool ImageView::isLongImage() const {
+    const QSize s = imageSize();
+    return s.width() > 0 && s.height() >= 3 * s.width() && s.height() >= 1600;
+}
+
+ImageView::FitKind ImageView::fitKind() const noexcept {
+    switch (m_mode) {
+    case Mode::Fit:      return FitKind::Window;
+    case Mode::FitWidth: return FitKind::Width;
+    case Mode::Actual:   return FitKind::Actual;
+    case Mode::Free:     break;
+    }
+    return FitKind::Free;
+}
+
+qreal ImageView::verticalPosition() const {
+    const QSize img = imageSize();
+    if (img.isEmpty()) return 0.0;
+    const QRectF visible = mapToScene(viewport()->rect()).boundingRect();
+    return std::clamp(visible.top() / img.height(), 0.0, 1.0);
+}
+
+QImage ImageView::overlayThumb(const QImage& shown) const {
+    if (shown.isNull()) return {};
+    // 长图:右侧一条竖向鸟瞰(设计 B8-05:约 36 px 宽、620 px 高);其余 180 边长卡片。
+    if (isLongImage())
+        return shown.scaled(56, 620, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    return shown.scaled(kOverlayMaxEdge, kOverlayMaxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
 void ImageView::actualSize()  { m_mode = Mode::Actual; setAbsoluteScale(1.0); }
 void ImageView::zoomIn()      { m_mode = Mode::Free;   zoomBy(kStep); }
 void ImageView::zoomOut()     { m_mode = Mode::Free;   zoomBy(1.0 / kStep); }
@@ -2256,6 +2312,12 @@ void ImageView::wheelEvent(QWheelEvent* e) {
     const int dy = e->angleDelta().y();
     if (dy == 0) { QGraphicsView::wheelEvent(e); return; }
 
+    // B8-05:长图滚轮上下平移(Ctrl+滚轮仍是缩放)——翻图 / 缩放都会让人读不下去。
+    if (isLongImage() && !(e->modifiers() & Qt::ControlModifier)) {
+        QGraphicsView::wheelEvent(e);
+        e->accept();
+        return;
+    }
     // 滚轮切换图片模式（Ctrl+滚轮保留缩放，看图器惯例）。
     if (m_wheelNavigates && !(e->modifiers() & Qt::ControlModifier)) {
         emit wheelNavigateRequested(dy > 0 ? -1 : +1);   // 上滚=上一张
@@ -2281,7 +2343,7 @@ void ImageView::wheelEvent(QWheelEvent* e) {
 
 void ImageView::resizeEvent(QResizeEvent* e) {
     QGraphicsView::resizeEvent(e);
-    if (m_mode == Mode::Fit) refit();
+    if (m_mode == Mode::Fit || m_mode == Mode::FitWidth) refit();
     if (m_placeholder && m_placeholder->isVisible())
         m_placeholder->setGeometry(viewport()->rect());
     positionOverlay();
@@ -2422,6 +2484,7 @@ void ImageView::scrollContentsBy(int dx, int dy) {
     if (compareActive() || m_pyramid) viewport()->update();
     refreshMagnifierFocus();   // 片G1:平移后光标下显示像素变了,按末次悬停重算聚焦点
     updateOverlay();
+    emit viewMoved();
 }
 
 void ImageView::positionOverlay() {
@@ -2429,6 +2492,10 @@ void ImageView::positionOverlay() {
     const QRect vp = viewport()->rect();
     const QSize sz = m_overlay->size();
     if (sz.isEmpty()) return;
+    if (isLongImage()) {   // B8-05:竖条贴右上
+        m_overlay->move(vp.right() - sz.width() - 18 + 1, 24);
+        return;
+    }
     m_overlay->move(vp.right()  - sz.width()  - kOverlayMargin + 1,
                     vp.bottom() - sz.height() - kOverlayMargin + 1);
 }
@@ -2454,6 +2521,13 @@ void ImageView::updateOverlay() {
     const QRectF visibleInImage = visibleScene.intersected(imageRect);
     m_overlay->setVisibleRectInImage(visibleInImage);
     m_overlay->setZoomPercent(zoom() * 100.0);
+    const bool strip = isLongImage();
+    m_overlay->setStripMode(strip);
+    m_overlay->setFooterText(strip ? QStringLiteral("%1%").arg(qRound(verticalPosition() * 100)) : QString());
+    if (strip && m_overlay->height() > viewport()->height() - 48) {   // 窗口太矮放不下竖条
+        m_overlay->hide();
+        return;
+    }
     if (m_theme)
         m_overlay->setAccent(janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
                                                       m_theme->mode()));

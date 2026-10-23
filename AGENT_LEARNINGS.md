@@ -199,3 +199,7 @@
 ### 39. 第 36 条又犯:测试里用只被前置声明的 Qt 类
 - **错误**:阅读器测试 `findChild<QFrame*>(...)->isHidden()`,`QFrame` 只经 DualPageWindow.h 前置声明,全量构建报 C2027。
 - **更优**:测试里每个要调成员的 Qt 部件类型(QFrame / QPushButton / QLabel…)都在测试文件里显式 include;被测头文件为了编译快只做前置声明,别指望它带进来。
+
+### 40. 在 `public slots:` 段里声明枚举
+- **错误**:给 ImageView 加长图接口时把 `enum class FitKind` 与几个查询函数插在 `fitToWindow()` 旁边,那里是 `public slots:` 段,AutoMoc 报 `Not a signal or slot declaration`。
+- **更优**:往 Q_OBJECT 类加声明前先看所在访问段;枚举、结构体与非槽成员放在普通 `public:` 段,槽段只放槽函数。

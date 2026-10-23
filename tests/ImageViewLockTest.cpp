@@ -5,6 +5,9 @@
 #include <QImage>
 #include <QMovie>
 #include <QTemporaryDir>
+#include <QApplication>
+#include <QSignalSpy>
+#include <QWheelEvent>
 #include <QtTest/QtTest>
 
 using janus::ui::ImageView;
@@ -76,6 +79,9 @@ private slots:
     void upscaleDoesNotOverrideLock();
     void viewMemoryRememberRestoreRoundTrip();     // P13d:每图视图状态记忆
     void viewMemoryDisabledClearsRecords();
+    void longImageFitsWidthFromTop();              // B8-05:长图默认适应宽度、从顶端开始
+    void longImageWheelPansCtrlZooms();            // B8-05:长图滚轮平移,Ctrl+滚轮缩放
+    void longImageDoubleClickReturnsToWidth();     // B8-05:双击回到适应宽度
 };
 
 // 回归：默认不锁定，切图重置为默认策略（大图→适应窗口）。
@@ -321,6 +327,58 @@ void ImageViewLockTest::viewMemoryDisabledClearsRecords() {
     view.setViewMemoryEnabled(true);
     QVERIFY(!view.restoreViewState(QStringLiteral("a")));   // 记录已清空
     QVERIFY(!view.restoreViewState(QStringLiteral("b")));
+}
+
+namespace {
+void sendWheel(ImageView& view, int dy, Qt::KeyboardModifiers mods) {
+    const QPointF pos = view.viewport()->rect().center();
+    QWheelEvent ev(pos, view.viewport()->mapToGlobal(pos), QPoint(), QPoint(0, dy), Qt::NoButton, mods,
+                   Qt::NoScrollPhase, false);
+    QApplication::sendEvent(view.viewport(), &ev);
+}
+}  // namespace
+
+void ImageViewLockTest::longImageFitsWidthFromTop() {
+    ImageView view;
+    prepareView(view, 600, 400);
+    view.setImage(makeImage(300, 4000));               // 高 ≥ 3 倍宽 → 长图
+    QVERIFY(view.isLongImage());
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Width);
+    QCOMPARE(view.zoom(), qreal(1.0));                 // 比视口窄:不放大
+    QVERIFY(view.verticalPosition() < 0.01);           // 从顶端开始
+    view.setImage(makeImage(2000, 4000));              // 宽于视口:按宽缩
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Width);
+    QVERIFY(qAbs(view.zoom() * 2000 - (view.viewport()->width() - 2)) < 2.0);
+    view.setImage(makeImage(1200, 900));               // 普通图仍是适应窗口
+    QVERIFY(!view.isLongImage());
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Window);
+}
+
+void ImageViewLockTest::longImageWheelPansCtrlZooms() {
+    ImageView view;
+    prepareView(view, 600, 400);
+    view.setWheelNavigatesImages(true);                // 长图上照样是平移,不翻图
+    QSignalSpy nav(&view, &ImageView::wheelNavigateRequested);
+    view.setImage(makeImage(300, 4000));
+    const qreal zoom = view.zoom();
+    sendWheel(view, -120, Qt::NoModifier);             // 向下滚
+    QVERIFY(view.verticalPosition() > 0.0);
+    QCOMPARE(view.zoom(), zoom);
+    QCOMPARE(nav.count(), 0);
+    sendWheel(view, 120, Qt::ControlModifier);         // Ctrl+滚轮放大
+    QVERIFY(view.zoom() > zoom);
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Free);
+}
+
+void ImageViewLockTest::longImageDoubleClickReturnsToWidth() {
+    ImageView view;
+    prepareView(view, 600, 400);
+    view.setImage(makeImage(300, 4000));
+    view.fitToWindow();
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Window);
+    QTest::mouseDClick(view.viewport(), Qt::LeftButton, Qt::NoModifier, view.viewport()->rect().center());
+    QCOMPARE(view.fitKind(), ImageView::FitKind::Width);
+    QVERIFY(view.verticalPosition() < 0.01);
 }
 
 QTEST_MAIN(ImageViewLockTest)

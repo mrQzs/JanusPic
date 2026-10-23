@@ -5852,6 +5852,56 @@
         <source></source>
         <translation>This is the last one in the folder</translation>
     </message>
+    <message id="适应宽度">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Fit width</translation>
+    </message>
+    <message id="整张 %1 px 高">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>%1 px tall in full</translation>
+    </message>
+    <message id="双击">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Double-click</translation>
+    </message>
+    <message id="回到适应宽度">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>back to fit width</translation>
+    </message>
+    <message id="滚轮">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Wheel</translation>
+    </message>
+    <message id="上下平移">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>scroll up and down</translation>
+    </message>
+    <message id="Ctrl+滚轮">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Ctrl+Wheel</translation>
+    </message>
+    <message id="拖动">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Drag</translation>
+    </message>
+    <message id="平移">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>pan</translation>
+    </message>
+    <message id="位置 %1%">
+        <location filename="../ui/src/JanusStatusBar.cpp"/>
+        <source></source>
+        <translation>Position %1%</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

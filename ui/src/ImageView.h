@@ -205,8 +205,16 @@ public:
     void setCompareFade(int percent);                    // before 不透明度 [0,100]，默认 50
     int  compareFade()  const noexcept { return m_compareFade; }
 
+    // B8-05 单张长图(高 ≥ 3 倍宽且 ≥ 1600 px):默认适应宽度,滚轮上下平移。
+    bool isLongImage() const;
+    enum class FitKind { Window, Width, Actual, Free };
+    FitKind fitKind() const noexcept;
+    qreal verticalPosition() const;   // 可见区上沿 / 图高(0..1),状态栏「位置」与鸟瞰读数用
+
 public slots:
     void fitToWindow();   // 模式 -> Fit
+    // 适应宽度(窄图不放大,除非开了小图放大),从顶端开始;窗口变宽时保持看到的位置。
+    void fitToWidth();
     void actualSize();    // 模式 -> Actual（1:1）
     void zoomIn();        // 模式 -> Free
     void zoomOut();
@@ -260,6 +268,7 @@ signals:
     void cropCanceled();
     // 滚轮切换图片模式：+1=下一张，-1=上一张（宿主接管导航）。
     void wheelNavigateRequested(int step);
+    void viewMoved();                  // 平移 / 滚动后(长图位置读数跟着变)
 
 public:   // 结束上方 slots 段:std::function 参数不能进 moc 元数据
     // ---- F35 片5:鼠标手势(设计 §2-T3/T6) ----
@@ -361,7 +370,7 @@ private:
     GestureRecognizer m_gestureRec;
     GestureOverlay*   m_gestureOverlay = nullptr;
 
-    enum class Mode { Fit, Actual, Free };
+    enum class Mode { Fit, Actual, Free, FitWidth };
     // P13：切图前捕获的旧图视图状态（锁定缩放/平移用）。
     struct PriorView {
         bool    valid = false;
@@ -382,7 +391,9 @@ private:
     void applyTheme();                // 由 m_theme 重设画布底色与占位文字色（带兜底）
     void setAbsoluteScale(qreal s);   // 围绕视图中心，钳制到 [kMin,kMax]
     void zoomBy(qreal factor);        // 围绕视图中心相对缩放
-    void refit();                     // fitInView + 同步 m_scale
+    void refit();                     // fitInView + 同步 m_scale(FitWidth 时按宽)
+    void refitWidth(bool toTop);
+    QImage overlayThumb(const QImage& shown) const;   // 鸟瞰缩略:长图是竖条,其余 180 边长
     void updateOverlay();             // 显隐规则 + 同步可见矩形
     void positionOverlay();           // 摆到视口右下角
     void positionMagnifier();         // 片G1:画中画面板摆到视口右上角

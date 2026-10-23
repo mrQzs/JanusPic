@@ -845,6 +845,49 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         m_dualPageStart = page;
         onDualPage();
     });
+    // B8-05:单张长图的缩放胶囊(画布顶部居中;左上角留给信息浮层 / 画中画)与键位提示。
+    {
+        auto* modes = new QFrame(m_view->viewport());
+        modes->setObjectName(QStringLiteral("longImageModes"));
+        modes->setAccessibleName(qtTrId("缩放"));
+        auto* row = new QHBoxLayout(modes);
+        row->setContentsMargins(2, 2, 2, 2);
+        row->setSpacing(2);
+        const auto modeButton = [&](const QString& name, const QString& text, auto apply) {
+            auto* b = new QPushButton(text, modes);
+            b->setObjectName(name);
+            b->setCheckable(true);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setCursor(Qt::PointingHandCursor);
+            connect(b, &QPushButton::clicked, this, [this, apply] {
+                if (m_view) apply();
+                refreshLongImageUi();
+            });
+            row->addWidget(b);
+            return b;
+        };
+        m_longFitWidth = modeButton(QStringLiteral("longFitWidth"), qtTrId("适应宽度"),
+                                    [this] { m_view->fitToWidth(); });
+        m_longFitWindow = modeButton(QStringLiteral("longFitWindow"), qtTrId("适应窗口"), [this] {
+            m_view->fitToWindow();
+            const QSize size = m_view->imageSize();
+            showLongImageHint(qtTrId("整张 %1 px 高").arg(size.height()) + QStringLiteral(" · <b>%1</b> %2")
+                                  .arg(qtTrId("双击"), qtTrId("回到适应宽度")));
+        });
+        m_longActual = modeButton(QStringLiteral("longActual"), qtTrId("实际大小"), [this] { m_view->actualSize(); });
+        modes->hide();
+        m_longModes = modes;
+        m_longHint = new QLabel(m_view->viewport());
+        m_longHint->setObjectName(QStringLiteral("longImageHint"));
+        m_longHint->setTextFormat(Qt::RichText);
+        m_longHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_longHint->hide();
+        m_longHintTimer = new QTimer(this);
+        m_longHintTimer->setSingleShot(true);
+        m_longHintTimer->setInterval(4000);
+        connect(m_longHintTimer, &QTimer::timeout, m_longHint, &QWidget::hide);
+        connect(m_view, &ImageView::viewMoved, this, &MainWindow::refreshLongImageUi);
+    }
     retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
@@ -5777,6 +5820,47 @@ void MainWindow::refreshBookInfo() {
     m_bookInfo->present(info, janus::core::chromeColor(janus::core::ChromeToken::AccentInk, chromeThemeMode()));
 }
 
+void MainWindow::refreshLongImageUi() {
+    if (!m_longModes || !m_view) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool longImage = doc && doc->isOpen() && !doc->currentImage().isNull() && m_view->isLongImage()
+        && (!m_stateView || m_stateView->isHidden());
+    if (!longImage) {
+        if (!m_longModes->isHidden()) m_longModes->hide();
+        if (m_longHint && !m_longHint->isHidden()) m_longHint->hide();
+        if (m_statusBar) m_statusBar->clearPosition();
+        return;
+    }
+    const auto kind = m_view->fitKind();
+    m_longFitWidth->setChecked(kind == ImageView::FitKind::Width);
+    m_longFitWindow->setChecked(kind == ImageView::FitKind::Window);
+    m_longActual->setChecked(kind == ImageView::FitKind::Actual);   // 自由缩放时三个都不亮
+    const QRect vp = m_view->viewport()->rect();
+    m_longModes->adjustSize();
+    m_longModes->move((vp.width() - m_longModes->width()) / 2, 16);
+    if (m_longModes->isHidden()) { m_longModes->show(); m_longModes->raise(); }
+    if (m_statusBar) m_statusBar->setPositionInfo(qRound(m_view->verticalPosition() * 100));
+    if (!m_longHintShown) {
+        m_longHintShown = true;
+        showLongImageHint(QStringLiteral("<b>%1</b> %2 · <b>%3</b> %4 · <b>%5</b> %6")
+                              .arg(qtTrId("滚轮"), qtTrId("上下平移"), qtTrId("Ctrl+滚轮"), qtTrId("缩放"),
+                                   qtTrId("拖动"), qtTrId("平移")));
+    } else if (m_longHint && !m_longHint->isHidden()) {
+        m_longHint->move((vp.width() - m_longHint->width()) / 2, vp.height() - m_longHint->height() - 18);
+    }
+}
+
+void MainWindow::showLongImageHint(const QString& html) {
+    if (!m_longHint || !m_view) return;
+    m_longHint->setText(html);
+    m_longHint->adjustSize();
+    const QRect vp = m_view->viewport()->rect();
+    m_longHint->move((vp.width() - m_longHint->width()) / 2, vp.height() - m_longHint->height() - 18);
+    m_longHint->show();
+    m_longHint->raise();
+    m_longHintTimer->start();
+}
+
 void MainWindow::openNextSiblingOf(const QString& path) {
     const QFileInfo fi(path);
     const QDir dir = fi.dir();
@@ -7580,6 +7664,7 @@ void MainWindow::updateStatus() {
     refreshDailyActions();
     refreshReaderActions();
     refreshBookInfo();
+    refreshLongImageUi();
     auto* doc = m_ctx ? m_ctx->document()  : nullptr;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     // 「源文件已被移除」警告在问题解决后撤下:编辑已保存 / 放弃,或换到了别的图。
@@ -7779,8 +7864,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         && watched == m_view->viewport() && event->type() == QEvent::Resize)
         m_playbackBar->relayout();   // F18 片3:playbar 随画布尺寸贴底居中
                                      //(显式态口径:隐藏窗内 resize 也重排)
-    if (watched == m_view->viewport() && event->type() == QEvent::Resize)
+    if (watched == m_view->viewport() && event->type() == QEvent::Resize) {
         refreshNavArrows();         // 画布尺寸变化(含全屏进出)箭头跟随居中
+        refreshLongImageUi();       // 长图胶囊居中 / 提示贴底
+    }
     return QMainWindow::eventFilter(watched, event);
 }
 
