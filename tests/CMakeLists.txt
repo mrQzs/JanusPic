@@ -687,6 +687,14 @@ add_executable(tEditRecord EditRecordTest.cpp)
 target_link_libraries(tEditRecord PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME EditRecord COMMAND tEditRecord)
 
+# B7-T4 编辑记录接进主窗口:落盘、重开套用、撤销、原图被改写。
+add_executable(tMainWindowEditRecord MainWindowEditRecordTest.cpp)
+target_link_libraries(tMainWindowEditRecord PRIVATE janus::janus-ui
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+add_test(NAME MainWindowEditRecord COMMAND tMainWindowEditRecord)
+set_tests_properties(MainWindowEditRecord PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 add_executable(tMainWindowEditorSession MainWindowEditorSessionTest.cpp)
 target_link_libraries(tMainWindowEditorSession PRIVATE janus::janus-ui
     janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)

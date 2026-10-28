@@ -5,6 +5,7 @@
 
 #include <QImage>
 #include <QRect>
+#include <QVariantMap>
 
 #include <functional>
 
@@ -53,6 +54,20 @@ public:
     virtual void setRegionSelectionHint(const QString& action, const QString& hint,
                                         const QString& iconId, int style) {
         (void)action; (void)hint; (void)iconId; (void)style;
+    }
+    // B7-T4 编辑记录(ABI 追加,保持尾部):
+    // 像素步骤——同 applyImage(expected),带上编辑记录里显示的名字和明细。
+    virtual bool applyRaster(const QImage& image, const QString& title, const QString& detail,
+                             const janus::core::EditorVersion& expected) {
+        (void)title; (void)detail;
+        return applyImage(image, expected);
+    }
+    // 参数步骤——插件已按 params 用同一引擎算好 result;宿主记成可「调整…」的一步。
+    // opId 必须已经注册到 IEditOperationRegistry;没注册就按像素步骤记。
+    virtual bool applyOperation(const QString& opId, const QVariantMap& params, const QImage& result,
+                                const janus::core::EditorVersion& expected) {
+        (void)opId; (void)params;
+        return applyImage(result, expected);
     }
 };
 

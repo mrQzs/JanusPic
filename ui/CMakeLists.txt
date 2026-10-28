@@ -10,6 +10,7 @@ set(_public_headers
     include/janus/ui/IDocumentChangeUiService.h
     include/janus/ui/MainWindow.h
     include/janus/ui/ThemeService.h
+    include/janus/ui/IEditOperation.h
 )
 
 set(_sources
@@ -47,6 +48,8 @@ set(_sources
     src/UpdateDialog.h
     src/DiagnosticsDialog.cpp
     src/DiagnosticsDialog.h
+    src/EditHistory.cpp
+    src/EditHistory.h
     src/ConfirmDialog.cpp
     src/ConfirmDialog.h
     src/DialogTitleBar.cpp

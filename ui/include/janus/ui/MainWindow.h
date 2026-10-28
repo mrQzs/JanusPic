@@ -17,7 +17,7 @@
 #include <memory>
 
 template <typename T> class QFutureWatcher;
-namespace janus::core { struct ApngResult; }
+namespace janus::core { struct ApngResult; struct EditStep; struct EditRecord; }
 
 class QAbstractButton;
 class QFrame;
@@ -83,6 +83,7 @@ class UpdateChecker;
 class UpdateDialog;
 class UpdateInstaller;
 struct UpdateRelease;
+class EditHistory;       // B7-T4 编辑记录(ui/src 私有)
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class WindowsShareController; // Snow:Windows Share contract adapter
@@ -270,7 +271,12 @@ private slots:
     void onZoomChanged(qreal factor);
 
 private:
-    bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected);
+    // step 为空 = 旧式整图替换,在编辑记录里记成一个名叫「编辑」的像素步骤。
+    bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected,
+                          const janus::core::EditStep* step = nullptr);
+    quint64 currentEditorStateId() const;
+    void restoreEditRecord(const janus::core::EditRecord& record);   // B7-T4 重开时套用上次的编辑
+    void noteSavedTo(const QString& path);                           // 写回原图 → 旧编辑记录作废
     bool confirmLeaveEditedImage(const QString& targetName = {});
     bool saveCurrentCopy();
     bool beginUpdateInstall();
@@ -470,6 +476,9 @@ private:
     quint64                                   m_sizeRevision = 0;
     QString                                   m_sizeText;
     CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
+    CanvasToast*                              m_editRecordToast = nullptr;   // B7-T4「上次的 N 步编辑仍可调整」
+    EditHistory*                              m_editHistory = nullptr;       // B7-T4 每个像素状态对应的编辑步骤
+    std::shared_ptr<std::atomic_bool>         m_editRestoreCancel;
     CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)
     QString                                   m_editToastCommand;         // 「重新框选」要重跑的命令
     QString                                   m_keptCapturePath;

@@ -183,7 +183,8 @@ bool EditRecordStore::hasStaleRecord(const QString& path, int page) {
     return r && r->fingerprint != fileFingerprint(path);
 }
 
-bool EditRecordStore::save(const EditRecord& record, const QHash<QString, QImage>& newBlobs) {
+bool EditRecordStore::save(const EditRecord& record, const QHash<QString, QImage>& newBlobs,
+                           const QSet<QString>& keepBlobs) {
     if (record.fingerprint.isEmpty()) return false;
     const QString key = keyFor(record.fingerprint, record.page);
     const QString dir = recordDir(key);
@@ -194,7 +195,8 @@ bool EditRecordStore::save(const EditRecord& record, const QHash<QString, QImage
     }
     if (!writeAtomically(dir + QStringLiteral("/stack.json"), editRecordToJson(record))) return false;
     // 不再被引用的像素步骤图(撤销 / 删除后留下的)一并清掉。
-    QStringList referenced{QStringLiteral("stack.json")};
+    QSet<QString> referenced = keepBlobs;
+    referenced << QStringLiteral("stack.json");
     for (const EditStep& s : record.steps)
         if (!s.rasterBlob.isEmpty()) referenced << s.rasterBlob;
     for (const QFileInfo& f : QDir(dir).entryInfoList(QDir::Files))

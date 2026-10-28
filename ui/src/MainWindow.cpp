@@ -74,6 +74,8 @@
 #include "CommandPalette.h"
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
+#include "EditHistory.h"
+#include "janus/core/EditRecord.h"
 #include "DiagnosticsDialog.h"
 #include "CompareBar.h"
 #include "StateView.h"
@@ -663,6 +665,33 @@ public:
         return isCurrent(expected) && m_window->applyEditorImage(image, expected);
     }
 
+    bool applyRaster(const QImage& image, const QString& title, const QString& detail,
+                     const janus::core::EditorVersion& expected) override {
+        if (!isCurrent(expected) || image.isNull()) return false;
+        janus::core::EditStep step;
+        step.kind = janus::core::EditStep::Kind::Raster;
+        step.title = title;
+        step.detail = detail;
+        return m_window->applyEditorImage(image, expected, &step);
+    }
+
+    bool applyOperation(const QString& opId, const QVariantMap& params, const QImage& result,
+                        const janus::core::EditorVersion& expected) override {
+        if (!isCurrent(expected) || result.isNull()) return false;
+        janus::core::EditStep step;
+        if (const auto* op = m_window->m_editHistory ? m_window->m_editHistory->operation(opId) : nullptr) {
+            step.opId = opId;
+            step.opVersion = op->version();
+            step.params = params;
+            step.title = op->title();
+            step.detail = op->summarize(params);
+        } else {   // 操作没注册(插件版本不配套):退成像素步骤,至少能撤销、能留下
+            step.kind = janus::core::EditStep::Kind::Raster;
+            step.title = opId;
+        }
+        return m_window->applyEditorImage(result, expected, &step);
+    }
+
     bool undo() override {
         return QThread::currentThread() == thread() && m_window
             && m_window->moveEditorHistory(false);
@@ -889,6 +918,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     });
     // B4-08 截图反馈。objectName 保持 canvasToast(样式表按 #canvasToast 上色,改名会掉样式);
     // 建在模式提示之后,按名字找 canvasToast 的地方仍先拿到模式提示。
+    // B7-T4:重开时「上次的 N 步编辑仍可调整」;超大图的「恢复」在这里接。
+    m_editRecordToast = new CanvasToast(m_view->viewport());
+    m_editRecordToast->setTopAnchored(true);
+    connect(m_editRecordToast, &CanvasToast::actionTriggered, this, [this] {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !m_editHistory) return;
+        const auto full = ensureFullCurrentImage();
+        if (!full.fullAvailable) return;
+        janus::core::EditRecordStore store(m_editHistory->renderContext().storeRoot);
+        if (const auto record = store.find(doc->currentPath(), doc->currentPage())) restoreEditRecord(*record);
+    });
     m_captureToast = new CanvasToast(m_view->viewport());
     m_captureToast->setProperty("captureToast", true);
     connect(m_captureToast, &CanvasToast::actionTriggered, this, [this] {
@@ -1420,6 +1460,18 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         auto* editorService = new ImageEditUiService(this); // owned by the window
         m_ctx->services()->registerService<IImageEditUiService>(editorService);
         m_ctx->services()->registerService<IDocumentChangeUiService>(editorService);
+    }
+    // B7-T4 编辑记录:默认存在 %LOCALAPPDATA%\JanusPic\JanusPic\edits;edit/recordDir 可改。
+    // 不是正式程序(测试)又没指定目录时只记不落盘,免得测试之间按内容指纹串记录。
+    {
+        QString recordDir = m_ctx && m_ctx->config()
+            ? m_ctx->config()->get(QStringLiteral("edit/recordDir"), QString()).toString() : QString();
+        if (recordDir.isEmpty() && QCoreApplication::applicationName() == QLatin1String("JanusPic"))
+            recordDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+                      + QStringLiteral("/edits");
+        m_editHistory = new EditHistory(recordDir, this);
+        if (m_ctx && m_ctx->services())
+            m_ctx->services()->registerService<IEditOperationRegistry>(m_editHistory);
     }
 
     // 缩略图大小 debounce 持久化定时器（fix #7）
@@ -4567,6 +4619,7 @@ MainWindow::EnsureFullResult MainWindow::ensureFullCurrentImage() {
     if (snapshot.fullResolution) return {full, true, snapshot.version};
     if (!m_editorSession->promoteFullResolution(full, snapshot.version, doc->stateRevision()))
         return {};
+    if (m_editHistory) m_editHistory->adoptBaseState(currentEditorStateId());
     const auto version = m_editorSession->version();
     invalidateApngCandidate();
     if (m_view) {
@@ -5233,6 +5286,7 @@ bool MainWindow::moveEditorHistory(bool redo) {
     if (currentDoc != doc || !currentDoc || !currentDoc->isOpen()
         || !m_editorSession->commitHistoryMove(*restored, currentDoc->stateRevision())) return false;
     const QImage image = restored->image();
+    if (m_editHistory) m_editHistory->setCurrentState(currentEditorStateId());
     invalidateApngCandidate();
     m_view->setImage(image);
     refreshUndoActions();
@@ -5240,18 +5294,86 @@ bool MainWindow::moveEditorHistory(bool redo) {
     return true;
 }
 
-bool MainWindow::applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected) {
+bool MainWindow::applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected,
+                                  const janus::core::EditStep* step) {
     if (m_editorSourceChanging || m_editPromptActive || m_saveInProgress) return false;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const quint64 before = currentEditorStateId();
     if (!doc || !doc->isOpen() || !m_view
         || !m_editorSession->tryApply(image, expected, doc->stateRevision())) return false;
     const QScopedValueRollback presenting(m_editorSourceChanging, true);
     if (m_pixelResidency) m_pixelResidency->cancel();
+    if (m_editHistory) {   // B7-T4:新状态 = 上一状态的步骤 + 这一步
+        janus::core::EditStep added = step ? *step : janus::core::EditStep{};
+        if (!step) {
+            added.kind = janus::core::EditStep::Kind::Raster;
+            added.title = qtTrId("编辑");
+        }
+        QVector<janus::core::EditStep> steps = m_editHistory->stepsFor(before);
+        steps.append(added);
+        QHash<QUuid, QImage> pixels;
+        if (added.kind == janus::core::EditStep::Kind::Raster) pixels.insert(added.id, image);
+        m_editHistory->recordState(currentEditorStateId(), steps, pixels);
+    }
     invalidateApngCandidate();
     m_view->setImage(image);
     refreshUndoActions();
     updateStatus();
     return true;
+}
+
+quint64 MainWindow::currentEditorStateId() const {
+    return m_editorSession ? m_editorSession->storageStats().currentStateId : 0;
+}
+
+void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !m_editHistory || record.steps.isEmpty()) return;
+    const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
+    if (!snapshot.isValid() || snapshot.animated || snapshot.image.isNull()) return;
+    const int count = int(record.steps.size());
+    if (!snapshot.fullResolution) {
+        // 超大图打开时只解了预览:要先完整解码原图才能重算,点「恢复」再做。
+        m_editRecordToast->popup(qtTrId("这张图有上次的 %1 步编辑").arg(count), qtTrId("恢复"));
+        return;
+    }
+    if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+    m_editRestoreCancel = std::make_shared<std::atomic_bool>(false);
+    const auto cancel = m_editRestoreCancel;
+    const auto context = m_editHistory->renderContext();
+    const auto steps = record.steps;
+    const QImage input = snapshot.image;
+    const auto version = snapshot.version;
+    auto* watcher = new QFutureWatcher<QImage>(this);
+    connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, cancel, steps, version, count] {
+        watcher->deleteLater();
+        const QImage result = watcher->result();
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (cancel->load() || result.isNull() || !currentDoc || !currentDoc->isOpen()
+            || m_editorSourceChanging || m_editPromptActive || m_saveInProgress
+            || !m_editorSession->tryApply(result, version, currentDoc->stateRevision()))
+            return;   // 换图了、用户已经动手编辑了,或重算被取消:不再套用
+        const QScopedValueRollback presenting(m_editorSourceChanging, true);
+        m_editHistory->recordState(currentEditorStateId(), steps);
+        invalidateApngCandidate();
+        m_view->setImage(result);
+        refreshUndoActions();
+        updateStatus();
+        m_editRecordToast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count));
+    });
+    watcher->setFuture(QtConcurrent::run([context, steps, input, cancel] {
+        return context.run(steps, 0, input, cancel.get());
+    }));
+}
+
+void MainWindow::noteSavedTo(const QString& path) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!m_editHistory || !doc) return;
+    const QFileInfo target(path), source(doc->currentPath());
+    if (target.canonicalFilePath().isEmpty()
+        || target.canonicalFilePath().compare(source.canonicalFilePath(), Qt::CaseInsensitive) != 0)
+        return;
+    m_editHistory->resetAfterOverwrite(currentEditorStateId());   // 新内容就是新的原图
 }
 
 void MainWindow::refreshUndoActions() {
@@ -6573,6 +6695,11 @@ void MainWindow::finishUpdateInstall(bool launched) {
 bool MainWindow::confirmLeaveEditedImage(const QString& targetName) {
     if (m_editPromptActive || m_saveInProgress || m_editorSourceChanging) return false;
     if (!m_editorSession->isModified()) return true;
+    // B7-T4:编辑记录会自动存下,重开仍在,离开时不用再问(只有不落盘的临时文件才问)。
+    if (m_editHistory && m_editHistory->persisting()) {
+        m_editHistory->flush();
+        return true;
+    }
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc) return false;
     const auto expected = m_editorSession->version();
@@ -6707,6 +6834,7 @@ bool MainWindow::saveCurrentCopy() {
         return false;
     }
     const bool savedCurrent = m_editorSession->markSaved(expected, doc->stateRevision());
+    noteSavedTo(path);
     refreshUndoActions();
     return savedCurrent;
 }
@@ -6974,6 +7102,7 @@ void MainWindow::onQuickSaveTo(const QString& suffix) {
     if (cancelled) return;
     if (!saved.isEmpty()) {
         m_editorSession->markSaved(expected, doc->stateRevision());
+        noteSavedTo(saved);
         refreshUndoActions();
         notify(
             (changedToPng
@@ -7742,6 +7871,17 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             if (animated && m_view->animPlayback())
                 m_editorSession->startAnimation(m_view->currentSourceImage(),
                                                 m_editorSession->version(), revision);
+            // B7-T4:找上次的编辑记录。压缩包里的页是临时文件、动图没有像素编辑,只在本次会话里记。
+            if (m_editHistory) {
+                const bool persistable = !animated
+                    && !(m_ctx->navigator() && m_ctx->navigator()->isArchiveContext());
+                if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+                if (const auto record = m_editHistory->documentOpened(path, doc->currentPage(),
+                                                                       currentEditorStateId(), persistable))
+                    restoreEditRecord(*record);
+                else if (m_editHistory->staleRecord())
+                    notify(qtTrId("这张图在外部被修改过，上次的编辑记录没有套用"));
+            }
         }
         refreshUndoActions();
         // F18 片3c:APNG 候选——静态首帧已显示(qpng 解默认图,无视觉
@@ -7901,6 +8041,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (m_loadingDelayTimer) m_loadingDelayTimer->stop();   // R1/T3.1:关文档停表
         if (m_view) m_view->rememberViewState(m_editorSession->path());
         m_editorSession->closed(revision);
+        if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+        if (m_editHistory) m_editHistory->documentClosed();
         updatePageUi();
         m_view->clearImage();
         clearThumbnails();

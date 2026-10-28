@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QImage>
+#include <QSet>
 #include <QString>
 #include <QUuid>
 #include <QVariantMap>
@@ -67,8 +68,10 @@ public:
     // 路径索引里有记录、但原图指纹已经变了:原图在外部被改写。
     bool hasStaleRecord(const QString& path, int page);
 
-    // 写记录;newBlobs 是本次新出现的像素步骤图(文件名 → 图)。记录里不再引用的旧图删掉。
-    bool save(const EditRecord& record, const QHash<QString, QImage>& newBlobs = {});
+    // 写记录;newBlobs 是本次新出现的像素步骤图(文件名 → 图)。记录里不再引用、也不在
+    // keepBlobs 里的旧图删掉(keepBlobs:本次会话里撤销掉、但重做还要用的像素步骤)。
+    bool save(const EditRecord& record, const QHash<QString, QImage>& newBlobs = {},
+              const QSet<QString>& keepBlobs = {});
     QImage loadBlob(const EditRecord& record, const QString& blobName) const;
     bool remove(const QString& path, int page);
 
