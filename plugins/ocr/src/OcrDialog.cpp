@@ -1,4 +1,5 @@
 #include "OcrDialog.h"
+#include "OcrSelectDialog.h"
 
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ThemeTokens.h"
@@ -208,6 +209,12 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
 
     auto* buttons = new QHBoxLayout;
     buttons->setSpacing(qRound(fh * 0.5));
+    // B4-T1:识别出文字后,可以回到图上直接框选要的那几行。
+    m_selectOnImage = new QPushButton(qtTrId("在图上选择…"), this);
+    m_selectOnImage->setObjectName(QStringLiteral("ocrSelectOnImage"));
+    m_selectOnImage->setAutoDefault(false);
+    m_selectOnImage->setEnabled(false);
+    buttons->addWidget(m_selectOnImage);
     buttons->addStretch(1);
     m_save = new QPushButton(qtTrId("保存 TXT…"), this);
     m_save->setObjectName(QStringLiteral("ocrSave"));
@@ -238,6 +245,11 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
         QApplication::clipboard()->setText(m_text->toPlainText());
     });
     connect(m_save, &QPushButton::clicked, this, &OcrDialog::saveText);
+    connect(m_selectOnImage, &QPushButton::clicked, this, [this] {
+        auto* select = new OcrSelectDialog(m_image, m_lines, this);
+        select->setAttribute(Qt::WA_DeleteOnClose);
+        select->show();
+    });
     connect(m_text, &QPlainTextEdit::textChanged, this,
             &OcrDialog::updateControls);
     connect(&m_watcher, &QFutureWatcher<OcrResult>::finished, this, [this]() {
@@ -364,6 +376,7 @@ void OcrDialog::updateControls() {
     const bool hasText = !m_text->toPlainText().trimmed().isEmpty();
     m_copy->setEnabled(!busy && hasText);
     m_save->setEnabled(!busy && hasText);
+    m_selectOnImage->setEnabled(!busy && !m_lines.isEmpty());
 }
 
 void OcrDialog::startRecognition() {
@@ -416,6 +429,7 @@ void OcrDialog::applyResult(const OcrResult& result) {
     }
 
     m_state = State::Ready;
+    m_lines = result.lines;
     m_text->setPlainText(result.text);
     const bool hasText = !result.text.trimmed().isEmpty();
     updateControls();

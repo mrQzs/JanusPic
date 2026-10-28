@@ -1,4 +1,10 @@
 #include "OcrDialog.h"
+#include "OcrSelectDialog.h"
+
+#include <QClipboard>
+#include <QGraphicsItem>
+#include <QGraphicsScene>
+#include <QGraphicsView>
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -53,6 +59,20 @@ struct StubOcr {
         return backend;
     }
 };
+
+// 三行文字,每行两个词;坐标是原图像素。
+QVector<OcrLine> threeLines() {
+    QVector<OcrLine> lines;
+    const QStringList texts{QStringLiteral("议程"), QStringLiteral("1. 六种使用模式"), QStringLiteral("2. 品牌升级")};
+    for (int i = 0; i < texts.size(); ++i) {
+        OcrLine line;
+        line.text = texts.at(i);
+        line.words = {{texts.at(i).left(1), QRectF(20, 20 + i * 40, 30, 20)},
+                      {texts.at(i).mid(1), QRectF(55, 20 + i * 40, 80, 20)}};
+        lines << line;
+    }
+    return lines;
+}
 
 QImage inputImage() {
     QImage image(20, 20, QImage::Format_RGB32);
@@ -273,6 +293,55 @@ private slots:
         stub->release.release();
         QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
         QVERIFY(dialog.close());
+    }
+
+    // B4-T1:识别出带坐标的行后才能「在图上选择…」。
+    void selectOnImageNeedsRecognizedLines() {
+        auto stub = std::make_shared<StubOcr>();
+        OcrDialog dialog(inputImage(), stub->backend(stub));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        auto* select = widget<QPushButton>(dialog, "ocrSelectOnImage");
+        QVERIFY(select && !select->isEnabled());   // 桩结果没有行
+        {
+            QMutexLocker lock(&stub->mutex);
+            stub->result = {QStringLiteral("议程"), threeLines(), {}};
+        }
+        widget<QPushButton>(dialog, "ocrRecognize")->click();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QTRY_VERIFY(select->isEnabled());
+    }
+
+    // B4-T1:单击一行选中它;Ctrl+A 全选;右栏按识别顺序列出;Ctrl+C 复制右栏文字。
+    void selectDialogPicksLinesOnTheCanvas() {
+        QImage image(200, 160, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        OcrSelectDialog dialog(image, threeLines());
+        dialog.resize(900, 600);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        auto* view = dialog.canvas();
+        auto* text = dialog.findChild<QPlainTextEdit*>(QStringLiteral("ocrSelectText"));
+        auto* copy = dialog.findChild<QPushButton*>(QStringLiteral("ocrSelectCopy"));
+        QVERIFY(view && text && copy);
+        QCOMPARE(view->scene()->items().size(), 4);   // 图 + 三个行框
+        QVERIFY(!copy->isEnabled());
+
+        // 第二行的框中心(原图坐标)映射到视口后单击。
+        const QPoint second = view->mapFromScene(QPointF(80, 70));
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, second);
+        QCOMPARE(dialog.selectedLines(), QStringList{QStringLiteral("1. 六种使用模式")});
+        QCOMPARE(text->toPlainText(), QStringLiteral("1. 六种使用模式"));
+        QVERIFY(copy->isEnabled());
+
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(dialog.selectedLines().size(), 3);
+        QCOMPARE(text->toPlainText(), QStringLiteral("议程\n1. 六种使用模式\n2. 品牌升级"));
+        QCOMPARE(dialog.findChild<QLabel*>(QStringLiteral("ocrSelectCount"))->text(), QStringLiteral("3 行"));
+
+        text->setPlainText(QStringLiteral("改过的文字"));   // 右栏可以先改再复制
+        QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("改过的文字"));
     }
 
     void languageRemovedDuringRecognitionShowsSetupAfterFailure() {

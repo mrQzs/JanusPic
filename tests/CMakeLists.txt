@@ -3435,6 +3435,8 @@ if(WIN32)
         OcrDialogTest.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.h
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
     )

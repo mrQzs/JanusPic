@@ -10,6 +10,8 @@ janus_add_plugin(ocr
         src/OcrPlugin.cpp
         src/OcrDialog.cpp
         src/OcrDialog.h
+        src/OcrSelectDialog.cpp
+        src/OcrSelectDialog.h
         src/OcrEngine.cpp
         src/OcrEngine.h
     LINKS

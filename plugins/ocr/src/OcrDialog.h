@@ -76,6 +76,8 @@ private:
     QPushButton*              m_install = nullptr;
     QPushButton*              m_copy = nullptr;
     QPushButton*              m_save = nullptr;
+    QPushButton*              m_selectOnImage = nullptr;   // B4-T1 在图上选择文字
+    QVector<OcrLine>          m_lines;                     // 最近一次识别的行(带原图坐标)
     QThreadPool               m_pool;
     QFutureWatcher<OcrResult> m_watcher;
     QTimer*                   m_watchdog = nullptr;   // B4-05:识别引擎 30 秒没回就报失败、允许重试

@@ -2467,6 +2467,8 @@
     </message>
     <message id="全选">
         <location filename="../ui/src/SettingsDialog.cpp" line="2950"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="163"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="216"/>
         <source></source>
         <translation>Select all</translation>
     </message>
@@ -2937,7 +2939,7 @@
         <location filename="../ui/src/StateView.cpp" line="798"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="229"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="329"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="359"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="371"/>
         <source></source>
         <translation>Try again</translation>
     </message>
@@ -4137,12 +4139,12 @@
         <translation>%1 %2 (%3 / %4)</translation>
     </message>
     <message id="识别结果">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="201"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="202"/>
         <source></source>
         <translation>Recognized text</translation>
     </message>
     <message id="识别中…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="358"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="370"/>
         <source></source>
         <translation>Recognizing…</translation>
     </message>
@@ -7516,17 +7518,17 @@
         <translation>Edit %1</translation>
     </message>
     <message id="OCR 识别失败：识别引擎 30 秒内没有响应。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="135"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="136"/>
         <source></source>
         <translation>Text recognition failed: the OCR engine did not respond within 30 seconds.</translation>
     </message>
     <message id="可以重试；如果反复失败，请到 设置 → 时间和语言 → 语言和区域 检查语言包是否完整。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="137"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="138"/>
         <source></source>
         <translation>You can try again; if it keeps failing, check the language pack in Settings → Time &amp; language → Language &amp; region.</translation>
     </message>
     <message id="识别引擎还没有退出，暂时不能关闭；可以先重试。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="316"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="328"/>
         <source></source>
         <translation>The OCR engine has not returned yet, so this window cannot close; you can retry first.</translation>
     </message>
@@ -7777,6 +7779,34 @@
         <location filename="../ui/src/SettingsDialog.cpp" line="1074"/>
         <source></source>
         <translation>Switches with Windows light / dark mode</translation>
+    </message>
+    <message id="在图上选择文字">
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="129"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="146"/>
+        <source></source>
+        <translation>Select Text on Image</translation>
+    </message>
+    <message id="在图上拖动选择文字">
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="162"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="205"/>
+        <source></source>
+        <translation>Drag on the image to select text</translation>
+    </message>
+    <message id="选中的文字">
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="189"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="204"/>
+        <source></source>
+        <translation>Selected text</translation>
+    </message>
+    <message id="%1 行">
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="264"/>
+        <source></source>
+        <translation>%1 lines</translation>
+    </message>
+    <message id="在图上选择…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="213"/>
+        <source></source>
+        <translation>Select on Image…</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
@@ -8430,6 +8460,8 @@
         <location filename="../ui/src/ScreenshotCapture.cpp" line="305"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="443"/>
         <location filename="../ui/src/CompareWindow.cpp" line="726"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="164"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="210"/>
         <source></source>
         <translation>Copy</translation>
     </message>
@@ -10152,7 +10184,7 @@
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="294"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="606"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="309"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="326"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="338"/>
         <source></source>
         <translation>Automatic</translation>
     </message>
@@ -12553,12 +12585,12 @@
     </message>
     <message id="正在识别，请稍候…">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="140"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="311"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="323"/>
         <source></source>
         <translation>Recognizing, please wait…</translation>
     </message>
     <message id="重新识别">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="360"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="372"/>
         <source></source>
         <translation>Scan Again</translation>
     </message>
@@ -12611,7 +12643,7 @@
     <message id="没有可识别的图片。">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="414"/>
         <location filename="../plugins/qrcode/src/QrCodeEngine.cpp" line="73"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="372"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="385"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="105"/>
         <source></source>
         <translation>No image is available for recognition.</translation>
@@ -12640,7 +12672,8 @@
     <message id="无法保存文件：%1">
         <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="338"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="478"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="440"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="454"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="274"/>
         <source></source>
         <translation>Could not save the file: %1</translation>
     </message>
@@ -12698,100 +12731,104 @@
     </message>
     <message id="提取文字（OCR）">
         <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="86"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="124"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="125"/>
         <source></source>
         <translation>Extract Text (OCR)</translation>
     </message>
     <message id="识别语言">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="147"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="155"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="148"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="156"/>
         <source></source>
         <translation>Recognition Language</translation>
     </message>
     <message id="开始识别">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="157"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="360"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="158"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="372"/>
         <source></source>
         <translation>Start Recognition</translation>
     </message>
     <message id="重新检测语言包">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="163"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="164"/>
         <source></source>
         <translation>Check language packs again</translation>
     </message>
     <message id="安装语言组件…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="169"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="170"/>
         <source></source>
         <translation>Install language components…</translation>
     </message>
     <message id="在 Windows 设置中添加所需语言并安装其语言组件，完成后返回此窗口点击“重新检测语言包”。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="173"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="174"/>
         <source></source>
         <translation>Add the language you need in Windows Settings and install its language components, then return here and click “Check language packs again”.</translation>
     </message>
     <message id="所有识别均在本机离线完成。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="196"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="197"/>
         <source></source>
         <translation>All recognition is performed offline on this device.</translation>
     </message>
     <message id="识别出的文字将显示在这里。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="200"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="201"/>
         <source></source>
         <translation>Recognized text will appear here.</translation>
     </message>
     <message id="复制文字">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="216"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="223"/>
         <source></source>
         <translation>Copy Text</translation>
     </message>
     <message id="保存 TXT…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="212"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="219"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="219"/>
         <source></source>
         <translation>Save TXT…</translation>
     </message>
     <message id="无法打开 Windows 设置，请手动打开“设置 → 时间和语言 → 语言和区域”，安装语言组件后重新检测。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="234"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="241"/>
         <source></source>
         <translation>Could not open Windows Settings. Open Settings → Time &amp; language → Language &amp; region, install the language components, then check again.</translation>
     </message>
     <message id="未检测到可用的 Windows OCR 语言包。请安装语言组件后重新检测。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="343"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="355"/>
         <source></source>
         <translation>No Windows OCR language packs were found. Install the language components, then check again.</translation>
     </message>
     <message id="所选语言包已不可用，请选择可用语言后重试。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="345"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="357"/>
         <source></source>
         <translation>The selected language pack is no longer available. Select an available language and try again.</translation>
     </message>
     <message id="已检测到 %1 个 OCR 语言包，可在本机离线识别。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="347"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="359"/>
         <source></source>
         <translation>%1 OCR language packs found. Recognition is available offline on this device.</translation>
     </message>
     <message id="正在离线识别…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="389"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="402"/>
         <source></source>
         <translation>Recognizing offline…</translation>
     </message>
     <message id="识别完成：%1 行。数据未离开本机。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="423"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="437"/>
         <source></source>
         <translation>Recognition complete: %1 lines. Your data stayed on this device.</translation>
     </message>
     <message id="识别完成，但没有发现文字。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="425"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="439"/>
         <source></source>
         <translation>Recognition completed, but no text was found.</translation>
     </message>
     <message id="保存 OCR 文字">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="430"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="439"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="444"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="453"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="268"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="274"/>
         <source></source>
         <translation>Save OCR Text</translation>
     </message>
     <message id="文本文件 (*.txt)">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="431"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="445"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="269"/>
         <source></source>
         <translation>Text Files (*.txt)</translation>
     </message>
@@ -12811,14 +12848,14 @@
         <translation>Could not prepare the image for OCR.</translation>
     </message>
     <message id="OCR 识别失败：%1">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="396"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="409"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="173"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="175"/>
         <source></source>
         <translation>OCR failed: %1</translation>
     </message>
     <message id="OCR 识别失败。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="399"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="412"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="178"/>
         <source></source>
         <translation>OCR failed.</translation>
