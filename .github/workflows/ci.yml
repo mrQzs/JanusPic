@@ -45,7 +45,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        configuration: [Debug, Release]
+        # Pushes build Release only; pull requests add the Debug build (asserts,
+        # debug CRT). The PR branch's own pushes already cover Release, so a PR
+        # event runs Debug alone. Manual runs build both.
+        configuration: ${{ fromJSON(github.event_name == 'pull_request' && '["Debug"]' || github.event_name == 'workflow_dispatch' && '["Debug","Release"]' || '["Release"]') }}
     defaults:
       run:
         shell: pwsh
