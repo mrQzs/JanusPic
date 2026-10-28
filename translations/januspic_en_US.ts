@@ -7312,6 +7312,21 @@
         <source></source>
         <translation>Found only %1 folder(s).</translation>
     </message>
+    <message id="≈ %1（8 位）">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>≈ %1 (8-bit)</translation>
+    </message>
+    <message id="16 位原值">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>16-bit raw values</translation>
+    </message>
+    <message id="%1 · 16 位原值">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>%1 · 16-bit raw values</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

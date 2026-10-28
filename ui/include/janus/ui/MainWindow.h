@@ -482,6 +482,7 @@ private:
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;
+    QString                                   m_pickCopied;   // 刚复制的内容(HEX 或 16 位原值),卡片底行写它
     QPoint                                    m_pickViewPos;
     bool                                      m_usageModeResolved = false;   // 首建工具栏时读一次配置
     QPointer<QMenu>                           m_modeMenu;

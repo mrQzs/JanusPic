@@ -32,6 +32,7 @@
 #include "CanvasBanner.h"
 #include "PagePill.h"
 #include "BookInfoCard.h"
+#include "janus/core/Precision.h"   // B3-04:16 位取色
 #include "janus/core/ArchiveBrowseSession.h"
 #include <QCollator>
 #include "TitleBarHitTest.h"
@@ -127,6 +128,7 @@
 #include <QKeyEvent>
 #include <QShortcut>
 #include <QKeySequence>
+#include <QColorSpace>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QLabel>
@@ -761,8 +763,14 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     });
     connect(m_view, &ImageView::colorPicked, this, [this](const QColor& c, const QPoint& p) {
         const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
-        QGuiApplication::clipboard()->setText(hex);
-        notify(qtTrId("已复制到剪贴板：%1").arg(hex));
+        // B3-04:16 位图按住 Shift 单击复制 16 位原值,否则复制 HEX。
+        const bool raw16 = (QGuiApplication::keyboardModifiers() & Qt::ShiftModifier)
+            && janus::core::isDeepColor(m_view->currentSourceImage());
+        m_pickCopied = raw16
+            ? QStringLiteral("%1 %2 %3").arg(c.rgba64().red()).arg(c.rgba64().green()).arg(c.rgba64().blue())
+            : hex;
+        QGuiApplication::clipboard()->setText(m_pickCopied);
+        notify(qtTrId("已复制到剪贴板：%1").arg(m_pickCopied));
         // B3-04:卡片留着,底行换成「✓ 已复制 #HEX」(下次移动鼠标恢复读数)。
         m_pickColor = c;
         m_pickPixel = p;
@@ -8043,13 +8051,15 @@ void MainWindow::onZoomChanged(qreal factor) {
 }
 
 // B3-10:一次性成功反馈(复制、保存、评分…)用状态栏临时消息:✓ 加粗,约 2 秒后换回信息行。
-// B3-04 取色卡片:40px 色块 + X · Y / RGB / HEX(加粗)/ HSL;单击复制后底行写「✓ 已复制」。
-// 设计稿悬停时底行的「单击复制 HEX · Esc 退出取色」不写(规则 6)。
+// B3-04 取色卡片:40px 色块 + X · Y / RGB / HEX(加粗)/ HSL;16 位图换成 RGB16 原值(加粗)/
+// 近似 HEX / 色彩空间。单击复制后底行写「✓ 已复制」。设计稿悬停时底行的说明不写(规则 6)。
 void MainWindow::showPickCard(bool copied) {
     if (!m_pickReadout || !m_view) return;
     const QColor c = m_pickColor;
     const QPoint p = m_pickPixel;
     const QString hex = QStringLiteral("#%1").arg(c.rgba() & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+    const QImage source = m_view->currentSourceImage();
+    const bool deep = janus::core::isDeepColor(source);
     const auto row = [](const QString& k, const QString& v, bool bold) {
         return QStringLiteral("<tr><td width='44' style='color:#A9ACB5'>%1</td>"
                               "<td style='%2'>%3</td></tr>")
@@ -8062,19 +8072,31 @@ void MainWindow::showPickCard(bool copied) {
         " style=\"font-family:'JetBrains Mono','Consolas';font-size:11px\">")
         .arg(c.name());
     html += row(QStringLiteral("X · Y"), QStringLiteral("%1 · %2").arg(p.x()).arg(p.y()), false);
-    html += row(QStringLiteral("RGB"),
-                QStringLiteral("%1 %2 %3").arg(c.red()).arg(c.green()).arg(c.blue()), false);
-    html += row(QStringLiteral("HEX"), hex, true);
-    html += row(QStringLiteral("HSL"),
-                QStringLiteral("%1° %2% %3%").arg(qMax(0, c.hslHue()))
-                    .arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100)),
-                false);
+    if (deep) {
+        html += row(QStringLiteral("RGB16"),
+                    QStringLiteral("%1 %2 %3").arg(c.rgba64().red()).arg(c.rgba64().green()).arg(c.rgba64().blue()), true);
+        html += row(QStringLiteral("HEX"), qtTrId("≈ %1（8 位）").arg(hex), false);
+        const QString space = source.colorSpace().isValid() ? source.colorSpace().description()
+                                                            : QString();
+        html += row(qtTrId("色彩"),
+                    space.isEmpty() ? qtTrId("16 位原值") : qtTrId("%1 · 16 位原值").arg(space).toHtmlEscaped(),
+                    false);
+    } else {
+        html += row(QStringLiteral("RGB"),
+                    QStringLiteral("%1 %2 %3").arg(c.red()).arg(c.green()).arg(c.blue()), false);
+        html += row(QStringLiteral("HEX"), hex, true);
+        html += row(QStringLiteral("HSL"),
+                    QStringLiteral("%1° %2% %3%").arg(qMax(0, c.hslHue()))
+                        .arg(qRound(c.hslSaturationF() * 100)).arg(qRound(c.lightnessF() * 100)),
+                    false);
+    }
     html += QStringLiteral("</table></td></tr></table>");
     if (copied) {
         const QColor accent = janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
                                                        chromeThemeMode());
         html += QStringLiteral("<div style='margin-top:7px;font-size:11px;color:%1'>✓ %2</div>")
-                    .arg(accent.name(), qtTrId("已复制 %1").arg(hex).toHtmlEscaped());
+                    .arg(accent.name(),
+                         qtTrId("已复制 %1").arg(m_pickCopied.isEmpty() ? hex : m_pickCopied).toHtmlEscaped());
     }
     m_pickReadout->setText(html);
     m_pickReadout->adjustSize();
