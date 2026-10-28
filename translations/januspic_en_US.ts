@@ -7327,6 +7327,11 @@
         <source></source>
         <translation>%1 · 16-bit raw values</translation>
     </message>
+    <message id="编辑 %1">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Edit %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

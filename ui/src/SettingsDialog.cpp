@@ -67,6 +67,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QMenu>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -2657,19 +2658,36 @@ void SettingsDialog::rebuildGestureMappingRows() {
         auto* nameLabel = new QLabel(info ? info->title : e.second, row);
         nameLabel->setObjectName(QStringLiteral("gestureMapName%1").arg(i));
         rl->addWidget(nameLabel, 1);
-        auto* delBtn = new QToolButton(row);
-        delBtn->setObjectName(QStringLiteral("gestureMapDel%1").arg(i));
-        delBtn->setText(QStringLiteral("✕"));
-        delBtn->setToolTip(qtTrId("删除此映射"));
-        delBtn->setCursor(Qt::PointingHandCursor);
+        // B10-04「编辑」:换成别的动作(当前的打勾),或删掉这条映射。手势本身不变,
+        // 要换手势就删了重录。
+        auto* editBtn = new QToolButton(row);
+        editBtn->setObjectName(QStringLiteral("gestureMapEdit%1").arg(i));
+        editBtn->setText(qtTrId("编辑"));
+        editBtn->setAccessibleName(qtTrId("编辑 %1").arg(nameLabel->text()));
+        editBtn->setProperty("janusNoteAction", true);
+        editBtn->setCursor(Qt::PointingHandCursor);
+        editBtn->setPopupMode(QToolButton::InstantPopup);
+        auto* menu = new QMenu(editBtn);
         const QString seq = e.first;
-        connect(delBtn, &QToolButton::clicked, this, [this, seq]() {
+        for (const auto& action : GestureActions::all()) {
+            QAction* pick = menu->addAction(action.title);
+            pick->setCheckable(true);
+            pick->setChecked(action.id == e.second);
+            pick->setData(action.id);
+        }
+        menu->addSeparator();
+        QAction* del = menu->addAction(qtTrId("删除此映射"));
+        del->setObjectName(QStringLiteral("gestureMapDelete"));
+        connect(menu, &QMenu::triggered, this, [this, seq, del](QAction* chosen) {
             if (!m_gestureMap) return;
-            m_gestureMap->remove(seq);
-            rebuildGestureMappingRows();
+            if (chosen == del) m_gestureMap->remove(seq);
+            else m_gestureMap->set(seq, chosen->data().toString());
+            // 菜单还在自己的触发信号栈里:下一轮再重建行(行和菜单一起删)。
+            QTimer::singleShot(0, this, [this] { rebuildGestureMappingRows(); });
             emit gestureConfigChanged();
         });
-        rl->addWidget(delBtn);
+        editBtn->setMenu(menu);
+        rl->addWidget(editBtn);
         m_gestureRowsLay->addWidget(row, i / 2, i % 2);
         ++i;
     }

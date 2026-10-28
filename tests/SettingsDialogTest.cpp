@@ -44,6 +44,7 @@
 #include <QVBoxLayout>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
+#include <QMenu>
 #include <QSystemTrayIcon>
 
 #include <memory>   // 片3 复核修正:可变探测谓词(shared_ptr 捕获)
@@ -153,14 +154,34 @@ private slots:
         QVERIFY(dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow6")));
         QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow7")));
         QSignalSpy spy(&dlg, &SettingsDialog::gestureConfigChanged);
-        auto* del0 = dlg.findChild<QToolButton*>(QStringLiteral("gestureMapDel0"));
-        QVERIFY(del0);
-        del0->click();
+        // B10-04「编辑」菜单:换动作(当前的打勾)/ 删除此映射。
+        auto* edit0 = dlg.findChild<QToolButton*>(QStringLiteral("gestureMapEdit0"));
+        QVERIFY(edit0 && edit0->menu());
+        QAction* current = nullptr;
+        QAction* other = nullptr;
+        for (QAction* a : edit0->menu()->actions()) {
+            if (!a->isCheckable()) continue;
+            if (a->isChecked()) current = a;
+            else if (!other) other = a;
+        }
+        QVERIFY(current && other);
+        const QString name0 = dlg.findChild<QLabel*>(QStringLiteral("gestureMapName0"))->text();
+        QCOMPARE(current->text(), name0);
+        const QString otherTitle = other->text();   // 菜单随行重建会被删,先记下
+        edit0->menu()->triggered(other);
         QCOMPARE(spy.count(), 1);
-        // 旧行经 deleteLater(点击信号栈内不可立即 delete 自身按钮),冲洗后
-        // 断言重建行数。
+        QTRY_COMPARE(dlg.findChild<QLabel*>(QStringLiteral("gestureMapName0"))->text(), otherTitle);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QVERIFY(!dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow6")));
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/mappings"), QStringList{})
+                     .toStringList().size(), 7);   // 改动作不增不减
+        auto* edit = dlg.findChild<QToolButton*>(QStringLiteral("gestureMapEdit0"));
+        QVERIFY(edit && edit->menu());
+        QAction* del = edit->menu()->findChild<QAction*>(QStringLiteral("gestureMapDelete"));
+        QVERIFY(del);
+        edit->menu()->triggered(del);
+        QCOMPARE(spy.count(), 2);
+        // 旧行在下一轮事件里重建、经 deleteLater 回收,冲洗后断言行数。
+        QTRY_VERIFY(!dlg.findChild<QWidget*>(QStringLiteral("gestureMapRow6")));
         QCOMPARE(m_cfg->get(QStringLiteral("ui/gestures/mappings"), QStringList{})
                      .toStringList().size(), 6);
     }
