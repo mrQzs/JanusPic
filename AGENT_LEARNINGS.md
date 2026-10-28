@@ -324,3 +324,7 @@
 ### 66. 自制的翻译缺项检查漏掉跨行拼接的字符串
 - **错误**:`ts_missing.py` 只认单个字面量,`qtTrId("……收藏夹。" "恢复后不能撤销。")` 这种相邻字面量拼接的 id 一直没被查出来,第 8 轮加的两条设置页文案到第 16 轮才由 lupdate 报出来、英文界面一直显示中文 id。
 - **更优**:加完文案后用 lupdate 的结果核对新增 id(跑 `janus_update_translations` 后只取「新增」那几条,再 `git checkout` 还原 .ts——本仓库的 .ts 里有 lupdate 看不见的运行时 id,不能整份接受 lupdate 输出)。
+
+### 67. 裸 `git commit` 把用户事先暂存的文件一起提交并推送了
+- **错误**:直方图那次没走 `ship2.sh`,改用 `git add <文件> && git commit`;索引里用户早先暂存的 `Logo/展示板.png`(明确不该提交)跟着进了 2fb1970 并推上 master,只能补一个删除提交(b28d59f),大文件仍留在历史里。
+- **更优**:提交一律带路径(`git commit -- <路径…>`,即 `ship2.sh` 的做法),不靠 `git add` 再裸提交;提交前看一眼 `git diff --cached --name-status`,索引里有不属于本次的条目就停下。
