@@ -73,7 +73,18 @@ void presentCommandLineResult(const QString& message, bool error) {
 
 int main(int argc, char** argv) {
     janus::base::PerfSession diagnostics("app");
+#ifdef Q_OS_WIN
+    // Qt 6.8 起默认的 DirectWrite 字体库会把本机全部已装字体的索引复制进进程(字体装得多的
+    // 机器要几十 MB,见 docs/perf/2026-10-29-font-database-memory.md);改用 GDI 枚举字体,
+    // 文字仍由 DirectWrite 绘制。别人已指定平台(测试的 offscreen 等)时不动;构造完就撤掉,
+    // 免得传给我们启动的子进程(重启、外部程序)。
+    const bool choosePlatform = !qEnvironmentVariableIsSet("QT_QPA_PLATFORM");
+    if (choosePlatform) qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
+#endif
     QApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    if (choosePlatform) qunsetenv("QT_QPA_PLATFORM");
+#endif
     janus::base::perfInstant("app.qt_ready");
     QCoreApplication::setOrganizationName(QStringLiteral("JanusPic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));

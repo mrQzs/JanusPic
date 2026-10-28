@@ -81,8 +81,13 @@ QStringList ThemeService::loadBundledFonts() {
     // 驻留,16.9MB 实测放大 ~186MB Private(诊断与替代方案证伪记录见
     // docs/perf/2026-07-07-startup-memory.md;文件注册同样驻留,勿再试)。
     // 中文回退系统雅黑:各处字体链已显式列 "Microsoft YaHei"。
+    // Space Grotesk 是静态字重:GDI 字体枚举(main.cpp)只认可变字体的默认实例 Light。
     static const char* kFiles[] = {
-        ":/janus/fonts/SpaceGrotesk-VariableFont_wght.ttf",
+        ":/janus/fonts/SpaceGrotesk-Light.ttf",
+        ":/janus/fonts/SpaceGrotesk-Regular.ttf",
+        ":/janus/fonts/SpaceGrotesk-Medium.ttf",
+        ":/janus/fonts/SpaceGrotesk-SemiBold.ttf",
+        ":/janus/fonts/SpaceGrotesk-Bold.ttf",
         ":/janus/fonts/JetBrainsMono-Regular.ttf",
         ":/janus/fonts/JetBrainsMono-Medium.ttf",
     };

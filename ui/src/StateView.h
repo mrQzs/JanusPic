@@ -104,6 +104,7 @@ private:
     void     cancelRecentThumbnailDemand();
     bool     recentThumbnailsVisible() const;
     void     relayoutErrorBox();   // 错误盒显式量宽定高(字体变化后重算)
+    void     relayoutMessageBody();   // 说明页的折行说明同样显式量宽定高
 
     janus::core::ICoreContext* m_ctx = nullptr;
     Kind            m_kind  = Kind::None;

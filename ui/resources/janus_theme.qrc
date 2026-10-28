@@ -4,7 +4,13 @@
     <!-- NotoSansSC 变量字体已移除(片F1):DirectWrite 按命名权重实例多重驻留,
          16.9MB 实测放大 ~186MB Private(docs/perf/2026-07-07-startup-memory.md);
          中文回退系统雅黑,各字体链显式列出。勿回加(ThemeFontsTest 断言钉死)。 -->
-    <file alias="SpaceGrotesk-VariableFont_wght.ttf">fonts/SpaceGrotesk-VariableFont_wght.ttf</file>
+    <!-- Space Grotesk 用静态字重(scripts/make-static-fonts.py 由可变字体切出,勿手改):
+         程序改用 GDI 字体枚举后只认可变字体的默认实例 Light,正文会整体变细。 -->
+    <file alias="SpaceGrotesk-Light.ttf">fonts/SpaceGrotesk-Light.ttf</file>
+    <file alias="SpaceGrotesk-Regular.ttf">fonts/SpaceGrotesk-Regular.ttf</file>
+    <file alias="SpaceGrotesk-Medium.ttf">fonts/SpaceGrotesk-Medium.ttf</file>
+    <file alias="SpaceGrotesk-SemiBold.ttf">fonts/SpaceGrotesk-SemiBold.ttf</file>
+    <file alias="SpaceGrotesk-Bold.ttf">fonts/SpaceGrotesk-Bold.ttf</file>
     <file alias="JetBrainsMono-Regular.ttf">fonts/JetBrainsMono-Regular.ttf</file>
     <file alias="JetBrainsMono-Medium.ttf">fonts/JetBrainsMono-Medium.ttf</file>
   </qresource>

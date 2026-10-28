@@ -673,6 +673,7 @@ void StateView::showMessagePage(Kind kind, const QString& icon, bool warning, co
     m_msgTitle->setText(title);
     m_msgBody->setText(body);
     m_msgBody->setVisible(!body.isEmpty());
+    relayoutMessageBody();
     m_msgPath->setText(path);
     m_msgPath->setVisible(!path.isEmpty());
     while (QLayoutItem* it = m_msgButtons->takeAt(0)) {
@@ -1000,6 +1001,17 @@ void StateView::relayoutErrorBox() {
                                      m_errBox->text());
     m_errBox->setFixedSize(qMin(560, br.width() + 44), br.height() + 30);
 }
+
+// 同 relayoutErrorBox:box 布局按 sizeHint 给对齐项分高,而 QLabel 折行时的 sizeHint 会试
+// 半宽折成两行、却只分到一行的高度,说明文字被上下裁掉(换字体后度量一变就露出来)。
+void StateView::relayoutMessageBody() {
+    if (!m_msgBody || m_msgBody->text().isEmpty()) return;
+    m_msgBody->ensurePolished();
+    const QRect br = m_msgBody->fontMetrics().boundingRect(
+        QRect(0, 0, 560, 2000), Qt::TextWordWrap | Qt::AlignHCenter, m_msgBody->text());
+    m_msgBody->setFixedSize(br.width() + 2, br.height());
+}
+
 void StateView::showEmptyFolder(const QString& dirPath) {
     m_kind = Kind::EmptyFolder;
     updateRecentThumbnailDemand();
@@ -1231,6 +1243,7 @@ void StateView::changeEvent(QEvent* e) {
         m_applyingTheme = true;   // 防 setStyleSheet 再触发 StyleChange 递归
         applyTheme();
         relayoutErrorBox();
+        relayoutMessageBody();
         rebuildRecentChips();   // 终审低2:主题变化后缩略描边/图标重出
         m_applyingTheme = false;
     }
