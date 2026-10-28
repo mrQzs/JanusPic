@@ -507,6 +507,15 @@ CropRotateDialog::CropRotateDialog(const QImage& source, QWidget* parent)
     refreshReadouts();
 }
 
+void CropRotateDialog::setInitialState(const CropRotateModel::Snapshot& state) {
+    m_model.restore(state);
+    m_undoStack.clear();
+    m_redoStack.clear();
+    syncControlsFromModel();
+    refreshReadouts();
+    if (m_canvas) m_canvas->update();
+}
+
 void CropRotateDialog::refreshReadouts() {
     const QSize px = m_model.cropPixelSize();
     m_kvArea->setText(QStringLiteral("%1 × %2 px").arg(px.width()).arg(px.height()));

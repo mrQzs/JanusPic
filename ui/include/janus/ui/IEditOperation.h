@@ -21,6 +21,8 @@ public:
     virtual QString id() const = 0;        // 稳定 id,写进编辑记录(如 "geometry.cropRotate")
     virtual int     version() const = 0;   // 参数格式版本;改了参数结构就加一
     virtual QString title() const = 0;     // 「裁剪」「基础调色」
+    // 这组参数在编辑记录里的标题(同一操作可能是「裁剪 3:2」也可能是「旋转」);默认同 title()。
+    virtual QString titleFor(const QVariantMap& params) const { (void)params; return title(); }
     // 卡片上的一行明细,如「3600 × 2400 · 起点 (216, 312)」。
     virtual QString summarize(const QVariantMap& params) const = 0;
     // 旧版本参数升级到 version();升级不了返回空 map(这一步会被标成读不懂)。

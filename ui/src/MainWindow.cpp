@@ -683,7 +683,7 @@ public:
             step.opId = opId;
             step.opVersion = op->version();
             step.params = params;
-            step.title = op->title();
+            step.title = op->titleFor(params);
             step.detail = op->summarize(params);
         } else {   // 操作没注册(插件版本不配套):退成像素步骤,至少能撤销、能留下
             step.kind = janus::core::EditStep::Kind::Raster;

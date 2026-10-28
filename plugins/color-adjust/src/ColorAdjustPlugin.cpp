@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "ColorAdjustDialog.h"
 #include "ColorAdjustEngine.h"
+#include "ColorAdjustOperation.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,6 +9,7 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
 #include <QApplication>
 #include <QImage>
@@ -52,6 +54,17 @@ public:
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
+        // B7-T4:调色记成可重调的一步;「调整…」用同一个对话框(带插件的预设读写)。
+        m_op.setDialogFactory([this](const QImage& source, QWidget* parent) -> QDialog* {
+            return new ColorAdjustDialog(
+                source,
+                [this](const QString& name, const QString& json) { savePreset(name, json); },
+                [this]() { return listPresets(); },
+                [this](const QString& name) { return readPreset(name); },
+                parent);
+        });
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
@@ -69,6 +82,8 @@ public:
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
         if (m_dialog) { m_dialog->hide(); delete m_dialog; }
         m_dialog = nullptr;
+        if (m_registry) m_registry->unregisterOperation(m_op.id());
+        m_registry = nullptr;
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -131,8 +146,10 @@ private:
             if (!m_edit->isCurrent(version)) return;
             const color_adjust::Params p = m_dialog->params();
             if (!p.isIdentity()) {
-                const QImage out = color_adjust::apply(source, p);
-                if (out.isNull() || !m_edit->applyImage(out, version)) return;
+                // 经操作本身算图:与重开后按记录重算走同一条路,结果逐位一致。
+                const QVariantMap params = color_adjust::ColorAdjustOperation::toParams(p);
+                const QImage out = m_op.apply(source, params, nullptr);
+                if (out.isNull() || !m_edit->applyOperation(m_op.id(), params, out, version)) return;
             }
             // B3「应用并另存为…」:即便参数为恒等(仅另存当前图)也尊重意图。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
@@ -147,6 +164,8 @@ private:
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    color_adjust::ColorAdjustOperation m_op;
     QPointer<ColorAdjustDialog>     m_dialog;
 };
 

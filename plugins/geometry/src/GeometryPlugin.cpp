@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "GeometryEngine.h"
 #include "CropRotateDialog.h"
+#include "CropRotateOperation.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,6 +9,7 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/ui/IDocumentChangeUiService.h"
 #include <QApplication>
@@ -125,23 +127,28 @@ public:
         m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
         if (!m_edit) return false;
         m_pool.setMaxThreadCount(1);
+        // B7-T4:裁剪 / 旋转 / 拉直 / 翻转记成可重调的一步。
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_cropRotateOp)) m_registry = nullptr;
 
         // 快捷键留 Ctrl+Alt 区避免与内核显示级旋转冲突；用户可经 P08 重绑。
+        const auto frame = [](int rot90, bool flipH, bool flipV) {
+            auto s = geometry::CropRotateOperation::fullFrame();
+            s.rot90 = rot90;
+            s.flipH = flipH;
+            s.flipV = flipV;
+            return s;
+        };
         registerTransform(QStringLiteral("com.janus.geometry.rotate90"),
-                          qtTrId("顺时针旋转 90°"), QStringLiteral("Ctrl+Alt+Right"),
-                          [](const QImage& img) { return geometry::rotateQuarter(img, 1); });
+                          qtTrId("顺时针旋转 90°"), QStringLiteral("Ctrl+Alt+Right"), frame(90, false, false));
         registerTransform(QStringLiteral("com.janus.geometry.rotate270"),
-                          qtTrId("逆时针旋转 90°"), QStringLiteral("Ctrl+Alt+Left"),
-                          [](const QImage& img) { return geometry::rotateQuarter(img, 3); });
+                          qtTrId("逆时针旋转 90°"), QStringLiteral("Ctrl+Alt+Left"), frame(270, false, false));
         registerTransform(QStringLiteral("com.janus.geometry.rotate180"),
-                          qtTrId("旋转 180°"), QString(),
-                          [](const QImage& img) { return geometry::rotateQuarter(img, 2); });
+                          qtTrId("旋转 180°"), QString(), frame(180, false, false));
         registerTransform(QStringLiteral("com.janus.geometry.flip-h"),
-                          qtTrId("水平翻转"), QStringLiteral("Ctrl+Alt+H"),
-                          [](const QImage& img) { return geometry::flipHorizontal(img); });
+                          qtTrId("水平翻转"), QStringLiteral("Ctrl+Alt+H"), frame(0, true, false));
         registerTransform(QStringLiteral("com.janus.geometry.flip-v"),
-                          qtTrId("垂直翻转"), QStringLiteral("Ctrl+Alt+V"),
-                          [](const QImage& img) { return geometry::flipVertical(img); });
+                          qtTrId("垂直翻转"), QStringLiteral("Ctrl+Alt+V"), frame(0, false, true));
 
         // 交互式裁剪：自由 / 1:1 / 4:3 / 16:9（圈选 Rubber Band，比例锁定）。
         registerCrop(QStringLiteral("com.janus.geometry.crop-free"),
@@ -206,21 +213,21 @@ public:
         }
         m_commandIds.clear();
         stopAsync();
+        if (m_registry) m_registry->unregisterOperation(m_cropRotateOp.id());
+        m_registry = nullptr;
         m_edit = nullptr;
         m_ctx = nullptr;
     }
 
 private:
     void registerTransform(const QString& id, const QString& title, const QString& shortcut,
-                           std::function<QImage(const QImage&)> op) {
+                           geometry::CropRotateModel::Snapshot state) {
         janus::plugin::Command cmd;
         cmd.id       = id;
         cmd.title    = title;
         cmd.anchor   = QStringLiteral("main_menu/plugins");
         cmd.shortcut = shortcut;
-        cmd.trigger  = [this, title, op = std::move(op)]() {
-            applyTransform(title, op, {}, {}, /*announce=*/true);
-        };
+        cmd.trigger  = [this, title, state]() { applyGeometry(title, state, {}, {}, /*announce=*/true); };
         m_ctx->commands()->registerCommand(cmd);
         m_commandIds << id;
     }
@@ -236,9 +243,13 @@ private:
                                            QStringLiteral("crop"), 0);
             m_edit->beginRegionSelection(aspect, [this](const QRect& rect) {
                 if (!rect.isValid()) return;   // Esc 取消
-                applyTransform(qtTrId("裁剪"), [rect](const QImage& img) {
-                    return geometry::crop(img, rect);
-                });
+                const auto snapshot = m_edit->captureSnapshot();
+                const QSize size = snapshot.image.size();
+                if (size.isEmpty()) return;
+                auto state = geometry::CropRotateOperation::fullFrame();
+                state.box = QRectF(double(rect.x()) / size.width(), double(rect.y()) / size.height(),
+                                   double(rect.width()) / size.width(), double(rect.height()) / size.height());
+                applyGeometry(qtTrId("裁剪"), state, {}, snapshot);
             });
         };
         m_ctx->commands()->registerCommand(cmd);
@@ -257,11 +268,25 @@ private:
         m_commandIds << id;
     }
 
+    // B7-T4:几何操作一律经 CropRotateOperation 算图并记成参数步骤,重开后重算结果逐位一致。
+    void applyGeometry(const QString& title, const geometry::CropRotateModel::Snapshot& state,
+                       std::function<void()> afterApply = {},
+                       janus::core::EditorSnapshot snapshot = {}, bool announce = false) {
+        if (!m_edit) return;
+        if (!snapshot.isValid()) snapshot = m_edit->captureSnapshot();
+        if (snapshot.image.isNull()) return;
+        const QVariantMap params = geometry::CropRotateOperation::toParams(state, snapshot.image.size());
+        const geometry::CropRotateOperation* op = &m_cropRotateOp;
+        applyTransform(title, [op, params](const QImage& img) { return op->apply(img, params, nullptr); },
+                       std::move(afterApply), snapshot, announce, params);
+    }
+
     void applyTransform(const QString& title,
                         std::function<QImage(const QImage&)> op,
                         std::function<void()> afterApply = {},
                         janus::core::EditorSnapshot snapshot = {},
-                        bool announce = false) {
+                        bool announce = false,
+                        QVariantMap params = {}) {
         if (!m_edit || !m_ctx || m_transformWatcher || m_losslessWatcher) return;
         auto* doc = m_ctx->document();
         if (!doc || !doc->isOpen()) return;
@@ -277,7 +302,7 @@ private:
         QObject::connect(
             watcher, &QFutureWatcher<QImage>::finished, watcher,
             [this, watcher, version, generation, title, announce, beforeSize = before.size(),
-             afterApply = std::move(afterApply)]() mutable {
+             afterApply = std::move(afterApply), params]() mutable {
                 QImage after;
                 try { after = watcher->future().takeResult(); } catch (...) {}
                 if (m_transformWatcher == watcher) m_transformWatcher = nullptr;
@@ -285,7 +310,10 @@ private:
                 if (generation != m_jobGeneration || after.isNull() ||
                     !m_ctx || !m_edit)
                     return;
-                if (!m_edit->applyImage(after, version)) return;
+                const bool applied = params.isEmpty()
+                    ? m_edit->applyRaster(after, title, QString(), version)
+                    : m_edit->applyOperation(m_cropRotateOp.id(), params, after, version);
+                if (!applied) return;
                 // B6-09:一键旋转 / 翻转在画布顶部反馈,尺寸变了写出前后尺寸。
                 if (announce)
                     editFeedback("applied", title, after.size() == beforeSize ? QString()
@@ -363,11 +391,10 @@ private:
         geometry::CropRotateDialog dlg(before, QApplication::activeWindow());
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
-        const geometry::CropRotateModel model = *dlg.model();
+        const auto state = dlg.model()->snapshot();
         const bool saveAs = dlg.saveAsRequested();
-        applyTransform(
-            qtTrId("裁剪/旋转"),
-            [model](const QImage& img) { return model.compose(img); },
+        applyGeometry(
+            qtTrId("裁剪/旋转"), state,
             [this, saveAs] {
                 // B3「应用并另存为…」:异步图像已应用后再弹另存为。
                 if (saveAs && m_ctx && m_ctx->eventBus())
@@ -388,7 +415,7 @@ private:
             qtTrId("角度（顺时针为正，扩展画布容纳整图）:"),
             0.0, -360.0, 360.0, 1, &ok);
         if (!ok || qFuzzyIsNull(degrees)) return;
-        applyTransform(qtTrId("任意角度旋转"), [degrees](const QImage& img) {
+        applyTransform(qtTrId("任意角度旋转 %1°").arg(degrees, 0, 'f', 1), [degrees](const QImage& img) {
             return geometry::rotateArbitrary(img, degrees, /*expandCanvas=*/true);
         }, {}, snapshot);
     }
@@ -411,6 +438,8 @@ private:
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    geometry::CropRotateOperation   m_cropRotateOp;
     QStringList                     m_commandIds;
     QThreadPool                     m_pool;
     QFutureWatcher<QImage>*         m_transformWatcher = nullptr;

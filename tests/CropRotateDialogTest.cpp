@@ -2,6 +2,8 @@
 // 画布命中测试、应用合成结果。仅驱动控件断言模型/结果，不做像素级截图。
 
 #include "CropRotateDialog.h"
+#include "CropRotateOperation.h"
+#include "GeometryEngine.h"
 
 #include <QButtonGroup>
 #include <QLabel>
@@ -27,6 +29,7 @@ QImage makeProbe() {
 class CropRotateDialogTest : public QObject {
     Q_OBJECT
 private slots:
+    void operationParamsRoundTripAndRender();
     void ratioButtonLocksModelAndReadout();
     void angleSliderDrivesModel();
     void rotateSwapsOrientationAndCanvas();
@@ -180,6 +183,44 @@ void CropRotateDialogTest::resetAllRestoresDefaults() {
     QCOMPARE(dlg.model()->rot90(), 0);
     QCOMPARE(dlg.model()->angle(), 0.0);
     QVERIFY(!dlg.model()->ratioLocked());
+}
+
+// B7-T4:几何操作的参数往返、纯裁剪按像素精确、快捷旋转等同 rotateQuarter、明细文字、带参数打开工作台。
+void CropRotateDialogTest::operationParamsRoundTripAndRender() {
+    using geometry::CropRotateOperation;
+    QImage img(200, 100, QImage::Format_ARGB32);
+    for (int y = 0; y < img.height(); ++y)
+        for (int x = 0; x < img.width(); ++x) img.setPixel(x, y, qRgb(x, y, (x + y) % 256));
+    CropRotateOperation op;
+
+    auto crop = CropRotateOperation::fullFrame();
+    crop.box = QRectF(0.04, 0.1, 0.03, 0.5);              // 比工作台最小框还小:仍按选区精确裁
+    const QVariantMap params = CropRotateOperation::toParams(crop, img.size());
+    QVERIFY(CropRotateOperation::fromParams(params) == crop);
+    const QImage cropped = op.apply(img, params, nullptr);
+    QCOMPARE(cropped.size(), QSize(6, 50));
+    QCOMPARE(cropped.pixel(0, 0), img.pixel(8, 10));
+    QCOMPARE(op.titleFor(params), qtTrId("裁剪"));
+    QCOMPARE(op.summarize(params), QStringLiteral("6 × 50 · 起点 (8, 10)"));
+
+    auto turn = CropRotateOperation::fullFrame();
+    turn.rot90 = 90;
+    const QVariantMap turnParams = CropRotateOperation::toParams(turn, img.size());
+    QCOMPARE(op.apply(img, turnParams, nullptr), geometry::rotateQuarter(img, 1));
+    QCOMPARE(op.titleFor(turnParams), qtTrId("旋转"));
+
+    auto straighten = CropRotateOperation::fullFrame();
+    straighten.angle = 2.4;
+    QCOMPARE(op.titleFor(CropRotateOperation::toParams(straighten, img.size())), qtTrId("旋转 / 拉直"));
+    QVERIFY(op.summarize(CropRotateOperation::toParams(straighten, img.size())).contains(QStringLiteral("2.4")));
+
+    // 「调整…」:工作台带着这一步的状态打开。
+    CropRotateDialog dlg(img);
+    auto state = CropRotateOperation::fullFrame();
+    state.box = QRectF(0.2, 0.2, 0.5, 0.5);
+    state.angle = -3.0;
+    dlg.setInitialState(state);
+    QVERIFY(dlg.model()->snapshot() == state);
 }
 
 QTEST_MAIN(CropRotateDialogTest)

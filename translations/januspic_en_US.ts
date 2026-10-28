@@ -3488,16 +3488,18 @@
     <message id="水平翻转">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="46"/>
         <location filename="../ui/src/MainWindow.cpp" line="2636"/>
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="140"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="149"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="427"/>
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="92"/>
         <source></source>
         <translation>Horizontal flip</translation>
     </message>
     <message id="垂直翻转">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="47"/>
         <location filename="../ui/src/MainWindow.cpp" line="2639"/>
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="143"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="151"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="428"/>
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="93"/>
         <source></source>
         <translation>Vertical flip</translation>
     </message>
@@ -4955,6 +4957,7 @@
         <translation>Grid</translation>
     </message>
     <message id="旋转">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="75"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="318"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="319"/>
         <source></source>
@@ -5375,7 +5378,7 @@
         <translation>The image is unchanged</translation>
     </message>
     <message id="拖出选框，松开即裁剪">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="235"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="242"/>
         <source></source>
         <translation>Drag a box and release to crop</translation>
     </message>
@@ -7958,6 +7961,46 @@
         <source></source>
         <translation>This image was changed outside JanusPic, so the last edit history was not applied</translation>
     </message>
+    <message id="裁剪 %1">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="72"/>
+        <source></source>
+        <translation>Crop %1</translation>
+    </message>
+    <message id="翻转">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="76"/>
+        <source></source>
+        <translation>Flip</translation>
+    </message>
+    <message id="%1 × %2 · 起点 (%3, %4)">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="88"/>
+        <source></source>
+        <translation>%1 × %2 · origin (%3, %4)</translation>
+    </message>
+    <message id="拉直 %1">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="90"/>
+        <source></source>
+        <translation>Straighten %1</translation>
+    </message>
+    <message id="顺时针 %1°">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="91"/>
+        <source></source>
+        <translation>%1° clockwise</translation>
+    </message>
+    <message id="基础调色">
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="90"/>
+        <source></source>
+        <translation>Basic adjustments</translation>
+    </message>
+    <message id="曲线">
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="115"/>
+        <source></source>
+        <translation>Curves</translation>
+    </message>
+    <message id="任意角度旋转 %1°">
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="418"/>
+        <source></source>
+        <translation>Rotate %1°</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
         <source></source>
@@ -9972,63 +10015,63 @@
         <translation>Export shortcut key configuration</translation>
     </message>
     <message id="无法创建临时文件">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="61"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="63"/>
         <source></source>
         <translation>Unable to create temporary file</translation>
     </message>
     <message id="无法读取 jpegtran 输出">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="83"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="85"/>
         <source></source>
         <translation>Unable to read jpegtran output</translation>
     </message>
     <message id="顺时针旋转 90°">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="131"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="143"/>
         <source></source>
         <translation>Rotate 90° clockwise</translation>
     </message>
     <message id="逆时针旋转 90°">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="134"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="145"/>
         <source></source>
         <translation>Rotate 90° counterclockwise</translation>
     </message>
     <message id="旋转 180°">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="56"/>
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="137"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="147"/>
         <source></source>
         <translation>Rotate 180°</translation>
     </message>
     <message id="裁剪（自由）...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="148"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="155"/>
         <source></source>
         <translation>Crop (free)...</translation>
     </message>
     <message id="裁剪 1:1...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="150"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="157"/>
         <source></source>
         <translation>Crop 1:1...</translation>
     </message>
     <message id="裁剪 4:3...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="152"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="159"/>
         <source></source>
         <translation>Crop 4:3...</translation>
     </message>
     <message id="裁剪 16:9...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="154"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="161"/>
         <source></source>
         <translation>Crop 16:9...</translation>
     </message>
     <message id="裁剪 / 旋转工作台...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="160"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="167"/>
         <source></source>
         <translation>Cutting/rotating table...</translation>
     </message>
     <message id="任意角度旋转...">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="170"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="177"/>
         <source></source>
         <translation>Rotate at any angle...</translation>
     </message>
     <message id="撤销编辑">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="178"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="185"/>
         <location filename="../plugins/mosaic/src/MosaicPlugin.cpp" line="69"/>
         <location filename="../plugins/annotation/src/AnnotationPlugin.cpp" line="69"/>
         <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="62"/>
@@ -10036,7 +10079,7 @@
         <translation>Undo Edit</translation>
     </message>
     <message id="重做编辑">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="181"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="188"/>
         <location filename="../plugins/mosaic/src/MosaicPlugin.cpp" line="72"/>
         <location filename="../plugins/annotation/src/AnnotationPlugin.cpp" line="72"/>
         <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="65"/>
@@ -10044,50 +10087,51 @@
         <translation>Redo Edit</translation>
     </message>
     <message id="无损旋转 JPEG 90°（文件）">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="188"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="195"/>
         <source></source>
         <translation>Lossless Rotation JPEG 90° (File)</translation>
     </message>
     <message id="无损旋转 JPEG -90°（文件）">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="191"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="198"/>
         <source></source>
         <translation>Lossless Rotation JPEG -90° (File)</translation>
     </message>
     <message id="无损旋转 JPEG 180°（文件）">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="194"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="201"/>
         <source></source>
         <translation>Lossless rotation JPEG 180° (file)</translation>
     </message>
     <message id="裁剪">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="239"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="252"/>
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="72"/>
         <source></source>
         <translation>Cropping</translation>
     </message>
     <message id="无损旋转异常">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="338"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="366"/>
         <source></source>
         <translation>Lossless rotation exception</translation>
     </message>
     <message id="裁剪/旋转">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="369"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="397"/>
         <source></source>
         <translation>Crop/Rotate</translation>
     </message>
     <message id="任意角度旋转">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="57"/>
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="387"/>
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="391"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="414"/>
         <source></source>
         <translation>Rotation at any angle</translation>
     </message>
     <message id="角度（顺时针为正，扩展画布容纳整图）:">
-        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="388"/>
+        <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="415"/>
         <source></source>
         <translation>Angle (clockwise is positive, expand the canvas to accommodate the entire image):</translation>
     </message>
     <message id="裁剪 / 旋转">
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="279"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="308"/>
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="63"/>
         <source></source>
         <translation>Crop/Rotate</translation>
     </message>
@@ -10101,7 +10145,7 @@
     </message>
     <message id="自由">
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="325"/>
-        <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="516"/>
+        <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="525"/>
         <source></source>
         <translation>Freedom</translation>
     </message>
@@ -10324,7 +10368,7 @@
         <translation>Estimated by scaling a small-image encoding; actual sizes may vary significantly for content-dependent compression such as PNG/WebP.</translation>
     </message>
     <message id="调色(&amp;C)...">
-        <location filename="../plugins/color-adjust/src/ColorAdjustPlugin.cpp" line="58"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustPlugin.cpp" line="71"/>
         <source></source>
         <translation>Color correction(&amp;C)...</translation>
     </message>
@@ -10430,12 +10474,14 @@
     <message id="亮度">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="246"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="656"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="96"/>
         <source></source>
         <translation>Brightness</translation>
     </message>
     <message id="对比度">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="247"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="657"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="97"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="311"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="563"/>
         <source></source>
@@ -10444,6 +10490,7 @@
     <message id="饱和度">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="258"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="664"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="106"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="324"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="565"/>
         <source></source>
@@ -10452,6 +10499,7 @@
     <message id="色温">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="209"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="654"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="99"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="299"/>
         <source></source>
         <translation>Color temperature</translation>
@@ -10459,6 +10507,7 @@
     <message id="色调">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="210"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="655"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="100"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="304"/>
         <source></source>
         <translation>Hue</translation>
@@ -10466,6 +10515,7 @@
     <message id="阴影">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="251"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="660"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="102"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="261"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="296"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="313"/>
@@ -10477,6 +10527,7 @@
     <message id="高光">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="250"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="659"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="101"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="259"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="312"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="564"/>
@@ -10486,6 +10537,7 @@
     <message id="白色">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="252"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="661"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="103"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="593"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="314"/>
         <source></source>
@@ -10494,6 +10546,7 @@
     <message id="黑色">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="253"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="662"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="104"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="594"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="315"/>
         <source></source>
@@ -10502,6 +10555,7 @@
     <message id="清晰度">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="260"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="665"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="107"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="321"/>
         <source></source>
         <translation>Clarity</translation>
@@ -10509,12 +10563,14 @@
     <message id="自然饱和度">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="257"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="663"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="105"/>
         <source></source>
         <translation>Natural saturation</translation>
     </message>
     <message id="锐化">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="261"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="666"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="108"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="330"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="566"/>
         <source></source>
@@ -10523,6 +10579,7 @@
     <message id="降噪">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="262"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="667"/>
+        <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="109"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="331"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="566"/>
         <source></source>
@@ -11932,6 +11989,7 @@
         <translation>Automatic enhancement</translation>
     </message>
     <message id="旋转 / 拉直">
+        <location filename="../plugins/geometry/src/CropRotateOperation.cpp" line="74"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="317"/>
         <source></source>
         <translation>Rotate/Straighten</translation>

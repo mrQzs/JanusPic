@@ -1084,6 +1084,8 @@ add_executable(tCropRotateDialog
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.h
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateOperation.cpp   # B7-T4 可重调操作
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateOperation.h
 )
 target_include_directories(tCropRotateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tCropRotateDialog PRIVATE janus::imgkernel
@@ -1487,6 +1489,8 @@ add_executable(tColorAdjustDialog
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/Histogram.h
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.cpp
     ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/HistogramWidget.h
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustOperation.cpp   # B7-T4 可重调操作
+    ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustOperation.h
 )
 target_include_directories(tColorAdjustDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src)
 # 16e:引擎/对话框用 janus::core 精度工具(isDeepColor 分派/预览降 8)。

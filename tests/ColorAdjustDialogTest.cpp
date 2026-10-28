@@ -3,6 +3,7 @@
 
 #include "ColorAdjustDialog.h"
 #include "ColorAdjustEngine.h"
+#include "ColorAdjustOperation.h"
 
 #include <QtTest>
 #include <QLabel>
@@ -27,6 +28,7 @@ ColorAdjustDialog* makeDialog() {
 class ColorAdjustDialogTest : public QObject {
     Q_OBJECT
 private slots:
+    void operationParamsRoundTripIncludingCurvesAndHsl();
     // 三态段选互斥;原图态与结果态(参数非恒等)预览像素不同。
     void viewSegmentsToggleAndDiffer() {
         auto* dlg = makeDialog();
@@ -81,6 +83,32 @@ private slots:
         delete dlg;
     }
 };
+
+// B7-T4:调色参数全部字段(含曲线与 HSL)往返后渲染逐位一致;明细只列改过的项。
+void ColorAdjustDialogTest::operationParamsRoundTripIncludingCurvesAndHsl() {
+    using color_adjust::ColorAdjustOperation;
+    color_adjust::Params p;
+    p.brightness = 35;
+    p.contrast = 1.18;
+    p.temperature = 12;
+    p.curveRgb = {QPointF(0, 0), QPointF(0.5, 0.6), QPointF(1, 1)};
+    p.hsl[2] = {10, -20, 5};
+    const QVariantMap params = ColorAdjustOperation::toParams(p);
+    const color_adjust::Params back = ColorAdjustOperation::fromParams(params);
+    QCOMPARE(back.brightness, 35);
+    QCOMPARE(back.curveRgb, p.curveRgb);
+    QCOMPARE(back.hsl[2].saturation, -20);
+    QImage img(32, 16, QImage::Format_ARGB32);
+    for (int x = 0; x < 32; ++x)
+        for (int y = 0; y < 16; ++y) img.setPixel(x, y, qRgb(x * 8, y * 16, 128));
+    ColorAdjustOperation op;
+    QCOMPARE(op.apply(img, params, nullptr), color_adjust::apply(img, p));
+    const QString detail = op.summarize(params);
+    QVERIFY(detail.contains(qtTrId("亮度") + QStringLiteral(" +35")));
+    QVERIFY(detail.contains(qtTrId("对比度") + QStringLiteral(" +18")));
+    QVERIFY(detail.contains(qtTrId("色温") + QStringLiteral(" +12")));
+    QVERIFY(!detail.contains(qtTrId("锐化")));
+}
 
 QTEST_MAIN(ColorAdjustDialogTest)
 #include "ColorAdjustDialogTest.moc"

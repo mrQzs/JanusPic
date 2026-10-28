@@ -76,6 +76,8 @@ public:
     // model 后在 worker 合成，点「应用」不再卡 GUI。
     QImage result() const { return m_model.compose(m_source); }
     CropRotateModel* model()  { return &m_model; }    // 测试/驱动用
+    // B7-T4「调整…」:带着上次这一步的裁剪框 / 角度 / 旋转打开。
+    void setInitialState(const CropRotateModel::Snapshot& state);
     CropCanvas*      canvas() { return m_canvas; }
     // B3:「应用并另存为…」被点下时置位;调用方 accept 后据此发
     // save-as.requested(对话框不依赖 ICoreContext,总线由插件发)。
