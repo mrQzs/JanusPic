@@ -4,6 +4,7 @@
 #include "BatchEngine.h"
 
 #include <QtTest>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -87,6 +88,55 @@ private slots:
         steps[2].type = StepType::RemoveBackground;
         steps[3].type = StepType::RotateExif;
         QCOMPARE(unavailableSteps(steps, Services{}), (QList<int>{1, 2}));
+    }
+
+    // B9-T2:日志读回;恢复计划分出「继续 / 只重试失败 / 全部」,改过的源和被删的输出要重做。
+    void recoveryPlanSortsInterruptedRun() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QDir dir(tmp.path());
+        const auto touch = [&dir](const QString& name, const QByteArray& data) {
+            QFile f(dir.absoluteFilePath(name));
+            if (!f.open(QIODevice::WriteOnly)) qFatal("cannot write");
+            f.write(data);
+            return dir.absoluteFilePath(name);
+        };
+        const QString kept = touch(QStringLiteral("kept.png"), "a");
+        const QString keptOut = touch(QStringLiteral("kept_web.jpg"), "o");
+        const QString edited = touch(QStringLiteral("edited.png"), "b");
+        const QString lostSrc = touch(QStringLiteral("lost.png"), "c");
+        const QString failed = touch(QStringLiteral("failed.png"), "d");
+        const QString pending = touch(QStringLiteral("pending.png"), "e");
+        const auto item = [](const QString& path, JournalState state, const QString& output = {}) {
+            const QFileInfo info(path);
+            return JournalItem{path, info.size(), info.lastModified(), state, output};
+        };
+        RunJournal j;
+        j.started = j.updated = QDateTime::currentDateTime();
+        j.presetName = QStringLiteral("杭州出图");
+        j.presetVersion = 3;
+        j.output.dir = dir.absolutePath();
+        j.items = {item(kept, JournalState::Done, keptOut), item(edited, JournalState::Done, keptOut),
+                   item(lostSrc, JournalState::Done, dir.absoluteFilePath(QStringLiteral("gone.jpg"))),
+                   item(failed, JournalState::Failed), item(pending, JournalState::Pending)};
+        touch(QStringLiteral("edited.png"), "changed later");   // 中断后改过
+
+        RunJournal back;
+        QVERIFY(journalFromJson(journalToJson(j), &back));
+        QCOMPARE(back.items.size(), 5);
+        QCOMPARE(back.presetName, QStringLiteral("杭州出图"));
+        QCOMPARE(back.output.dir, j.output.dir);
+        QCOMPARE(back.items[0].modified, j.items[0].modified);
+
+        const RecoveryPlan plan = planRecovery(back);
+        QCOMPARE(plan.done, 3);
+        QCOMPARE(plan.failed, 1);
+        QCOMPARE(plan.pending, 1);
+        QCOMPARE(plan.modified, QStringList{edited});
+        QCOMPARE(plan.outputsMissing, QStringList{dir.absoluteFilePath(QStringLiteral("gone.jpg"))});
+        QCOMPARE(plan.remaining, (QStringList{edited, lostSrc, pending}));
+        QCOMPARE(plan.failedPaths, QStringList{failed});
+        QCOMPARE(plan.all.size(), 5);
+        QVERIFY(!journalFromJson("not json", &back));
     }
 
     void renderNameReplacesAllTokens() {

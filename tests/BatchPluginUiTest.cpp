@@ -22,6 +22,8 @@
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -54,6 +56,7 @@ class BatchPluginUiTest : public QObject {
 private slots:
     void queuePipelineProcessAndSummary();
     void presetsSaveLoadAndFlagMissingSteps();
+    void interruptedRunOffersRecovery();
 };
 
 // B9-T1:存为预设(同名版本 +1)→ 改流水线 → 载入恢复;缺插件的步骤载入时停用并标出。
@@ -109,6 +112,59 @@ void BatchPluginUiTest::presetsSaveLoadAndFlagMissingSteps() {
     QVERIFY(card);
     QCOMPARE(card->property("janusBatchStep").toString(), QStringLiteral("missing"));
     QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("batchStepToggle2"))->isChecked());
+    dlg->close();
+}
+
+// B9-T2:上次中断留下的日志 → 打开批处理时问要不要恢复;「继续剩下的」只排未处理的。
+void BatchPluginUiTest::interruptedRunOffersRecovery() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QDir dir(tmp.path());
+    QVERIFY(dir.mkdir(QStringLiteral("out")));
+    const QString a = writeImage(dir, QStringLiteral("a.png"), 64, 48);
+    const QString b = writeImage(dir, QStringLiteral("b.png"), 64, 48);
+    const QString c = writeImage(dir, QStringLiteral("c.png"), 64, 48);
+    const QString journalPath = dir.absoluteFilePath(QStringLiteral("journal.json"));
+    {
+        QFile f(journalPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        const QString out = dir.absoluteFilePath(QStringLiteral("out"));
+        const QString aOut = writeImage(QDir(out), QStringLiteral("a.png"), 8, 8);
+        f.write(QStringLiteral(
+            R"({"dir":"%1","format":"png","items":[)"
+            R"({"path":"%2","state":1,"output":"%3","size":%4,"modified":"%5"},)"
+            R"({"path":"%6","state":0},{"path":"%7","state":0}],"steps":[{"type":0}]})")
+                    .arg(out, a, aOut).arg(QFileInfo(a).size())
+                    .arg(QFileInfo(a).lastModified().toString(Qt::ISODateWithMs), b, c).toUtf8());
+    }
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BatchRecoverUi"));
+    cfg.set(QStringLiteral("plugins/batch/journalPath"), journalPath);
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), dir.absoluteFilePath(QStringLiteral("fav.db")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((act = findPluginActionByText(&window, QStringLiteral("批量处理"))) != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr, 5000);
+    QDialog* recover = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((recover = dlg->findChild<QDialog*>(QStringLiteral("batchRecoverDialog"))) != nullptr, 5000);
+    QVERIFY(recover->findChild<QLabel*>(QStringLiteral("batchRecoverSummary"))->text()
+                .contains(QStringLiteral("1 张成功")));
+    auto* resume = recover->findChild<QPushButton*>(QStringLiteral("batchRecoverContinue"));
+    QVERIFY(resume);
+    QCOMPARE(resume->text(), QStringLiteral("继续剩下的 2 张"));
+    resume->click();
+    int count = 0;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "queueCount", Qt::DirectConnection, Q_RETURN_ARG(int, count)));
+    QCOMPARE(count, 2);
+    // 跑完删日志;b、c 的输出落盘。
+    QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(journalPath), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(QDir(dir.absoluteFilePath(QStringLiteral("out"))).entryList(QDir::Files).size() >= 3, 10000);
     dlg->close();
 }
 

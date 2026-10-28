@@ -23,6 +23,9 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QFile>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QLocale>
 #include <QLabel>
 #include <QLineEdit>
@@ -1543,6 +1546,18 @@ void BatchDialog::startProcessing() {
     }
     m_cancelFlag = std::make_shared<std::atomic_bool>(false);
     for (QueueItem& q : m_queue) { q.state = ItemState::Wait; q.detail.clear(); q.output.clear(); }
+    m_journal = {};
+    m_journal.started = QDateTime::currentDateTime();
+    m_journal.presetName = m_presetName;
+    m_journal.presetVersion = m_presetVersion;
+    m_journal.steps = m_runSteps;
+    m_journal.output = m_runSpec;
+    m_journal.keepSubdirs = m_runKeepSubdirs;
+    for (const QueueItem& q : std::as_const(m_queue)) {
+        const QFileInfo info(q.path);
+        m_journal.items.push_back({q.path, info.size(), info.lastModified(), batch_engine::JournalState::Pending, {}});
+    }
+    writeJournal();
     for (int i = 0; i < m_queue.size(); ++i) refreshQueueRow(i);
     m_elapsed.start();
     // 运行中流水线与输出设置不可改(设计:两栏淡显)。
@@ -1696,6 +1711,14 @@ void BatchDialog::consumeResult(const WorkResult& result) {
     case WorkState::Skip:      item.state = ItemState::Skip; ++m_skipCount; break;
     case WorkState::Cancelled: item.state = ItemState::Cancelled; break;
     }
+    if (result.index < m_journal.items.size() && result.state != WorkState::Cancelled) {
+        auto& entry = m_journal.items[result.index];
+        entry.state = result.state == WorkState::Done ? batch_engine::JournalState::Done
+                    : result.state == WorkState::Skip ? batch_engine::JournalState::Skipped
+                                                      : batch_engine::JournalState::Failed;
+        entry.output = result.output;
+        writeJournal();
+    }
     refreshQueueRow(result.index);
     m_progress->setValue(result.index + 1);
     // ETA：按已处理平均耗时外推剩余。
@@ -1722,6 +1745,7 @@ void BatchDialog::finishRun() {
         }
     }
     m_running = false;
+    QFile::remove(journalPath());   // 跑完或用户取消都不算中断
     publishProgress();
     m_lastRunMs = m_elapsed.elapsed();
     for (int i = 0; i < m_queue.size(); ++i) refreshQueueRow(i);   // 失败行底色只在结束后标
@@ -1786,6 +1810,156 @@ void BatchDialog::publishProgress() {
         {QStringLiteral("current"), m_runCurrent},
         {QStringLiteral("etaSeconds"), m_runEtaSeconds},
     });
+}
+
+// ───────────── B9-T2 任务日志与恢复 ─────────────
+
+QString BatchDialog::journalPath() const {
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        if (const QString custom = cfg->get(QStringLiteral("plugins/batch/journalPath"), QString()).toString();
+            !custom.isEmpty())
+            return custom;
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
+         + QStringLiteral("/batch-journal.json");
+}
+
+void BatchDialog::writeJournal() {
+    m_journal.updated = QDateTime::currentDateTime();
+    const QString path = journalPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);   // 原子替换:中途断电也不会留下半截日志
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(batch_engine::journalToJson(m_journal));
+        file.commit();
+    }
+}
+
+void BatchDialog::showEvent(QShowEvent* event) {
+    QDialog::showEvent(event);
+    if (m_recoveryOffered || m_running) return;
+    m_recoveryOffered = true;
+    QTimer::singleShot(0, this, &BatchDialog::offerRecovery);
+}
+
+void BatchDialog::offerRecovery() {
+    QFile file(journalPath());
+    batch_engine::RunJournal journal;
+    if (!file.open(QIODevice::ReadOnly) || !batch_engine::journalFromJson(file.readAll(), &journal)) return;
+    file.close();
+    const batch_engine::RecoveryPlan plan = batch_engine::planRecovery(journal);
+    if (plan.remaining.isEmpty() && plan.failedPaths.isEmpty()) {
+        QFile::remove(journalPath());   // 其实都做完了,只是没来得及删日志
+        return;
+    }
+
+    auto* dlg = new QDialog(this);
+    dlg->setObjectName(QStringLiteral("batchRecoverDialog"));
+    dlg->setWindowTitle(qtTrId("恢复上次的批处理"));
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    auto* col = new QVBoxLayout(dlg);
+    col->setContentsMargins(20, 18, 20, 18);
+    col->setSpacing(12);
+    auto* head = new QLabel(qtTrId("上次的批处理没有做完"), dlg);
+    QFont hf = head->font();
+    hf.setPixelSize(15);
+    hf.setWeight(QFont::DemiBold);
+    head->setFont(hf);
+    auto* summary = new QLabel(qtTrId("%1 中断：%2 张成功 · %3 张跳过 · %4 张失败 · %5 张未处理。")
+                                   .arg(QLocale().toString(journal.updated, QStringLiteral("MM-dd HH:mm")))
+                                   .arg(plan.done).arg(plan.skipped).arg(plan.failed).arg(plan.pending), dlg);
+    summary->setObjectName(QStringLiteral("batchRecoverSummary"));
+    summary->setWordWrap(true);
+    col->addWidget(head);
+    col->addWidget(summary);
+
+    // 恢复前已核对:流水线按上次的来;改过的源文件和被删的输出会重做。
+    auto* checks = new QFrame(dlg);
+    checks->setProperty("janusBatchStep", QStringLiteral("on"));
+    auto* cl = new QVBoxLayout(checks);
+    cl->setContentsMargins(12, 10, 12, 10);
+    cl->setSpacing(6);
+    auto* checkHead = new QLabel(qtTrId("恢复前已核对"), checks);
+    QFont cf = checkHead->font();
+    cf.setWeight(QFont::DemiBold);
+    checkHead->setFont(cf);
+    cl->addWidget(checkHead);
+    const QString ok = tone(this, janus::plugin::ThemeToken::Success).name();
+    const QString warn = tone(this, janus::plugin::ThemeToken::Warning).name();
+    const auto line = [&](const QString& mark, const QString& color, const QString& text) {
+        auto* l = new QLabel(QStringLiteral("<span style=\"color:%1\">%2</span>&nbsp;&nbsp;%3")
+                                 .arg(color, mark, text.toHtmlEscaped()), checks);
+        l->setWordWrap(true);
+        cl->addWidget(l);
+    };
+    const auto names = [](const QStringList& paths) {
+        QStringList out;
+        for (const QString& p : paths.mid(0, 3)) out << QFileInfo(p).completeBaseName();
+        return out.join(QStringLiteral("、")) + (paths.size() > 3 ? QStringLiteral("…") : QString());
+    };
+    line(QStringLiteral("✓"), ok, journal.presetName.isEmpty()
+             ? qtTrId("按上次的流水线和输出设置继续")
+             : qtTrId("按上次的流水线和输出设置继续（预设 %1 v%2）").arg(journal.presetName).arg(journal.presetVersion));
+    if (!plan.modified.isEmpty())
+        line(QStringLiteral("!"), warn, qtTrId("%1 张输入在中断后被修改，会按新内容重新处理：%2")
+                                            .arg(plan.modified.size()).arg(names(plan.modified)));
+    if (!plan.outputsMissing.isEmpty())
+        line(QStringLiteral("!"), warn, qtTrId("输出文件夹里 %1 个结果被删除：%2，会补做")
+                                            .arg(plan.outputsMissing.size()).arg(names(plan.outputsMissing)));
+    col->addWidget(checks);
+
+    auto* buttons = new QHBoxLayout;
+    const auto button = [&](const QString& text, const QString& name, bool primary) {
+        auto* b = new QPushButton(text, dlg);
+        b->setObjectName(name);
+        b->setAutoDefault(false);
+        if (primary) b->setProperty("janusPrimary", true);
+        buttons->addWidget(b);
+        return b;
+    };
+    auto* discard = button(qtTrId("放弃"), QStringLiteral("batchRecoverDiscard"), false);
+    buttons->addStretch(1);
+    auto* restart = button(qtTrId("全部重新开始"), QStringLiteral("batchRecoverRestart"), false);
+    QPushButton* retry = plan.failedPaths.isEmpty() ? nullptr
+        : button(qtTrId("只重试失败的 %1 张").arg(plan.failedPaths.size()), QStringLiteral("batchRecoverRetry"), false);
+    QPushButton* resume = plan.remaining.isEmpty() ? nullptr
+        : button(qtTrId("继续剩下的 %1 张").arg(plan.remaining.size()), QStringLiteral("batchRecoverContinue"), true);
+    col->addLayout(buttons);
+
+    connect(discard, &QPushButton::clicked, dlg, [this, dlg] {
+        QFile::remove(journalPath());
+        dlg->close();
+    });
+    connect(restart, &QPushButton::clicked, dlg, [this, dlg, journal, plan] {
+        dlg->close();
+        resumeFrom(journal, plan.all);
+    });
+    if (retry)
+        connect(retry, &QPushButton::clicked, dlg, [this, dlg, journal, plan] {
+            dlg->close();
+            resumeFrom(journal, plan.failedPaths);
+        });
+    if (resume) {
+        connect(resume, &QPushButton::clicked, dlg, [this, dlg, journal, plan] {
+            dlg->close();
+            resumeFrom(journal, plan.remaining);
+        });
+        resume->setDefault(true);
+    }
+    dlg->open();
+}
+
+void BatchDialog::resumeFrom(const batch_engine::RunJournal& journal, const QStringList& paths) {
+    QFile::remove(journalPath());   // 新的一轮开跑时会重写
+    m_steps = journal.steps;
+    applyOutputSettings(journal.output);
+    m_outDir->setText(journal.output.dir);
+    m_keepSubdirs->setChecked(journal.keepSubdirs);
+    m_presetName = journal.presetName;
+    m_presetVersion = journal.presetVersion;
+    replaceQueue(paths);
+    refreshPipelineList();
+    refreshOutputValidity();
+    startProcessing();
 }
 
 void BatchDialog::closeEvent(QCloseEvent* event) {

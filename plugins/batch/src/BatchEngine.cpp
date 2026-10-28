@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFont>
+#include <QJsonDocument>
 #include <QImageWriter>
 #include <QSaveFile>
 #include <QTransform>
@@ -219,6 +220,89 @@ QList<int> unavailableSteps(const QVector<Step>& steps, const Services& svc) {
         if (!available) out << i;
     }
     return out;
+}
+
+QByteArray journalToJson(const RunJournal& journal) {
+    PipelinePreset asPreset;   // 步骤与输出设置复用预设的序列化
+    asPreset.steps = journal.steps;
+    asPreset.output = journal.output;
+    QVariantMap map = presetToMap(asPreset);
+    map.insert(QStringLiteral("started"), journal.started.toString(Qt::ISODateWithMs));
+    map.insert(QStringLiteral("updated"), journal.updated.toString(Qt::ISODateWithMs));
+    map.insert(QStringLiteral("name"), journal.presetName);
+    map.insert(QStringLiteral("version"), journal.presetVersion);
+    map.insert(QStringLiteral("dir"), journal.output.dir);
+    map.insert(QStringLiteral("keepSubdirs"), journal.keepSubdirs);
+    QVariantList items;
+    for (const JournalItem& it : journal.items)
+        items << QVariantMap{{QStringLiteral("path"), it.path},
+                             {QStringLiteral("size"), it.size},
+                             {QStringLiteral("modified"), it.modified.toString(Qt::ISODateWithMs)},
+                             {QStringLiteral("state"), int(it.state)},
+                             {QStringLiteral("output"), it.output}};
+    map.insert(QStringLiteral("items"), items);
+    return QJsonDocument::fromVariant(map).toJson(QJsonDocument::Compact);
+}
+
+bool journalFromJson(const QByteArray& json, RunJournal* out) {
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if (!doc.isObject() || !out) return false;
+    const QVariantMap map = doc.toVariant().toMap();
+    const PipelinePreset asPreset = presetFromMap(map);
+    RunJournal j;
+    j.steps = asPreset.steps;
+    j.output = asPreset.output;
+    j.output.dir = map.value(QStringLiteral("dir")).toString();
+    j.started = QDateTime::fromString(map.value(QStringLiteral("started")).toString(), Qt::ISODateWithMs);
+    j.updated = QDateTime::fromString(map.value(QStringLiteral("updated")).toString(), Qt::ISODateWithMs);
+    j.presetName = map.value(QStringLiteral("name")).toString();
+    j.presetVersion = map.value(QStringLiteral("version")).toInt();
+    j.keepSubdirs = map.value(QStringLiteral("keepSubdirs")).toBool();
+    for (const QVariant& v : map.value(QStringLiteral("items")).toList()) {
+        const QVariantMap m = v.toMap();
+        JournalItem it;
+        it.path = m.value(QStringLiteral("path")).toString();
+        it.size = m.value(QStringLiteral("size"), -1).toLongLong();
+        it.modified = QDateTime::fromString(m.value(QStringLiteral("modified")).toString(), Qt::ISODateWithMs);
+        const int state = m.value(QStringLiteral("state")).toInt();
+        it.state = state >= 0 && state <= int(JournalState::Failed) ? JournalState(state) : JournalState::Pending;
+        it.output = m.value(QStringLiteral("output")).toString();
+        if (!it.path.isEmpty()) j.items << it;
+    }
+    if (j.items.isEmpty()) return false;
+    *out = j;
+    return true;
+}
+
+RecoveryPlan planRecovery(const RunJournal& journal) {
+    RecoveryPlan plan;
+    for (const JournalItem& it : journal.items) {
+        plan.all << it.path;
+        switch (it.state) {
+        case JournalState::Pending:
+            ++plan.pending;
+            plan.remaining << it.path;
+            break;
+        case JournalState::Skipped: ++plan.skipped; break;
+        case JournalState::Failed:
+            ++plan.failed;
+            plan.failedPaths << it.path;
+            break;
+        case JournalState::Done: {
+            ++plan.done;
+            const QFileInfo source(it.path);
+            if (source.exists() && (source.size() != it.size || source.lastModified() != it.modified)) {
+                plan.modified << it.path;
+                plan.remaining << it.path;
+            } else if (!it.output.isEmpty() && !QFileInfo::exists(it.output)) {
+                plan.outputsMissing << it.output;
+                plan.remaining << it.path;
+            }
+            break;
+        }
+        }
+    }
+    return plan;
 }
 
 QString stepTitle(StepType type) {

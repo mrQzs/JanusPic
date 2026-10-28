@@ -127,4 +127,39 @@ PipelinePreset presetFromMap(const QVariantMap& map);
 // 其余步骤缺了对应插件会被原样跳过,载入预设时要标出来。
 QList<int> unavailableSteps(const QVector<Step>& steps, const Services& svc);
 
+// B9-T2 任务日志:开跑时写下流水线、输出设置和每张图开跑时的大小 / 修改时间,每做完
+// 一张更新一次;正常结束或用户取消时删除。下次打开批处理时它还在,说明上次是被中断的
+// (崩溃、重启、强退),据此提出恢复。
+enum class JournalState { Pending = 0, Done = 1, Skipped = 2, Failed = 3 };
+struct JournalItem {
+    QString      path;
+    qint64       size = -1;
+    QDateTime    modified;
+    JournalState state = JournalState::Pending;
+    QString      output;   // 成功时写出的文件
+};
+struct RunJournal {
+    QDateTime     started;
+    QDateTime     updated;
+    QString       presetName;
+    int           presetVersion = 0;
+    QVector<Step> steps;
+    OutputSpec    output;   // 含输出文件夹
+    bool          keepSubdirs = false;
+    QVector<JournalItem> items;
+};
+QByteArray journalToJson(const RunJournal& journal);
+bool journalFromJson(const QByteArray& json, RunJournal* out);   // 读不懂返回 false
+
+// 恢复前核对:成功过的图如果源文件在中断后改过、或输出被删了,要重做。
+struct RecoveryPlan {
+    int done = 0, skipped = 0, failed = 0, pending = 0;
+    QStringList modified;         // 源文件变过的(只列成功过的)
+    QStringList outputsMissing;   // 输出文件没了的(成功过的)
+    QStringList remaining;        // 「继续」:未处理 + 改过的 + 输出没了的
+    QStringList failedPaths;      // 「只重试失败的」
+    QStringList all;              // 「全部重新开始」
+};
+RecoveryPlan planRecovery(const RunJournal& journal);
+
 }  // namespace batch_engine

@@ -102,6 +102,11 @@ private:
     void rebuildPresetMenu();
     void refreshPresetUi();
     void applyOutputSettings(const batch_engine::OutputSpec& spec);
+    // B9-T2 任务日志与恢复
+    QString journalPath() const;
+    void writeJournal();
+    void offerRecovery();
+    void resumeFrom(const batch_engine::RunJournal& journal, const QStringList& paths);
 
     void replaceQueue(const QStringList& paths);
     void refreshQueueFoot();
@@ -129,6 +134,7 @@ private:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
 
@@ -170,6 +176,8 @@ private:
     QLabel*      m_presetWarnText = nullptr;
     QString      m_presetName;                // 当前载入 / 刚存的预设,空 = 没有
     int          m_presetVersion = 0;
+    batch_engine::RunJournal m_journal;       // B9-T2 本次运行的日志(跑完删)
+    bool         m_recoveryOffered = false;
     QLabel*      m_previewBefore = nullptr;   // 片9:效果预览 原图
     QLabel*      m_previewAfter  = nullptr;   // 片9:效果预览 输出
     QLabel*      m_previewInfo   = nullptr;
