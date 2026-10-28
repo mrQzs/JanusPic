@@ -87,7 +87,6 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["bar-ink2"]        = css(title.ink2);
     v["bar-hover"]       = css(title.hover);
     v["bar-press"]       = css(title.press);
-    v["bar-close"]       = css(title.closeHover);
     v["status-ink"]      = css(status.ink);
     v["status-ink2"]     = css(status.ink2);
     v["status-sep"]      = css(status.separator);
@@ -395,15 +394,10 @@ QMenu#dailyModeMenu::item:checked { color: %accent-ink%; font-weight: 600; }
 /* 细分隔线:工具栏 strong 发丝;状态栏段间分隔取状态栏墨色的弱化值。 */
 QFrame#qbSep { background-color: %hairline-strong%; border: none; margin: 9px 0; }
 QFrame#sbSep { background-color: %status-sep%; border: none; margin: 0px; }
-/* 自绘窗口控制(B2-12 窗控):46 宽、方角;悬停/按下取栏洗色,关闭键悬停
-   绿白系统红底(白叉)、红黑白底(绯叉,叉色由 WindowControls 换图)。 */
+/* 自绘窗口控制(B2-12 窗控):三颗品牌圆钮,按钮本身始终透明——悬停 / 按下只靠圆钮
+   提亮(QIcon::Active),不铺方形洗色。 */
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
-QToolButton[janusWinBtn="true"]:hover { background: %bar-hover%; }
-QToolButton[janusWinBtn="true"]:pressed { background: %bar-press%; }
-/* 最大化键报 HTMAXBUTTON(Win11 贴靠布局)后收不到客户区悬停,改由非客户区消息置属性。 */
-QToolButton[janusWinBtn="true"][janusNcHover="true"] { background: %bar-hover%; }
-QToolButton[janusWinBtn="true"][janusNcPressed="true"] { background: %bar-press%; }
-QToolButton[janusWinClose="true"]:hover, QToolButton[janusWinClose="true"]:pressed { background: %bar-close%; }
+QToolButton[janusWinBtn="true"]:hover, QToolButton[janusWinBtn="true"]:pressed { background: transparent; }
 /* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
    条目圆角胶囊;:hover 在前 :selected 在后——同特异度下后者胜出,选中行
    悬停仍保 accent-soft。 */

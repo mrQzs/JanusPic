@@ -7137,6 +7137,21 @@
         <source></source>
         <translation>Clear Shortcut</translation>
     </message>
+    <message id="最小化">
+        <location filename="../ui/src/WindowControls.cpp"/>
+        <source></source>
+        <translation>Minimize</translation>
+    </message>
+    <message id="最大化">
+        <location filename="../ui/src/WindowControls.cpp"/>
+        <source></source>
+        <translation>Maximize</translation>
+    </message>
+    <message id="还原">
+        <location filename="../ui/src/WindowControls.cpp"/>
+        <source></source>
+        <translation>Restore</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

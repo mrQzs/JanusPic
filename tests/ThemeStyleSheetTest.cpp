@@ -90,7 +90,6 @@ private slots:
         QVERIFY(qss.contains(QStringLiteral("QFrame#qbSep")));
         QVERIFY(qss.contains(QStringLiteral("QFrame#sbSep")));
         QVERIFY(qss.contains(QStringLiteral("janusWinBtn=\"true\"")));    // 窗口控制
-        QVERIFY(qss.contains(QStringLiteral("janusWinClose=\"true\"")));  // 关闭键悬停红
     }
     void menuBarCarriesTitleBarPills() {
         // B2-12 标题栏 40 高:QMenuBar 无 padding,菜单项上下 6px 外边距 + 6 圆角
@@ -114,8 +113,8 @@ private slots:
         }
     }
     void menuBarForegroundFollowsBarInk() {
-        // 栏上悬停/按下洗色 bar.hover / bar.press;窗控同族;关闭键悬停
-        // 绿白系统红、红黑白底。
+        // 栏上悬停/按下洗色 bar.hover / bar.press;窗控是品牌圆钮,按钮底始终透明
+        // (悬停只靠圆钮提亮),不再有关闭键红底。
         for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
             const QString qss = generateStyleSheet(m, ThemeAccent::Viewer);
             const auto bar = metalBarPalette(MetalBar::Title, m);
@@ -124,12 +123,10 @@ private slots:
             QVERIFY(qss.contains(QStringLiteral("QMenuBar::item:pressed { background-color: %1;")
                                      .arg(cssOf(bar.press))));
             QVERIFY(qss.contains(QStringLiteral(
-                "QToolButton[janusWinBtn=\"true\"]:hover { background: %1; }").arg(cssOf(bar.hover))));
-            QVERIFY(qss.contains(QStringLiteral(
-                ":pressed { background: %1; }").arg(cssOf(bar.closeHover))));
+                "QToolButton[janusWinBtn=\"true\"]:hover, QToolButton[janusWinBtn=\"true\"]:pressed"
+                " { background: transparent; }")));
+            QVERIFY(!qss.contains(QStringLiteral("janusWinClose")));
         }
-        QVERIFY(generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer)
-                    .contains(QStringLiteral("#c42b1c")));
     }
     void menuBarCornerWidgetsTransparent() {
         // 金属栏上的角部件须透底,防止 QWidget 基底 surface 色刷出矩形色块。

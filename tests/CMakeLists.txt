@@ -2738,6 +2738,7 @@ add_executable(tWindowControls
     ${CMAKE_SOURCE_DIR}/ui/src/WindowControls.h
     ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
 )
 target_include_directories(tWindowControls PRIVATE ${CMAKE_SOURCE_DIR}/ui/src
     ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)

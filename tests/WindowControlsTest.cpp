@@ -1,4 +1,4 @@
-// 自绘窗口控制:点击发对应信号、最大化切换状态与图标、按钮有矢量图标、尺寸随字体自适应。
+// 自绘窗口控制:点击发对应信号、最大化切换状态与读屏名、三颗圆钮(悬停提亮)、尺寸随字体自适应。
 
 #include "WindowControls.h"
 
@@ -12,10 +12,9 @@ class WindowControlsTest : public QObject {
     Q_OBJECT
 private slots:
     void clicksEmitSignals();
-    void maximizedTogglesStateAndIcon();
+    void maximizedTogglesStateAndLabel();
     void buttonsHaveIcons();
-    void paletteChangeRetintsIcons();
-    void fixedTintOverridesPaletteChange();
+    void hoverLightsTheBall();
     void dprChangeRetintsIcons();
     void sizeScalesWithFont();
 };
@@ -33,14 +32,19 @@ void WindowControlsTest::clicksEmitSignals() {
     QCOMPARE(closeSpy.count(), 1);
 }
 
-void WindowControlsTest::maximizedTogglesStateAndIcon() {
+void WindowControlsTest::maximizedTogglesStateAndLabel() {
     WindowControls wc;
+    auto* max = wc.findChild<QToolButton*>(QStringLiteral("winMaxBtn"));
     QVERIFY(!wc.isMaximizedState());
+    QCOMPARE(max->accessibleName(), QStringLiteral("最大化"));
     wc.setMaximized(true);
     QVERIFY(wc.isMaximizedState());
-    QVERIFY(!wc.findChild<QToolButton*>(QStringLiteral("winMaxBtn"))->icon().isNull());
+    QCOMPARE(max->accessibleName(), QStringLiteral("还原"));
+    QCOMPARE(max->toolTip(), QStringLiteral("还原"));
+    QVERIFY(!max->icon().isNull());
     wc.setMaximized(false);
     QVERIFY(!wc.isMaximizedState());
+    QCOMPARE(max->accessibleName(), QStringLiteral("最大化"));
 }
 
 void WindowControlsTest::buttonsHaveIcons() {
@@ -52,46 +56,17 @@ void WindowControlsTest::buttonsHaveIcons() {
     }
 }
 
-// Codex review P2 回归:调色板变化(主题切换)须自动重渲图标色,无需外部 retint。
-void WindowControlsTest::paletteChangeRetintsIcons() {
+// 圆钮自带颜色;悬停(QIcon::Active)是提亮的同一颗圆钮。
+void WindowControlsTest::hoverLightsTheBall() {
     WindowControls wc;
     auto* close = wc.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
     QVERIFY(close);
-    const QImage before = close->icon().pixmap(close->iconSize()).toImage();
-    QPalette pal = wc.palette();
-    pal.setColor(QPalette::WindowText, QColor(10, 200, 40));   // 触发 PaletteChange
-    wc.setPalette(pal);
-    const QImage after = close->icon().pixmap(close->iconSize()).toImage();
-    QVERIFY(!before.isNull() && !after.isNull());
-    QVERIFY2(before != after, "调色板变化后图标应按新色重渲");
-}
-
-// app.html 渐变顶栏:窗控图标恒白。setFixedTint 固定色后,PaletteChange 不再
-// 覆写图标色(否则明主题切换会把白图标改回深色,在渐变底上不可见)。
-void WindowControlsTest::fixedTintOverridesPaletteChange() {
-    WindowControls wc;
-    wc.setFixedTint(QColor(Qt::white));
-    auto* close = wc.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
-    QVERIFY(close);
-    const QImage tinted = close->icon().pixmap(close->iconSize()).toImage();
-    // 确为白色描边:转非预乘格式判色(offscreen 下图标小、描边细,预乘
-    // ARGB 会把半透明白像素的 rgb 一并压低),白描边非预乘 rgb 恒 255。
-    const QImage straight = tinted.convertToFormat(QImage::Format_ARGB32);
-    bool hasWhite = false;
-    for (int y = 0; y < straight.height() && !hasWhite; ++y)
-        for (int x = 0; x < straight.width() && !hasWhite; ++x) {
-            const QRgb px = straight.pixel(x, y);
-            if (qAlpha(px) > 120 && qRed(px) >= 250 && qGreen(px) >= 250
-                && qBlue(px) >= 250)
-                hasWhite = true;
-        }
-    QVERIFY2(hasWhite, "固定白 tint 后图标应为白色描边");
-
-    QPalette pal = wc.palette();
-    pal.setColor(QPalette::WindowText, QColor(10, 200, 40));   // 触发 PaletteChange
-    wc.setPalette(pal);
-    const QImage after = close->icon().pixmap(close->iconSize()).toImage();
-    QVERIFY2(after == tinted, "固定 tint 下调色板变化不应改写图标色");
+    const QImage normal = close->icon().pixmap(close->iconSize(), QIcon::Normal).toImage();
+    const QImage lit = close->icon().pixmap(close->iconSize(), QIcon::Active).toImage();
+    QVERIFY(!normal.isNull() && !lit.isNull());
+    QVERIFY2(normal != lit, "悬停应换成提亮的圆钮");
+    const QPoint mid(normal.width() / 2, normal.height() / 3);
+    QVERIFY2(qGray(lit.pixel(mid)) >= qGray(normal.pixel(mid)), "提亮不应变暗");
 }
 
 // F16/P58 回归:跨屏/热插拔更高 DPI 屏(DevicePixelRatioChange)须重渲图标,
@@ -116,6 +91,7 @@ void WindowControlsTest::sizeScalesWithFont() {
     QFont large = wc.font(); large.setPointSize(22); wc.setFont(large);
     const int w2 = close->width();
     QVERIFY2(w2 > w1, "窗口控制按钮宽度应随字号增大(自适应,非写死)");
+    QVERIFY2(close->iconSize().width() == qRound(close->height() / 2.0), "圆钮约为栏高一半");
 }
 
 QTEST_MAIN(WindowControlsTest)

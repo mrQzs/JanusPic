@@ -40,19 +40,18 @@ DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mo
     row->addWidget(m_title);
     row->addStretch(1);
 
-    // 关闭键:46×36 方角(B2-12 窗控),悬停底走全局 QSS janusWinClose,叉色经 Active 位图。
+    // 关闭键:46×36 命中区(B2-12 窗控),与主窗口同一颗关闭圆钮(栏高一半),悬停提亮。
     m_close = new QToolButton(this);
     m_close->setObjectName(QStringLiteral("dialogCloseBtn"));
     m_close->setProperty("janusWinBtn", true);
-    m_close->setProperty("janusWinClose", true);
     m_close->setAutoRaise(true);
     m_close->setFocusPolicy(Qt::NoFocus);
     m_close->setFixedSize(46, 36);
-    m_close->setIconSize(QSize(10, 10));
+    m_close->setIconSize(QSize(18, 18));
     m_close->setAccessibleName(qtTrId("关闭"));
-    QIcon icon = IconRepository::icon(QStringLiteral("win-close"), bar.ink, 10);
-    icon.addPixmap(IconRepository::pixmap(QStringLiteral("win-close"), bar.closeInk, 10),
-                   QIcon::Active);
+    m_close->setToolTip(qtTrId("关闭"));
+    QIcon icon(IconRepository::windowControl(QStringLiteral("close"), 18));
+    icon.addPixmap(IconRepository::windowControl(QStringLiteral("close"), 18, true), QIcon::Active);
     m_close->setIcon(icon);
     connect(m_close, &QToolButton::clicked, this, &DialogTitleBar::closeRequested);
     row->addWidget(m_close);

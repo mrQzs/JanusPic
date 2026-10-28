@@ -30,6 +30,11 @@ JANUS_UI_API QPixmap pixmap(const QString& id, const QColor& color, int logicalP
 JANUS_UI_API QIcon   icon(const QString& id, const QColor& color, int logicalPx,
                           qreal targetDpr);
 
+// 标题栏窗控圆钮(位图,不随主题着色):id = min / max / close,来自 :/janus/window
+// (janus_brand.qrc,scripts/make-window-controls.py 生成)。按在场最高屏 DPR 缩到
+// logicalPx;lit = 悬停提亮版。资源缺席时返回空位图。
+JANUS_UI_API QPixmap windowControl(const QString& id, int logicalPx, bool lit = false);
+
 }  // namespace IconRepository
 
 }  // namespace janus::ui

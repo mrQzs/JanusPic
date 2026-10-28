@@ -5,4 +5,10 @@
     <!-- 金属版(Logo/Logo.png 预乘缩到 512px):≥64px 品牌场景——欢迎页、首次启动、关于。 -->
     <file alias="logo-metal.png">brand/logo-metal.png</file>
   </qresource>
+  <!-- 标题栏窗控圆钮:scripts/make-window-controls.py 由 4K 母版生成(128px),勿手改。 -->
+  <qresource prefix="/janus/window">
+    <file alias="win-min.png">window/win-min.png</file>
+    <file alias="win-max.png">window/win-max.png</file>
+    <file alias="win-close.png">window/win-close.png</file>
+  </qresource>
 </RCC>

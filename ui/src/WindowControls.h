@@ -1,6 +1,5 @@
 #pragma once
 
-#include <QColor>
 #include <QWidget>
 
 class QToolButton;
@@ -8,21 +7,16 @@ class QEvent;
 
 namespace janus::ui {
 
-// 自绘窗口控制:最小化 / 最大化(还原)/ 关闭(对齐设计稿 .winctrls)。
-// 矢量图标取金属栏墨色;关闭键悬停底随主题(全局 QSS)。自适应:按钮尺寸由字高派生。
+// 自绘窗口控制:最小化 / 最大化(还原)/ 关闭三颗品牌圆钮(IconRepository::windowControl,
+// 由 window-controls-4k-transparent 生成),悬停提亮。按钮尺寸由栏高派生,圆钮约为栏高一半;
+// 圆钮自带颜色,不随主题换色。
 class WindowControls final : public QWidget {
     Q_OBJECT
 public:
     explicit WindowControls(QWidget* parent = nullptr);
 
-    void setMaximized(bool maximized);            // 切最大化/还原图标
+    void setMaximized(bool maximized);            // 最大化键的提示与读屏名切到「还原」
     bool isMaximizedState() const { return m_maximized; }
-    void retint(const QColor& color);             // 按主题色重渲图标
-    // 金属栏:固定图标色(栏墨色,随主题由主窗口重设),此后 PaletteChange 不再
-    // 覆写;传无效色恢复跟随调色板。hover 有效时为悬停(QIcon::Active,autoRaise
-    // 悬停取该模式)色;closeHover 有效时关闭键悬停单独取色(红底白叉/白底绯叉)。
-    void setFixedTint(const QColor& color, const QColor& hover = QColor(),
-                      const QColor& closeHover = QColor());
     // 与菜单项同高:QMenuBar 不垂直居中菜单项(从顶边起排,栏高 = 项高 + 底部 1px),
     // 窗控取菜单项实际高度才与菜单文字同一中线;传 0 恢复按字高派生。
     void setBarHeight(int height);
@@ -43,20 +37,17 @@ signals:
     void closeRequested();
 
 protected:
-    void changeEvent(QEvent* e) override;         // 字体/主题变化重算尺寸、重渲色
-    bool event(QEvent* e) override;               // DevicePixelRatioChange 重渲图标(F16/P58)
+    void changeEvent(QEvent* e) override;         // 字体变化重算尺寸
+    bool event(QEvent* e) override;               // DevicePixelRatioChange 重渲圆钮(F16/P58)
 
 private:
     void renderIcons();
     void relayout();
+    void refreshMaxLabel();
 
     QToolButton* m_min   = nullptr;
     QToolButton* m_max   = nullptr;
     QToolButton* m_close = nullptr;
-    QColor       m_color;
-    QColor       m_fixedTint;        // 有效时优先于 m_color(金属渐变右浅区深色)
-    QColor       m_hoverTint;        // 有效时悬停(Active)强调色
-    QColor       m_closeHoverTint;   // 有效时关闭键悬停专属色(红底白叉)
     bool         m_maximized = false;
     bool         m_maxHover = false;     // 非客户区悬停(HTMAXBUTTON)
     bool         m_maxPressed = false;   // 非客户区按下

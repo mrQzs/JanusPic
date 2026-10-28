@@ -9,7 +9,10 @@
 
 #include <QtTest>
 #include <QAction>
+#include <QIcon>
+#include <QImage>
 #include <QMenuBar>
+#include <QPixmap>
 #include <QToolButton>
 #include <QWindow>
 
@@ -70,19 +73,22 @@ void MainWindowSnapLayoutTest::maxButtonReportsHtMaxButtonAndToggles() {
     QCOMPARE(hit(window, screenParam(window, &window, QPoint(window.width() - 2, window.height() - 2))),
              LRESULT(HTBOTTOMRIGHT));
 
-    // 悬停 / 离开 → 属性驱动外观。
+    // 悬停 / 离开 → 最大化圆钮提亮 / 复原(样式拿不到非客户区悬停,圆钮直接换图)。
+    const auto ball = [maxBtn] { return maxBtn->icon().pixmap(maxBtn->iconSize()).toImage(); };
+    const QImage idle = ball();
+    QVERIFY(!idle.isNull());
     SendMessageW(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, onMax);
-    QVERIFY(maxBtn->property("janusNcHover").toBool());
+    QVERIFY(ball() != idle);
     SendMessageW(hwnd, WM_NCMOUSELEAVE, 0, 0);
-    QVERIFY(!maxBtn->property("janusNcHover").toBool());
+    QCOMPARE(ball(), idle);
 
     // 按下 + 抬起 = 点击:切到最大化,再点还原。
     SendMessageW(hwnd, WM_NCMOUSEMOVE, HTMAXBUTTON, onMax);
     SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTMAXBUTTON, onMax);
-    QVERIFY(maxBtn->property("janusNcPressed").toBool());
+    QVERIFY(ball() != idle);
     SendMessageW(hwnd, WM_NCLBUTTONUP, HTMAXBUTTON, onMax);
     QTRY_VERIFY(window.isMaximized());
-    QVERIFY(!maxBtn->property("janusNcPressed").toBool());
+    QCOMPARE(maxBtn->accessibleName(), QStringLiteral("还原"));
 
     // 最大化后客户区相对窗口矩形内缩一圈边框:按客户区换算,最大化键仍命中、无缩放边。
     QTRY_VERIFY(maxBtn->isVisible());

@@ -181,20 +181,15 @@ bool iconHasStroke(const QIcon& icon, const QSize& size, QIcon::Mode mode,
     return false;
 }
 
-// 白描边:非预乘 rgb 恒 255。
-bool isWhitePx(QRgb px) {
-    return qRed(px) >= 250 && qGreen(px) >= 250 && qBlue(px) >= 250;
-}
-// 深描边:绿白金属栏墨色(#06222B 一族,近黑)。
-bool isDarkPx(QRgb px) {
-    return qRed(px) <= 80 && qGreen(px) <= 80 && qBlue(px) <= 80;
+// 关闭圆钮的红色釉面。
+bool isRedBallPx(QRgb px) {
+    return qRed(px) > 150 && qGreen(px) < 120 && qBlue(px) < 120;
 }
 
 }  // namespace
 
-// Daily tools live on the theme-aware toolbar; window controls take the metal
-// bar ink: 绿白 dark ink #06222B with a white × on the red hover, 红黑 white
-// ink with a crimson × on the white hover (B2-12).
+// Daily tools live on the theme-aware toolbar; the window controls are the brand
+// balls (yellow / green / red), the same in both themes, lit on hover.
 void MainWindowChromeTest::menuBarChromeFollowsMetalBar() {
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeMetal"));
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
@@ -224,19 +219,16 @@ void MainWindowChromeTest::menuBarChromeFollowsMetalBar() {
 #ifdef Q_OS_WIN
     auto* close = window.findChild<QToolButton*>(QStringLiteral("winCloseBtn"));
     QVERIFY(close);
-    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isDarkPx),
-             "绿白:窗控图标为栏墨色 #06222B");
-    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active, isWhitePx),
-             "绿白:关闭键悬停为系统红底白叉");
+    const QImage lightBall = close->icon().pixmap(close->iconSize()).toImage();
+    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isRedBallPx),
+             "关闭键是红色圆钮");
+    QVERIFY2(close->icon().pixmap(close->iconSize(), QIcon::Active).toImage() != lightBall,
+             "悬停时圆钮提亮");
 
     theme.setMode(plugin::ThemeMode::Dark);
     QCoreApplication::processEvents();
-    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Normal, isWhitePx),
-             "红黑:窗控图标为白色栏墨");
-    QVERIFY2(iconHasStroke(close->icon(), close->iconSize(), QIcon::Active,
-                           [](QRgb px) {
-        return qRed(px) > 140 && qGreen(px) < 60 && qBlue(px) > 40 && qBlue(px) < 130;
-    }), "红黑:关闭键悬停为白底绯叉(系统红与绯栏只有 1.2:1)");
+    QVERIFY2(close->icon().pixmap(close->iconSize()).toImage() == lightBall,
+             "圆钮自带颜色,换主题不变");
 #endif
 }
 

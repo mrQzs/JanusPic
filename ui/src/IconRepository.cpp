@@ -356,5 +356,22 @@ QIcon icon(const QString& id, const QColor& color, int logicalPx) {
     return icon(id, color, logicalPx, 0.0);
 }
 
+QPixmap windowControl(const QString& id, int logicalPx, bool lit) {
+    const QImage master(QStringLiteral(":/janus/window/win-%1.png").arg(id));
+    if (master.isNull() || logicalPx <= 0) return QPixmap();
+    const qreal dpr = maxScreenDpr();
+    const int px = std::max(1, qRound(logicalPx * dpr));
+    QImage img = master.scaled(px, px, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                     .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (lit) {   // 只提亮圆钮本身(SourceAtop 不碰透明外围)
+        QPainter p(&img);
+        p.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        p.fillRect(img.rect(), QColor(255, 255, 255, 56));
+    }
+    QPixmap pm = QPixmap::fromImage(img);
+    pm.setDevicePixelRatio(dpr);
+    return pm;
+}
+
 }  // namespace IconRepository
 }  // namespace janus::ui

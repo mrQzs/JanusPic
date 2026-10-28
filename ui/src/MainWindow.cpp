@@ -2083,7 +2083,6 @@ void MainWindow::buildMenus() {
     rcl->setContentsMargins(0, 0, 0, 0);
     rcl->setSpacing(2);
     m_winControls = new WindowControls(rightCluster);
-    // 窗控图标色随金属栏(bar.ink);关闭键悬停叉色另取(applyChromeTheme)。
     rcl->addWidget(m_winControls);
     connect(m_winControls, &WindowControls::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_winControls, &WindowControls::maximizeToggleRequested, this,
@@ -4242,8 +4241,6 @@ void MainWindow::applyChromeTheme() {
     if (m_titleBarDecor) m_titleBarDecor->setPalette(title);
     if (m_statusBar)
         m_statusBar->setMetalPalette(janus::core::metalBarPalette(MetalBar::Status, mode));
-    // 窗控:栏上墨色;关闭键悬停叉色(绿白白叉 / 红黑绯叉)走 Active 位图。
-    if (m_winControls) m_winControls->setFixedTint(title.ink, title.ink, title.closeInk);
     if (m_brand) m_brand->setBadgeColors(title.badge, title.badgeRing);
 }
 
