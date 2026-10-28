@@ -7502,6 +7502,36 @@
         <source></source>
         <translation>Version and Open-Path Diagnostics…</translation>
     </message>
+    <message id="按原图逐像素计算">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Computed from every pixel of the original</translation>
+    </message>
+    <message id="计算中…">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Computing…</translation>
+    </message>
+    <message id="计算中 %1%">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Computing %1%</translation>
+    </message>
+    <message id="没能读取原图，仍按预览图计算">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Could not read the original; still using the preview</translation>
+    </message>
+    <message id="按原图精确计算">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Compute from original</translation>
+    </message>
+    <message id="大图会慢">
+        <location filename="../ui/src/InfoManagerDialog.cpp"/>
+        <source></source>
+        <translation>Slow for large images</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -94,6 +94,36 @@ private slots:
         QVERIFY(histogram);
         QCOMPARE(histogram->histogram().total, 64u * 48u);
     }
+    // B5-10「按原图精确计算」:有任务才出开关;打开后按原图逐块统计,关掉回到预览。
+    void properties_exactHistogramSwitchesToOriginal() {
+        QImage full(700, 600, QImage::Format_ARGB32);
+        full.fill(Qt::blue);
+        for (int y = 0; y < 100; ++y)
+            for (int x = 0; x < 700; ++x) full.setPixel(x, y, qRgb(255, 0, 0));
+        const QImage preview = full.scaled(70, 60);
+        ui::InfoManagerDialog dialog(QStringLiteral("large.tif"), {}, preview, {}, nullptr,
+            ui::InfoManagerDialog::Page::Properties, nullptr, full.size());
+        auto* row = dialog.findChild<QWidget*>(QStringLiteral("propHistogramExactRow"));
+        QVERIFY(row && row->isHidden());   // 没给任务不出开关
+        dialog.setExactHistogramJob([full](const std::atomic_bool* cancel, const std::function<void(int)>& progress) {
+            return ui::computeRgbHistogramTiled(full.size(), [&full](const QRect& r, const std::atomic_bool*) {
+                return full.copy(r);
+            }, cancel, progress);
+        });
+        QVERIFY(!row->isHidden());
+        auto* exact = dialog.findChild<QCheckBox*>(QStringLiteral("propHistogramExact"));
+        auto* pill = dialog.findChild<QLabel*>(QStringLiteral("propHistogramSampled"));
+        const auto* histogram = dialog.findChild<ui::HistogramView*>();
+        QVERIFY(exact && pill && histogram);
+        exact->setChecked(true);
+        QTRY_COMPARE(histogram->histogram().total, 700u * 600u);
+        QCOMPARE(histogram->histogram().r[255], 700u * 100u);
+        QCOMPARE(pill->text(), qtTrId("原图"));
+        exact->setChecked(false);
+        QCOMPARE(histogram->histogram().total, 70u * 60u);
+        QCOMPARE(pill->text(), qtTrId("预览采样"));
+    }
+
     void propertiesMetadataOnlyDoesNotInventAHistogram() {
         ui::InfoManagerDialog dialog(QStringLiteral("exact.tif"), {}, {}, {}, nullptr,
             ui::InfoManagerDialog::Page::Properties, nullptr, QSize(3000, 2000));

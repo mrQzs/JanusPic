@@ -5,9 +5,11 @@
 #include "ConfirmDialog.h"
 #include "PluginHubModel.h"
 #include "PluginStatusPill.h"
+#include "SettingsForm.h"   // JanusSwitch
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QGridLayout>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -23,13 +25,16 @@
 #include <QListWidget>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 
@@ -159,6 +164,68 @@ InfoManagerDialog::InfoManagerDialog(const QString& filePath,
     updateTitle(static_cast<int>(initialPage));
 }
 
+InfoManagerDialog::~InfoManagerDialog() {
+    // 工作线程读的是调用方给的共享数据,停下来等它退出即可(区域读取会看取消标志)。
+    stopExactHistogram();
+}
+
+void InfoManagerDialog::setExactHistogramJob(ExactHistogramJob job) {
+    m_exactJob = std::move(job);
+    m_exactRow->setVisible(m_exactJob && m_sampledPill->isVisibleTo(m_sampledPill->parentWidget()));
+}
+
+void InfoManagerDialog::stopExactHistogram() {
+    if (m_exactCancel) m_exactCancel->store(true);
+    m_exactWatcher.disconnect(this);
+    m_exactWatcher.waitForFinished();
+    m_exactCancel.reset();
+}
+
+void InfoManagerDialog::setExactHistogram(bool on) {
+    const auto showPreview = [this] {
+        m_histo->setHistogram(m_previewHist);
+        m_sampledPill->setText(qtTrId("预览采样"));
+        m_sampledPill->setToolTip(qtTrId("大图按预览图计算直方图，与原图会有细微差别"));
+    };
+    stopExactHistogram();
+    if (!on) {
+        showPreview();
+        return;
+    }
+    if (m_exactHist) {
+        m_histo->setHistogram(*m_exactHist);
+        m_sampledPill->setText(qtTrId("原图"));
+        m_sampledPill->setToolTip(qtTrId("按原图逐像素计算"));
+        return;
+    }
+    m_sampledPill->setText(qtTrId("计算中…"));
+    m_sampledPill->setToolTip(QString());
+    m_exactCancel = std::make_shared<std::atomic_bool>(false);
+    QPointer<QLabel> pill(m_sampledPill);
+    const auto progress = [pill](int percent) {
+        QMetaObject::invokeMethod(pill, [pill, percent] {
+            if (pill) pill->setText(qtTrId("计算中 %1%").arg(percent));
+        }, Qt::QueuedConnection);
+    };
+    connect(&m_exactWatcher, &QFutureWatcher<std::optional<RgbHistogram>>::finished, this,
+            [this, showPreview] {
+        const std::optional<RgbHistogram> result = m_exactWatcher.result();
+        if (!result) {   // 读不出原图:回到预览直方图,开关复位
+            const QSignalBlocker block(m_exactSwitch);
+            m_exactSwitch->setChecked(false);
+            showPreview();
+            m_sampledPill->setToolTip(qtTrId("没能读取原图，仍按预览图计算"));
+            return;
+        }
+        m_exactHist = result;
+        m_histo->setHistogram(*result);
+        m_sampledPill->setText(qtTrId("原图"));
+        m_sampledPill->setToolTip(qtTrId("按原图逐像素计算"));
+    });
+    m_exactWatcher.setFuture(QtConcurrent::run(
+        [job = m_exactJob, cancel = m_exactCancel, progress] { return job(cancel.get(), progress); }));
+}
+
 // 标题随页:「属性 — 文件名」/「浏览历史」/「插件管理」。
 void InfoManagerDialog::updateTitle(int page) {
     if (page == 0)
@@ -221,6 +288,25 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
     auto* histo = new HistogramView(aside);
     histo->setAccessibleName(qtTrId("RGB 直方图"));
     histo->setFixedHeight(120);
+    m_histo = histo;
+    m_sampledPill = sampledPill;
+    // B5-10:预览采样时可改按原图逐块统计;调用方给了任务(setExactHistogramJob)才显示。
+    m_exactRow = new QWidget(aside);
+    m_exactRow->setObjectName(QStringLiteral("propHistogramExactRow"));
+    auto* exactLay = new QHBoxLayout(m_exactRow);
+    exactLay->setContentsMargins(0, 0, 0, 0);
+    exactLay->setSpacing(8);
+    m_exactSwitch = new JanusSwitch(m_exactRow);
+    m_exactSwitch->setObjectName(QStringLiteral("propHistogramExact"));
+    m_exactSwitch->setAccessibleName(qtTrId("按原图精确计算"));
+    m_exactSwitch->setToolTip(qtTrId("大图会慢"));
+    auto* exactLabel = new QLabel(qtTrId("按原图精确计算"), m_exactRow);
+    exactLabel->setToolTip(qtTrId("大图会慢"));
+    exactLabel->setBuddy(m_exactSwitch);
+    exactLay->addWidget(m_exactSwitch);
+    exactLay->addWidget(exactLabel, 1);
+    m_exactRow->hide();
+    connect(m_exactSwitch, &QCheckBox::toggled, this, &InfoManagerDialog::setExactHistogram);
     auto* tags = new QWidget(aside);
     tags->setObjectName(QStringLiteral("propTags"));
     auto* tagRow = new QHBoxLayout(tags);
@@ -233,6 +319,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
     col->addSpacing(6);
     col->addLayout(histRow);
     col->addWidget(histo);
+    col->addWidget(m_exactRow);
     col->addStretch(1);
 
     if (image.isNull() && pixelSize.isEmpty()) {
@@ -244,7 +331,8 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
         if (!image.isNull()) {
             const QImage t = image.scaled(290, 168, Qt::KeepAspectRatio, Qt::SmoothTransformation);
             thumb->setPixmap(QPixmap::fromImage(t));
-            histo->setImage(image);
+            m_previewHist = computeRgbHistogram(image);
+            histo->setHistogram(m_previewHist);
         } else {
             thumb->hide();
             histLbl->hide();

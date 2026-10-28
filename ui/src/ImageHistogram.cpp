@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QRect>
 
 #include <algorithm>
 
@@ -17,9 +18,9 @@ quint32 RgbHistogram::peak() const noexcept {
     return m;
 }
 
-RgbHistogram computeRgbHistogram(const QImage& src) {
-    RgbHistogram h;
-    if (src.isNull()) return h;
+namespace {
+
+void accumulate(RgbHistogram& h, const QImage& src) {
     const QImage img = (src.format() == QImage::Format_ARGB32)
                            ? src : src.convertToFormat(QImage::Format_ARGB32);
     const int w = img.width();
@@ -33,7 +34,42 @@ RgbHistogram computeRgbHistogram(const QImage& src) {
             ++h.b[qBlue(p)];
         }
     }
-    h.total = quint32(w) * quint32(hh);
+    h.total += quint32(w) * quint32(hh);
+}
+
+}  // namespace
+
+RgbHistogram computeRgbHistogram(const QImage& src) {
+    RgbHistogram h;
+    if (!src.isNull()) accumulate(h, src);
+    return h;
+}
+
+std::optional<RgbHistogram> computeRgbHistogramTiled(
+    QSize fullSize,
+    const std::function<QImage(const QRect&, const std::atomic_bool*)>& readRegion,
+    const std::atomic_bool* cancel,
+    const std::function<void(int)>& progress) {
+    constexpr int kTile = 512;
+    if (fullSize.isEmpty() || !readRegion) return std::nullopt;
+    const int cols = (fullSize.width() + kTile - 1) / kTile;
+    const int rows = (fullSize.height() + kTile - 1) / kTile;
+    const qint64 tiles = qint64(cols) * rows;
+    RgbHistogram h;
+    qint64 done = 0;
+    int reported = -1;
+    for (int ty = 0; ty < rows; ++ty) {
+        for (int tx = 0; tx < cols; ++tx) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) return std::nullopt;
+            const QRect tile = QRect(tx * kTile, ty * kTile, kTile, kTile)
+                                   .intersected(QRect(QPoint(0, 0), fullSize));
+            const QImage pixels = readRegion(tile, cancel);
+            if (pixels.isNull()) return std::nullopt;
+            accumulate(h, pixels);
+            const int percent = int(++done * 100 / tiles);
+            if (progress && percent != reported) progress(reported = percent);
+        }
+    }
     return h;
 }
 
@@ -42,7 +78,11 @@ HistogramView::HistogramView(QWidget* parent) : QWidget(parent) {
 }
 
 void HistogramView::setImage(const QImage& img) {
-    m_hist = computeRgbHistogram(img);
+    setHistogram(computeRgbHistogram(img));
+}
+
+void HistogramView::setHistogram(const RgbHistogram& hist) {
+    m_hist = hist;
     update();
 }
 

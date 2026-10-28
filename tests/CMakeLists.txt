@@ -3223,6 +3223,9 @@ add_executable(tInfoManagerDialog
     ${CMAKE_SOURCE_DIR}/ui/src/PluginStatusPill.h
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageHistogram.h
+    # B5-10「按原图精确计算」开关。
+    ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/SettingsForm.h
     # B5-10/11 起用图标库与品牌确认框(清空历史)。
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h
@@ -3243,7 +3246,7 @@ target_include_directories(tInfoManagerDialog PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include
     ${CMAKE_SOURCE_DIR}/core/include)
 target_link_libraries(tInfoManagerDialog PRIVATE
-    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Svg Qt6::Test)
+    janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::Test)
 add_test(NAME InfoManagerDialog COMMAND tInfoManagerDialog)
 set_tests_properties(InfoManagerDialog PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")

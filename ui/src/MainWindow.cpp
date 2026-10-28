@@ -6387,11 +6387,41 @@ void MainWindow::openNextSiblingOf(const QString& path) {
 
 void MainWindow::onImageProperties() { openInfoManager(0); }
 
+// B5-10「按原图精确计算」:从当前图的原尺寸像素逐块读。编辑过的图读编辑会话的像素后备,
+// 否则读文档的金字塔第 0 层;都没有(整图已在内存,直方图本来就是原图)时返回空。
+namespace {
+InfoManagerDialog::ExactHistogramJob exactHistogramJob(
+    janus::core::IDocumentSession* doc,
+    const std::shared_ptr<const janus::core::ExactImageBacking>& backing, QSize fullSize) {
+    using janus::core::ExactImageBacking;
+    if (backing && backing->descriptor().size == fullSize) {
+        return [backing, fullSize](const std::atomic_bool* cancel, const std::function<void(int)>& progress)
+                   -> std::optional<RgbHistogram> {
+            auto opened = backing->openReader(cancel);
+            if (!opened.succeeded()) return std::nullopt;
+            ExactImageBacking::Reader* reader = opened.reader.get();
+            return computeRgbHistogramTiled(fullSize, [reader](const QRect& r, const std::atomic_bool* c) {
+                return reader->readRegion(r, c).image;
+            }, cancel, progress);
+        };
+    }
+    auto* tiled = dynamic_cast<janus::core::IPyramidDocumentSession*>(doc);
+    const auto pyramid = tiled ? tiled->currentPyramid() : nullptr;
+    if (!pyramid || pyramid->levelSizes().value(0) != fullSize) return {};
+    return [pyramid, fullSize](const std::atomic_bool* cancel, const std::function<void(int)>& progress) {
+        return computeRgbHistogramTiled(fullSize, [pyramid](const QRect& r, const std::atomic_bool* c) {
+            return pyramid->readRegion(0, r, c);
+        }, cancel, progress);
+    };
+}
+}  // namespace
+
 void MainWindow::openInfoManager(int initialPage) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     QString filePath;
     QImage  image;
     QSize sourcePixelSize;
+    InfoManagerDialog::ExactHistogramJob exactHistogram;
     if (doc && doc->isOpen()) {
         // 压缩包里的页是临时文件:只给文件名,不列临时目录的位置 / 大小。
         const bool inArchive = m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
@@ -6406,6 +6436,7 @@ void MainWindow::openInfoManager(int initialPage) {
             sourcePixelSize = documentPixelSize(doc);
         }
         if (sourcePixelSize.isEmpty()) sourcePixelSize = documentPixelSize(doc);
+        exactHistogram = exactHistogramJob(doc, snapshot.backing, sourcePixelSize);
     }
     const QList<janus::core::RecentEntry> recent =
         m_recent ? m_recent->entries() : QList<janus::core::RecentEntry>{};
@@ -6415,6 +6446,8 @@ void MainWindow::openInfoManager(int initialPage) {
                           m_ctx && m_ctx->config()
                               ? m_ctx->config()->get(QStringLiteral("plugins/known")).toMap()
                               : QVariantMap{});
+    if (exactHistogram && image.size() != sourcePixelSize)
+        dlg.setExactHistogramJob(std::move(exactHistogram));
     connect(&dlg, &InfoManagerDialog::openRequested, this,
             [this](const QString& p) { openPath(p); });
     connect(&dlg, &InfoManagerDialog::removeHistoryRequested, this, [this](const QString& p) {
