@@ -172,6 +172,7 @@ set(_sources
     src/WindowsShareController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/UsageModes.h   # QT_TRID_NOOP 表:lupdate 只扫目标源列表
     src/FileAssociation.cpp
     src/FileAssociation.h
     src/CommandPalette.cpp

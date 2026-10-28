@@ -36,13 +36,13 @@ private slots:
         QCOMPARE(qtTrId("冷色"), QStringLiteral("Cool"));
         QCOMPARE(qtTrId("高对比"), QStringLiteral("High Contrast"));
         QCOMPARE(qtTrId("反相"), QStringLiteral("Invert"));
-        QCOMPARE(qtTrId("检测到 JanusPic %1(当前 %2)。%3"
-                        "是否下载官方签名安装器，校验后开始安装?")
-                     .arg(QStringLiteral("2.1.0"), QStringLiteral("2.0.0"),
-                          QStringLiteral("\n")),
-                 QStringLiteral("JanusPic 2.1.0 is available (current: 2.0.0).\n"
-                                "Download the officially signed installer, "
-                                "verify it, and begin installation?"));
+        // 跨行拼接的 id + 多参数(更新对话框现用的这一句;旧的问句版已随 lupdate 清出目录)。
+        QCOMPARE(qtTrId("检测到 JanusPic %1（当前 %2）。"
+                        "下载官方签名安装器，校验通过后开始安装。")
+                     .arg(QStringLiteral("2.1.0"), QStringLiteral("2.0.0")),
+                 QStringLiteral("JanusPic 2.1.0 is available (current 2.0.0). "
+                                "The official signed installer is downloaded and "
+                                "verified before it starts."));
         QCOMPARE(manager.activeLanguage(), QStringLiteral("en_US"));
         QVERIFY(manager.install(*QCoreApplication::instance(),
                                 QStringLiteral("zh_CN")));
