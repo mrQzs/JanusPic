@@ -127,6 +127,7 @@
 #include <QKeyEvent>
 #include <QShortcut>
 #include <QKeySequence>
+#include <QLocale>
 #include <QRegularExpression>
 #include <QLabel>
 #include <QDesktopServices>
@@ -8070,8 +8071,10 @@ void MainWindow::updateStatus() {
         if (!nav->archiveDisplayName().isEmpty()) shownName = nav->archiveDisplayName();
         if (idx == 0 && cnt > 1) pos = qtTrId("封面") + QStringLiteral(" — ") + pos;
     }
-    const QString dims = QStringLiteral("%1×%2")
+    QString dims = QStringLiteral("%1×%2")
         .arg(documentPixelSize(doc).width()).arg(documentPixelSize(doc).height());
+    if (const QString size = statusFileSize(); !size.isEmpty())
+        dims += QStringLiteral(" — ") + size;
     // EXIF 摘要（相机型号 · 拍摄时间）插在缩放百分比之前；末尾必须保持 "<zoom>%"，
     // 会话测试用末尾锚定正则 (\d+)%\s*$ 断言缩放，勿在其后追加内容。
     const QString exifPart = exifSummary();
@@ -8098,6 +8101,24 @@ void MainWindow::updateStatus() {
     // 「相机 · 日期」常驻组独立刷新:不依赖 HUD 开关,打开/切换/关闭/
     // 错误路径均经 updateStatus 收敛(Codex review 高级项)。
     if (m_statusBar) m_statusBar->setCameraInfo(exifSummary());
+}
+
+QString MainWindow::statusFileSize() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    // 压缩包里的页是临时文件,状态栏写的是包名,配页的大小会误导。
+    if (!doc || (nav && nav->isArchiveContext())) return {};
+    // 缩放时 updateStatus 每步都会跑:同一张图只 stat 一次(网络盘上 stat 可能要几毫秒)。
+    const QString path = doc->currentPath();
+    if (path != m_sizePath || doc->stateRevision() != m_sizeRevision) {
+        m_sizePath = path;
+        m_sizeRevision = doc->stateRevision();
+        const QFileInfo info(path);
+        m_sizeText = info.isFile()
+            ? QLocale().formattedDataSize(info.size(), 1, QLocale::DataSizeTraditionalFormat)
+            : QString();
+    }
+    return m_sizeText;
 }
 
 void MainWindow::clearThumbnails() {

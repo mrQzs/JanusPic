@@ -438,6 +438,7 @@ private:
     void watchCurrentDir();   // 把当前 navigator 所在目录切到 QFileSystemWatcher 里
     void updateHud();         // 刷新 HUD 文字；若 HUD 不可见则无操作
     QString exifSummary() const;  // cameraModel/Make · datetime，无 EXIF 返回空串
+    QString statusFileSize();     // 状态栏的文件大小(按路径 + 文档修订缓存;压缩包页不写)
     QMenu* ensureMenuForAnchor(const QString& anchor);
 
     janus::core::ICoreContext*                m_ctx        = nullptr;
@@ -454,6 +455,9 @@ private:
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
     TaskCard*                                 m_taskCard = nullptr;    // B2-10 运行中切换模式时的后台任务卡
     QVariantMap                               m_backgroundTask;        // 正在跑的后台任务(topics::kTaskProgress;空 = 没有)
+    QString                                   m_sizePath;              // statusFileSize 的缓存键:路径 + 文档修订
+    quint64                                   m_sizeRevision = 0;
+    QString                                   m_sizeText;
     CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
     CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)
     QString                                   m_editToastCommand;         // 「重新框选」要重跑的命令
