@@ -338,3 +338,7 @@
 ### 69. CI 的翻译检查要求 .ts 与 lupdate 输出逐字一致
 - **错误**:一直用自写脚本往 en_US.ts 插条目,CI 的 `janus_update_translations` + `git diff --exit-code` 早已失败:有 8 条落在错误的上下文、23 条 lupdate 扫不到的 `QT_TRID_NOOP`(头文件不在目标源列表)、140 条早已无源的旧 id、行号位置全过时。
 - **更优**:每次提交前跑 `janus_update_translations`(临时目录 `trsync.sh`:lupdate 后跑 verify-translations),把 lupdate 的输出一起提交;插新条目仍可用脚本,但最终以 lupdate 生成的文件为准。只写在头文件里的 `QT_TRID_NOOP` 表,头文件必须列进目标的源列表。
+
+### 70. 想按映像名批量结束进程(差点误杀用户的会话)
+- **错误**:要停掉自己后台跑的 CI 脚本时,写了 `taskkill /F /IM pwsh.exe /T` 和 `/IM MSBuild.exe`;这会把用户自己开着的 PowerShell 窗口、别的构建一起杀掉(这次命令被中断没执行,事后看到用户有 4 个 pwsh 会话、还有一个别的 python 任务在跑)。
+- **更优**:只结束自己启动的进程:启动时记下 PID(或按命令行精确匹配,如 `Get-CimInstance Win32_Process | ? CommandLine -like '*JanusPic-ci*'`),按 PID 结束;永远不要按映像名批量 kill。
