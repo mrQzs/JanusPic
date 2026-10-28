@@ -4,6 +4,7 @@
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "janus/ui/IconRepository.h"
 #include "janus/plugin/PluginManager.h"
 
 #include "janus/base/ConfigStore.h"
@@ -227,7 +228,10 @@ void MainWindowChromeTest::menuBarChromeFollowsMetalBar() {
 
     theme.setMode(plugin::ThemeMode::Dark);
     QCoreApplication::processEvents();
-    QVERIFY2(close->icon().pixmap(close->iconSize()).toImage() == lightBall,
+    // 换主题时菜单栏高度可能变(圆钮边长随之变),所以和同尺寸的未着色母版比,不和换前的图比。
+    const int ball = close->iconSize().width();
+    QVERIFY2(close->icon().pixmap(close->iconSize()).toImage()
+                 == ui::IconRepository::windowControl(QStringLiteral("close"), ball).toImage(),
              "圆钮自带颜色,换主题不变");
 #endif
 }

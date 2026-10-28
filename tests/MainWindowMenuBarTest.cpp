@@ -187,12 +187,13 @@ void MainWindowMenuBarTest::menuBarFollowsTheDesign() {
     QCOMPARE(plain(actions.last()->text()), QStringLiteral("退出(X)"));
     QVERIFY(actions.last()->shortcut().isEmpty());
 
-    // 帮助:设为默认看图器… | 关于 JanusPic
+    // 帮助:设为默认看图器… · 版本与打开路径诊断…(B11-T1) | 关于 JanusPic
     QMenu* help = topMenu(window, QStringLiteral("帮助"));
     QVERIFY(help);
     const auto helpActions = help->actions();
-    QCOMPARE(helpActions.size(), 3);
-    QVERIFY(helpActions.at(1)->isSeparator());
+    QCOMPARE(helpActions.size(), 4);
+    QCOMPARE(helpActions.at(1)->objectName(), QStringLiteral("actDiagnostics"));
+    QVERIFY(helpActions.at(2)->isSeparator());
     QCOMPARE(helpActions.last()->text(), QStringLiteral("关于 JanusPic"));
 }
 

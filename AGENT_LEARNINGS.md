@@ -314,3 +314,13 @@
 ### 64. 第 39 / 52 条又犯:测试里新用了 QMenu 没包含头
 - **错误**:手势「编辑」菜单的测试调 `edit->menu()->actions()`,SettingsDialogTest 没有 `#include <QMenu>`,C2027。
 - **更优**:给测试加用例时,把新碰到的每个部件类型(QMenu / QAction / QLabel…)在写断言的同一步补进测试文件的 include。
+
+## 2026-10-29 · 第 16 轮全量测试
+
+### 65. 本地跑全量没带 CI 的测试环境,误报 + 桌面弹窗
+- **错误**:直接 `ctest -C Release` 跑全量,没设 `QT_QPA_FONTDIR`(offscreen 平台找不到系统字体)和 `QT_FORCE_STDERR_LOGGING`(QtTest 在无控制台时把报告发到 OutputDebugString),结果 BrandBadge / OcrEngine / 查找栏布局三处按字体度量失败,且失败日志全空;为看原因又直接从 bash / cmd 启动测试 exe,在用户桌面上弹了报错窗。
+- **更优**:本地全量照 `scripts/ci-windows.ps1` 的环境跑(`QT_QPA_FONTDIR=%WINDIR%\Fonts`、`QT_FORCE_STDERR_LOGGING=1`、`QT_PLUGIN_PATH`);单独复跑测试 exe 时由父进程先 `SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX)` 再启动(临时目录 `runquiet.py` / `runctest.py`),不要直接在桌面会话里裸跑。
+
+### 66. 自制的翻译缺项检查漏掉跨行拼接的字符串
+- **错误**:`ts_missing.py` 只认单个字面量,`qtTrId("……收藏夹。" "恢复后不能撤销。")` 这种相邻字面量拼接的 id 一直没被查出来,第 8 轮加的两条设置页文案到第 16 轮才由 lupdate 报出来、英文界面一直显示中文 id。
+- **更优**:加完文案后用 lupdate 的结果核对新增 id(跑 `janus_update_translations` 后只取「新增」那几条,再 `git checkout` 还原 .ts——本仓库的 .ts 里有 lupdate 看不见的运行时 id,不能整份接受 lupdate 输出)。

@@ -290,7 +290,9 @@ void InfoManagerDialogTest::plugins_statusWordsMatchHub() {
     QCOMPARE(status.value(QStringLiteral("水印")), QStringLiteral("已禁用"));
     QCOMPARE(status.value(QStringLiteral("超分")), QStringLiteral("启用后需重启"));
     QCOMPARE(status.value(QStringLiteral("抠图")), QStringLiteral("加载失败"));
-    QVERIFY(dlg.findChildren<QCheckBox*>().isEmpty());   // 启停去插件中心
+    // 启停去插件中心:插件页没有勾选框(属性页的「按原图精确计算」开关不算)。
+    auto* stack = dlg.findChild<QStackedWidget*>(QStringLiteral("infoStack"));
+    QVERIFY(stack && stack->widget(2)->findChildren<QCheckBox*>().isEmpty());
     QCOMPARE(mgr.calls, 0);
     auto* stats = dlg.findChild<QLabel*>(QStringLiteral("infoPluginStats"));
     QVERIFY(stats && stats->text().contains(QStringLiteral("已扫描 4 个插件")));

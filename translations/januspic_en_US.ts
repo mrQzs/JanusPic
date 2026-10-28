@@ -7532,6 +7532,16 @@
         <source></source>
         <translation>Slow for large images</translation>
     </message>
+    <message id="不会改动：文件关联、开机自启动、自定义快捷键、插件启停、收藏夹。恢复后不能撤销。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Not changed: file associations, start at sign-in, custom shortcuts, plugin on/off states and favorites. This cannot be undone.</translation>
+    </message>
+    <message id="开机启动项写入失败，可能被安全软件或系统策略拦截；设置没有改变。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Could not write the start-at-sign-in entry; security software or system policy may have blocked it. The setting was not changed.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
