@@ -7332,6 +7332,21 @@
         <source></source>
         <translation>Edit %1</translation>
     </message>
+    <message id="OCR 识别失败：识别引擎 30 秒内没有响应。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp"/>
+        <source></source>
+        <translation>Text recognition failed: the OCR engine did not respond within 30 seconds.</translation>
+    </message>
+    <message id="可以重试；如果反复失败，请到 设置 → 时间和语言 → 语言和区域 检查语言包是否完整。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp"/>
+        <source></source>
+        <translation>You can try again; if it keeps failing, check the language pack in Settings → Time &amp; language → Language &amp; region.</translation>
+    </message>
+    <message id="识别引擎还没有退出，暂时不能关闭；可以先重试。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp"/>
+        <source></source>
+        <translation>The OCR engine has not returned yet, so this window cannot close; you can retry first.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

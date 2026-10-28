@@ -16,6 +16,8 @@ class QLabel;
 class QPlainTextEdit;
 class QPushButton;
 
+class QTimer;
+
 namespace janus::ocr {
 
 class OcrDialog final : public QDialog {
@@ -30,6 +32,7 @@ public:
         std::function<QVector<OcrLanguage>()> availableLanguages;
         std::function<OcrResult(const QImage&, const QString&)> recognize;
         std::function<bool()> openLanguageSettings;
+        int responseTimeoutMs = 30000;   // B4-05:引擎多久没回就报失败(测试可调短)
     };
 
     explicit OcrDialog(const QImage& image, QWidget* parent = nullptr);
@@ -50,6 +53,7 @@ private:
     void setMessage(Tone tone, const QString& text);
     void startRecognition();
     void applyResult(const OcrResult& result);
+    bool refuseCloseWhileBusy();   // 还在识别(或超时后引擎还没退出)时拒绝关窗并说明
     void refreshLanguages();
     bool reloadLanguages();
     void updateControls();
@@ -74,6 +78,7 @@ private:
     QPushButton*              m_save = nullptr;
     QThreadPool               m_pool;
     QFutureWatcher<OcrResult> m_watcher;
+    QTimer*                   m_watchdog = nullptr;   // B4-05:识别引擎 30 秒没回就报失败、允许重试
 };
 
 }  // namespace janus::ocr

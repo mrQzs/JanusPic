@@ -124,7 +124,18 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     setWindowTitle(qtTrId("提取文字（OCR）"));
     const int fh = fontMetrics().height();
     resize(fh * 48, fh * 30);   // B4-05:约 820 宽
-    m_pool.setMaxThreadCount(1);
+    // 平时一次只跑一个识别;多留一个线程给「30 秒没响应」后的重试,卡住的那次不挡它。
+    m_pool.setMaxThreadCount(2);
+    m_watchdog = new QTimer(this);
+    m_watchdog->setSingleShot(true);
+    m_watchdog->setInterval(m_backend.responseTimeoutMs);
+    connect(m_watchdog, &QTimer::timeout, this, [this] {
+        if (m_state != State::Recognizing) return;
+        // 晚到的结果仍会经 watcher 送达并覆盖这条失败(那时就是识别成功了)。
+        applyResult({{}, {}, qtTrId("OCR 识别失败：识别引擎 30 秒内没有响应。")
+                                 + QLatin1Char(' ')
+                                 + qtTrId("可以重试；如果反复失败，请到 设置 → 时间和语言 → 语言和区域 检查语言包是否完整。")});
+    });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(qRound(fh * 1.1), qRound(fh * 0.9), qRound(fh * 1.1), qRound(fh * 0.9));
@@ -230,6 +241,7 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     connect(m_text, &QPlainTextEdit::textChanged, this,
             &OcrDialog::updateControls);
     connect(&m_watcher, &QFutureWatcher<OcrResult>::finished, this, [this]() {
+        m_watchdog->stop();
         applyResult(m_watcher.result());
     });
 
@@ -282,8 +294,7 @@ void OcrDialog::setMessage(Tone tone, const QString& text) {
 }
 
 void OcrDialog::closeEvent(QCloseEvent* event) {
-    if (m_state == State::Recognizing) {
-        setMessage(Tone::Busy, qtTrId("正在识别，请稍候…"));
+    if (refuseCloseWhileBusy()) {
         event->ignore();
         return;
     }
@@ -291,11 +302,21 @@ void OcrDialog::closeEvent(QCloseEvent* event) {
 }
 
 void OcrDialog::reject() {
+    if (refuseCloseWhileBusy()) return;
+    QDialog::reject();
+}
+
+bool OcrDialog::refuseCloseWhileBusy() {
     if (m_state == State::Recognizing) {
         setMessage(Tone::Busy, qtTrId("正在识别，请稍候…"));
-        return;
+        return true;
     }
-    QDialog::reject();
+    // 超时报了失败,但引擎那次调用还没返回:析构要等它,现在关会把整个程序卡住。
+    if (m_watcher.isRunning()) {
+        setMessage(Tone::Danger, qtTrId("识别引擎还没有退出，暂时不能关闭；可以先重试。"));
+        return true;
+    }
+    return false;
 }
 
 bool OcrDialog::reloadLanguages() {
@@ -366,6 +387,7 @@ void OcrDialog::startRecognition() {
     m_ranOnce = true;
     updateControls();
     setMessage(Tone::Busy, qtTrId("正在离线识别…"));
+    m_watchdog->start();
     m_watcher.setFuture(QtConcurrent::run(&m_pool, [image, language, recognize]() {
         janus::base::HeavyWorkPermit permit;
         try {

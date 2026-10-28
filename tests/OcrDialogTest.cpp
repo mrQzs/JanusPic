@@ -256,6 +256,25 @@ private slots:
         QVERIFY(dialog.close());
     }
 
+    // B4-05:引擎超时没回 → 报「30 秒内没有响应」、可重试;那次调用没返回前不许关窗
+    // (析构要等它);晚到的结果照样送达。
+    void unresponsiveEngineTimesOutAndLateResultStillLands() {
+        auto stub = std::make_shared<StubOcr>();
+        stub->block = true;
+        OcrDialog::Backend backend = stub->backend(stub);
+        backend.responseTimeoutMs = 150;
+        OcrDialog dialog(inputImage(), backend);
+        const auto release = qScopeGuard([stub] { stub->release.release(); });
+        QVERIFY(stub->entered.tryAcquire(1, 2000));
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Error);
+        QVERIFY(widget<QLabel>(dialog, "ocrStatus")->text().contains(QStringLiteral("30 秒内没有响应")));
+        QVERIFY(widget<QPushButton>(dialog, "ocrRecognize")->isEnabled());   // 可以重试
+        QVERIFY(!dialog.close());   // 那次调用还没返回
+        stub->release.release();
+        QTRY_COMPARE(dialog.state(), OcrDialog::State::Ready);
+        QVERIFY(dialog.close());
+    }
+
     void languageRemovedDuringRecognitionShowsSetupAfterFailure() {
         auto stub = std::make_shared<StubOcr>();
         stub->block = true;
