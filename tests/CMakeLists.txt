@@ -935,7 +935,7 @@ add_executable(tFileAssociation
 target_include_directories(tFileAssociation PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
 target_link_libraries(tFileAssociation PRIVATE Qt6::Core Qt6::Test)
 if(WIN32)
-    target_link_libraries(tFileAssociation PRIVATE ole32 shell32)
+    target_link_libraries(tFileAssociation PRIVATE ole32 shell32 shlwapi)
 endif()
 add_test(NAME FileAssociation COMMAND tFileAssociation)
 
@@ -2177,6 +2177,37 @@ add_test(NAME DailyToolbarLayout COMMAND tDailyToolbarLayout -o -,txt)
 set_tests_properties(DailyToolbarLayout PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# B11-T1 版本与打开路径诊断:注入注册表根,旧路径残留的警告卡与修复。
+add_executable(tDiagnosticsDialog
+    DiagnosticsDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DiagnosticsDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DiagnosticsDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileAssociation.h
+    ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h)
+target_compile_definitions(tDiagnosticsDialog PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tDiagnosticsDialog PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tDiagnosticsDialog PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test)
+if(WIN32)
+    target_link_libraries(tDiagnosticsDialog PRIVATE ole32 shell32 shlwapi)
+endif()
+add_test(NAME DiagnosticsDialog COMMAND tDiagnosticsDialog -o -,txt)
+set_tests_properties(DiagnosticsDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
 # B2-06:编辑器挂在品牌对话框骨架上(标题栏、图标、主题令牌随源码直编)。
 add_executable(tDailyToolbarLayoutDialog
     DailyToolbarLayoutDialogTest.cpp
@@ -2652,7 +2683,7 @@ target_link_libraries(tSettingsDialog PRIVATE
     janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent
     Qt6::Network Qt6::Svg Qt6::Test Qt6::GuiPrivate)
 if(WIN32)   # 文件关联注册 + 安装器 Authenticode 校验(编入源)
-    target_link_libraries(tSettingsDialog PRIVATE shell32 ole32 wintrust crypt32 version)
+    target_link_libraries(tSettingsDialog PRIVATE shell32 ole32 shlwapi wintrust crypt32 version)
 endif()
 add_test(NAME SettingsDialog COMMAND tSettingsDialog)
 set_tests_properties(SettingsDialog PROPERTIES

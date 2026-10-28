@@ -218,6 +218,7 @@ private slots:
     void onActionAbout();
     void onImageProperties();
     void onPluginManager();
+    void onDiagnostics();   // B11-T1 版本与打开路径诊断
     void onPluginHub();         // 插件中心窗口
     void onSettings();
     void openSettingsPage(const QString& pageTitle);   // F34 片4:定页打开设置

@@ -7367,6 +7367,141 @@
         <source></source>
         <translation>What’s new in %1</translation>
     </message>
+    <message id="版本与打开路径诊断">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Version and open-path diagnostics</translation>
+    </message>
+    <message id="安装版 · 当前用户">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Installed · current user</translation>
+    </message>
+    <message id="便携版">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Portable</translation>
+    </message>
+    <message id="%1 个 · %2 已启用">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>%1 · %2 enabled</translation>
+    </message>
+    <message id="各扩展名的打开路径">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Open path by extension</translation>
+    </message>
+    <message id="扩展名">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Extension</translation>
+    </message>
+    <message id="关联">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Associated</translation>
+    </message>
+    <message id="默认应用">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Default app</translation>
+    </message>
+    <message id="注册的程序路径">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Registered program path</translation>
+    </message>
+    <message id="「打开方式」里有 JanusPic">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>JanusPic is listed under Open with</translation>
+    </message>
+    <message id="Windows 双击时用的程序">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>The app Windows uses on double-click</translation>
+    </message>
+    <message id="打开系统默认应用">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Open Default apps</translation>
+    </message>
+    <message id="复制诊断信息">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Copy diagnostics</translation>
+    </message>
+    <message id="构建">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Build</translation>
+    </message>
+    <message id="程序路径">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Program path</translation>
+    </message>
+    <message id="安装类型">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Install type</translation>
+    </message>
+    <message id="修复为当前路径">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Point to this copy</translation>
+    </message>
+    <message id="只改当前用户（HKCU）的注册信息">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Only changes the current user&apos;s (HKCU) registration</translation>
+    </message>
+    <message id="只移除残留">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Remove leftovers only</translation>
+    </message>
+    <message id="%1 等 %2 种">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>%1 and others (%2)</translation>
+    </message>
+    <message id="发现 %1 处旧路径残留">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>%1 leftover registrations found</translation>
+    </message>
+    <message id="%1 的「打开方式」仍指向已经不存在的旧安装位置，双击会报错。">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Open with for %1 still points to an old install that no longer exists; double-clicking will fail.</translation>
+    </message>
+    <message id="%1 的「打开方式」指向另一份 JanusPic，双击会打开那一份。">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Open with for %1 points to another copy of JanusPic; double-clicking opens that copy.</translation>
+    </message>
+    <message id="已关联">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Associated</translation>
+    </message>
+    <message id="未关联">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Not associated</translation>
+    </message>
+    <message id="没能写入注册表（HKCU），请检查系统策略后重试。">
+        <location filename="../ui/src/DiagnosticsDialog.cpp"/>
+        <source></source>
+        <translation>Could not write the registry (HKCU). Check system policy and try again.</translation>
+    </message>
+    <message id="版本与打开路径诊断…">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Version and Open-Path Diagnostics…</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -96,6 +96,13 @@ public:
 QStringList registeredExtensions(
     const QString& softwareRoot = QStringLiteral("HKEY_CURRENT_USER\\Software"));
 
+// B11-T1 诊断:本程序 ProgId 打开命令里的 exe 路径(未注册为空)。非 Windows 恒空。
+QString registeredExePath(
+    const QString& softwareRoot = QStringLiteral("HKEY_CURRENT_USER\\Software"));
+
+// B11-T1 诊断:Windows 双击该扩展(不带点)时用的程序显示名;查不到为空。非 Windows 恒空。
+QString defaultAppName(const QString& ext);
+
 // 首运行引导判定(纯,片4):「不再提示」未置且从未探测过才提示。
 bool shouldOfferOnboarding(bool dismissed, bool alreadyProbed);
 

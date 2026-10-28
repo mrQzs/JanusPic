@@ -45,6 +45,8 @@ set(_sources
     src/BrandDialog.h
     src/UpdateDialog.cpp
     src/UpdateDialog.h
+    src/DiagnosticsDialog.cpp
+    src/DiagnosticsDialog.h
     src/ConfirmDialog.cpp
     src/ConfirmDialog.h
     src/DialogTitleBar.cpp
@@ -250,8 +252,9 @@ qt_add_shaders(janus-ui janus_residency_shaders
 # shell32:文件关联注册后 SHChangeNotify 刷新外壳(SettingsDialog)。
 # ole32:F34 DefaultAppProbe 经 COM(IApplicationAssociationRegistration)探测
 #        当前默认应用(CoCreateInstance/CoTaskMemFree)。
+# shlwapi:B11-T1 诊断页 AssocQueryStringW 取各扩展名的默认应用名。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 windowsapp wintrust crypt32 version)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 shlwapi windowsapp wintrust crypt32 version)
 endif()
 
 set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING

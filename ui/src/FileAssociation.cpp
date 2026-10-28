@@ -15,6 +15,8 @@
 #include <windows.h>
 #include <shlobj.h>     // SHChangeNotify、SHCNE_ASSOCCHANGED
 #include <shobjidl.h>   // IApplicationAssociationRegistration、QueryCurrentDefault
+#include <shlwapi.h>    // AssocQueryStringW(诊断页的默认应用名)
+#include <iterator>
 #endif
 
 namespace janus::ui::fileassoc {
@@ -248,6 +250,34 @@ QStringList registeredExtensions(const QString& softwareRoot) {
             out << ext;
     }
     return out;
+#endif
+}
+
+QString registeredExePath(const QString& softwareRoot) {
+#ifndef Q_OS_WIN
+    Q_UNUSED(softwareRoot);
+    return {};
+#else
+    const QSettings sw(softwareRoot, QSettings::NativeFormat);
+    const QString cmd = sw.value(QStringLiteral("Classes/%1/shell/open/command/.").arg(progId()))
+                            .toString().trimmed();
+    if (!cmd.startsWith(QLatin1Char('"'))) return cmd.section(QLatin1Char(' '), 0, 0);
+    const qsizetype end = cmd.indexOf(QLatin1Char('"'), 1);
+    return end > 1 ? cmd.mid(1, end - 1) : QString();
+#endif
+}
+
+QString defaultAppName(const QString& ext) {
+#ifndef Q_OS_WIN
+    Q_UNUSED(ext);
+    return {};
+#else
+    const QString dot = QStringLiteral(".") + ext.trimmed().toLower();
+    wchar_t name[512];
+    DWORD len = DWORD(std::size(name));
+    const HRESULT hr = AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYAPPNAME,
+                                         reinterpret_cast<const wchar_t*>(dot.utf16()), nullptr, name, &len);
+    return SUCCEEDED(hr) ? QString::fromWCharArray(name).trimmed() : QString();
 #endif
 }
 

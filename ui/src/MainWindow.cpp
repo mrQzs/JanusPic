@@ -74,6 +74,7 @@
 #include "CommandPalette.h"
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
+#include "DiagnosticsDialog.h"
 #include "CompareBar.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
@@ -2818,6 +2819,11 @@ void MainWindow::buildMenus() {
     connect(setDefaultAct, &QAction::triggered, this,
             [this]() { openSettingsPage(qtTrId("文件关联")); });
 
+    // B11-T1:版本、程序路径与各扩展名打开路径的只读诊断(可修复旧路径残留)。
+    auto* diagAct = m_helpMenu->addAction(qtTrId("版本与打开路径诊断…"));
+    diagAct->setObjectName(QStringLiteral("actDiagnostics"));
+    connect(diagAct, &QAction::triggered, this, &MainWindow::onDiagnostics);
+
     m_helpMenu->addSeparator();
     auto* aboutAct = m_helpMenu->addAction(qtTrId("关于 JanusPic"));
     connect(aboutAct, &QAction::triggered, this, &MainWindow::onActionAbout);
@@ -5382,6 +5388,25 @@ void MainWindow::onActionAbout() {
         dialog->close();
         onManualUpdateCheck();   // B11-04:在线更新面板(检查中 → 最新 / 发现新版本 / 失败)
     });
+    dialog->open();
+}
+
+void MainWindow::onDiagnostics() {
+    int scanned = -1;
+    int enabled = 0;
+    if (m_pluginManager) {
+        const auto entries = m_pluginManager->entries();
+        scanned = int(entries.size());
+        enabled = int(std::count_if(entries.cbegin(), entries.cend(),
+            [](const janus::plugin::PluginEntry& e) { return e.enabled; }));
+    }
+    // 修复走设置页「文件关联」同一条注册函数:保留原来关联的扩展名,只换程序路径。
+    auto reregister = [](const QStringList& exts, const QString& exePath) {
+        return SettingsDialog::registerFileAssociations(exts, fileassoc::allFormats(), exePath);
+    };
+    auto* dialog = new DiagnosticsDialog(collectDiagnosticsInfo(scanned, enabled), reregister,
+                                         chromeThemeMode(), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
 }
 
