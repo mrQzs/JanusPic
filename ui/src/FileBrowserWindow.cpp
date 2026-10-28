@@ -982,6 +982,18 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
 
     viewMenu->addSeparator();
+    // 手选主题:与主窗口「视图 ▸ 主题」同一口径——退出跟随使用模式与跟随系统,
+    // 否则下次切模式又被换回去。
+    const auto pickTheme = [this](janus::plugin::ThemeMode mode) {
+        if (auto* cfg = d->ctx ? d->ctx->config() : nullptr) {
+            cfg->set(QStringLiteral("ui/theme/followMode"), false);
+            cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        }
+        if (auto* ts = (d->ctx && d->ctx->services())
+                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
+                           : nullptr)
+            ts->setMode(mode);
+    };
     auto* themeGroup = new QActionGroup(this);
     themeGroup->setExclusive(true);
     QAction* lightAct = viewMenu->addAction(tr("浅色主题"));
@@ -998,18 +1010,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     } else {
         lightAct->setChecked(true);
     }
-    connect(lightAct, &QAction::triggered, this, [this] {
-        if (auto* ts = (d->ctx && d->ctx->services())
-                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
-                           : nullptr)
-            ts->setMode(janus::plugin::ThemeMode::Light);
-    });
-    connect(darkAct, &QAction::triggered, this, [this] {
-        if (auto* ts = (d->ctx && d->ctx->services())
-                           ? d->ctx->services()->get<janus::plugin::IThemeService>()
-                           : nullptr)
-            ts->setMode(janus::plugin::ThemeMode::Dark);
-    });
+    connect(lightAct, &QAction::triggered, this,
+            [pickTheme] { pickTheme(janus::plugin::ThemeMode::Light); });
+    connect(darkAct, &QAction::triggered, this,
+            [pickTheme] { pickTheme(janus::plugin::ThemeMode::Dark); });
 
     QMenu* helpMenu = menuBar()->addMenu(tr("帮助"));
     QAction* aboutAct = helpMenu->addAction(tr("关于"));
@@ -1049,14 +1053,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                       {QStringLiteral("startIndex"), startIndex}});
     });
     QAction* quickThemeAct = corner->addAction(tr("主题切换"));
-    connect(quickThemeAct, &QAction::triggered, this, [this] {
+    connect(quickThemeAct, &QAction::triggered, this, [this, pickTheme] {
         if (auto* ts = (d->ctx && d->ctx->services())
                            ? d->ctx->services()->get<janus::plugin::IThemeService>()
-                           : nullptr) {
-            ts->setMode(ts->mode() == janus::plugin::ThemeMode::Light
-                            ? janus::plugin::ThemeMode::Dark
-                            : janus::plugin::ThemeMode::Light);
-        }
+                           : nullptr)
+            pickTheme(ts->mode() == janus::plugin::ThemeMode::Light
+                          ? janus::plugin::ThemeMode::Dark
+                          : janus::plugin::ThemeMode::Light);
     });
     menuBar()->setCornerWidget(corner, Qt::TopRightCorner);
 
