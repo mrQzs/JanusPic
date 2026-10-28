@@ -283,3 +283,13 @@
 ### 58. 以为状态栏空闲时 `currentMessage()` 为空
 - **错误**:后台任务进度先写成「状态栏没在显示别的消息才 `showMessage`」;但 JanusStatusBar 的常驻信息行本身就是经 `showMessage` 显示的,打开图片后 `currentMessage()` 永远非空,进度根本不会出现(自查时发现,未提交)。
 - **更优**:要在状态栏常驻显示的东西,加进 JanusStatusBar 的显示层级(临时消息 > 警告 > 任务进度 > 信息行,`setTaskLine`),不要绕过它直接 `showMessage`;改状态栏前先读 `persistentText()`。
+
+## 2026-10-29 · 字体枚举改 GDI / 窗控圆钮
+
+### 59. 第 56 条当天又犯:中文注释直接写进 Edit,又发出半截
+- **错误**:给 main.cpp 加字体枚举的注释时,Edit 的 `newText` 在 `// ` 后只剩乱码占位,还把原有的 `QApplication app(argc, argv);` 一起替换掉了;靠 `git diff` 才发现,用脚本补回。
+- **更优**:带中文注释的任何改动(哪怕一行)都先 Write 成 Python 脚本再执行,Edit 只用于不含中文的纯代码替换;改完必看 `git diff <文件>`。
+
+### 60. 换了全局字体度量,折行标签被裁切
+- **错误**:改用 GDI 字体枚举后,「找不到这个文件」页的说明文字只剩中间一条:QLabel 折行 + 以 `AlignHCenter` 加进竖排布局,布局按 sizeHint 给对齐项分高,QLabel 的 sizeHint 会试半宽折成两行、却只分到一行高。原先的字体度量恰好让它一行放得下,问题一直藏着(同文件的错误盒早就因同样原因改成显式定尺寸)。
+- **更优**:改字体、字号、字体引擎这类全局度量后,实机截图看一遍带说明文字的页面;折行 QLabel 不要带对齐加进 box 布局,要么不加对齐让它吃满列宽,要么像 `relayoutErrorBox` 那样按 `boundingRect` 显式定尺寸。
