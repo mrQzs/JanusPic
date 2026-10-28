@@ -27,6 +27,8 @@ public:
     // 抖动/OOM)靠定时有限重试自愈;达上限止损,防持续失败项反复占用解码
     // 线程。成功一次即清零预算;换目录/换边长重置。
     static constexpr int kMaxThumbRetries = 3;
+    // B3-09:这一格已试满次数仍解不出(缩略条画「无法解码」);变成 true 时发 dataChanged。
+    static constexpr int FailedRole = Qt::UserRole + 20;
     // 失败后自动重试的延迟(ms):不紧循环,并给瞬时故障恢复窗口;由定时器
     // 驱动,不依赖视图滚动(空闲视图上失败的格子同样会自愈)。
     static constexpr int kRetryDelayMs = 600;

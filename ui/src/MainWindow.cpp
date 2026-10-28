@@ -371,6 +371,8 @@ public:
         QColor ring{0x00, 0x89, 0xC7};
         QColor text{0x12, 0x17, 0x22};
         QColor text2{0x4B, 0x51, 0x61};
+        QColor text3{0x8A, 0x8F, 0x9B};
+        QColor danger{0xC0, 0x39, 0x1B};
     };
 
     explicit ThumbnailDelegate(QObject* parent) : QStyledItemDelegate(parent) {}
@@ -409,6 +411,11 @@ public:
             QRect target(QPoint(0, 0), sz);
             target.moveCenter(imageR.center());
             p->drawPixmap(target, pm);
+            paintFormatBadge(p, frame, index.data(Qt::DisplayRole).toString());
+        } else if (index.data(janus::ui::ThumbnailModel::FailedRole).toBool()) {
+            paintFailed(p, frame);
+        } else {
+            paintLoading(p, frame);
         }
         p->setBrush(Qt::NoBrush);
         if (current) {
@@ -434,6 +441,60 @@ public:
     }
 
 private:
+    // B3-09 角标:RAW / GIF 格式签(格 ≥ 96 才画,深底白字,左上)。
+    void paintFormatBadge(QPainter* p, const QRectF& frame, const QString& name) const {
+        if (m_size < 96) return;
+        static const QSet<QString> kRaw{
+            QStringLiteral("cr2"), QStringLiteral("cr3"), QStringLiteral("crw"), QStringLiteral("nef"),
+            QStringLiteral("nrw"), QStringLiteral("arw"), QStringLiteral("sr2"), QStringLiteral("srf"),
+            QStringLiteral("dng"), QStringLiteral("raf"), QStringLiteral("orf"), QStringLiteral("rw2"),
+            QStringLiteral("rwl"), QStringLiteral("pef"), QStringLiteral("srw"), QStringLiteral("x3f"),
+            QStringLiteral("3fr"), QStringLiteral("iiq"), QStringLiteral("raw")};
+        const QString suffix = QFileInfo(name).suffix().toLower();
+        const QString badge = kRaw.contains(suffix) ? QStringLiteral("RAW")
+            : suffix == QLatin1String("gif") ? QStringLiteral("GIF") : QString();
+        if (badge.isEmpty()) return;
+        const QFontMetrics& fm = m_nameFmBold;
+        const QRectF r(frame.left() + 4, frame.top() + 4, fm.horizontalAdvance(badge) + 8, 14);
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(18, 20, 23, 204));
+        p->drawRoundedRect(r, 3, 3);
+        p->setFont(m_nameFontBold);
+        p->setPen(QColor(0xF2, 0xF2, 0xF4));
+        p->drawText(r, Qt::AlignCenter, badge);
+    }
+
+    // 解不出:危险色的「破图」图标,格够大时下面写「无法解码」。
+    void paintFailed(QPainter* p, const QRectF& frame) const {
+        const qreal side = std::min<qreal>(18, frame.height() / 3);
+        const QRectF icon(frame.center().x() - side / 2, frame.center().y() - side * 0.8, side, side * 0.78);
+        p->setPen(QPen(m_colors.danger, 1.4));
+        p->setBrush(Qt::NoBrush);
+        p->drawRect(icon);
+        const QRectF cross = icon.adjusted(side * 0.25, side * 0.2, -side * 0.25, -side * 0.2);
+        p->drawLine(cross.topLeft(), cross.bottomRight());
+        p->drawLine(cross.topRight(), cross.bottomLeft());
+        if (m_size < 56) return;
+        p->setFont(m_nameFont);
+        p->drawText(QRectF(frame.left(), icon.bottom() + 2, frame.width(), m_nameFm.height()),
+                    Qt::AlignHCenter | Qt::AlignTop, qtTrId("无法解码"));
+    }
+
+    // 还没解出来:一道斜向的浅色光带(静态,不做动画免得一直重绘),格够大时写「加载中…」。
+    void paintLoading(QPainter* p, const QRectF& frame) const {
+        QLinearGradient band(frame.topLeft(), frame.bottomRight());
+        band.setColorAt(0.30, QColor(127, 127, 135, 0));
+        band.setColorAt(0.50, QColor(127, 127, 135, 46));
+        band.setColorAt(0.70, QColor(127, 127, 135, 0));
+        p->setPen(Qt::NoPen);
+        p->setBrush(band);
+        p->drawRoundedRect(frame.adjusted(1, 1, -1, -1), 5, 5);
+        if (m_size < 56) return;
+        p->setFont(m_nameFont);
+        p->setPen(m_colors.text3);
+        p->drawText(frame.adjusted(0, 0, 0, -6), Qt::AlignHCenter | Qt::AlignBottom, qtTrId("加载中…"));
+    }
+
     // 文件名:等宽 10px,当前格加粗;字体与度量在构造时建好,绘制时不再新建(规则 5)。
     static QFont nameFont(bool bold) {
         QFont f;
@@ -3385,6 +3446,8 @@ void MainWindow::retintThumbDelegate() {
         c.ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing, ts->mode());
         c.text = ts->color(ThemeToken::Text);
         c.text2 = ts->color(ThemeToken::TextMuted);
+        c.text3 = ts->color(ThemeToken::TextFaint);
+        c.danger = ts->color(ThemeToken::Danger);
     }
     static_cast<ThumbnailDelegate*>(m_thumbDelegate)->setColors(c);
     if (m_thumbView) m_thumbView->viewport()->update();

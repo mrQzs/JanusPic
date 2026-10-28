@@ -474,9 +474,18 @@ private slots:
         CountingFailRegistry reg;
         ui::ThumbnailModel model(&reg);
         model.setPaths({QStringLiteral("bad.png")});
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+        QVERIFY(!model.data(model.index(0), ui::ThumbnailModel::FailedRole).toBool());
         model.data(model.index(0), Qt::DecorationRole);   // 仅一次初始请求
         QTest::qWait(retryWindowMs());
         QCOMPARE(reg.openCount.load(), ui::ThumbnailModel::kMaxThumbRetries);
+        // B3-09:试满后这一格报「无法解码」,并通知视图重画。
+        QVERIFY(model.data(model.index(0), ui::ThumbnailModel::FailedRole).toBool());
+        bool failedNotified = false;
+        for (const auto& args : changed)
+            failedNotified = failedNotified
+                || args.at(2).value<QList<int>>().contains(ui::ThumbnailModel::FailedRole);
+        QVERIFY(failedNotified);
         // 再等一轮:确认止损后不再有定时器继续重解。
         QTest::qWait(retryWindowMs());
         QCOMPARE(reg.openCount.load(), ui::ThumbnailModel::kMaxThumbRetries);

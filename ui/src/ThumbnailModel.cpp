@@ -159,6 +159,8 @@ QVariant ThumbnailModel::data(const QModelIndex& index, int role) const {
         return {};   // 占位（空白格）
     case Qt::ToolTipRole:
         return QFileInfo(path).fileName();
+    case FailedRole:
+        return m_failCount.value(path) >= kMaxThumbRetries;
     default:
         return {};
     }
@@ -204,7 +206,11 @@ void ThumbnailModel::onFailed(const QString& path) {
     // 解码瞬时失败(文件被锁/网络抖动/OOM 等):清在飞登记并累计失败次数,
     // 达 kMaxThumbRetries 即止损(旧行为是首次失败即永久空白、本会话不再解)。
     if (!m_requested.remove(path)) return;   // 非当前在飞的(陈旧)失败:忽略
-    if (++m_failCount[path] >= kMaxThumbRetries) return;
+    if (++m_failCount[path] >= kMaxThumbRetries) {
+        if (const int row = int(m_paths.indexOf(path)); row >= 0)
+            emit dataChanged(index(row), index(row), {FailedRole});   // 格子改画「无法解码」
+        return;
+    }
     // 定时有限重试:延迟再请求(不紧循环,给瞬时故障恢复窗口);由定时器驱动
     // 而非视图重绘,故空闲视图上失败的格子也会自愈。context=this 保证模型
     // 销毁后自动取消,回调不悬空。
