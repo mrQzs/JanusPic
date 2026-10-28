@@ -731,9 +731,10 @@ void StateView::showMissing(const QString& fullPath) {
                       [this] { emit openRequested(); }}});
 }
 
-void StateView::showArchiveError(const QString& fullPath, ArchiveProblem problem) {
+void StateView::showArchiveError(const QString& fullPath, ArchiveProblem problem,
+                                 const ArchiveDetail& detail) {
     // 设计稿里的「JanusPic 不会尝试破解密码」「这不是文件损坏」与磁盘页的「打开存储设置」
-    // (没有能改临时目录的设置页)不写;具体条目号 / 文件数抽取器不报,不编。
+    // (没有能改临时目录的设置页)不写;文件数只说「其他文件」,抽取器不分文件类型。
     const QString size = sizeText(fullPath);
     const QString path = QDir::toNativeSeparators(fullPath)
         + (size.isEmpty() ? QString() : QStringLiteral(" · ") + size);
@@ -755,12 +756,20 @@ void StateView::showArchiveError(const QString& fullPath, ArchiveProblem problem
         return;
     case ArchiveProblem::Corrupt:
         showMessagePage(Kind::Archive, QStringLiteral("file-off"), false, qtTrId("压缩包损坏或不完整"),
-                        qtTrId("可能没有下载完整。"), path, {retry(qtTrId("重新读取"), false), skip(true)},
+                        detail.brokenAt > 0
+                            ? qtTrId("读到第 %1 个条目时数据中断。可能没有下载完整。").arg(detail.brokenAt)
+                            : qtTrId("可能没有下载完整。"),
+                        path, {retry(qtTrId("重新读取"), false), skip(true)},
                         /*danger=*/true);
         return;
     case ArchiveProblem::NoImages:
         showMessagePage(Kind::Archive, QStringLiteral("archive"), false, qtTrId("压缩包里没有可显示的图片"),
-                        QString(), path, {reveal, skip(true)});
+                        detail.otherFiles > 0 && detail.folders > 0
+                            ? qtTrId("只找到 %1 个其他文件和 %2 个文件夹。").arg(detail.otherFiles).arg(detail.folders)
+                        : detail.otherFiles > 0 ? qtTrId("只找到 %1 个其他文件。").arg(detail.otherFiles)
+                        : detail.folders > 0 ? qtTrId("只找到 %1 个文件夹。").arg(detail.folders)
+                                             : QString(),
+                        path, {reveal, skip(true)});
         return;
     case ArchiveProblem::DiskFull: {
         // 抽取落在系统临时目录:报它所在磁盘的真实剩余。

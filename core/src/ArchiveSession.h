@@ -28,6 +28,8 @@ public:
 
     ArchiveOpenStatus status() const { return m_status; }
     void setStatus(ArchiveOpenStatus s) { m_status = s; }
+    const ArchiveScanSummary& summary() const { return m_summary; }
+    void setSummary(const ArchiveScanSummary& s) { m_summary = s; }
 
 private:
     QString           m_archivePath;
@@ -36,6 +38,7 @@ private:
     QTemporaryDir     m_tempDir;
     QVector<ArchiveEntry> m_entries;
     ArchiveOpenStatus m_status = ArchiveOpenStatus::Ok;
+    ArchiveScanSummary m_summary;
 };
 
 }  // namespace janus::core

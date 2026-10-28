@@ -148,6 +148,7 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
     const auto overTime  = [&]() { return (nowMs() - startMs) > m_budget.maxElapsedMs; };
     const auto cancelled = [&]() { return hooks.shouldCancel && hooks.shouldCancel(); };
 
+    m_summary = {};
     // 归档文件不存在 → IoError(复核低14:区别于 NotAnArchive)。
     if (!QFileInfo::exists(archivePath)) return ArchiveOpenStatus::IoError;
 
@@ -193,7 +194,11 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
     const auto skipCurrent = [&]() -> bool {
         const int d = drainData();
         if (d == 1) return true;                    // policyAbort
-        if (d == 2) { corrupt = true; return true; }
+        if (d == 2) {
+            corrupt = true;
+            if (!m_summary.brokenAt) m_summary.brokenAt = entryCount;
+            return true;
+        }
         return false;
     };
 
@@ -211,6 +216,7 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
         // 跳目录/符号/硬链接/设备/FIFO(设计 §6.3)。
         const char* hardlink = archive_entry_hardlink(e);
         if (archive_entry_filetype(e) != AE_IFREG || (hardlink && *hardlink)) {
+            if (archive_entry_filetype(e) == AE_IFDIR) ++m_summary.folders;
             if (skipCurrent()) break;
             continue;
         }
@@ -225,6 +231,7 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
             decodePathname(archive_entry_pathname_utf8(e), archive_entry_pathname(e));
         const QString suffix = QFileInfo(displayPath).suffix().toLower();
         if (suffix.isEmpty() || !m_imageExts.contains(suffix)) {
+            ++m_summary.otherFiles;
             if (skipCurrent()) break;
             continue;
         }
@@ -271,7 +278,11 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
             totalWritten += len;
             entryEnd = blockEnd;
         }
-        if (entryOk && rr != ARCHIVE_EOF) { corrupt = true; entryOk = false; }   // 数据阶段坏档
+        if (entryOk && rr != ARCHIVE_EOF) {   // 数据阶段坏档
+            corrupt = true;
+            entryOk = false;
+            if (!m_summary.brokenAt) m_summary.brokenAt = entryCount;
+        }
 
         f.close();
         if (!entryOk) { f.remove(); break; }   // 半档不发布(设计 §6.6),删之
@@ -289,8 +300,11 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
         if (hooks.onEntryReady) hooks.onEntryReady(ent);
         ++physIdx;
     }
-    if (r != ARCHIVE_OK && r != ARCHIVE_EOF && policyAbort == ArchiveOpenStatus::Ok)
-        corrupt = true;   // 头读取错误(截断/坏档)
+    if (r != ARCHIVE_OK && r != ARCHIVE_EOF && policyAbort == ArchiveOpenStatus::Ok) {
+        corrupt = true;   // 头读取错误(截断/坏档):坏在下一个条目
+        if (!m_summary.brokenAt) m_summary.brokenAt = entryCount + 1;
+    }
+    m_summary.entries = entryCount;
 
     // 加密状态机(设计 §6.3):综合逐条 is_encrypted、has_encrypted_entries、错误文本。
     const int encQuery = archive_read_has_encrypted_entries(a);   // >=0 计数 / -1 未知 / -2 不支持

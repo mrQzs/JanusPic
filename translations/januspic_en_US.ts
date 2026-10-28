@@ -7292,6 +7292,26 @@
         <source></source>
         <translation>Not found</translation>
     </message>
+    <message id="读到第 %1 个条目时数据中断。可能没有下载完整。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>The data breaks off at entry %1. The download may be incomplete.</translation>
+    </message>
+    <message id="只找到 %1 个其他文件和 %2 个文件夹。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Found only %1 other file(s) and %2 folder(s).</translation>
+    </message>
+    <message id="只找到 %1 个其他文件。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Found only %1 other file(s).</translation>
+    </message>
+    <message id="只找到 %1 个文件夹。">
+        <location filename="../ui/src/StateView.cpp"/>
+        <source></source>
+        <translation>Found only %1 folder(s).</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

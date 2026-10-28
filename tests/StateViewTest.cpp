@@ -848,6 +848,20 @@ private slots:
             for (const QString& name : c.buttons)
                 QVERIFY2(v.findChild<QPushButton*>(name), qPrintable(name));
         }
+        // 有条目统计时把细节写进说明(损坏在第几个条目 / 还有几个其他文件与文件夹)。
+        {
+            StateView d(m_ctx);
+            const auto body = [&d] {
+                QString text;
+                for (QLabel* l : d.findChildren<QLabel*>(QStringLiteral("stateSubtitle")))
+                    if (!l->isHidden()) text += l->text();
+                return text;
+            };
+            d.showArchiveError(QStringLiteral("D:/漫画/书.cbz"), StateView::ArchiveProblem::Corrupt, {27, 0, 0});
+            QVERIFY2(body().contains(QStringLiteral("第 27 个条目")), qPrintable(body()));
+            d.showArchiveError(QStringLiteral("D:/漫画/书.cbz"), StateView::ArchiveProblem::NoImages, {0, 3, 1});
+            QVERIFY2(body().contains(QStringLiteral("3 个其他文件和 1 个文件夹")), qPrintable(body()));
+        }
         StateView v(m_ctx);
         v.showArchiveError(QStringLiteral("D:/漫画/书.cbz"), StateView::ArchiveProblem::CantOpen);
         QSignalSpy reveal(&v, &StateView::revealRequested);

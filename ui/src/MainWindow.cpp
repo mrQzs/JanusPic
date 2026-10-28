@@ -7944,7 +7944,11 @@ void MainWindow::onDirectoryScanCompleted(QVariantMap payload) {
             setStatusInfo(QStringLiteral("%1 — %2").arg(name, why));
             if (m_stateView) {
                 const QString archive = payload.value(QStringLiteral("archivePath")).toString();
-                m_stateView->showArchiveError(archive.isEmpty() ? name : archive, problem);
+                const StateView::ArchiveDetail detail{
+                    payload.value(QStringLiteral("archiveBrokenAt")).toInt(),
+                    payload.value(QStringLiteral("archiveOtherFiles")).toInt(),
+                    payload.value(QStringLiteral("archiveFolders")).toInt()};
+                m_stateView->showArchiveError(archive.isEmpty() ? name : archive, problem, detail);
             }
             return;
         }

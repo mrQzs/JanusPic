@@ -197,6 +197,11 @@ void DirectoryNavigator::publishScanCompleted(bool currentStillExists,
                        int(m_archiveSession->status()));
         payload.insert(QStringLiteral("archiveDisplayName"),
                        m_archiveSession->displayName());
+        // B8-04 错误页细节(读到第几个条目坏的、除图片外还有多少文件 / 文件夹)。
+        const ArchiveScanSummary& sum = m_archiveSession->summary();
+        payload.insert(QStringLiteral("archiveBrokenAt"), sum.brokenAt);
+        payload.insert(QStringLiteral("archiveOtherFiles"), sum.otherFiles);
+        payload.insert(QStringLiteral("archiveFolders"), sum.folders);
     }
 #endif
     m_bus->publish(topics::kDirectoryScanCompleted, payload);
@@ -440,10 +445,11 @@ void DirectoryNavigator::startArchiveScan() {
         const ArchiveOpenStatus st =
             ex.extractAll(session->archivePath(), session->tempDirPath(), hooks, entries);
         if (st == ArchiveOpenStatus::Ok) ArchiveExtractor::finalizeNaturalOrder(entries);
+        const ArchiveScanSummary summary = ex.lastSummary();
         QMetaObject::invokeMethod(
             this,
-            [this, gen, session, entries = std::move(entries), st]() mutable {
-                onArchiveScanReady(gen, session, std::move(entries), st);
+            [this, gen, session, summary, entries = std::move(entries), st]() mutable {
+                onArchiveScanReady(gen, session, summary, std::move(entries), st);
             },
             Qt::QueuedConnection);
     };
@@ -453,6 +459,7 @@ void DirectoryNavigator::startArchiveScan() {
 
 void DirectoryNavigator::onArchiveScanReady(quint64 gen,
                                             std::shared_ptr<ArchiveSession> session,
+                                            ArchiveScanSummary summary,
                                             QVector<ArchiveEntry> entries,
                                             ArchiveOpenStatus status) {
     // 陈旧(其间新 setCurrent/refresh 排水/析构)或会话已切换 → 丢弃。
@@ -461,6 +468,7 @@ void DirectoryNavigator::onArchiveScanReady(quint64 gen,
     m_scanning = false;
     session->setEntries(std::move(entries));
     session->setStatus(status);
+    session->setSummary(summary);
     rebuildEntriesFromArchive();
     // archive 无 seed 文件:保持已看路径(用户在扫描窗口不会动),否则回退首图。
     const QString keep = currentPath();

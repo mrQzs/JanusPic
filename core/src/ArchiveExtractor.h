@@ -35,6 +35,14 @@ enum class ArchiveOpenStatus {
     BudgetExceeded, DiskFull, IoError
 };
 
+// B8-04 错误页的细节:读了多少条目、坏在第几个、除可显示的图片外还有多少文件 / 文件夹。
+struct ArchiveScanSummary {
+    int entries    = 0;   // 读到的条目数(含文件夹与非图片)
+    int brokenAt   = 0;   // 坏档:读到第几个条目时数据中断(从 1 数;0 = 没坏)
+    int otherFiles = 0;   // 不是可显示图片的普通文件
+    int folders    = 0;
+};
+
 // 抽取预算(设计 §6.2:防解压炸弹/无界输入;逐块兜底,以实际写入/输入为准)。
 struct ArchiveBudget {
     quint64 maxEntryBytes    = 512ull * 1024 * 1024;         // 单条解压上限
@@ -74,6 +82,9 @@ public:
     // 重命名失败(极少)保留原 _raw_ 名并置 id,不致命。
     static void finalizeNaturalOrder(QVector<ArchiveEntry>& entries);
 
+    // 上一次 extractAll 的条目统计(错误页写「读到第 N 个条目时数据中断」等)。
+    const ArchiveScanSummary& lastSummary() const { return m_summary; }
+
     // 解码压缩包内条目名 → UTF-8 QString(utf8 访问器 → UTF-8 校验 → CP936/GBK →
     // latin1 兜底,设计 §6.7)。暴露供测。参数为原始字节 + 可选 utf8 访问器结果。
     static QString decodePathname(const char* utf8OrNull, const char* rawBytesOrNull);
@@ -85,6 +96,7 @@ public:
 private:
     QStringList   m_imageExts;   // 小写,不含点
     ArchiveBudget m_budget;
+    ArchiveScanSummary m_summary;
 };
 
 }  // namespace janus::core

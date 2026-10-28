@@ -49,7 +49,10 @@ public:
     void showMissing(const QString& fullPath);
     // B8-04:压缩包打不开的几种原因,各自的说明与按钮。
     enum class ArchiveProblem { Encrypted, Corrupt, NoImages, DiskFull, TooLarge, CantOpen };
-    void showArchiveError(const QString& fullPath, ArchiveProblem problem);
+    // B8-04:损坏时写「读到第 N 个条目时数据中断」,无图时写还有几个其他文件 / 文件夹。
+    struct ArchiveDetail { int brokenAt = 0; int otherFiles = 0; int folders = 0; };
+    void showArchiveError(const QString& fullPath, ArchiveProblem problem,
+                          const ArchiveDetail& detail = {});
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态
     void clear();                                    // Kind::None + hide
     // 片4:拖拽悬停高亮(MainWindow dragEnter/Leave/drop 驱动;drop 处理

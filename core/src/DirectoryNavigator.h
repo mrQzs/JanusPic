@@ -103,6 +103,7 @@ private:
     bool setCurrentArchive(const QString& archivePath);
     void startArchiveScan();
     void onArchiveScanReady(quint64 gen, std::shared_ptr<ArchiveSession> session,
+                            ArchiveScanSummary summary,
                             QVector<ArchiveEntry> entries, ArchiveOpenStatus status);
     void rebuildEntriesFromArchive();   // 会话条目 → m_allEntries(临时路径投影)
 #endif

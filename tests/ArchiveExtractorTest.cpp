@@ -314,10 +314,14 @@ void ArchiveExtractorTest::emptyAndNoImageArchives() {
     ArchiveExtractor ex(imgExts());
     QVector<ArchiveEntry> entries;
 
-    // 只有非图片。
+    // 只有非图片。B8-04:统计记下「还有几个其他文件」,错误页据此写。
     const QString noimg = QDir(tmp.path()).absoluteFilePath(u"ni.zip"_s);
-    QVERIFY(writeZip(noimg, {{QByteArray("a.txt"), QByteArray("x")}}));
+    QVERIFY(writeZip(noimg, {{QByteArray("a.txt"), QByteArray("x")},
+                             {QByteArray("b.txt"), QByteArray("y")}}));
     QCOMPARE(ex.extractAll(noimg, dest.path(), {}, entries), ArchiveOpenStatus::NoImages);
+    QCOMPARE(ex.lastSummary().otherFiles, 2);
+    QCOMPARE(ex.lastSummary().entries, 2);
+    QCOMPARE(ex.lastSummary().brokenAt, 0);
 
     // 非压缩包。
     const QString bad = QDir(tmp.path()).absoluteFilePath(u"bad.zip"_s);
