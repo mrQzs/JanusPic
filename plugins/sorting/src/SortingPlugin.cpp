@@ -9,8 +9,9 @@
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/ui/IDocumentChangeUiService.h"
 #include "janus/ui/IconRepository.h"
-#include <QCheckBox>
+#include <QAction>
 #include <QComboBox>
+#include <QEvent>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -19,7 +20,10 @@
 #include <QPointer>
 #include <QSignalBlocker>
 #include <QString>
+#include <QToolButton>
 #include <QWidget>
+
+#include <functional>
 
 namespace {
 
@@ -27,6 +31,18 @@ constexpr auto kControlId = "com.janus.sorting.controls";
 constexpr auto kSortModeKey = "plugins/sorting/sortMode";
 constexpr auto kDescendingKey = "plugins/sorting/descending";
 constexpr auto kFilterKey = "plugins/sorting/filter";
+
+// 控件条宿主:主题换色(调色板 / 样式表)时重画图标,图标是按当时颜色栅格化的。
+class RetintHost final : public QWidget {
+public:
+    std::function<void()> retint;
+
+protected:
+    void changeEvent(QEvent* e) override {
+        if ((e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) && retint) retint();
+        QWidget::changeEvent(e);
+    }
+};
 
 class SortingPlugin final : public janus::plugin::IPlugin {
 public:
@@ -86,7 +102,8 @@ public:
 
 private:
     void buildControls() {
-        m_widget = new QWidget;
+        auto* host = new RetintHost;
+        m_widget = host;
         auto* layout = new QHBoxLayout(m_widget);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(6);
@@ -103,9 +120,16 @@ private:
         m_sort->addItem(qtTrId("修改时间"), QStringLiteral("mtime"));
         m_sort->addItem(qtTrId("大小"), QStringLiteral("size"));
 
-        m_desc = new QCheckBox(qtTrId("降序"), m_widget);
-        m_desc->setObjectName(QStringLiteral("sortingDescendingCheck"));
-        m_desc->setProperty("janusDockCheck", true);
+        // B3-09:降序是一枚只有图标的开关(按下=降序),名字在悬停提示和读屏上。
+        m_desc = new QToolButton(m_widget);
+        m_desc->setObjectName(QStringLiteral("sortingDescendingButton"));
+        m_desc->setProperty("janusDockToggle", true);
+        m_desc->setCheckable(true);
+        m_desc->setToolTip(qtTrId("降序"));
+        m_desc->setAccessibleName(qtTrId("降序"));
+        m_desc->setCursor(Qt::PointingHandCursor);
+        const int side = qRound(m_desc->fontMetrics().height() * 1.6);
+        m_desc->setFixedSize(side, side);
         m_filter = new QLineEdit(m_widget);
         m_filter->setObjectName(QStringLiteral("sortingFilterEdit"));
         m_filter->setProperty("janusMiniSel", true);
@@ -114,9 +138,9 @@ private:
         m_filter->setClearButtonEnabled(true);
         m_filter->setMinimumWidth(180);
         // B3-09:框头放一枚放大镜(设计 .dock-controls 筛选框)。
-        m_filter->addAction(janus::ui::IconRepository::icon(
-                                QStringLiteral("search"), m_filter->palette().color(QPalette::PlaceholderText), 12),
-                            QLineEdit::LeadingPosition);
+        m_search = m_filter->addAction(QIcon(), QLineEdit::LeadingPosition);
+        host->retint = [this] { retintIcons(); };
+        retintIcons();
 
         layout->addWidget(m_sort);
         layout->addWidget(m_desc);
@@ -124,10 +148,22 @@ private:
 
         QObject::connect(m_sort, &QComboBox::currentIndexChanged, m_widget,
                          [this](int) { onControlsChanged(); });
-        QObject::connect(m_desc, &QCheckBox::toggled, m_widget,
+        QObject::connect(m_desc, &QToolButton::toggled, m_widget,
                          [this](bool) { onControlsChanged(); });
         QObject::connect(m_filter, &QLineEdit::textChanged, m_widget,
                          [this](const QString&) { onControlsChanged(); });
+    }
+
+    void retintIcons() {
+        using janus::ui::IconRepository::icon;
+        const QColor muted = m_widget->palette().color(QPalette::PlaceholderText);
+        const QColor text = m_widget->palette().color(QPalette::WindowText);
+        QIcon desc;
+        desc.addPixmap(icon(QStringLiteral("sort-desc"), muted, 14).pixmap(14), QIcon::Normal, QIcon::Off);
+        desc.addPixmap(icon(QStringLiteral("sort-desc"), text, 14).pixmap(14), QIcon::Normal, QIcon::On);
+        m_desc->setIcon(desc);
+        m_desc->setIconSize(QSize(14, 14));
+        m_search->setIcon(icon(QStringLiteral("search"), muted, 12));
     }
 
     void loadSettings() {
@@ -225,8 +261,9 @@ private:
     janus::ui::IThumbnailStripUiService* m_ui = nullptr;
     QWidget* m_widget = nullptr;
     QComboBox* m_sort = nullptr;
-    QCheckBox* m_desc = nullptr;
+    QToolButton* m_desc = nullptr;
     QLineEdit* m_filter = nullptr;
+    QAction* m_search = nullptr;
     janus::plugin::IEventBus::SubscriptionId m_dirSub = 0;
 };
 

@@ -14,6 +14,7 @@
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QCheckBox>
+#include <QToolButton>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
@@ -109,15 +110,18 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     QVERIFY(sortingLoaded);
 
     auto* combo = window.findChild<QComboBox*>(QStringLiteral("sortingSortCombo"));
-    auto* desc = window.findChild<QCheckBox*>(QStringLiteral("sortingDescendingCheck"));
+    auto* desc = window.findChild<QToolButton*>(QStringLiteral("sortingDescendingButton"));
     auto* filter = window.findChild<QLineEdit*>(QStringLiteral("sortingFilterEdit"));
     QVERIFY(combo);
     QVERIFY(desc);
     QVERIFY(filter);
     // S-MAIN 坞控制条形态:控件携带全局 QSS 造型属性(minisel 壳/方框勾选)。
     QVERIFY(combo->property("janusMiniSel").toBool());
-    QVERIFY(desc->property("janusDockCheck").toBool());
     QVERIFY(filter->property("janusMiniSel").toBool());
+    // B3-09:降序是只有图标的开关,名字在读屏和悬停提示上。
+    QVERIFY(desc->isCheckable());
+    QVERIFY(desc->text().isEmpty() && !desc->icon().isNull());
+    QCOMPARE(desc->accessibleName(), QStringLiteral("降序"));
     // 复核修正(中3):去领字后读屏须有控件名。
     QCOMPARE(combo->accessibleName(), QStringLiteral("排序方式"));
     QCOMPARE(filter->accessibleName(), QStringLiteral("筛选文件名"));
@@ -131,16 +135,20 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
         QVERIFY2(labelIdx == 0 && plugIdx > labelIdx,
                  "插件控件不得把领字挤出行首");
     }
-    // 复核修正(中1,像素级):真 QSS 下勾选中指示器应有 accent 实底 + 资源
+    // 复核修正(中1,像素级):真 QSS 下 janusDockCheck 勾选中指示器应有 accent 实底 + 资源
     // ✓(data URI 曾全 DPR 出空图,只剩色块)。绿白青底配深青勾(白勾只有 1.5:1)。
+    // 缩略条的降序改成图标开关后,用一枚独立勾选框验同一段 QSS(标注、确认框还在用)。
     {
         const QString qss = janus::core::generateStyleSheet(
             janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer);
         qApp->setStyleSheet(qss);
-        desc->setChecked(true);
-        desc->ensurePolished();
+        QCheckBox check(QStringLiteral("降序"));
+        check.setProperty("janusDockCheck", true);
+        check.setChecked(true);
+        check.show();
+        check.ensurePolished();
         QTest::qWait(30);
-        const QImage shot = desc->grab().toImage();
+        const QImage shot = check.grab().toImage();
         const QColor accent = janus::core::tokenColor(
             janus::plugin::ThemeToken::AccentCyan, janus::plugin::ThemeMode::Light);
         const QColor tick = janus::core::tokenColor(

@@ -89,6 +89,9 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M12 4.5l2.3 4.7 5.2.76-3.75 3.66.9 5.18L12 16.3l-4.65 2.5.9-5.18L4.5 9.96l5.2-.76z" fill="currentColor" stroke="none"/>)")},
         {QStringLiteral("sort"),
          QStringLiteral(R"(<path d="M5 7h11M5 12h7M5 17h4M17 8.5v9M17 17.5l2.4-2.4M17 17.5l-2.4-2.4"/>)")},
+        // B3-09 缩略条「降序」:向下箭头 + 由长到短三横。
+        {QStringLiteral("sort-desc"),
+         QStringLiteral(R"(<path d="M8 4v16M4 16l4 4 4-4M14 6h6M14 11h4M14 16h2"/>)")},
         {QStringLiteral("crop"),
          QStringLiteral(R"(<path d="M7 2.5v14.5a1 1 0 0 0 1 1h14.5M2.5 7H17a1 1 0 0 1 1 1v13.5"/>)")},
         {QStringLiteral("adjust"),

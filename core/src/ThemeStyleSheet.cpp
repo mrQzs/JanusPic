@@ -542,6 +542,17 @@ QComboBox[janusMiniSel="true"]:hover, QToolButton[janusMiniSel="true"]:hover {
     background-color: %surface-hover%;
 }
 QComboBox[janusMiniSel="true"]::drop-down { border: none; width: 18px; }
+QToolButton[janusDockToggle="true"] {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0;
+}
+QToolButton[janusDockToggle="true"]:hover { background-color: %surface-hover%; }
+QToolButton[janusDockToggle="true"]:checked {
+    background-color: %accent-soft%;
+    border-color: %accent-line%;
+}
 QCheckBox[janusDockCheck="true"] {
     background: transparent;
     color: %text-muted%;
