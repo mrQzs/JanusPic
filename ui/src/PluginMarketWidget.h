@@ -50,6 +50,9 @@ public:
     QString detailText() const;
     QString statusText() const;
 
+signals:
+    void restartRequested();   // 装好 / 移除后待下次启动生效时的「立即重启」
+
 protected:
     void showEvent(QShowEvent* event) override;
 
@@ -106,6 +109,7 @@ private:
     QPushButton* m_install = nullptr;
     QPushButton* m_localInstall = nullptr;
     QPushButton* m_remove = nullptr;
+    QPushButton* m_restart = nullptr;
     QPushButton* m_cancelButton = nullptr;
     QProgressBar* m_progress = nullptr;
     QFutureWatcher<WorkResult>* m_watcher = nullptr;

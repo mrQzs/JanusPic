@@ -6702,11 +6702,6 @@
         <source></source>
         <translation>Conflicts</translation>
     </message>
-    <message id="新快捷键">
-        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
-        <source></source>
-        <translation>New shortcut</translation>
-    </message>
     <message id="恢复此预设默认">
         <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
         <source></source>
@@ -6741,11 +6736,6 @@
         <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
         <source></source>
         <translation>%1 commands · %2 conflicts</translation>
-    </message>
-    <message id="快捷键 %1 已被「%2」占用">
-        <location filename="../ui/src/plugins/keybindings/src/KeybindingsDialog.cpp"/>
-        <source></source>
-        <translation>Shortcut %1 is already used by "%2"</translation>
     </message>
     <message id="%1 · %2 项">
         <location filename="../ui/src/ui/src/SettingsDialog.cpp"/>
@@ -7081,6 +7071,71 @@
         <location filename="../ui/src/TrayFlyoutPanel.cpp"/>
         <source></source>
         <translation>Save As…</translation>
+    </message>
+    <message id="已切换到「%1」· %2在后台继续，未被中断">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Switched to “%1” · %2 keeps running in the background</translation>
+    </message>
+    <message id="立即重启">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Restart now</translation>
+    </message>
+    <message id="查看任务">
+        <location filename="../ui/src/TaskCard.cpp"/>
+        <source></source>
+        <translation>View task</translation>
+    </message>
+    <message id="%1正在后台运行">
+        <location filename="../ui/src/TaskCard.cpp"/>
+        <source></source>
+        <translation>%1 is running in the background</translation>
+    </message>
+    <message id="剩余 ~%1s">
+        <location filename="../ui/src/TaskCard.cpp"/>
+        <source></source>
+        <translation>~%1s left</translation>
+    </message>
+    <message id="切换模式不会中断任务；需要停止时请在%1窗口里取消。">
+        <location filename="../ui/src/TaskCard.cpp"/>
+        <source></source>
+        <translation>Switching modes does not interrupt the task. To stop it, cancel in the %1 window.</translation>
+    </message>
+    <message id="当前图片的未保存编辑会先提示你保存。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>You will be asked to save unsaved edits to the current image first.</translation>
+    </message>
+    <message id="请按下新的组合键">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Press the new key combination</translation>
+    </message>
+    <message id="%1 已被「%2」占用，换一个组合键，或按 Esc 取消。">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>%1 is already used by “%2”. Press a different combination, or Esc to cancel.</translation>
+    </message>
+    <message id="Esc 取消 · Backspace 清除 · 按下后立即检查冲突">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Esc cancels · Backspace clears · Conflicts are checked as you press</translation>
+    </message>
+    <message id="双击一行录制新快捷键 · 改动即时生效">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Double-click a row to record a new shortcut · Changes apply immediately</translation>
+    </message>
+    <message id="录制新快捷键">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Record New Shortcut</translation>
+    </message>
+    <message id="清除快捷键">
+        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp"/>
+        <source></source>
+        <translation>Clear Shortcut</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
@@ -8955,11 +9010,6 @@
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="22"/>
         <source></source>
         <translation>Shortcut key manager</translation>
-    </message>
-    <message id="新快捷键:">
-        <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="40"/>
-        <source></source>
-        <translation>New shortcut keys:</translation>
     </message>
     <message id="应用">
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="43"/>

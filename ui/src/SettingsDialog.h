@@ -142,6 +142,8 @@ signals:
     // B10-02 使用模式:换当前模式 / 各模式工具栏回出厂布局(MainWindow 应用)。
     void usageModeChangeRequested(const QString& configId);
     void modeLayoutsResetRequested();
+    // B10-07 GPU 渲染附注「立即重启」:由 MainWindow 合上设置窗后走退出 + 重启。
+    void restartRequested();
 
 protected:
     void changeEvent(QEvent* e) override;   // 主题切换重打导航图标(位图非 QSS)
@@ -249,7 +251,7 @@ private:
     bool           m_updateRetryDownload = false;
     bool           m_updateCancelled = false;
     QComboBox*     m_usageMode      = nullptr;   // B10-02 当前模式
-    QLabel*        m_gpuRestartNote = nullptr;   // B10-06:改了 GPU 渲染后提示重启生效
+    QWidget*       m_gpuRestartRow  = nullptr;   // B10-07:改了 GPU 渲染后的附注(立即重启 / 稍后)
     bool           m_gpuInitial     = false;
     SettingsGroup* m_commonKeysGroup = nullptr;  // B10-08 常用快捷键(只读)
     QToolButton*   m_trayAutostartRetry  = nullptr;   // B10-03:写入失败后重试

@@ -111,6 +111,12 @@ inline constexpr auto kSaveAsRequested = "save-as.requested";
 // payload: {"paths": QStringList(选中的图), "folderPaths": QStringList(同文件夹全部图),
 //           "folderName": QString}
 inline constexpr auto kBatchRequested = "batch.requested";
+
+// B2-10 后台任务进度(批量处理发布;MainWindow 订阅:运行中切换模式时说明任务没被打断,
+// 状态栏跟着进度)。每张开始时与结束时各发一次。payload: {"title": QString(任务名),
+// "commandId": QString(「查看任务」触发它), "running": bool, "done": int, "total": int,
+// "current": QString(正在处理的文件名), "etaSeconds": int(未知为 -1)}
+inline constexpr auto kTaskProgress = "task.progress";
 }  // namespace topics
 
 }  // namespace janus::core

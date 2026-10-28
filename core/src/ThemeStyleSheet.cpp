@@ -598,6 +598,16 @@ QFrame[janusMsg="danger"]  { background-color: %danger-soft%; }
 QFrame[janusMsg] QLabel { background: transparent; }
 )");
 
+    // B2-10 后台任务卡(运行中切换模式时浮在画布顶部):与画布轻提示同一张浮起的卡。
+    qss += QStringLiteral(R"(
+QFrame#taskCard { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 10px; }
+QFrame#taskCard QLabel { background: transparent; color: %text%; }
+QFrame#taskCard QLabel#taskCardTitle { font-weight: 600; }
+QFrame#taskCard QLabel#taskCardReadout { color: %text-muted%; }
+QFrame#taskCard QToolButton { background: transparent; border: none; padding: 0px 2px; color: %accent-ink%; font-weight: 600; }
+QFrame#taskCard QToolButton:hover { text-decoration: underline; }
+)");
+
     // M4 页(编辑):B6-01 模板套件——舞台、参数栏、分节、凹槽分段、标签芯片、
     // 统一底栏、预览上的对比胶囊与读数胶囊(浮层底不随主题)。
     qss += QStringLiteral(R"(

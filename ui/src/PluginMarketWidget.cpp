@@ -214,6 +214,11 @@ void PluginMarketWidget::buildUi() {
     m_install->setProperty("janusPrimary", true);
     m_localInstall = button(qtTrId("从本地安装包安装…"), "marketLocalInstall");
     m_remove = button(qtTrId("移除用户版本"), "marketRemove");
+    m_restart = button(qtTrId("立即重启"), "marketRestart");
+    m_restart->setProperty("janusPrimary", true);
+    m_restart->setToolTip(qtTrId("当前图片的未保存编辑会先提示你保存。"));
+    m_restart->hide();
+    actionLay->addWidget(m_restart);
     actionLay->addWidget(m_install);
     actionLay->addWidget(m_localInstall);
     actionLay->addWidget(m_remove);
@@ -248,6 +253,7 @@ void PluginMarketWidget::buildUi() {
     });
     m_localInstall->setToolTip(qtTrId("本地安装包与在线安装使用相同签名验证，旁边须有同名 .p7s 文件。"));
     connect(m_remove, &QPushButton::clicked, this, &PluginMarketWidget::removeSelected);
+    connect(m_restart, &QPushButton::clicked, this, &PluginMarketWidget::restartRequested);
     connect(m_cancelButton, &QPushButton::clicked, this, &PluginMarketWidget::cancelOperation);
     connect(m_list, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
         m_selectedId = item ? item->data(0, kIdRole).toString() : QString();
@@ -564,6 +570,10 @@ void PluginMarketWidget::updateControls() {
     m_localInstall->setEnabled(installable);
     m_remove->setVisible(selectedIsUserInstalled());
     m_remove->setEnabled(idle && selectedIsUserInstalled() && m_snapshot.error.isEmpty() && action.canRemove);
+    // B11-02:装好的用户版本要等下次启动才运行(与状态胶囊「下次启动」同一判定),下一步就是重启。
+    const bool pending = row && rowStatus(*row).startsWith(qtTrId("下次启动：%1").arg(QString()));
+    m_restart->setVisible(pending);
+    m_restart->setEnabled(idle && pending);
     m_progress->setVisible(m_running);
     m_cancelButton->setVisible(m_running);
     m_cancelButton->setEnabled(m_running && !m_closing && m_cancel

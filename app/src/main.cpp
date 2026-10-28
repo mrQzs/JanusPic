@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
+#include <QProcess>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QString>
 #include <QTextStream>
@@ -79,6 +81,13 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationVersion(QStringLiteral(JANUS_VERSION));
     // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
+
+    // 「立即重启」:新进程要等这一个把配置写盘、放开单实例锁之后再起,否则会读到旧设置,
+    // 或者当不上主实例。放在 config 之前声明 → 析构晚于它和其后的一切。
+    bool relaunch = false;
+    const auto relaunchOnExit = qScopeGuard([&relaunch] {
+        if (relaunch) QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
+    });
 
     janus::base::ConfigStore config(QStringLiteral("JanusPic"),
                                     QStringLiteral("JanusPic"));
@@ -366,6 +375,7 @@ int main(int argc, char** argv) {
     if (cli.browse && !silentTrayLaunch) browseTo(cliPaths);   // 主窗之后显示,浏览窗在前
 
     const int rc = app.exec();
+    relaunch = window.restartRequested();
 
     browser.reset();   // 先于 ctx/插件销毁释放浏览窗（其析构会退订 ctx.eventBus()）
     pluginMgr.unloadAll();

@@ -65,6 +65,7 @@ class JanusStatusBar;
 class SegmentedControl;
 class FindBar;
 class CanvasToast;
+class TaskCard;
 class CanvasBanner;
 class PagePill;
 class BookInfoCard;
@@ -149,6 +150,10 @@ public:
     // 真退出:置旗标→幂等存会话→close→显式 quit(绕过 close-to-tray,
     // 文件菜单/托盘/flyout「退出」统一走此,设计 T5)。
     Q_INVOKABLE void requestQuit();
+    // 「立即重启」:走与退出相同的路(未保存的编辑先提示,取消就不重启)。新进程由 app 入口
+    // 在配置写盘、单实例锁释放之后启动(读 restartRequested())。
+    Q_INVOKABLE void requestRestart();
+    bool restartRequested() const noexcept { return m_restartRequested; }
     // 热键槽:可见且前台→隐入驻留(托盘不可达时退化最小化);否则呼出。
     Q_INVOKABLE void toggleMainWindowVisibility();
     // 托盘动作前置(顺序契约,二审中2):离驻留(恢复预算/动画)+ 抢前台。
@@ -368,6 +373,7 @@ private:
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
     void updateFindCount();           // 刷新 "N/M" 匹配计数标签
     void wireBusSubscriptions();
+    void onTaskProgress(const QVariantMap& payload);   // B2-10:后台任务进度 → 任务卡 / 状态栏
     void wireCommandRegistry();
     // B2:放映指定列表(onSlideshow 与 slideshow.requested 事件共用;
     // 已在放映时关旧开新,尊重新请求的列表)。
@@ -446,6 +452,8 @@ private:
     UsageMode                                 m_usageMode = UsageMode::Daily;
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
+    TaskCard*                                 m_taskCard = nullptr;    // B2-10 运行中切换模式时的后台任务卡
+    QVariantMap                               m_backgroundTask;        // 正在跑的后台任务(topics::kTaskProgress;空 = 没有)
     CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
     CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)
     QString                                   m_editToastCommand;         // 「重新框选」要重跑的命令
@@ -675,6 +683,7 @@ private:
     std::function<bool()> m_trayAvailabilityProbe;   // 未注入=不可用(保守)
     bool m_resident = false;
     bool m_quitting = false;                   // requestQuit 已发起(T5 旗标)
+    bool m_restartRequested = false;           // 这次退出后由 app 入口重新启动
     bool m_animWasPlayingBeforeResidency = false;
     bool m_deferredLaunchChecks = false;       // TrayStart 挂起的更新检查/引导
 

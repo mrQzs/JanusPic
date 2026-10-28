@@ -114,6 +114,7 @@ private:
     void consumeResult(const WorkResult& result);
     void finishRun();
     void cancelRun();
+    void publishProgress();   // B2-10:告诉主窗口这一批跑到哪了(topics::kTaskProgress)
     QString reportText() const;
 
 protected:
@@ -200,6 +201,9 @@ private:
     bool          m_closeWhenIdle = false;
     int           m_cursor = 0;
     int           m_okCount = 0, m_skipCount = 0, m_failCount = 0;
+    int           m_runDone = 0;          // 已处理完的张数(含失败 / 跳过)
+    int           m_runEtaSeconds = -1;   // 按平均耗时外推的剩余秒数,未知为 -1
+    QString       m_runCurrent;           // 正在处理的文件名
     int           m_seq = 0;
     qint64        m_lastRunMs = 0;
     QElapsedTimer m_elapsed;

@@ -127,6 +127,7 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
 QString JanusStatusBar::persistentText() const {
     if (!m_flash.isEmpty()) return m_flash;
     if (!m_warning.isEmpty()) return m_warning;
+    if (!m_task.isEmpty()) return m_task;
     return m_info;
 }
 
@@ -140,6 +141,12 @@ void JanusStatusBar::showPersistent() {
 
 void JanusStatusBar::setInfoLine(const QString& text) {
     m_info = text;
+    if (m_flash.isEmpty() && m_warning.isEmpty()) showPersistent();
+}
+
+void JanusStatusBar::setTaskLine(const QString& text) {
+    if (m_task == text) return;
+    m_task = text;   // 每张都会刷新:不朗读,免得读屏一直念进度
     if (m_flash.isEmpty() && m_warning.isEmpty()) showPersistent();
 }
 

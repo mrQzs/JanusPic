@@ -55,6 +55,8 @@ set(_sources
     src/CanvasBanner.h
     src/CanvasToast.cpp
     src/CanvasToast.h
+    src/TaskCard.cpp
+    src/TaskCard.h
     src/PagePill.cpp
     src/PagePill.h
     src/BookInfoCard.cpp

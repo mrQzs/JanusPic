@@ -3,9 +3,11 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
+#include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/ThemeTokens.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/EditToolKit.h"
 #include "janus/ui/IconRepository.h"
@@ -305,6 +307,10 @@ BatchDialog::BatchDialog(janus::core::ICoreContext* ctx, QWidget* parent)
 }
 
 BatchDialog::~BatchDialog() {
+    if (m_running) {   // 跑到一半被销毁(插件停用 / 取消中又重开):finishRun 不会再来
+        m_running = false;
+        publishProgress();
+    }
     if (m_cancelFlag) m_cancelFlag->store(true, std::memory_order_release);
     if (m_thumbCancel) m_thumbCancel->store(true, std::memory_order_release);
     if (m_previewGeneration)
@@ -1352,6 +1358,8 @@ void BatchDialog::startProcessing() {
     m_closeWhenIdle = false;
     m_cursor = 0;
     m_okCount = m_skipCount = m_failCount = 0;
+    m_runDone = 0;
+    m_runEtaSeconds = -1;
     m_seq = 0;
     m_runSteps = m_steps;
     m_runServices = runServices;
@@ -1404,6 +1412,8 @@ void BatchDialog::processNext() {
                               .arg(QFileInfo(item.path).fileName())
                               .arg(index + 1)
                               .arg(m_queue.size()));
+    m_runCurrent = QFileInfo(item.path).fileName();
+    publishProgress();
 
     const QString path = item.path;
     const int seq = ++m_seq;
@@ -1522,9 +1532,11 @@ void BatchDialog::consumeResult(const WorkResult& result) {
     m_progress->setValue(result.index + 1);
     // ETA：按已处理平均耗时外推剩余。
     const int done = result.index + 1;
+    m_runDone = done;
     const int remain = int(m_queue.size()) - done;
     if (remain > 0 && m_elapsed.elapsed() > 0 && !m_cancelRequested) {
         const qint64 eta = m_elapsed.elapsed() / done * remain;
+        m_runEtaSeconds = int((eta + 999) / 1000);
         m_etaText->setText(qtTrId("剩余 ~%1s · %2%")
                                .arg((eta + 999) / 1000)
                                .arg(done * 100 / int(m_queue.size())));
@@ -1542,6 +1554,7 @@ void BatchDialog::finishRun() {
         }
     }
     m_running = false;
+    publishProgress();
     m_lastRunMs = m_elapsed.elapsed();
     for (int i = 0; i < m_queue.size(); ++i) refreshQueueRow(i);   // 失败行底色只在结束后标
     m_pipeColumn->setEnabled(true);
@@ -1591,6 +1604,20 @@ void BatchDialog::cancelRun() {
     // 取消令牌在流水线里逐步轮询:手上这张会在下一个检查点停下(记为已取消),不会做完。
     m_statusText->setText(qtTrId("正在取消…"));
     m_etaText->setText(qtTrId("已完成的输出会保留"));
+}
+
+void BatchDialog::publishProgress() {
+    auto* bus = m_ctx ? m_ctx->eventBus() : nullptr;
+    if (!bus) return;
+    bus->publish(QString::fromUtf8(janus::core::topics::kTaskProgress), {
+        {QStringLiteral("title"), qtTrId("批量处理")},
+        {QStringLiteral("commandId"), QStringLiteral("com.janus.batch.dialog")},
+        {QStringLiteral("running"), m_running},
+        {QStringLiteral("done"), m_runDone},
+        {QStringLiteral("total"), int(m_queue.size())},
+        {QStringLiteral("current"), m_runCurrent},
+        {QStringLiteral("etaSeconds"), m_runEtaSeconds},
+    });
 }
 
 void BatchDialog::closeEvent(QCloseEvent* event) {

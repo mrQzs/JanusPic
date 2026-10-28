@@ -28,6 +28,7 @@
 #include "FileOpDialogs.h"
 #include "FindBar.h"
 #include "CanvasToast.h"
+#include "TaskCard.h"
 #include "CanvasBanner.h"
 #include "PagePill.h"
 #include "BookInfoCard.h"
@@ -806,6 +807,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_modeToast = new CanvasToast(m_view->viewport());
     connect(m_modeToast, &CanvasToast::actionTriggered, this,
             [this] { setUsageMode(m_modeBeforeSwitch); });
+    // 后台任务在跑时一并弹出的任务卡;「查看任务」= 再触发任务自己的命令(把它的窗口提到前面)。
+    m_taskCard = new TaskCard(m_view->viewport());
+    connect(m_taskCard, &TaskCard::viewRequested, this, [this] {
+        const QString id = m_backgroundTask.value(QStringLiteral("commandId")).toString();
+        if (auto* commands = m_ctx ? m_ctx->commands() : nullptr; commands && !id.isEmpty())
+            commands->trigger(id);
+    });
     // B4-08 截图反馈。objectName 保持 canvasToast(样式表按 #canvasToast 上色,改名会掉样式);
     // 建在模式提示之后,按名字找 canvasToast 的地方仍先拿到模式提示。
     m_captureToast = new CanvasToast(m_view->viewport());
@@ -1870,6 +1878,12 @@ void MainWindow::requestQuit() {
         m_quitting = false;
         updatePixelResidency();
     }
+}
+
+void MainWindow::requestRestart() {
+    m_restartRequested = true;
+    requestQuit();
+    if (!m_quitting) m_restartRequested = false;   // 在未保存提示里取消了,或正忙
 }
 
 // ---- F35 片5:手势装配/派发(设计 T6/T7) ----
@@ -3287,6 +3301,7 @@ void MainWindow::setUsageMode(UsageMode mode) {
     if (m_launchHint) m_launchHint->hide();   // B12 / U02:选过模式,启动提示收起
     if (mode == m_usageMode) return;
     if (m_modeToast) m_modeToast->dismiss();   // 别的途径切换过,旧提示的「撤销」已不对
+    if (m_taskCard) m_taskCard->dismiss();
     m_usageMode = mode;
     rebuildQuickBar();
 }
@@ -3297,8 +3312,39 @@ void MainWindow::switchUsageMode(UsageMode mode) {
     if (mode == previous || !m_modeToast) return;
     // 设计稿还有一句「当前图片和编辑已保留」:画布上图片本来就在,不写(规则 6)。
     m_modeBeforeSwitch = previous;
-    m_modeToast->popup(qtTrId("已切换到「%1」").arg(qtTrId(usageModeInfo(mode).title)),
+    const QString modeTitle = qtTrId(usageModeInfo(mode).title);
+    const QString task = m_backgroundTask.value(QStringLiteral("title")).toString();
+    if (task.isEmpty()) {
+        m_modeToast->popup(qtTrId("已切换到「%1」").arg(modeTitle), qtTrId("撤销"));
+        return;
+    }
+    // B2-10 任务进行中:说清楚任务没被打断,顶部任务卡给出进度与「查看任务」。
+    m_modeToast->popup(qtTrId("已切换到「%1」· %2在后台继续，未被中断").arg(modeTitle, task),
                        qtTrId("撤销"));
+    if (m_taskCard) m_taskCard->popup(6000);
+}
+
+void MainWindow::onTaskProgress(const QVariantMap& payload) {
+    if (!payload.value(QStringLiteral("running")).toBool()) {
+        m_backgroundTask.clear();
+        if (m_taskCard) m_taskCard->dismiss();
+        if (m_statusBar) m_statusBar->setTaskLine({});
+        return;
+    }
+    m_backgroundTask = payload;
+    const QString title = payload.value(QStringLiteral("title")).toString();
+    const int done = payload.value(QStringLiteral("done")).toInt();
+    const int total = payload.value(QStringLiteral("total")).toInt();
+    const int eta = payload.value(QStringLiteral("etaSeconds"), -1).toInt();
+    if (m_taskCard) m_taskCard->setTask(title, done, total, eta);
+    // 状态栏跟进度(盖过文件信息行,临时消息与警告照常优先;任务结束换回)。
+    QString text = qtTrId("正在处理 %1（%2 / %3）")
+                       .arg(payload.value(QStringLiteral("current")).toString())
+                       .arg(std::min(done + 1, std::max(total, 1)))
+                       .arg(total);
+    if (eta >= 0 && total > 0)
+        text += QStringLiteral(" · ") + qtTrId("剩余 ~%1s · %2%").arg(eta).arg(done * 100 / total);
+    if (m_statusBar) m_statusBar->setTaskLine(text);
 }
 
 QString MainWindow::currentFileName() const {
@@ -3387,6 +3433,14 @@ void MainWindow::retintCanvasToast() {
     if (!m_modeToast) return;
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    if (m_taskCard) {
+        using janus::plugin::ThemeToken;
+        const auto mode = chromeThemeMode();
+        m_taskCard->setColors(janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode),
+                              janus::core::tokenColor(ThemeToken::SurfaceSunken, mode),
+                              janus::core::tokenColor(ThemeToken::Hairline, mode),
+                              janus::core::tokenColor(ThemeToken::AccentCyan, mode));
+    }
     m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
                                  : palette().color(QPalette::WindowText));
     if (m_sourceBanner)
@@ -5238,6 +5292,8 @@ void MainWindow::onPluginHub() {
     if (m_pluginHub) { m_pluginHub->raise(); m_pluginHub->activateWindow(); return; }
     m_pluginHub = new PluginHubWindow(m_pluginManager, this);
     m_pluginHub->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_pluginHub, &PluginHubWindow::restartRequested, this, &MainWindow::requestRestart,
+            Qt::QueuedConnection);
     connect(m_pluginHub, &QObject::destroyed, this, [this] { m_pluginHub = nullptr; });
     m_pluginHub->show();
 }
@@ -5634,6 +5690,12 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     QString pendingToast;
     connect(&dlg, &SettingsDialog::statusToastRequested, this,
             [&pendingToast](const QString& msg) { pendingToast = msg; });
+    // 「立即重启」:先合上设置窗(模态循环里不走退出流程),回到事件循环再重启。
+    bool restartAfter = false;
+    connect(&dlg, &SettingsDialog::restartRequested, this, [&restartAfter, &dlg] {
+        restartAfter = true;
+        dlg.accept();
+    });
     connect(&dlg, &SettingsDialog::wheelNavigatesChanged, this, [this](bool nav) {
         if (m_view) m_view->setWheelNavigatesImages(nav);
     });
@@ -5679,6 +5741,10 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     }
     dlg.setPaletteSearchAvailable(true);
     dlg.exec();
+    if (restartAfter) {
+        QTimer::singleShot(0, this, &MainWindow::requestRestart);
+        return;
+    }
     // 复核修正 M1:用户合上设置窗才开始计时,消息可见(状态栏隐藏时
     // showMessage 无害静默)。
     if (!pendingToast.isEmpty()) statusBar()->showMessage(pendingToast, 8000);
@@ -5829,9 +5895,16 @@ void MainWindow::buildPaletteCommands() {
                 if (!fix) {
                     fix = new QAction(this);
                     const QString pluginId = QString::fromLatin1(tool.pluginId);
-                    connect(fix, &QAction::triggered, this,
-                            [this, pluginId] { openQuickEditToolManager(pluginId); });
+                    connect(fix, &QAction::triggered, this, [this, pluginId, fix] {
+                        if (fix->property("janusRestartFix").toBool())
+                            QTimer::singleShot(0, this, &MainWindow::requestRestart);
+                        else
+                            openQuickEditToolManager(pluginId);
+                    });
                 }
+                // B10-01:已设为启用、只差重启的,下一步就是重启本身。
+                const bool restartFix = availability.blocker == EditToolBlocker::RestartRequired;
+                fix->setProperty("janusRestartFix", restartFix);
                 fix->setText(qtTrId(tool.title));
                 PaletteCommand c;
                 c.id = id;
@@ -5840,7 +5913,7 @@ void MainWindow::buildPaletteCommands() {
                 c.category = mapCategory(id, {});
                 designMetaFor(c.title, &c.keywords, &c.pluginCode);
                 c.unavailableReason = availability.summary;
-                c.fixLabel = qtTrId("去插件中心");
+                c.fixLabel = restartFix ? qtTrId("立即重启") : qtTrId("去插件中心");
                 c.followsActionState = true;
                 refreshCommandActionState(c);
                 commands.append(c);
@@ -7068,6 +7141,15 @@ void MainWindow::wireBusSubscriptions() {
                            auto* doc = self->m_ctx ? self->m_ctx->document() : nullptr;
                            if (doc && self->m_editorSession->isCurrent(version, doc->stateRevision()))
                                self->onSafeSaveAs();
+                       }, Qt::QueuedConnection);
+                   });
+
+    // B2-10:后台任务(批量处理)进度——运行中切换模式时的任务卡与状态栏。
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kTaskProgress),
+                   [self](const QVariantMap& payload) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self, payload] {
+                           if (self) self->onTaskProgress(payload);
                        }, Qt::QueuedConnection);
                    });
 

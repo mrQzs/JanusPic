@@ -35,6 +35,9 @@ public:
     void flash(const QString& text, int ms = 2000);
     void setWarning(const QString& text);   // 空串清除
     QString warning() const { return m_warning; }
+    // B2-10 后台任务进度行(批量处理在跑时):盖过信息行,让位给临时消息与警告;空串清除。
+    void setTaskLine(const QString& text);
+    QString taskLine() const { return m_task; }
 
     // 取色读数:色块 + 「#RRGGBB · RGB r,g,b」(B3-10 第 07 行)。
     void setReadout(QPoint imagePos, QColor color);
@@ -87,6 +90,7 @@ private:
     QString m_info;
     QString m_flash;
     QString m_warning;
+    QString m_task;
     QTimer  m_flashTimer;
     bool    m_restoring = false;
     QLabel* m_compare = nullptr;   // B3-05 对比段

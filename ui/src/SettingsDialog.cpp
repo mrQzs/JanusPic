@@ -1360,7 +1360,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("perf/gpuCanvas"), on);
         // B10-06:画布在启动时选定——改了就说清楚要重启;改回原值提示自动撤下。
-        if (m_gpuRestartNote) m_gpuRestartNote->setVisible(on != m_gpuInitial);
+        if (m_gpuRestartRow) m_gpuRestartRow->setVisible(on != m_gpuInitial);
     });
     {
 #ifdef Q_OS_WIN
@@ -1389,12 +1389,34 @@ QWidget* SettingsDialog::buildPerformancePage() {
                                      "不支持 GPU 加速,将使用软件渲染。");
 #endif
         renderGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
-        m_gpuRestartNote = new QLabel(qtTrId("重启 JanusPic 后生效。"), page);
-        m_gpuRestartNote->setObjectName(QStringLiteral("gpuRestartNote"));
-        m_gpuRestartNote->setProperty("janusRole", QStringLiteral("noteAccent"));
-        m_gpuRestartNote->setProperty("janusTone", QStringLiteral("warning"));
-        m_gpuRestartNote->hide();
-        renderGroup->addWideRow(m_gpuRestartNote);
+        // B10-07:附注右侧就是下一步——立即重启(未保存的编辑会先提示),或稍后(收起附注)。
+        m_gpuRestartRow = new QWidget(page);
+        m_gpuRestartRow->setObjectName(QStringLiteral("gpuRestartRow"));
+        auto* rl = new QHBoxLayout(m_gpuRestartRow);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(qRound(page->fontMetrics().height() * 0.6));
+        auto* note = new QLabel(qtTrId("重启 JanusPic 后生效。"), m_gpuRestartRow);
+        note->setObjectName(QStringLiteral("gpuRestartNote"));
+        note->setWordWrap(true);
+        note->setProperty("janusRole", QStringLiteral("noteAccent"));
+        note->setProperty("janusTone", QStringLiteral("warning"));
+        rl->addWidget(note, 1);
+        auto* now = new QToolButton(m_gpuRestartRow);
+        now->setObjectName(QStringLiteral("gpuRestartNow"));
+        now->setText(qtTrId("立即重启"));
+        now->setToolTip(qtTrId("当前图片的未保存编辑会先提示你保存。"));
+        auto* later = new QToolButton(m_gpuRestartRow);
+        later->setObjectName(QStringLiteral("gpuRestartLater"));
+        later->setText(qtTrId("稍后"));
+        for (QToolButton* b : {now, later}) {
+            b->setProperty("janusNoteAction", true);
+            b->setCursor(Qt::PointingHandCursor);
+            rl->addWidget(b);
+        }
+        connect(now, &QToolButton::clicked, this, &SettingsDialog::restartRequested);
+        connect(later, &QToolButton::clicked, m_gpuRestartRow, &QWidget::hide);
+        m_gpuRestartRow->hide();
+        renderGroup->addWideRow(m_gpuRestartRow);
     }
     decodeGroup->addRow(qtTrId("RAW 解码方式"),
         qtTrId("「嵌入预览」秒开;「完整解码」全像素但更慢,重启生效。"),
@@ -3491,7 +3513,7 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
     if (m_decodeThreads)  m_decodeThreads->setValue(2);
     if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
-    if (m_gpuRestartNote) m_gpuRestartNote->setVisible(m_gpuInitial);
+    if (m_gpuRestartRow)  m_gpuRestartRow->setVisible(m_gpuInitial);
     if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
     if (m_prefetch)       m_prefetch->setValue(1);
     }

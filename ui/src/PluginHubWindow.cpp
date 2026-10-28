@@ -417,6 +417,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     m_list->header()->resizeSection(ColSwitch, qRound(fh * 3.6));
     m_list->header()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_market = new PluginMarketWidget(plugins, this);
+    connect(m_market, &PluginMarketWidget::restartRequested, this, &PluginHubWindow::restartRequested);
     auto* listHost = new QWidget(this);
     auto* listLay = new QVBoxLayout(listHost);
     listLay->setContentsMargins(qRound(fh * 0.9), qRound(fh * 0.3), qRound(fh * 0.9), 0);
@@ -489,7 +490,11 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
         m_dCopy->setObjectName(QStringLiteral("hubDrawerCopy"));
         m_dRescan = new QPushButton(qtTrId("重新扫描"), m_dMsg);
         m_dRescan->setObjectName(QStringLiteral("hubDrawerRescan"));
-        for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan}) {
+        m_dRestart = new QPushButton(qtTrId("立即重启"), m_dMsg);
+        m_dRestart->setObjectName(QStringLiteral("hubDrawerRestart"));
+        m_dRestart->setProperty("janusPrimary", true);
+        m_dRestart->setToolTip(qtTrId("当前图片的未保存编辑会先提示你保存。"));
+        for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart}) {
             b->setAutoDefault(false);
             b->hide();
             btns->addWidget(b);
@@ -510,6 +515,7 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
             if (h.id == m_detailId) QGuiApplication::clipboard()->setText(h.error);
     });
     connect(m_dRescan, &QPushButton::clicked, this, &PluginHubWindow::rescan);
+    connect(m_dRestart, &QPushButton::clicked, this, &PluginHubWindow::restartRequested);
     dLay->addWidget(m_dMsg);
     m_dKv = new QWidget(body);
     m_dKvGrid = new QGridLayout(m_dKv);
@@ -680,7 +686,7 @@ void PluginHubWindow::clearDetail() {
         delete item->widget();
         delete item;
     }
-    for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan}) b->hide();
+    for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart}) b->hide();
     m_dMsg->setProperty("janusHubMsg", QStringLiteral("off"));
     m_dMsg->style()->unpolish(m_dMsg);
     m_dMsg->style()->polish(m_dMsg);
@@ -713,6 +719,7 @@ void PluginHubWindow::showDetail(const HubItem& h) {
         m_dRescan->show();
     } else if (h.state != PluginState::Active && h.enabled) {
         msg = qtTrId("启用后需重启。插件已设为启用，但本次会话尚未加载。");
+        m_dRestart->show();
     } else if (h.state != PluginState::Active) {
         msg = qtTrId("插件已禁用。启用后，下次启动时加载。");
         m_dEnable->show();

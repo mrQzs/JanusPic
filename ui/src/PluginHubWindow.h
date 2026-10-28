@@ -40,7 +40,11 @@ public:
     void selectRow(const QString& id);     // 选中某插件 → 填充详情抽屉
     void focusPlugin(const QString& id);   // host recovery: refresh, reveal and select by stable ID
     bool marketShown() const;
-    QString detailText() const;            // 详情抽屉里看得见的全部文字
+    QString detailText() const;
+
+signals:
+    // 「启用后需重启」的插件抽屉 / 市场装完待生效时的「立即重启」(MainWindow 走退出 + 重启)。
+    void restartRequested();            // 详情抽屉里看得见的全部文字
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -81,6 +85,7 @@ private:
     QPushButton*    m_dEnable = nullptr;
     QPushButton*    m_dCopy = nullptr;
     QPushButton*    m_dRescan = nullptr;
+    QPushButton*    m_dRestart = nullptr;
     QWidget*        m_dKv = nullptr;
     QGridLayout*    m_dKvGrid = nullptr;
     QLabel*         m_dTrust = nullptr;
