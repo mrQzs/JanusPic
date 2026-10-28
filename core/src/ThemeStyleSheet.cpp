@@ -524,6 +524,11 @@ QWidget[janusDockControls="true"] {
     background-color: %chrome%;
     border-bottom: 1px solid %hairline%;
 }
+/* 收起的缩略图栏悬停浮出(盖在画布上):与坞同底色,贴画布一侧一道发丝线。 */
+QFrame#thumbnailPeek {
+    background-color: %chrome%;
+    border-top: 1px solid %hairline%;
+}
 QLabel[janusRole="dockLabel"] {
     background: transparent;
     color: %text%;

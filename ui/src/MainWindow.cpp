@@ -116,7 +116,9 @@
 #include <QDir>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QCursor>
 #include <QDockWidget>
+#include <QFrame>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
@@ -1297,6 +1299,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 内边距按字高派生(设计 7px/16px @13)。
     m_thumbControls->setProperty("janusDockControls", true);
     m_thumbControls->setAttribute(Qt::WA_StyledBackground, true);
+    // 控制条高度固定为自身所需:缩略图调小时坞跟着变矮,多出来的高度不能
+    // 被这一栏吃掉(原先首选策略会把它撑高)。
+    m_thumbControls->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     m_thumbControlsLayout = new QHBoxLayout(m_thumbControls);
     updateDockControlsMetrics();   // 复核修正(低2):边距字高派生,FontChange 重算
     m_thumbControlsLayout->setSpacing(8);
@@ -1373,15 +1378,36 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 后手柄贴 central 底缘留守,可再展开。
     m_dockHandle = new DockToggleHandle(this);
     connect(m_dockHandle, &QAbstractButton::clicked, this, [this] {
+        m_peekShowTimer->stop();
+        if (m_thumbPeek && m_thumbPeek->isVisible()) {   // 浮出时点手柄 = 钉住
+            hideThumbPeek();
+            if (m_thumbDock) m_thumbDock->show();
+            return;
+        }
         if (m_thumbDock) m_thumbDock->toggleViewAction()->trigger();
+    });
+    // 收起后悬停手柄浮出:稍等一下再出,免得指针只是路过去状态栏时闪一下。
+    m_dockHandle->installEventFilter(this);
+    m_peekShowTimer = new QTimer(this);
+    m_peekShowTimer->setSingleShot(true);
+    m_peekShowTimer->setInterval(150);
+    connect(m_peekShowTimer, &QTimer::timeout, this, &MainWindow::showThumbPeek);
+    m_peekHideTimer = new QTimer(this);
+    m_peekHideTimer->setSingleShot(true);
+    m_peekHideTimer->setInterval(300);
+    connect(m_peekHideTimer, &QTimer::timeout, this, [this] {
+        if (thumbPeekShouldStay()) m_peekHideTimer->start();   // 下拉框开着 / 还在输入:再等等
+        else hideThumbPeek();
     });
     m_thumbDock->installEventFilter(this);   // 坞 Resize/Move(拖分隔条)→ 手柄重定位
     // 坞显隐后 central 的扩张/收缩发生在下一轮布局,visibilityChanged 时刻
     // 读到的是过期几何(手柄会悬在原坞顶位置)→ 监听 central 的 Resize/Move
     // 在布局真正收敛时重定位。
     if (centralWidget()) centralWidget()->installEventFilter(this);
-    connect(m_thumbDock, &QDockWidget::visibilityChanged, this,
-            [this](bool) { refreshDockToggle(); });
+    connect(m_thumbDock, &QDockWidget::visibilityChanged, this, [this](bool shown) {
+        if (shown) hideThumbPeek();   // Ctrl+T / 菜单展开时把借走的内容还给坞
+        refreshDockToggle();
+    });
     connect(m_thumbDock, &QDockWidget::dockLocationChanged, this,
             [this](Qt::DockWidgetArea) { refreshDockToggle(); });
     connect(m_thumbDock, &QDockWidget::topLevelChanged, this,
@@ -4115,21 +4141,28 @@ void MainWindow::refreshDockToggle() {
     const Qt::DockWidgetArea area = dockWidgetArea(m_thumbDock);
     const bool usable = !isFullScreen() && !m_thumbDock->isFloating()
         && (area == Qt::BottomDockWidgetArea || area == Qt::TopDockWidgetArea);
-    if (!usable) { m_dockHandle->hide(); return; }
+    if (!usable) {
+        hideThumbPeek();
+        m_dockHandle->hide();
+        return;
+    }
     const bool onTop = (area == Qt::TopDockWidgetArea);
     const bool shown = m_thumbDock->isVisible();
+    const bool peeking = m_thumbPeek && m_thumbPeek->isVisible();
     m_dockHandle->setInverted(onTop);
-    m_dockHandle->setCollapsed(!shown);
+    m_dockHandle->setCollapsed(!shown);   // 浮出时仍是收起态:点一下是钉住
     const QSize s = m_dockHandle->sizeHint();
     int y;   // 手柄顶缘 y
     if (onTop) {
-        // 顶置:骑坞下缘;收起后贴 central 顶缘留守。
+        // 顶置:骑坞下缘;收起后贴 central 顶缘留守(浮出时骑浮层下缘)。
         QWidget* cw = centralWidget();
-        y = shown ? (m_thumbDock->geometry().bottom() + 1)
-                  : (cw ? cw->geometry().top() : 0);
+        y = shown     ? (m_thumbDock->geometry().bottom() + 1)
+          : peeking   ? (m_thumbPeek->geometry().bottom() + 1)
+                      : (cw ? cw->geometry().top() : 0);
     } else {
         const int bottom = shown
             ? m_thumbDock->y()
+            : peeking ? m_thumbPeek->y()
             : (centralWidget() ? centralWidget()->geometry().bottom() + 1
                                : height());
         y = bottom - s.height();
@@ -4138,6 +4171,54 @@ void MainWindow::refreshDockToggle() {
                               s.width(), s.height());
     m_dockHandle->show();
     m_dockHandle->raise();
+}
+
+void MainWindow::showThumbPeek() {
+    if (!m_thumbDock || !m_thumbHost || m_thumbDock->isVisible() || isFullScreen()
+        || !m_dockHandle || !m_dockHandle->isVisible())
+        return;
+    if (!m_thumbPeek) {
+        m_thumbPeek = new QFrame(this);
+        m_thumbPeek->setObjectName(QStringLiteral("thumbnailPeek"));
+        m_thumbPeek->setAttribute(Qt::WA_StyledBackground, true);
+        auto* lay = new QVBoxLayout(m_thumbPeek);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->setSpacing(0);
+        m_thumbPeek->installEventFilter(this);
+    }
+    // 内容从坞里借出来(坞收起时它本来就不显示);收回时 setWidget 还回去。
+    m_thumbPeek->layout()->addWidget(m_thumbHost);
+    m_thumbHost->show();
+    placeThumbPeek();
+    m_thumbPeek->show();
+    m_thumbPeek->raise();
+    refreshDockToggle();
+}
+
+void MainWindow::hideThumbPeek() {
+    if (!m_thumbPeek || !m_thumbPeek->isVisible()) return;
+    m_peekHideTimer->stop();
+    m_thumbPeek->hide();
+    m_thumbDock->setWidget(m_thumbHost);
+    m_thumbHost->show();
+    refreshDockToggle();
+}
+
+void MainWindow::placeThumbPeek() {
+    if (!m_thumbPeek || !centralWidget()) return;
+    const QRect c = centralWidget()->geometry();
+    const int h = qMin(m_thumbHost->sizeHint().height(), c.height());
+    const bool onTop = dockWidgetArea(m_thumbDock) == Qt::TopDockWidgetArea;
+    m_thumbPeek->setGeometry(c.left(), onTop ? c.top() : c.bottom() + 1 - h, c.width(), h);
+}
+
+bool MainWindow::thumbPeekShouldStay() const {
+    if (!m_thumbPeek || !m_thumbPeek->isVisible()) return false;
+    if (QApplication::activePopupWidget()) return true;   // 排序下拉 / 右键菜单还开着
+    if (const QWidget* focus = QApplication::focusWidget(); focus && m_thumbPeek->isAncestorOf(focus))
+        return true;                                       // 正在筛选框里输入
+    const QPoint cursor = mapFromGlobal(QCursor::pos());
+    return m_thumbPeek->geometry().contains(cursor) || m_dockHandle->geometry().contains(cursor);
 }
 
 void MainWindow::retintNavArrows() {
@@ -8443,8 +8524,21 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     // 扩张/收缩)→ 折叠手柄跟随重定位;查找栏贴着画布顶边跟随。
     if ((watched == m_thumbDock || watched == centralWidget())
         && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
+        if (watched == centralWidget()) placeThumbPeek();
         refreshDockToggle();
         if (watched == centralWidget()) placeFindBar();
+    }
+    // 收起的缩略图栏:指针进手柄 → 稍后浮出;离开手柄和浮层 → 稍后收回。
+    if (m_dockHandle && (watched == m_dockHandle || (m_thumbPeek && watched == m_thumbPeek))) {
+        const bool peeking = m_thumbPeek && m_thumbPeek->isVisible();
+        if (event->type() == QEvent::Enter) {
+            m_peekHideTimer->stop();
+            if (watched == m_dockHandle && !peeking && m_thumbDock && !m_thumbDock->isVisible())
+                m_peekShowTimer->start();
+        } else if (event->type() == QEvent::Leave) {
+            if (watched == m_dockHandle) m_peekShowTimer->stop();
+            if (peeking) m_peekHideTimer->start();
+        }
     }
     // P03 完成：Ctrl+滚轮调节缩略图大小
     if (watched == m_thumbView && event->type() == QEvent::Wheel) {

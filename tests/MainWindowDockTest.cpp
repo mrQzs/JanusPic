@@ -11,6 +11,8 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QDockWidget>
+#include <QFrame>
+#include <QEnterEvent>
 #include <QLabel>
 #include <QListView>
 #include <QPushButton>
@@ -32,6 +34,8 @@ private slots:
     // S-SETTINGS 确认轮修正(低5):坞顶置后手柄镜像跟随(骑坞下缘/收起
     // 贴 central 顶缘),顶/底交互一致。
     void dockToggleFollowsTopDockedStrip();
+    void controlsBarKeepsHeightWhenThumbsShrink();
+    void collapsedStripPeeksOnHandleHover();
 };
 
 void MainWindowDockTest::dockHasSizeSelectorSyncedToDefault() {
@@ -219,6 +223,81 @@ void MainWindowDockTest::dockToggleStartupHiddenSitsAtBottom() {
         qAbs(handle->geometry().bottom() + 1
              - (window.centralWidget()->geometry().bottom() + 1)) <= 2,
         "启动即隐藏时手柄应贴 central 底缘", 3000);
+}
+
+// 缩略图从 96 调到 48:坞跟着变矮,顶上的控制条高度不变(不被撑高、也不被压扁)。
+void MainWindowDockTest::controlsBarKeepsHeightWhenThumbsShrink() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockCtl1"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), true);
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+    cfg.remove(QStringLiteral("ui/windowState"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    QWidget* controls = nullptr;
+    for (QWidget* w : dock->findChildren<QWidget*>())
+        if (w->property("janusDockControls").toBool()) controls = w;
+    QVERIFY(dock && controls);
+    QTest::qWait(50);
+    const int barHeight = controls->height();
+    const int dockHeight = dock->height();
+    auto* dec = window.findChild<QPushButton*>(QStringLiteral("thumbSizeDec"));
+    auto* inc = window.findChild<QPushButton*>(QStringLiteral("thumbSizeInc"));
+    QVERIFY(dec && inc);
+    for (int i = 0; i < 3; ++i) dec->click();                  // 96 → 48
+    QTRY_VERIFY_WITH_TIMEOUT(dock->height() < dockHeight, 3000);
+    QCOMPARE(controls->height(), barHeight);
+    for (int i = 0; i < 7; ++i) inc->click();                  // 48 → 160
+    QTRY_VERIFY_WITH_TIMEOUT(dock->height() > dockHeight, 3000);
+    QCOMPARE(controls->height(), barHeight);
+}
+
+// 收起后指针停到手柄上:缩略图栏浮出盖在画布上(画布不变小),移开收回;浮出时点手柄 = 钉住。
+void MainWindowDockTest::collapsedStripPeeksOnHandleHover() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("DockPeek"));
+    cfg.set(QStringLiteral("ui/thumbStripVisible"), false);
+    cfg.set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
+    cfg.remove(QStringLiteral("ui/windowState"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("thumbnailDock"));
+    auto* handle = window.findChild<QAbstractButton*>(QStringLiteral("dockToggle"));
+    QVERIFY(dock && handle);
+    QTRY_VERIFY_WITH_TIMEOUT(handle->isVisible(), 3000);
+    const QRect central = window.centralWidget()->geometry();
+
+    QEnterEvent enter(QPointF(4, 4), handle->mapTo(&window, QPointF(4, 4)), handle->mapToGlobal(QPointF(4, 4)));
+    QApplication::sendEvent(handle, &enter);
+    QFrame* peek = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((peek = window.findChild<QFrame*>(QStringLiteral("thumbnailPeek"))) && peek->isVisible(), 2000);
+    QVERIFY(!dock->isVisible());                                // 坞仍是收起态
+    QCOMPARE(window.centralWidget()->geometry(), central);      // 浮在画布上,不挤画布
+    QVERIFY(peek->findChild<QListView*>());                     // 缩略图条借到浮层里
+    QVERIFY(qAbs(peek->geometry().bottom() - central.bottom()) <= 1);
+    QVERIFY(qAbs(handle->geometry().bottom() + 1 - peek->y()) <= 2);   // 手柄骑浮层上缘
+
+    QCursor::setPos(window.mapToGlobal(QPoint(10, 10)));        // 指针离开
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(handle, &leave);
+    QTRY_VERIFY_WITH_TIMEOUT(!peek->isVisible(), 2000);
+    QVERIFY(dock->findChild<QListView*>());                     // 内容还回坞里
+
+    // 再浮出一次,点手柄钉住:坞展开并记下。
+    QApplication::sendEvent(handle, &enter);
+    QTRY_VERIFY_WITH_TIMEOUT(peek->isVisible(), 2000);
+    QTest::mouseClick(handle, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(dock->isVisible(), 3000);
+    QVERIFY(!peek->isVisible());
+    QVERIFY(dock->findChild<QListView*>());
+    QCOMPARE(cfg.get(QStringLiteral("ui/thumbStripVisible"), false).toBool(), true);
 }
 
 void MainWindowDockTest::dockToggleFollowsTopDockedStrip() {

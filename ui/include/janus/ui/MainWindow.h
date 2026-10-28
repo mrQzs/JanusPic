@@ -357,6 +357,11 @@ private:
     void refreshFloatToolbar();       // 集中显隐:勾选 && 有图 && 非全屏
     void retintDockToggle();          // 片2:坞折叠手柄随主题令牌换肤(+S-MAIN 浏览入口图标)
     void refreshDockToggle();         // 片2:手柄位置/箭头/显隐跟随坞与全屏态
+    // 缩略图栏收起后:指针停到手柄上临时浮出(盖在画布上,不挤画布),移开收回。
+    void showThumbPeek();
+    void hideThumbPeek();
+    void placeThumbPeek();
+    bool thumbPeekShouldStay() const;
     void updateDockControlsMetrics(); // S-MAIN 复核修正(低2):控制条边距字高派生重算
     void retintNavArrows();           // 边缘导航箭头底盘随主题令牌换肤
     void retintFullScreenBar();       // B2-08 全屏控制条:浮层配色,页码强调色随主题
@@ -523,6 +528,9 @@ private:
     NavEdgeArrow*                             m_navPrev    = nullptr;   // 显示区左缘 ← 上一张
     NavEdgeArrow*                             m_navNext    = nullptr;   // 显示区右缘 → 下一张
     QWidget*                                  m_thumbHost  = nullptr;
+    QFrame*                                   m_thumbPeek  = nullptr;   // 浮出时借走 m_thumbHost
+    QTimer*                                   m_peekShowTimer = nullptr;
+    QTimer*                                   m_peekHideTimer = nullptr;
     QWidget*                                  m_thumbControls = nullptr;
     QHBoxLayout*                              m_thumbControlsLayout = nullptr;
     ThumbSizeSelector*                        m_thumbSizeSel = nullptr;   // 坞控制条:缩略图大小步进器

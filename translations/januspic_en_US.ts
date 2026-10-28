@@ -9,25 +9,25 @@
         <translation>No matching settings found</translation>
     </message>
     <message id="裁剪…">
-        <location filename="../ui/src/MainWindow.cpp" line="289"/>
+        <location filename="../ui/src/MainWindow.cpp" line="291"/>
         <source></source>
         <translation>Crop…</translation>
     </message>
     <message id="调整尺寸…">
-        <location filename="../ui/src/MainWindow.cpp" line="290"/>
-        <location filename="../ui/src/MainWindow.cpp" line="298"/>
+        <location filename="../ui/src/MainWindow.cpp" line="292"/>
+        <location filename="../ui/src/MainWindow.cpp" line="300"/>
         <source></source>
         <translation>Resize…</translation>
     </message>
     <message id="标注…">
-        <location filename="../ui/src/MainWindow.cpp" line="291"/>
-        <location filename="../ui/src/MainWindow.cpp" line="303"/>
+        <location filename="../ui/src/MainWindow.cpp" line="293"/>
+        <location filename="../ui/src/MainWindow.cpp" line="305"/>
         <source></source>
         <translation>Annotate…</translation>
     </message>
     <message id="马赛克…">
-        <location filename="../ui/src/MainWindow.cpp" line="292"/>
-        <location filename="../ui/src/MainWindow.cpp" line="304"/>
+        <location filename="../ui/src/MainWindow.cpp" line="294"/>
+        <location filename="../ui/src/MainWindow.cpp" line="306"/>
         <source></source>
         <translation>Mosaic…</translation>
     </message>
@@ -66,7 +66,7 @@
         <translation>Hidden tools</translation>
     </message>
     <message id="已选择日常看图模式">
-        <location filename="../ui/src/MainWindow.cpp" line="1180"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1182"/>
         <source></source>
         <translation>Daily viewing mode selected</translation>
     </message>
@@ -117,7 +117,7 @@
         <location filename="../ui/src/SettingsDialog.cpp" line="1713"/>
         <location filename="../ui/src/SettingsForm.cpp" line="506"/>
         <location filename="../ui/src/StateView.cpp" line="487"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6521"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6602"/>
         <location filename="../ui/src/ProgressDialog.cpp" line="75"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="136"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="256"/>
@@ -213,8 +213,8 @@
     </message>
     <message id="当前没有可用图像">
         <location filename="../ui/src/WallpaperSetter.cpp" line="50"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6781"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8814"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6862"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8908"/>
         <source></source>
         <translation>No images are currently available</translation>
     </message>
@@ -292,7 +292,7 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="50"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="48"/>
         <location filename="../ui/src/SlideshowWindow.cpp" line="486"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2574"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2600"/>
         <source></source>
         <translation>Previous picture</translation>
     </message>
@@ -302,7 +302,7 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="51"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="49"/>
         <location filename="../ui/src/SlideshowWindow.cpp" line="497"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2581"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2607"/>
         <source></source>
         <translation>Next picture</translation>
     </message>
@@ -312,8 +312,8 @@
         <location filename="../ui/src/FloatToolbar.cpp" line="121"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="52"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="40"/>
-        <location filename="../ui/src/MainWindow.cpp" line="951"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2518"/>
+        <location filename="../ui/src/MainWindow.cpp" line="953"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2544"/>
         <source></source>
         <translation>Fit to Window</translation>
     </message>
@@ -322,8 +322,8 @@
         <location filename="../ui/src/FloatToolbar.cpp" line="124"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="53"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="41"/>
-        <location filename="../ui/src/MainWindow.cpp" line="957"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2524"/>
+        <location filename="../ui/src/MainWindow.cpp" line="959"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2550"/>
         <source></source>
         <translation>Actual size</translation>
     </message>
@@ -331,7 +331,7 @@
         <location filename="../ui/src/FullScreenBar.cpp" line="99"/>
         <location filename="../ui/src/FloatToolbar.cpp" line="137"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="44"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2544"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2570"/>
         <source></source>
         <translation>Rotate 90° to the right</translation>
     </message>
@@ -376,7 +376,7 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="48"/>
         <location filename="../ui/src/InfoManagerDialog.cpp" line="542"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="33"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3251"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3277"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="202"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="229"/>
         <source></source>
@@ -472,7 +472,7 @@
     </message>
     <message id="(无)">
         <location filename="../ui/src/TrayController.cpp" line="239"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4855"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4936"/>
         <source></source>
         <translation>(none)</translation>
     </message>
@@ -482,7 +482,7 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="55"/>
         <location filename="../ui/src/CompareWindow.cpp" line="147"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="42"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2530"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2556"/>
         <source></source>
         <translation>Enlarge</translation>
     </message>
@@ -492,7 +492,7 @@
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="54"/>
         <location filename="../ui/src/CompareWindow.cpp" line="146"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="43"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2537"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2563"/>
         <source></source>
         <translation>Zoom out</translation>
     </message>
@@ -511,8 +511,8 @@
         <location filename="../ui/src/FloatToolbar.cpp" line="144"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="57"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="54"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2734"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3258"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2760"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3284"/>
         <source></source>
         <translation>Full screen</translation>
     </message>
@@ -539,7 +539,7 @@
     <message id="向左旋转 90°">
         <location filename="../ui/src/FloatToolbar.cpp" line="134"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="45"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2551"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2577"/>
         <source></source>
         <translation>Rotate 90° to the left</translation>
     </message>
@@ -573,7 +573,7 @@
     </message>
     <message id="固定取样点 (P)">
         <location filename="../ui/src/MagnifierPanel.cpp" line="150"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2699"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2725"/>
         <source></source>
         <translation>Fixed sampling point (P)</translation>
     </message>
@@ -596,7 +596,7 @@
     </message>
     <message id="像素网格 (G)">
         <location filename="../ui/src/MagnifierPanel.cpp" line="177"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2706"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2732"/>
         <source></source>
         <translation>Pixel Grid (G)</translation>
     </message>
@@ -688,7 +688,7 @@
     <message id="曝光">
         <location filename="../ui/src/InfoManagerModel.cpp" line="70"/>
         <location filename="../ui/src/InfoManagerModel.cpp" line="79"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5573"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5654"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="217"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="310"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="563"/>
@@ -730,7 +730,7 @@
         <translation>Enabled</translation>
     </message>
     <message id="未知">
-        <location filename="../ui/src/MainWindow.cpp" line="5554"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5635"/>
         <location filename="../ui/src/UpdateInstaller.cpp" line="554"/>
         <source></source>
         <translation>Unknown</translation>
@@ -1002,7 +1002,7 @@
     </message>
     <message id="导出当前帧">
         <location filename="../ui/src/PlaybackBar.cpp" line="236"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4265"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4346"/>
         <source></source>
         <translation>Export current frame</translation>
     </message>
@@ -1026,7 +1026,7 @@
     </message>
     <message id="淡入淡出">
         <location filename="../ui/src/CompareBar.cpp" line="29"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4295"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4376"/>
         <source></source>
         <translation>Fade in and fade out</translation>
     </message>
@@ -1228,7 +1228,7 @@
     <message id="封面">
         <location filename="../ui/src/BookInfoCard.cpp" line="133"/>
         <location filename="../ui/src/DualPageWindow.cpp" line="658"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8285"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8366"/>
         <source></source>
         <translation>Cover</translation>
     </message>
@@ -1253,14 +1253,14 @@
     <message id="上一页">
         <location filename="../ui/src/EditToolKit.cpp" line="1370"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="198"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2604"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2630"/>
         <source></source>
         <translation>Previous page</translation>
     </message>
     <message id="下一页">
         <location filename="../ui/src/EditToolKit.cpp" line="1378"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="201"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2615"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2641"/>
         <source></source>
         <translation>Next page</translation>
     </message>
@@ -1689,7 +1689,7 @@
     </message>
     <message id="文件关联">
         <location filename="../ui/src/SettingsDialog.cpp" line="406"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2820"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2846"/>
         <source></source>
         <translation>File Association</translation>
     </message>
@@ -1747,7 +1747,7 @@
     <message id="跟随系统">
         <location filename="../ui/src/SettingsDialog.cpp" line="1072"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1685"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2853"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2879"/>
         <source></source>
         <translation>Follow the system</translation>
     </message>
@@ -1763,7 +1763,7 @@
     </message>
     <message id="主题">
         <location filename="../ui/src/SettingsDialog.cpp" line="1234"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2845"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2871"/>
         <source></source>
         <translation>Theme</translation>
     </message>
@@ -1794,7 +1794,7 @@
     </message>
     <message id="缩略图大小">
         <location filename="../ui/src/SettingsDialog.cpp" line="1259"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1311"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1316"/>
         <source></source>
         <translation>Thumbnail size</translation>
     </message>
@@ -2047,12 +2047,12 @@
         <location filename="../ui/src/UpdateDialog.cpp" line="309"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2251"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2290"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1829"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1855"/>
         <source></source>
         <translation>Downloading and verifying the installer... %1%</translation>
     </message>
     <message id="更新失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="1843"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1869"/>
         <source></source>
         <translation>Update failed: %1</translation>
     </message>
@@ -2064,7 +2064,7 @@
     <message id="签名校验通过，正在启动安装器…">
         <location filename="../ui/src/UpdateDialog.cpp" line="315"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2278"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1859"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1885"/>
         <source></source>
         <translation>Signature verification passed, starting the installer...</translation>
     </message>
@@ -2103,7 +2103,7 @@
     <message id="浏览…">
         <location filename="../ui/src/FileOpDialogs.cpp" line="382"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1844"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2287"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2313"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="732"/>
         <source></source>
         <translation>View…</translation>
@@ -2121,9 +2121,9 @@
     <message id="缩放">
         <location filename="../ui/src/SettingsDialog.cpp" line="1908"/>
         <location filename="../ui/src/SlideshowWindow.cpp" line="670"/>
-        <location filename="../ui/src/MainWindow.cpp" line="932"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5580"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6340"/>
+        <location filename="../ui/src/MainWindow.cpp" line="934"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5661"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6421"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="322"/>
         <source></source>
         <translation>Zoom</translation>
@@ -2686,7 +2686,7 @@
     </message>
     <message id="不再提示">
         <location filename="../ui/src/SettingsForm.cpp" line="454"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1771"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1797"/>
         <source></source>
         <translation>Don’t prompt again</translation>
     </message>
@@ -2743,10 +2743,10 @@
     <message id="视图">
         <location filename="../ui/src/CommandPalette.cpp" line="51"/>
         <location filename="../ui/src/CommandPalette.cpp" line="746"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5976"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5991"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5993"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5995"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6057"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6072"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6074"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6076"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="152"/>
         <source></source>
         <translation>View</translation>
@@ -2871,7 +2871,7 @@
     </message>
     <message id="选择使用模式">
         <location filename="../ui/src/StateView.cpp" line="352"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1723"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1749"/>
         <source></source>
         <translation>Choose a usage mode</translation>
     </message>
@@ -3128,366 +3128,366 @@
     </message>
     <message id="动图播放/暂停">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="125"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1100"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1102"/>
         <source></source>
         <translation>GIF play/pause</translation>
     </message>
     <message id="动图上一帧">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="126"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1107"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1109"/>
         <source></source>
         <translation>Previous frame of animation</translation>
     </message>
     <message id="动图下一帧">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="127"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1117"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1119"/>
         <source></source>
         <translation>Next frame of animation</translation>
     </message>
     <message id="就绪 — 打开图片或文件夹 (Ctrl+O)">
-        <location filename="../ui/src/MainWindow.cpp" line="1175"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1206"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7852"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8265"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1177"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1208"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7933"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8346"/>
         <source></source>
         <translation>Ready — Open image or folder (Ctrl+O)</translation>
     </message>
     <message id="安全另存为...">
-        <location filename="../ui/src/MainWindow.cpp" line="1266"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1268"/>
         <source></source>
         <translation>Safe save as...</translation>
     </message>
     <message id="属性...">
-        <location filename="../ui/src/MainWindow.cpp" line="1277"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1279"/>
         <source></source>
         <translation>Properties...</translation>
     </message>
     <message id="缩略图栏">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="50"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1289"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1304"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1291"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1309"/>
         <source></source>
         <translation>Thumbnail bar</translation>
     </message>
     <message id="文件浏览">
-        <location filename="../ui/src/MainWindow.cpp" line="1320"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1325"/>
         <source></source>
         <translation>File browsing</translation>
     </message>
     <message id="文件(&amp;F)">
-        <location filename="../ui/src/MainWindow.cpp" line="2185"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2211"/>
         <source></source>
         <translation>File(&amp;F)</translation>
     </message>
     <message id="编辑(&amp;E)">
-        <location filename="../ui/src/MainWindow.cpp" line="2186"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2212"/>
         <source></source>
         <translation>Edit(&amp;E)</translation>
     </message>
     <message id="视图(&amp;V)">
-        <location filename="../ui/src/MainWindow.cpp" line="2187"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2213"/>
         <source></source>
         <translation>View(&amp;V)</translation>
     </message>
     <message id="插件(&amp;P)">
-        <location filename="../ui/src/MainWindow.cpp" line="2188"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2214"/>
         <source></source>
         <translation>Plug-in(&amp;P)</translation>
     </message>
     <message id="设置(&amp;S)">
-        <location filename="../ui/src/MainWindow.cpp" line="2189"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2215"/>
         <source></source>
         <translation>Set(&amp;S)</translation>
     </message>
     <message id="帮助(&amp;H)">
-        <location filename="../ui/src/MainWindow.cpp" line="2190"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2216"/>
         <source></source>
         <translation>Help(&amp;H)</translation>
     </message>
     <message id="设置...">
-        <location filename="../ui/src/MainWindow.cpp" line="2192"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2218"/>
         <source></source>
         <translation>Setting...</translation>
     </message>
     <message id="撤销(&amp;U)">
-        <location filename="../ui/src/MainWindow.cpp" line="2198"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2224"/>
         <source></source>
         <translation>Revoke(&amp;U)</translation>
     </message>
     <message id="重做(&amp;R)">
-        <location filename="../ui/src/MainWindow.cpp" line="2203"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2229"/>
         <source></source>
         <translation>Redo(&amp;R)</translation>
     </message>
     <message id="复制图像(&amp;C)">
-        <location filename="../ui/src/MainWindow.cpp" line="2212"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2238"/>
         <source></source>
         <translation>Copy image(&amp;C)</translation>
     </message>
     <message id="把当前显示图像复制到剪贴板（含已应用的编辑效果）">
-        <location filename="../ui/src/MainWindow.cpp" line="2217"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2243"/>
         <source></source>
         <translation>Copies the currently displayed image to the clipboard (with applied editing effects)</translation>
     </message>
     <message id="复制文件(&amp;F)">
-        <location filename="../ui/src/MainWindow.cpp" line="2220"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2246"/>
         <source></source>
         <translation>Copy file(&amp;F)</translation>
     </message>
     <message id="把当前图片文件复制到剪贴板（粘贴到资源管理器/聊天工具即为文件）">
-        <location filename="../ui/src/MainWindow.cpp" line="2225"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2251"/>
         <source></source>
         <translation>Copy the current image file to the clipboard (paste it into the explorer/chat tool as a file)</translation>
     </message>
     <message id="粘贴(&amp;P)">
-        <location filename="../ui/src/MainWindow.cpp" line="2228"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2254"/>
         <source></source>
         <translation>Paste(&amp;P)</translation>
     </message>
     <message id="打开剪贴板中的图像（截图）或文件/文件夹">
-        <location filename="../ui/src/MainWindow.cpp" line="2231"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2257"/>
         <source></source>
         <translation>Open an image (screenshot) or file/folder in the clipboard</translation>
     </message>
     <message id="插件中心...">
-        <location filename="../ui/src/MainWindow.cpp" line="2244"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2270"/>
         <source></source>
         <translation>Plug-in Center...</translation>
     </message>
     <message id="插件管理...">
-        <location filename="../ui/src/MainWindow.cpp" line="2246"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2272"/>
         <source></source>
         <translation>Plug-in management...</translation>
     </message>
     <message id="调整增强(&amp;A)">
-        <location filename="../ui/src/MainWindow.cpp" line="2254"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2280"/>
         <source></source>
         <translation>Adjustment and enhancement(&amp;A)</translation>
     </message>
     <message id="修饰叠加(&amp;D)">
-        <location filename="../ui/src/MainWindow.cpp" line="2255"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2281"/>
         <source></source>
         <translation>Decorate &amp;&amp; Overlay(&amp;D)</translation>
     </message>
     <message id="变换尺寸(&amp;T)">
-        <location filename="../ui/src/MainWindow.cpp" line="2256"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2282"/>
         <source></source>
         <translation>Transform size(&amp;T)</translation>
     </message>
     <message id="工具(&amp;U)">
-        <location filename="../ui/src/MainWindow.cpp" line="2257"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2283"/>
         <source></source>
         <translation>Tool(&amp;U)</translation>
     </message>
     <message id="打开(&amp;O)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2265"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2291"/>
         <source></source>
         <translation>Open(&amp;O)...</translation>
     </message>
     <message id="打开文件夹(&amp;D)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2271"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2297"/>
         <source></source>
         <translation>Open the folder (&amp;D)...</translation>
     </message>
     <message id="打开网络图片(&amp;U)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2279"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2305"/>
         <source></source>
         <translation>Open network image(&amp;U)...</translation>
     </message>
     <message id="输入或粘贴图片网址，下载后直接查看">
-        <location filename="../ui/src/MainWindow.cpp" line="2282"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2308"/>
         <source></source>
         <translation>Enter or paste the image URL and view it directly after downloading</translation>
     </message>
     <message id="最近文件(&amp;R)">
-        <location filename="../ui/src/MainWindow.cpp" line="2292"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2318"/>
         <source></source>
         <translation>Recent document(&amp;R)</translation>
     </message>
     <message id="浏览历史(&amp;Y)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2295"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2321"/>
         <source></source>
         <translation>Browsing history(&amp;Y)...</translation>
     </message>
     <message id="属性(&amp;I)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2303"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2329"/>
         <source></source>
         <translation>Attribute(&amp;I)...</translation>
     </message>
     <message id="安全另存为(&amp;E)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2310"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2336"/>
         <source></source>
         <translation>Save safely as(&amp;E)...</translation>
     </message>
     <message id="快速另存为(&amp;Q)">
-        <location filename="../ui/src/MainWindow.cpp" line="2317"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2343"/>
         <source></source>
         <translation>Quick save as(&amp;Q)</translation>
     </message>
     <message id="免对话框按默认参数另存 PNG/JPG/WebP/TIFF（JPG q=92 / WebP q=85）">
-        <location filename="../ui/src/MainWindow.cpp" line="2319"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2345"/>
         <source></source>
         <translation>Save PNG/JPG/WebP/TIFF with default parameters without dialog box (JPG q=92 / WebP q=85)</translation>
     </message>
     <message id="输出目录">
-        <location filename="../ui/src/MainWindow.cpp" line="2348"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2374"/>
         <source></source>
         <translation>Output directory</translation>
     </message>
     <message id="与原图同目录">
-        <location filename="../ui/src/MainWindow.cpp" line="2363"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2374"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2389"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2400"/>
         <source></source>
         <translation>Same directory as the original image</translation>
     </message>
     <message id="桌面">
         <location filename="../ui/src/FileOpDialogs.cpp" line="260"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2364"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2390"/>
         <location filename="../ui/src/FolderTreePanel.cpp" line="191"/>
         <source></source>
         <translation>Desktop</translation>
     </message>
     <message id="自定义...">
-        <location filename="../ui/src/MainWindow.cpp" line="2365"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2378"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2391"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2404"/>
         <source></source>
         <translation>Custom...</translation>
     </message>
     <message id="选择快速另存为输出目录">
-        <location filename="../ui/src/MainWindow.cpp" line="2396"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2422"/>
         <source></source>
         <translation>Select quick save as output directory</translation>
     </message>
     <message id="打印...">
-        <location filename="../ui/src/MainWindow.cpp" line="2414"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2440"/>
         <source></source>
         <translation>Print...</translation>
     </message>
     <message id="打印当前图片（适配页面，原生预览可选纸张/方向/边距/份数）">
-        <location filename="../ui/src/MainWindow.cpp" line="2417"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2443"/>
         <source></source>
         <translation>Print the current picture (adaptive page, native preview selectable paper/orientation/margins/number of copies)</translation>
     </message>
     <message id="分享">
-        <location filename="../ui/src/MainWindow.cpp" line="2424"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6678"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2450"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6759"/>
         <source></source>
         <translation>Share</translation>
     </message>
     <message id="通过 Windows 分享当前图片文件">
-        <location filename="../ui/src/MainWindow.cpp" line="2427"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2453"/>
         <source></source>
         <translation>Share the current image file through Windows</translation>
     </message>
     <message id="用其他程序打开...">
-        <location filename="../ui/src/MainWindow.cpp" line="2430"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2456"/>
         <source></source>
         <translation>Open with another program...</translation>
     </message>
     <message id="使用 Windows 打开方式选择其他图片程序">
-        <location filename="../ui/src/MainWindow.cpp" line="2433"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2459"/>
         <source></source>
         <translation>Choose another image program with Windows Open With</translation>
     </message>
     <message id="在资源管理器中显示">
         <location filename="../ui/src/StateView.cpp" line="743"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2436"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6760"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2462"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6841"/>
         <source></source>
         <translation>Show in File Explorer</translation>
     </message>
     <message id="在 Windows 文件资源管理器中定位当前图片">
-        <location filename="../ui/src/MainWindow.cpp" line="2439"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2465"/>
         <source></source>
         <translation>Reveal the current image in Windows File Explorer</translation>
     </message>
     <message id="设为壁纸(&amp;W)">
-        <location filename="../ui/src/MainWindow.cpp" line="2446"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2472"/>
         <source></source>
         <translation>Set as wallpaper(&amp;W)</translation>
     </message>
     <message id="把当前显示图像设为桌面壁纸（含已应用的编辑效果）">
-        <location filename="../ui/src/MainWindow.cpp" line="2449"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2475"/>
         <source></source>
         <translation>Set the currently displayed image as the desktop wallpaper (with applied editing effects)</translation>
     </message>
     <message id="填充（推荐）">
-        <location filename="../ui/src/MainWindow.cpp" line="2453"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2479"/>
         <source></source>
         <translation>Padding (recommended)</translation>
     </message>
     <message id="居中">
-        <location filename="../ui/src/MainWindow.cpp" line="2454"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8841"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2480"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8935"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="40"/>
         <source></source>
         <translation>Center</translation>
     </message>
     <message id="平铺">
-        <location filename="../ui/src/MainWindow.cpp" line="2455"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8841"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2481"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8935"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="314"/>
         <source></source>
         <translation>Tile</translation>
     </message>
     <message id="设置为锁屏背景">
-        <location filename="../ui/src/MainWindow.cpp" line="2465"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2491"/>
         <source></source>
         <translation>Set as Lock Screen Background</translation>
     </message>
     <message id="把当前显示图像设为 Windows 锁屏背景">
-        <location filename="../ui/src/MainWindow.cpp" line="2468"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2494"/>
         <source></source>
         <translation>Set the current image as the Windows lock screen background</translation>
     </message>
     <message id="删除(&amp;T)">
-        <location filename="../ui/src/MainWindow.cpp" line="2502"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2528"/>
         <source></source>
         <translation>Delete(&amp;T)</translation>
     </message>
     <message id="删除当前图片（回收站或永久删除，可在设置▸常规配置）">
-        <location filename="../ui/src/MainWindow.cpp" line="2506"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2532"/>
         <source></source>
         <translation>Delete the current picture (recycle bin or permanent deletion, can be configured in Settings ▸ General)</translation>
     </message>
     <message id="重命名(&amp;M)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2479"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2505"/>
         <source></source>
         <translation>Rename(&amp;M)...</translation>
     </message>
     <message id="重命名当前图片文件（同名不覆盖，缩放/朝向随新名保持）">
-        <location filename="../ui/src/MainWindow.cpp" line="2484"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2510"/>
         <source></source>
         <translation>Rename the current image file (the same name is not overwritten, and the zoom/orientation is maintained with the new name)</translation>
     </message>
     <message id="复制到文件夹(&amp;C)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2489"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2515"/>
         <source></source>
         <translation>Copy to folder (&amp;C)...</translation>
     </message>
     <message id="把当前图片复制到所选文件夹（原图不动）">
-        <location filename="../ui/src/MainWindow.cpp" line="2492"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2518"/>
         <source></source>
         <translation>Copy the current picture to the selected folder (the original picture remains unchanged)</translation>
     </message>
     <message id="移动到文件夹(&amp;V)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2495"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2521"/>
         <source></source>
         <translation>Move to folder(&amp;V)...</translation>
     </message>
     <message id="把当前图片移动到所选文件夹（随后续看相邻图片）">
-        <location filename="../ui/src/MainWindow.cpp" line="2498"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2524"/>
         <source></source>
         <translation>Move the current picture to the selected folder (then view adjacent pictures)</translation>
     </message>
     <message id="退出(&amp;X)">
-        <location filename="../ui/src/MainWindow.cpp" line="2512"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2538"/>
         <source></source>
         <translation>Exit(&amp;X)</translation>
     </message>
     <message id="水平翻转">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="46"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2558"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2584"/>
         <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="140"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="427"/>
         <source></source>
@@ -3495,112 +3495,112 @@
     </message>
     <message id="垂直翻转">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="47"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2561"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2587"/>
         <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="143"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="428"/>
         <source></source>
         <translation>Vertical flip</translation>
     </message>
     <message id="查找文件名(&amp;F)...">
-        <location filename="../ui/src/MainWindow.cpp" line="2565"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2591"/>
         <source></source>
         <translation>Search file name(&amp;F)...</translation>
     </message>
     <message id="按文件名过滤当前文件夹（支持子串/通配符/正则）">
-        <location filename="../ui/src/MainWindow.cpp" line="2569"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2595"/>
         <source></source>
         <translation>Filter the current folder by file name (supports substring/wildcard/regular)</translation>
     </message>
     <message id="第一张">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="91"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2588"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2614"/>
         <source></source>
         <translation>The first picture</translation>
     </message>
     <message id="最后一张">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="92"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2595"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2621"/>
         <source></source>
         <translation>The last one</translation>
     </message>
     <message id="缩略图栏(&amp;T)">
-        <location filename="../ui/src/MainWindow.cpp" line="2628"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2654"/>
         <source></source>
         <translation>Thumbnail bar(&amp;T)</translation>
     </message>
     <message id="悬浮工具栏(&amp;B)">
-        <location filename="../ui/src/MainWindow.cpp" line="2635"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2661"/>
         <source></source>
         <translation>Floating toolbar(&amp;B)</translation>
     </message>
     <message id="缩略图大小(&amp;Z)">
-        <location filename="../ui/src/MainWindow.cpp" line="2649"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2675"/>
         <source></source>
         <translation>Thumbnail size(&amp;Z)</translation>
     </message>
     <message id="小 (48px)">
-        <location filename="../ui/src/MainWindow.cpp" line="2651"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2677"/>
         <source></source>
         <translation>Small (48px)</translation>
     </message>
     <message id="中 (96px)">
-        <location filename="../ui/src/MainWindow.cpp" line="2651"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2677"/>
         <source></source>
         <translation>Medium (96px)</translation>
     </message>
     <message id="大 (128px)">
-        <location filename="../ui/src/MainWindow.cpp" line="2652"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2678"/>
         <source></source>
         <translation>Large (128px)</translation>
     </message>
     <message id="特大 (192px)">
-        <location filename="../ui/src/MainWindow.cpp" line="2652"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2678"/>
         <source></source>
         <translation>Extra large (192px)</translation>
     </message>
     <message id="信息浮层(&amp;H)">
-        <location filename="../ui/src/MainWindow.cpp" line="2658"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2684"/>
         <source></source>
         <translation>Info overlay(&amp;H)</translation>
     </message>
     <message id="颜色拾取(&amp;P)">
-        <location filename="../ui/src/MainWindow.cpp" line="2665"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2691"/>
         <source></source>
         <translation>Color Pickup(&amp;P)</translation>
     </message>
     <message id="激活后移动鼠标查看像素颜色，左键点击复制到剪贴板">
-        <location filename="../ui/src/MainWindow.cpp" line="2668"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2694"/>
         <source></source>
         <translation>After activation, move the mouse to view the pixel color, left-click to copy to the clipboard</translation>
     </message>
     <message id="画中画放大(&amp;M)">
-        <location filename="../ui/src/MainWindow.cpp" line="2673"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2699"/>
         <source></source>
         <translation>Picture-in-picture zoom(&amp;M)</translation>
     </message>
     <message id="常驻小窗放大显示鼠标所在区域">
-        <location filename="../ui/src/MainWindow.cpp" line="2677"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2703"/>
         <source></source>
         <translation>The resident small window enlarges the area where the mouse is located</translation>
     </message>
     <message id="鸟瞰图(&amp;O)">
-        <location filename="../ui/src/MainWindow.cpp" line="2717"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2743"/>
         <source></source>
         <translation>Bird’s eye view(&amp;O)</translation>
     </message>
     <message id="前后对比(&amp;B)">
-        <location filename="../ui/src/MainWindow.cpp" line="2725"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2751"/>
         <source></source>
         <translation>Before and after comparison(&amp;B)</translation>
     </message>
     <message id="拖动分界线对比编辑前后（需有编辑历史）">
-        <location filename="../ui/src/MainWindow.cpp" line="2729"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2755"/>
         <source></source>
         <translation>Drag the dividing line to compare before and after editing (editing history required)</translation>
     </message>
     <message id="幻灯片放映">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="96"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2741"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2767"/>
         <source></source>
         <translation>Slide show</translation>
     </message>
@@ -3609,7 +3609,7 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="116"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="212"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="97"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2748"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2774"/>
         <source></source>
         <translation>Comparative film selection</translation>
     </message>
@@ -3618,17 +3618,17 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="147"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="217"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="98"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2751"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2777"/>
         <source></source>
         <translation>Two-page View</translation>
     </message>
     <message id="命令面板...">
-        <location filename="../ui/src/MainWindow.cpp" line="2796"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2822"/>
         <source></source>
         <translation>Command panel...</translation>
     </message>
     <message id="设为默认看图器…">
-        <location filename="../ui/src/MainWindow.cpp" line="2817"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2843"/>
         <source></source>
         <translation>Set as default viewer...</translation>
     </message>
@@ -3638,115 +3638,115 @@
         <translation>About</translation>
     </message>
     <message id="切换深/浅主题">
-        <location filename="../ui/src/MainWindow.cpp" line="2835"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2861"/>
         <source></source>
         <translation>Switch dark/light theme</translation>
     </message>
     <message id="恢复日常看图布局">
-        <location filename="../ui/src/MainWindow.cpp" line="2838"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2864"/>
         <source></source>
         <translation>Restore Daily Viewing Layout</translation>
     </message>
     <message id="日常看图">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="424"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="31"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2900"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2926"/>
         <source></source>
         <translation>Daily Viewing</translation>
     </message>
     <message id="自定义工具栏…">
-        <location filename="../ui/src/MainWindow.cpp" line="2966"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2992"/>
         <source></source>
         <translation>Customize toolbar…</translation>
     </message>
     <message id="工具状态与管理…">
-        <location filename="../ui/src/MainWindow.cpp" line="3113"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3139"/>
         <source></source>
         <translation>Tool status and management…</translation>
     </message>
     <message id="编辑图像与管理工具">
-        <location filename="../ui/src/MainWindow.cpp" line="3140"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3141"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3166"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3167"/>
         <source></source>
         <translation>Edit images and manage tools</translation>
     </message>
     <message id="全部功能…">
-        <location filename="../ui/src/MainWindow.cpp" line="3185"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3211"/>
         <source></source>
         <translation>All Features…</translation>
     </message>
     <message id="更多">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="430"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3187"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3259"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3213"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3285"/>
         <source></source>
         <translation>More</translation>
     </message>
     <message id="编辑 · 未保存">
-        <location filename="../ui/src/MainWindow.cpp" line="3329"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3355"/>
         <source></source>
         <translation>Edit · Unsaved</translation>
     </message>
     <message id="%1 — %2">
-        <location filename="../ui/src/MainWindow.cpp" line="3361"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3387"/>
         <source></source>
         <translation>%1 — %2</translation>
     </message>
     <message id="打开此工具的插件管理">
-        <location filename="../ui/src/MainWindow.cpp" line="3362"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3388"/>
         <source></source>
         <translation>Manage this tool&apos;s plugin</translation>
     </message>
     <message id="导出失败:%1">
-        <location filename="../ui/src/MainWindow.cpp" line="4273"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4354"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="670"/>
         <source></source>
         <translation>Export failed: %1</translation>
     </message>
     <message id="已导出 · %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4274"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4355"/>
         <source></source>
         <translation>Exported · %1</translation>
     </message>
     <message id="原图无法完整解码,已取消以避免输出缩小图">
-        <location filename="../ui/src/MainWindow.cpp" line="4480"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4561"/>
         <source></source>
         <translation>The original image cannot be completely decoded and has been canceled to avoid outputting a reduced image.</translation>
     </message>
     <message id="自定义工具栏 · %1">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="424"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3229"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3255"/>
         <source></source>
         <translation>Customize toolbar · %1</translation>
     </message>
     <message id="下拉">
-        <location filename="../ui/src/MainWindow.cpp" line="3243"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3269"/>
         <source></source>
         <translation>Menu</translation>
     </message>
     <message id="插件未加载">
-        <location filename="../ui/src/MainWindow.cpp" line="3244"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3270"/>
         <source></source>
         <translation>Plugin not loaded</translation>
     </message>
     <message id="固定位置">
-        <location filename="../ui/src/MainWindow.cpp" line="3248"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3274"/>
         <source></source>
         <translation>Fixed</translation>
     </message>
     <message id="模式切换器">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="428"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3250"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3276"/>
         <source></source>
         <translation>Mode switcher</translation>
     </message>
     <message id="上一张 / 下一张">
-        <location filename="../ui/src/MainWindow.cpp" line="3252"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3278"/>
         <source></source>
         <translation>Previous / Next</translation>
     </message>
     <message id="适应 · 实际大小 · 缩小 · 放大">
-        <location filename="../ui/src/MainWindow.cpp" line="3253"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3279"/>
         <source></source>
         <translation>Fit · Actual size · Zoom out · Zoom in</translation>
     </message>
@@ -3826,12 +3826,12 @@
         <translation>Exit full screen</translation>
     </message>
     <message id="已复制到剪贴板：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="835"/>
+        <location filename="../ui/src/MainWindow.cpp" line="837"/>
         <source></source>
         <translation>Copied to clipboard: %1</translation>
     </message>
     <message id="筛选「%1」— 命中 %2/%3">
-        <location filename="../ui/src/MainWindow.cpp" line="8303"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8384"/>
         <source></source>
         <translation>Filter &quot;%1&quot; — %2/%3 matches</translation>
     </message>
@@ -3856,28 +3856,28 @@
         <translation>Pinned</translation>
     </message>
     <message id="第 %1 页">
-        <location filename="../ui/src/MainWindow.cpp" line="5538"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5619"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="537"/>
         <source></source>
         <translation>page %1</translation>
     </message>
     <message id="无限循环">
-        <location filename="../ui/src/MainWindow.cpp" line="5557"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5638"/>
         <source></source>
         <translation>loops forever</translation>
     </message>
     <message id="帧">
-        <location filename="../ui/src/MainWindow.cpp" line="5558"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5639"/>
         <source></source>
         <translation>Frames</translation>
     </message>
     <message id="多页 %1 · 共 %2 页">
-        <location filename="../ui/src/MainWindow.cpp" line="5560"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5641"/>
         <source></source>
         <translation>Multi-page %1 · %2 pages</translation>
     </message>
     <message id="含位置">
-        <location filename="../ui/src/MainWindow.cpp" line="5577"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5658"/>
         <source></source>
         <translation>with location</translation>
     </message>
@@ -3894,17 +3894,17 @@
         <translation>%1 / %2 tiles</translation>
     </message>
     <message id="分享的是磁盘上的原文件">
-        <location filename="../ui/src/MainWindow.cpp" line="6679"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6760"/>
         <source></source>
         <translation>Sharing shares the original file on disk</translation>
     </message>
     <message id="仍分享原文件">
-        <location filename="../ui/src/MainWindow.cpp" line="6686"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6767"/>
         <source></source>
         <translation>Share original anyway</translation>
     </message>
     <message id="保存副本后分享…">
-        <location filename="../ui/src/MainWindow.cpp" line="6690"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6771"/>
         <source></source>
         <translation>Save a copy and share…</translation>
     </message>
@@ -3924,7 +3924,7 @@
         <translation>Notice</translation>
     </message>
     <message id="已复制 %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8220"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8301"/>
         <source></source>
         <translation>Copied %1</translation>
     </message>
@@ -3940,13 +3940,13 @@
     </message>
     <message id="竖向分屏">
         <location filename="../ui/src/CompareBar.cpp" line="29"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4296"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4377"/>
         <source></source>
         <translation>Vertical split</translation>
     </message>
     <message id="横向分屏">
         <location filename="../ui/src/CompareBar.cpp" line="29"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4297"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4378"/>
         <source></source>
         <translation>Horizontal split</translation>
     </message>
@@ -3968,12 +3968,12 @@
         <translation>Exit compare</translation>
     </message>
     <message id="对比：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="4294"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4375"/>
         <source></source>
         <translation>Compare: %1</translation>
     </message>
     <message id="手势 → %1">
-        <location filename="../ui/src/MainWindow.cpp" line="1600"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1626"/>
         <source></source>
         <translation>Gesture → %1</translation>
     </message>
@@ -4017,17 +4017,17 @@
         <translation>Page %1 / %2</translation>
     </message>
     <message id="上次打开的文件不存在 — 已保留在最近列表，可手动移除">
-        <location filename="../ui/src/MainWindow.cpp" line="5695"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5776"/>
         <source></source>
         <translation>The last opened file no longer exists — kept in the recent list; remove it manually</translation>
     </message>
     <message id="正在解码 %1…">
-        <location filename="../ui/src/MainWindow.cpp" line="7808"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7889"/>
         <source></source>
         <translation>Decoding %1…</translation>
     </message>
     <message id="%1 — 0 张图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8108"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8189"/>
         <source></source>
         <translation>%1 — 0 images</translation>
     </message>
@@ -4110,12 +4110,12 @@
         <translation>About %1 s left</translation>
     </message>
     <message id="恢复完整像素">
-        <location filename="../ui/src/MainWindow.cpp" line="242"/>
+        <location filename="../ui/src/MainWindow.cpp" line="244"/>
         <source></source>
         <translation>Restore full pixels</translation>
     </message>
     <message id="正在恢复完整像素">
-        <location filename="../ui/src/MainWindow.cpp" line="242"/>
+        <location filename="../ui/src/MainWindow.cpp" line="244"/>
         <source></source>
         <translation>Restoring full pixels</translation>
     </message>
@@ -4403,25 +4403,25 @@
         <translation>Delete region</translation>
     </message>
     <message id="无损">
-        <location filename="../ui/src/MainWindow.cpp" line="2323"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2326"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2349"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2352"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="786"/>
         <source></source>
         <translation>lossless</translation>
     </message>
     <message id="质量 %1">
-        <location filename="../ui/src/MainWindow.cpp" line="2324"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2325"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2350"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2351"/>
         <source></source>
         <translation>quality %1</translation>
     </message>
     <message id="与原图同目录（截图在临时文件夹，关闭后会被清理）">
-        <location filename="../ui/src/MainWindow.cpp" line="2373"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2399"/>
         <source></source>
         <translation>Same folder as the original (the screenshot is in a temp folder that gets cleaned up)</translation>
     </message>
     <message id="自定义…（%1）">
-        <location filename="../ui/src/MainWindow.cpp" line="2379"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2405"/>
         <source></source>
         <translation>Custom… (%1)</translation>
     </message>
@@ -4431,32 +4431,32 @@
         <translation>Quick save as</translation>
     </message>
     <message id="已复制路径">
-        <location filename="../ui/src/MainWindow.cpp" line="898"/>
+        <location filename="../ui/src/MainWindow.cpp" line="900"/>
         <source></source>
         <translation>Path copied</translation>
     </message>
     <message id="截图已保留，未切换当前图片：">
-        <location filename="../ui/src/MainWindow.cpp" line="3469"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3495"/>
         <source></source>
         <translation>Screenshot kept; the current image wasn&apos;t switched:</translation>
     </message>
     <message id="打开截图">
-        <location filename="../ui/src/MainWindow.cpp" line="3470"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3496"/>
         <source></source>
         <translation>Open screenshot</translation>
     </message>
     <message id="复制路径">
-        <location filename="../ui/src/MainWindow.cpp" line="3470"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3496"/>
         <source></source>
         <translation>Copy path</translation>
     </message>
     <message id="当前图片">
-        <location filename="../ui/src/MainWindow.cpp" line="6530"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6611"/>
         <source></source>
         <translation>Current image</translation>
     </message>
     <message id="将打开">
-        <location filename="../ui/src/MainWindow.cpp" line="6532"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6613"/>
         <source></source>
         <translation>Will open</translation>
     </message>
@@ -4857,7 +4857,7 @@
         <translation>Not available in this build</translation>
     </message>
     <message id="色彩">
-        <location filename="../ui/src/MainWindow.cpp" line="8202"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8283"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="340"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="256"/>
         <source></source>
@@ -5255,67 +5255,67 @@
         <translation>Readout</translation>
     </message>
     <message id="裁剪 / 旋转…">
-        <location filename="../ui/src/MainWindow.cpp" line="297"/>
+        <location filename="../ui/src/MainWindow.cpp" line="299"/>
         <source></source>
         <translation>Crop / Rotate…</translation>
     </message>
     <message id="调色…">
-        <location filename="../ui/src/MainWindow.cpp" line="299"/>
+        <location filename="../ui/src/MainWindow.cpp" line="301"/>
         <source></source>
         <translation>Color Adjust…</translation>
     </message>
     <message id="滤镜库…">
-        <location filename="../ui/src/MainWindow.cpp" line="301"/>
+        <location filename="../ui/src/MainWindow.cpp" line="303"/>
         <source></source>
         <translation>Filter Library…</translation>
     </message>
     <message id="红眼消除…">
-        <location filename="../ui/src/MainWindow.cpp" line="302"/>
+        <location filename="../ui/src/MainWindow.cpp" line="304"/>
         <source></source>
         <translation>Red-eye Removal…</translation>
     </message>
     <message id="添加水印…">
-        <location filename="../ui/src/MainWindow.cpp" line="305"/>
+        <location filename="../ui/src/MainWindow.cpp" line="307"/>
         <source></source>
         <translation>Add Watermark…</translation>
     </message>
     <message id="加边框…">
-        <location filename="../ui/src/MainWindow.cpp" line="306"/>
+        <location filename="../ui/src/MainWindow.cpp" line="308"/>
         <source></source>
         <translation>Add Border…</translation>
     </message>
     <message id="基础调整">
-        <location filename="../ui/src/MainWindow.cpp" line="315"/>
+        <location filename="../ui/src/MainWindow.cpp" line="317"/>
         <source></source>
         <translation>Basic adjustments</translation>
     </message>
     <message id="效果与叠加">
-        <location filename="../ui/src/MainWindow.cpp" line="316"/>
+        <location filename="../ui/src/MainWindow.cpp" line="318"/>
         <source></source>
         <translation>Effects and overlays</translation>
     </message>
     <message id="正在应用 %1…">
-        <location filename="../ui/src/MainWindow.cpp" line="3494"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3520"/>
         <source></source>
         <translation>Applying %1…</translation>
     </message>
     <message id="重新框选">
-        <location filename="../ui/src/MainWindow.cpp" line="3505"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3531"/>
         <source></source>
         <translation>Select again</translation>
     </message>
     <message id="已应用">
-        <location filename="../ui/src/MainWindow.cpp" line="3512"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3538"/>
         <source></source>
         <translation>Applied</translation>
     </message>
     <message id="Ctrl+Z 撤销">
-        <location filename="../ui/src/MainWindow.cpp" line="3513"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3539"/>
         <source></source>
         <translation>Ctrl+Z to undo</translation>
     </message>
     <message id="已应用 %1 · Ctrl+Z 撤销">
-        <location filename="../ui/src/MainWindow.cpp" line="3514"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3540"/>
         <source></source>
         <translation>Applied %1 · Ctrl+Z to undo</translation>
     </message>
@@ -5747,13 +5747,13 @@
     </message>
     <message id="单页">
         <location filename="../ui/src/DualPageWindow.cpp" line="367"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6304"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6385"/>
         <source></source>
         <translation>Single</translation>
     </message>
     <message id="双页">
         <location filename="../ui/src/DualPageWindow.cpp" line="368"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6304"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6385"/>
         <source></source>
         <translation>Two pages</translation>
     </message>
@@ -5921,7 +5921,7 @@
     </message>
     <message id="压缩包超出可读取的上限">
         <location filename="../ui/src/StateView.cpp" line="790"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8067"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8148"/>
         <source></source>
         <translation>The archive exceeds the readable limits</translation>
     </message>
@@ -5981,52 +5981,52 @@
         <translation>Continue from page %1</translation>
     </message>
     <message id="已经是这个文件夹里的最后一个">
-        <location filename="../ui/src/MainWindow.cpp" line="6382"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6463"/>
         <source></source>
         <translation>This is the last one in the folder</translation>
     </message>
     <message id="适应宽度">
-        <location filename="../ui/src/MainWindow.cpp" line="949"/>
+        <location filename="../ui/src/MainWindow.cpp" line="951"/>
         <source></source>
         <translation>Fit width</translation>
     </message>
     <message id="整张 %1 px 高">
-        <location filename="../ui/src/MainWindow.cpp" line="954"/>
+        <location filename="../ui/src/MainWindow.cpp" line="956"/>
         <source></source>
         <translation>%1 px tall in full</translation>
     </message>
     <message id="双击">
-        <location filename="../ui/src/MainWindow.cpp" line="955"/>
+        <location filename="../ui/src/MainWindow.cpp" line="957"/>
         <source></source>
         <translation>Double-click</translation>
     </message>
     <message id="回到适应宽度">
-        <location filename="../ui/src/MainWindow.cpp" line="955"/>
+        <location filename="../ui/src/MainWindow.cpp" line="957"/>
         <source></source>
         <translation>back to fit width</translation>
     </message>
     <message id="滚轮">
-        <location filename="../ui/src/MainWindow.cpp" line="6340"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6421"/>
         <source></source>
         <translation>Wheel</translation>
     </message>
     <message id="上下平移">
-        <location filename="../ui/src/MainWindow.cpp" line="6340"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6421"/>
         <source></source>
         <translation>scroll up and down</translation>
     </message>
     <message id="Ctrl+滚轮">
-        <location filename="../ui/src/MainWindow.cpp" line="6340"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6421"/>
         <source></source>
         <translation>Ctrl+Wheel</translation>
     </message>
     <message id="拖动">
-        <location filename="../ui/src/MainWindow.cpp" line="6341"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6422"/>
         <source></source>
         <translation>Drag</translation>
     </message>
     <message id="平移">
-        <location filename="../ui/src/MainWindow.cpp" line="6341"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6422"/>
         <source></source>
         <translation>pan</translation>
     </message>
@@ -6557,7 +6557,7 @@
         <translation>Commands · %1</translation>
     </message>
     <message id="去插件中心">
-        <location filename="../ui/src/MainWindow.cpp" line="6044"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6125"/>
         <source></source>
         <translation>Open Plugin Center</translation>
     </message>
@@ -7178,53 +7178,53 @@
         <translation>Save as PDF…</translation>
     </message>
     <message id="打开的是文件夹，推荐「%1」">
-        <location filename="../ui/src/MainWindow.cpp" line="1738"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1764"/>
         <source></source>
         <translation>You opened a folder; &quot;%1&quot; is recommended</translation>
     </message>
     <message id="打开的是压缩包，推荐「%1」">
-        <location filename="../ui/src/MainWindow.cpp" line="1739"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1765"/>
         <source></source>
         <translation>You opened an archive; &quot;%1&quot; is recommended</translation>
     </message>
     <message id="选择使用模式，让常用工具排在前面">
-        <location filename="../ui/src/MainWindow.cpp" line="1740"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1766"/>
         <source></source>
         <translation>Pick a usage mode to put the tools you use first</translation>
     </message>
     <message id="「%1」：整理与选片会把文件浏览、对比选片排在前面。当前仍是「%2」。">
-        <location filename="../ui/src/MainWindow.cpp" line="1745"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1771"/>
         <source></source>
         <translation>&quot;%1&quot;: Organize &amp; cull puts browsing and comparing first. You are still in &quot;%2&quot;.</translation>
     </message>
     <message id="「%1」：漫画与长图会把双页阅读、阅读方向排在前面。当前仍是「%2」。">
-        <location filename="../ui/src/MainWindow.cpp" line="1748"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1774"/>
         <source></source>
         <translation>&quot;%1&quot;: Comics &amp; long images puts two-page reading and reading direction first. You are still in &quot;%2&quot;.</translation>
     </message>
     <message id="图片已正常打开。当前为「%1」，以后也可以从左上角的模式切换器随时更改。">
-        <location filename="../ui/src/MainWindow.cpp" line="1750"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1776"/>
         <source></source>
         <translation>The image is open. The mode is &quot;%1&quot;; change it any time from the mode switcher at the top left.</translation>
     </message>
     <message id="关闭提示">
-        <location filename="../ui/src/MainWindow.cpp" line="1762"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1763"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1788"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1789"/>
         <source></source>
         <translation>Close hint</translation>
     </message>
     <message id="保持「%1」">
-        <location filename="../ui/src/MainWindow.cpp" line="1781"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1807"/>
         <source></source>
         <translation>Keep &quot;%1&quot;</translation>
     </message>
     <message id="切到「%1」">
-        <location filename="../ui/src/MainWindow.cpp" line="1789"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1815"/>
         <source></source>
         <translation>Switch to &quot;%1&quot;</translation>
     </message>
     <message id="选择…">
-        <location filename="../ui/src/MainWindow.cpp" line="1789"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1815"/>
         <source></source>
         <translation>Choose…</translation>
     </message>
@@ -7249,7 +7249,7 @@
         <translation>Save As…</translation>
     </message>
     <message id="已切换到「%1」· %2在后台继续，未被中断">
-        <location filename="../ui/src/MainWindow.cpp" line="3405"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3431"/>
         <source></source>
         <translation>Switched to “%1” · %2 keeps running in the background</translation>
     </message>
@@ -7257,7 +7257,7 @@
         <location filename="../ui/src/PluginHubWindow.cpp" line="495"/>
         <location filename="../ui/src/PluginMarketWidget.cpp" line="217"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1470"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6044"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6125"/>
         <source></source>
         <translation>Restart now</translation>
     </message>
@@ -7336,7 +7336,7 @@
     </message>
     <message id="跟随使用模式">
         <location filename="../ui/src/SettingsDialog.cpp" line="1098"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2850"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2876"/>
         <source></source>
         <translation>Follow Usage Mode</translation>
     </message>
@@ -7351,17 +7351,17 @@
         <translation>%1 (%2 bytes)</translation>
     </message>
     <message id="全部功能 ▸ %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6073"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6154"/>
         <source></source>
         <translation>All features ▸ %1</translation>
     </message>
     <message id="「%1」不是偏好设置。「%2」在 %3。">
-        <location filename="../ui/src/MainWindow.cpp" line="6075"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6156"/>
         <source></source>
         <translation>“%1” is not a setting. “%2” is in %3.</translation>
     </message>
     <message id="现在不可用：%1。">
-        <location filename="../ui/src/MainWindow.cpp" line="6077"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6158"/>
         <source></source>
         <translation> Not available now: %1.</translation>
     </message>
@@ -7496,17 +7496,17 @@
         <translation>Found only %1 folder(s).</translation>
     </message>
     <message id="≈ %1（8 位）">
-        <location filename="../ui/src/MainWindow.cpp" line="8199"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8280"/>
         <source></source>
         <translation>≈ %1 (8-bit)</translation>
     </message>
     <message id="16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8203"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8284"/>
         <source></source>
         <translation>16-bit raw values</translation>
     </message>
     <message id="%1 · 16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8203"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8284"/>
         <source></source>
         <translation>%1 · 16-bit raw values</translation>
     </message>
@@ -7688,7 +7688,7 @@
         <translation>Could not write the registry (HKCU). Check system policy and try again.</translation>
     </message>
     <message id="版本与打开路径诊断…">
-        <location filename="../ui/src/MainWindow.cpp" line="2823"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2849"/>
         <source></source>
         <translation>Version and Open-Path Diagnostics…</translation>
     </message>
@@ -7753,7 +7753,7 @@
     </message>
     <message id="绿白">
         <location filename="../ui/src/SettingsDialog.cpp" line="1016"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2851"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2877"/>
         <source></source>
         <translation>Cyan &amp; White</translation>
     </message>
@@ -7764,7 +7764,7 @@
     </message>
     <message id="红黑">
         <location filename="../ui/src/SettingsDialog.cpp" line="1020"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2852"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2878"/>
         <source></source>
         <translation>Crimson &amp; Black</translation>
     </message>
@@ -7983,13 +7983,13 @@
         <translation>Info overlay</translation>
     </message>
     <message id="旋转与翻转">
-        <location filename="../ui/src/MainWindow.cpp" line="2870"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2896"/>
         <location filename="../plugins/geometry/src/CropRotateDialog.cpp" line="416"/>
         <source></source>
         <translation>Rotate and flip</translation>
     </message>
     <message id="导航与翻页">
-        <location filename="../ui/src/MainWindow.cpp" line="2871"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2897"/>
         <source></source>
         <translation>Navigate and turn pages</translation>
     </message>
@@ -8015,77 +8015,77 @@
         <translation>Close (Esc)</translation>
     </message>
     <message id="无效正则">
-        <location filename="../ui/src/MainWindow.cpp" line="4781"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4862"/>
         <source></source>
         <translation>Invalid regular expression</translation>
     </message>
     <message id="无匹配">
-        <location filename="../ui/src/MainWindow.cpp" line="4787"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4868"/>
         <source></source>
         <translation>No match</translation>
     </message>
     <message id="清除最近记录">
-        <location filename="../ui/src/MainWindow.cpp" line="4868"/>
+        <location filename="../ui/src/MainWindow.cpp" line="4949"/>
         <source></source>
         <translation>Clear recent records</translation>
     </message>
     <message id="正在打开压缩包: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4919"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5000"/>
         <source></source>
         <translation>Opening compressed package: %1</translation>
     </message>
     <message id="打开失败">
-        <location filename="../ui/src/MainWindow.cpp" line="4959"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4977"/>
-        <location filename="../ui/src/MainWindow.cpp" line="4991"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5040"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5058"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5072"/>
         <source></source>
         <translation>Open failed</translation>
     </message>
     <message id="无法打开文件夹: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4960"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5041"/>
         <source></source>
         <translation>Unable to open folder: %1</translation>
     </message>
     <message id="正在扫描: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4969"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5050"/>
         <source></source>
         <translation>Scanning: %1</translation>
     </message>
     <message id="无法打开: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4978"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5059"/>
         <source></source>
         <translation>Unable to open: %1</translation>
     </message>
     <message id="无法解码: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="4992"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5073"/>
         <source></source>
         <translation>Unable to decode: %1</translation>
     </message>
     <message id="源文件已被移除，未保存的编辑仍保留；请另存副本。">
-        <location filename="../ui/src/MainWindow.cpp" line="5017"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5098"/>
         <source></source>
         <translation>The source file was removed. Your unsaved edits are still available; please save a copy.</translation>
     </message>
     <message id="当前文件已删除，目录已空">
-        <location filename="../ui/src/MainWindow.cpp" line="5034"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5036"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5115"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5117"/>
         <source></source>
         <translation>The current file has been deleted and the directory is empty</translation>
     </message>
     <message id="图片 (%1);;压缩包 (*.zip *.cbz *.rar *.cbr *.7z *.cb7);;所有文件 (*)">
-        <location filename="../ui/src/MainWindow.cpp" line="3853"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5054"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3879"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5135"/>
         <source></source>
         <translation>Picture (%1);;Compressed package (*.zip *.cbz *.rar *.cbr *.7z *.cb7);;All files (*)</translation>
     </message>
     <message id="打开图片或压缩包">
-        <location filename="../ui/src/MainWindow.cpp" line="5056"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5137"/>
         <source></source>
         <translation>Open pictures or compressed packages</translation>
     </message>
     <message id="打开文件夹">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="34"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5062"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5143"/>
         <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="235"/>
         <location filename="../plugins/long-image-split/src/LongImageSplitDialog.cpp" line="218"/>
         <source></source>
@@ -8343,7 +8343,7 @@
     </message>
     <message id="AI 修图">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="135"/>
-        <location filename="../ui/src/MainWindow.cpp" line="317"/>
+        <location filename="../ui/src/MainWindow.cpp" line="319"/>
         <source></source>
         <translation>AI retouch</translation>
     </message>
@@ -8366,17 +8366,17 @@
         <translation>Convert format</translation>
     </message>
     <message id="使用模式：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="2974"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3000"/>
         <source></source>
         <translation>Usage mode: %1</translation>
     </message>
     <message id="已切换到「%1」">
-        <location filename="../ui/src/MainWindow.cpp" line="3401"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3427"/>
         <source></source>
         <translation>Switched to “%1”</translation>
     </message>
     <message id="%1 · 插件未加载">
-        <location filename="../ui/src/MainWindow.cpp" line="3738"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3764"/>
         <source></source>
         <translation>%1 · plugin not loaded</translation>
     </message>
@@ -8416,19 +8416,19 @@
         <translation>Confirm before moving to the Recycle Bin</translation>
     </message>
     <message id="打开书册…">
-        <location filename="../ui/src/MainWindow.cpp" line="2765"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2791"/>
         <source></source>
         <translation>Open book…</translation>
     </message>
     <message id="打开书册">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="146"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3856"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3882"/>
         <source></source>
         <translation>Open book</translation>
     </message>
     <message id="阅读方向">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="148"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2769"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2795"/>
         <source></source>
         <translation>Reading direction</translation>
     </message>
@@ -8436,36 +8436,36 @@
         <location filename="../ui/src/DualPageWindow.cpp" line="423"/>
         <location filename="../ui/src/DualPageWindow.cpp" line="429"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="150"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2773"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6304"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2799"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6385"/>
         <source></source>
         <translation>Cover on its own</translation>
     </message>
     <message id="跳页…">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="218"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2781"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2807"/>
         <source></source>
         <translation>Go to page…</translation>
     </message>
     <message id="跳页">
-        <location filename="../ui/src/MainWindow.cpp" line="3876"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3902"/>
         <source></source>
         <translation>Go to page</translation>
     </message>
     <message id="跳到第几张">
-        <location filename="../ui/src/MainWindow.cpp" line="3876"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3902"/>
         <source></source>
         <translation>Go to image number</translation>
     </message>
     <message id="清除评分">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="127"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2787"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2813"/>
         <source></source>
         <translation>Clear rating</translation>
     </message>
     <message id="%1 星">
         <location filename="../ui/src/CompareWindow.cpp" line="653"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2787"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2813"/>
         <source></source>
         <translation>%1 stars</translation>
     </message>
@@ -8496,36 +8496,36 @@
     </message>
     <message id="页码">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="151"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3921"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3947"/>
         <source></source>
         <translation>Page</translation>
     </message>
     <message id="右 → 左">
         <location filename="../ui/src/DualPageWindow.cpp" line="588"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3908"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6303"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3934"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6384"/>
         <source></source>
         <translation>Right → left</translation>
     </message>
     <message id="左 → 右">
         <location filename="../ui/src/DualPageWindow.cpp" line="588"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3908"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6303"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3934"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6384"/>
         <source></source>
         <translation>Left → right</translation>
     </message>
     <message id="阅读方向：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="3910"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3936"/>
         <source></source>
         <translation>Reading direction: %1</translation>
     </message>
     <message id="已评 %1 星">
-        <location filename="../ui/src/MainWindow.cpp" line="3895"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3921"/>
         <source></source>
         <translation>Rated %1 stars</translation>
     </message>
     <message id="已清除评分">
-        <location filename="../ui/src/MainWindow.cpp" line="3896"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3922"/>
         <source></source>
         <translation>Rating cleared</translation>
     </message>
@@ -8645,26 +8645,26 @@
         <translation>The new file gets a number; the existing file stays as it is</translation>
     </message>
     <message id="目标文件夹中已有">
-        <location filename="../ui/src/MainWindow.cpp" line="6871"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7125"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6952"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7206"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="427"/>
         <source></source>
         <translation>Already in the destination</translation>
     </message>
     <message id="正在移动">
-        <location filename="../ui/src/MainWindow.cpp" line="7126"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7207"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="428"/>
         <source></source>
         <translation>Moving</translation>
     </message>
     <message id="正在复制">
-        <location filename="../ui/src/MainWindow.cpp" line="7126"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7207"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="428"/>
         <source></source>
         <translation>Copying</translation>
     </message>
     <message id="正在保存">
-        <location filename="../ui/src/MainWindow.cpp" line="6872"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6953"/>
         <source></source>
         <translation>Saving</translation>
     </message>
@@ -8672,7 +8672,7 @@
         <location filename="../ui/src/AboutDialog.cpp" line="95"/>
         <location filename="../ui/src/AboutDialog.cpp" line="113"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="83"/>
-        <location filename="../ui/src/MainWindow.cpp" line="2828"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2854"/>
         <source></source>
         <translation>About JanusPic</translation>
     </message>
@@ -8686,7 +8686,7 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="104"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="207"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="120"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6688"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6769"/>
         <source></source>
         <translation>Copy Image</translation>
     </message>
@@ -8697,7 +8697,7 @@
         <translation>Copy File</translation>
     </message>
     <message id="尺寸">
-        <location filename="../ui/src/MainWindow.cpp" line="5540"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5621"/>
         <location filename="../ui/src/BrowseDetailsView.cpp" line="49"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="176"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="185"/>
@@ -8709,8 +8709,8 @@
     </message>
     <message id="格式">
         <location filename="../ui/src/StateView.cpp" line="991"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5549"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5560"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5630"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5641"/>
         <location filename="../plugins/long-image-split/src/LongImageSplitDialog.cpp" line="271"/>
         <location filename="../plugins/collage/src/CollageDialog.cpp" line="186"/>
         <source></source>
@@ -8722,7 +8722,7 @@
         <translation>Frame rate</translation>
     </message>
     <message id="%1 帧">
-        <location filename="../ui/src/MainWindow.cpp" line="5554"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5635"/>
         <source></source>
         <translation>%1 frame</translation>
     </message>
@@ -8732,143 +8732,143 @@
         <translation>Duration</translation>
     </message>
     <message id="单次">
-        <location filename="../ui/src/MainWindow.cpp" line="5557"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5638"/>
         <source></source>
         <translation>Single</translation>
     </message>
     <message id="相机">
         <location filename="../ui/src/InfoManagerModel.cpp" line="69"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5563"/>
-        <location filename="../ui/src/MainWindow.cpp" line="5565"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5644"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5646"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="212"/>
         <source></source>
         <translation>Camera</translation>
     </message>
     <message id="拍摄">
-        <location filename="../ui/src/MainWindow.cpp" line="5578"/>
+        <location filename="../ui/src/MainWindow.cpp" line="5659"/>
         <source></source>
         <translation>Photography</translation>
     </message>
     <message id="提示:%1 种常用图片格式尚未默认用 JanusPic 打开,可在 帮助→设为默认看图器… 中设置">
-        <location filename="../ui/src/MainWindow.cpp" line="5930"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6011"/>
         <source></source>
         <translation>Tip: %1 common picture formats have not been opened with JanusPic by default. They can be set in Help→Set as Default Viewer...</translation>
     </message>
     <message id="目录扫描中,稍候…">
-        <location filename="../ui/src/MainWindow.cpp" line="6113"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6194"/>
         <source></source>
         <translation>Directory scanning, please wait...</translation>
     </message>
     <message id="没有可放映的图片">
-        <location filename="../ui/src/MainWindow.cpp" line="6122"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6132"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6203"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6213"/>
         <source></source>
         <translation>No pictures to show</translation>
     </message>
     <message id="需要至少两张图片才能对比">
-        <location filename="../ui/src/MainWindow.cpp" line="6216"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6297"/>
         <source></source>
         <translation>At least two pictures are required for comparison</translation>
     </message>
     <message id="没有可阅读的图片">
-        <location filename="../ui/src/MainWindow.cpp" line="6250"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6331"/>
         <source></source>
         <translation>No image to read</translation>
     </message>
     <message id="保留编辑结果">
-        <location filename="../ui/src/MainWindow.cpp" line="6511"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6592"/>
         <source></source>
         <translation>Keep Your Edits</translation>
     </message>
     <message id="当前图片有未保存的编辑。离开前要保存副本吗？">
-        <location filename="../ui/src/MainWindow.cpp" line="6512"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6593"/>
         <source></source>
         <translation>This image has unsaved edits. Save a copy before leaving?</translation>
     </message>
     <message id="保存副本…">
-        <location filename="../ui/src/MainWindow.cpp" line="6523"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6604"/>
         <source></source>
         <translation>Save a Copy…</translation>
     </message>
     <message id="放弃编辑">
-        <location filename="../ui/src/MainWindow.cpp" line="6519"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6600"/>
         <source></source>
         <translation>Discard Edits</translation>
     </message>
     <message id="PNG 图像 (*.png)">
-        <location filename="../ui/src/MainWindow.cpp" line="6585"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6666"/>
         <source></source>
         <translation>PNG image (*.png)</translation>
     </message>
     <message id="PNG 图像 (*.png);;JPEG 图像 (*.jpg *.jpeg);;BMP 图像 (*.bmp)">
-        <location filename="../ui/src/MainWindow.cpp" line="6586"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6667"/>
         <source></source>
         <translation>PNG image (*.png);;JPEG image (*.jpg *.jpeg);;BMP image (*.bmp)</translation>
     </message>
     <message id="格式不支持透明背景">
-        <location filename="../ui/src/MainWindow.cpp" line="6592"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6673"/>
         <source></source>
         <translation>Format does not support transparency</translation>
     </message>
     <message id="当前图片包含透明背景，所选格式会丢失透明度。请改用 PNG。">
-        <location filename="../ui/src/MainWindow.cpp" line="6593"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6674"/>
         <source></source>
         <translation>This image has a transparent background. The selected format would discard it; use PNG instead.</translation>
     </message>
     <message id="已保存（保留拍摄参数，隐私元数据已清除）: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6615"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6696"/>
         <source></source>
         <translation>Saved (shooting parameters retained, privacy metadata cleared): %1</translation>
     </message>
     <message id="保存失败">
-        <location filename="../ui/src/MainWindow.cpp" line="6624"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6904"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6705"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6985"/>
         <source></source>
         <translation>Save failed</translation>
     </message>
     <message id="无法写入文件：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="6625"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6706"/>
         <source></source>
         <translation>Unable to write to file: %1</translation>
     </message>
     <message id="分享失败">
-        <location filename="../ui/src/MainWindow.cpp" line="6711"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6792"/>
         <source></source>
         <translation>Sharing failed</translation>
     </message>
     <message id="无法打开 Windows 分享">
-        <location filename="../ui/src/MainWindow.cpp" line="6713"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6794"/>
         <source></source>
         <translation>Unable to open Windows sharing</translation>
     </message>
     <message id="打开方式">
-        <location filename="../ui/src/MainWindow.cpp" line="6728"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6809"/>
         <source></source>
         <translation>Open With</translation>
     </message>
     <message id="无法打开打开方式窗口">
-        <location filename="../ui/src/MainWindow.cpp" line="6730"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6811"/>
         <source></source>
         <translation>Unable to open the Open With dialog</translation>
     </message>
     <message id="无法打开文件资源管理器">
-        <location filename="../ui/src/MainWindow.cpp" line="6762"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6843"/>
         <source></source>
         <translation>Unable to open File Explorer</translation>
     </message>
     <message id="设置锁屏背景失败">
-        <location filename="../ui/src/MainWindow.cpp" line="6780"/>
-        <location filename="../ui/src/MainWindow.cpp" line="6805"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6861"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6886"/>
         <source></source>
         <translation>Failed to set lock screen background</translation>
     </message>
     <message id="无法设置 Windows 锁屏背景">
-        <location filename="../ui/src/MainWindow.cpp" line="6807"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6888"/>
         <source></source>
         <translation>Unable to set the Windows lock screen background</translation>
     </message>
     <message id="已设为 Windows 锁屏背景">
-        <location filename="../ui/src/MainWindow.cpp" line="6811"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6892"/>
         <source></source>
         <translation>Set as the Windows lock screen background</translation>
     </message>
@@ -8884,44 +8884,44 @@
         <translation>Keep both</translation>
     </message>
     <message id="当前图片含透明背景，已改存 PNG: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6899"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6980"/>
         <source></source>
         <translation>This image has a transparent background; saved as PNG instead: %1</translation>
     </message>
     <message id="已快速另存: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6900"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6981"/>
         <source></source>
         <translation>Quickly saved: %1</translation>
     </message>
     <message id="无法写入目录：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="6905"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6986"/>
         <source></source>
         <translation>Unable to write to directory: %1</translation>
     </message>
     <message id="删除失败">
-        <location filename="../ui/src/MainWindow.cpp" line="6936"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7017"/>
         <source></source>
         <translation>Delete failed</translation>
     </message>
     <message id="无法删除：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="6937"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7018"/>
         <source></source>
         <translation>Unable to delete: %1</translation>
     </message>
     <message id="已永久删除: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6946"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7027"/>
         <source></source>
         <translation>Permanently deleted: %1</translation>
     </message>
     <message id="已移入回收站: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6947"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7028"/>
         <source></source>
         <translation>Moved to Recycle Bin: %1</translation>
     </message>
     <message id="正在等待文件释放…">
-        <location filename="../ui/src/MainWindow.cpp" line="6966"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7021"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7264"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7047"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7102"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7345"/>
         <source></source>
         <translation>Waiting for file release...</translation>
     </message>
@@ -8933,32 +8933,32 @@
         <translation>Rename</translation>
     </message>
     <message id="另存为新文件，清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息（策略可在设置菜单配置）">
-        <location filename="../ui/src/MainWindow.cpp" line="2312"/>
+        <location filename="../ui/src/MainWindow.cpp" line="2338"/>
         <source></source>
         <translation>Save a new file, clearing text, EXIF/GPS and other private metadata while preserving color and resolution information (configure the policy in Settings)</translation>
     </message>
     <message id="工具组：%1">
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="638"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3064"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3066"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3770"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3772"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3090"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3092"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3796"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3798"/>
         <source></source>
         <translation>Tool group: %1</translation>
     </message>
     <message id="工具组：%1（Alt+↓ 展开其他工具）">
-        <location filename="../ui/src/MainWindow.cpp" line="3065"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3771"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3091"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3797"/>
         <source></source>
         <translation>Tool group: %1 (Alt+↓ to choose another tool)</translation>
     </message>
     <message id="安全另存为 — 清除隐私信息">
-        <location filename="../ui/src/MainWindow.cpp" line="6588"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6669"/>
         <source></source>
         <translation>Save Safe Copy — Clear Private Metadata</translation>
     </message>
     <message id="已保存（隐私元数据已清除）: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="6620"/>
+        <location filename="../ui/src/MainWindow.cpp" line="6701"/>
         <source></source>
         <translation>Saved (private metadata cleared): %1</translation>
     </message>
@@ -8988,24 +8988,24 @@
         <translation>&quot;%1&quot; already exists and will not be overwritten. Please change its name.</translation>
     </message>
     <message id="重命名失败">
-        <location filename="../ui/src/MainWindow.cpp" line="7003"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7084"/>
         <source></source>
         <translation>Rename failed</translation>
     </message>
     <message id="无法重命名：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="7004"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7085"/>
         <source></source>
         <translation>Unable to rename: %1</translation>
     </message>
     <message id="已重命名: %1 → %2">
-        <location filename="../ui/src/MainWindow.cpp" line="7011"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7092"/>
         <source></source>
         <translation>Renamed: %1 → %2</translation>
     </message>
     <message id="复制到文件夹">
         <location filename="../ui/src/FileOpDialogs.cpp" line="275"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="441"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7152"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7233"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="624"/>
         <source></source>
         <translation>Copy to folder</translation>
@@ -9013,223 +9013,223 @@
     <message id="移动到文件夹">
         <location filename="../ui/src/FileOpDialogs.cpp" line="275"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="441"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7196"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7277"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="625"/>
         <source></source>
         <translation>Move to folder</translation>
     </message>
     <message id="目标文件夹不存在：%1">
         <location filename="../ui/src/FileOpDialogs.cpp" line="470"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7072"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7153"/>
         <source></source>
         <translation>Target folder does not exist: %1</translation>
     </message>
     <message id="目标就是当前图片所在的文件夹。">
         <location filename="../ui/src/FileOpDialogs.cpp" line="449"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7080"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7161"/>
         <source></source>
         <translation>The target is the folder where the current picture is located.</translation>
     </message>
     <message id="覆盖失败">
-        <location filename="../ui/src/MainWindow.cpp" line="7160"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7207"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7241"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7288"/>
         <source></source>
         <translation>Overwrite failed</translation>
     </message>
     <message id="无法覆盖：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="7161"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7208"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7242"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7289"/>
         <source></source>
         <translation>Unable to overwrite: %1</translation>
     </message>
     <message id="复制失败">
-        <location filename="../ui/src/MainWindow.cpp" line="7173"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7254"/>
         <source></source>
         <translation>Copy failed</translation>
     </message>
     <message id="无法复制到：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="7174"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7255"/>
         <source></source>
         <translation>Unable to copy to: %1</translation>
     </message>
     <message id="已复制到: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="7178"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7259"/>
         <source></source>
         <translation>Copied to: %1</translation>
     </message>
     <message id="移动失败">
-        <location filename="../ui/src/MainWindow.cpp" line="7224"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7305"/>
         <source></source>
         <translation>Move failed</translation>
     </message>
     <message id="源文件未能删除，且目标处已留下副本：%2%1%2请手动清理其一。">
-        <location filename="../ui/src/MainWindow.cpp" line="7226"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7307"/>
         <source></source>
         <translation>The source file could not be deleted, and a copy remains at the destination:%2%1%2Delete one of them manually.</translation>
     </message>
     <message id="无法移动到：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="7230"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7311"/>
         <source></source>
         <translation>Unable to move to: %1</translation>
     </message>
     <message id="已移动到: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="7239"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7320"/>
         <source></source>
         <translation>Moved to: %1</translation>
     </message>
     <message id="正在加载第 %1 页…">
-        <location filename="../ui/src/MainWindow.cpp" line="7771"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7852"/>
         <source></source>
         <translation>Loading page %1…</translation>
     </message>
     <message id="第 %1 页解码失败: %2">
-        <location filename="../ui/src/MainWindow.cpp" line="7879"/>
+        <location filename="../ui/src/MainWindow.cpp" line="7960"/>
         <source></source>
         <translation>Decoding of page %1 failed: %2</translation>
     </message>
     <message id="压缩包已加密,暂不支持">
-        <location filename="../ui/src/MainWindow.cpp" line="8062"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8143"/>
         <source></source>
         <translation>The compressed package has been encrypted and is not supported yet.</translation>
     </message>
     <message id="压缩包已损坏或不完整">
-        <location filename="../ui/src/MainWindow.cpp" line="8064"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8145"/>
         <source></source>
         <translation>The compressed package is damaged or incomplete</translation>
     </message>
     <message id="压缩包内没有可显示的图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8066"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8147"/>
         <location filename="../ui/src/BrowseModel.cpp" line="360"/>
         <source></source>
         <translation>There are no images that can be displayed in the compressed package.</translation>
     </message>
     <message id="磁盘空间不足,无法解压">
-        <location filename="../ui/src/MainWindow.cpp" line="8068"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8149"/>
         <source></source>
         <translation>Insufficient disk space, unable to decompress</translation>
     </message>
     <message id="无法打开压缩包">
-        <location filename="../ui/src/MainWindow.cpp" line="8069"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8150"/>
         <source></source>
         <translation>Unable to open compressed package</translation>
     </message>
     <message id="文件夹不可访问或已被移除: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8101"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8182"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed: %1</translation>
     </message>
     <message id="文件夹不可访问或已被移除">
-        <location filename="../ui/src/MainWindow.cpp" line="8105"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8186"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed</translation>
     </message>
     <message id="第 %1/%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8280"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8361"/>
         <source></source>
         <translation>No. %1/%2</translation>
     </message>
     <message id="当前没有可复制的图像">
-        <location filename="../ui/src/MainWindow.cpp" line="8554"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8648"/>
         <source></source>
         <translation>There are currently no images available for copying</translation>
     </message>
     <message id="已复制图像 %1×%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8563"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8657"/>
         <source></source>
         <translation>Copied image %1×%2</translation>
     </message>
     <message id="原文件已不存在，无法复制文件">
-        <location filename="../ui/src/MainWindow.cpp" line="8573"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8667"/>
         <source></source>
         <translation>The original file no longer exists and the file cannot be copied.</translation>
     </message>
     <message id="已复制文件：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8581"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8675"/>
         <source></source>
         <translation>File copied: %1</translation>
     </message>
     <message id="剪贴板中没有可打开的图像或文件">
-        <location filename="../ui/src/MainWindow.cpp" line="8624"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8659"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8718"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8753"/>
         <source></source>
         <translation>There is no image or file in the clipboard to open</translation>
     </message>
     <message id="粘贴失败">
-        <location filename="../ui/src/MainWindow.cpp" line="8634"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8643"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8728"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8737"/>
         <source></source>
         <translation>Paste failed</translation>
     </message>
     <message id="无法创建临时目录: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8635"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8729"/>
         <source></source>
         <translation>Unable to create temporary directory: %1</translation>
     </message>
     <message id="无法写入临时文件: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8644"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8738"/>
         <source></source>
         <translation>Unable to write to temporary file: %1</translation>
     </message>
     <message id="已打开 · %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8707"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8801"/>
         <source></source>
         <translation>Opened · %1</translation>
     </message>
     <message id="已保留副本：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8712"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8806"/>
         <source></source>
         <translation>Copy reserved: %1</translation>
     </message>
     <message id="保留副本失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8717"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8811"/>
         <source></source>
         <translation>Failed to retain copy: %1</translation>
     </message>
     <message id="无效的图片网址：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8730"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8824"/>
         <source></source>
         <translation>Invalid image URL: %1</translation>
     </message>
     <message id="已下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8778"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8872"/>
         <source></source>
         <translation>Downloaded: %1</translation>
     </message>
     <message id="已取消下载">
         <location filename="../ui/src/SettingsDialog.cpp" line="2262"/>
-        <location filename="../ui/src/MainWindow.cpp" line="1839"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8785"/>
+        <location filename="../ui/src/MainWindow.cpp" line="1865"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8879"/>
         <source></source>
         <translation>Download canceled</translation>
     </message>
     <message id="下载图片失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8789"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8883"/>
         <source></source>
         <translation>Failed to download image: %1</translation>
     </message>
     <message id="已有图片正在下载，请稍候">
-        <location filename="../ui/src/MainWindow.cpp" line="8793"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8887"/>
         <source></source>
         <translation>There are already pictures being downloaded, please wait.</translation>
     </message>
     <message id="正在下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="8797"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8891"/>
         <source></source>
         <translation>Downloading: %1</translation>
     </message>
     <message id="设为壁纸失败">
-        <location filename="../ui/src/MainWindow.cpp" line="8820"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8836"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8914"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8930"/>
         <source></source>
         <translation>Failed to set as wallpaper</translation>
     </message>
     <message id="无法定位应用数据目录">
-        <location filename="../ui/src/MainWindow.cpp" line="8821"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8915"/>
         <source></source>
         <translation>Unable to locate application data directory</translation>
     </message>
     <message id="已设为桌面壁纸（%1）">
-        <location filename="../ui/src/MainWindow.cpp" line="8843"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8937"/>
         <source></source>
         <translation>Set as desktop wallpaper (%1)</translation>
     </message>
@@ -9447,10 +9447,10 @@
         <location filename="../ui/src/PluginHubModel.cpp" line="146"/>
         <location filename="../ui/src/PluginHubWindow.cpp" line="92"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2665"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3130"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3139"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3255"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3329"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3156"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3165"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3281"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3355"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="230"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="151"/>
         <source></source>
@@ -9758,7 +9758,7 @@
         <translation>This is not an image file</translation>
     </message>
     <message id="格式不受支持">
-        <location filename="../ui/src/MainWindow.cpp" line="7957"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8038"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="533"/>
         <source></source>
         <translation>Format not supported</translation>
@@ -10130,9 +10130,9 @@
         <location filename="../ui/src/EditToolKit.cpp" line="125"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="140"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="118"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3401"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3406"/>
-        <location filename="../ui/src/MainWindow.cpp" line="3513"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3427"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3432"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3539"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="621"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="596"/>
         <source></source>
@@ -11283,7 +11283,7 @@
         <translation>Annotated image copied and ready to paste</translation>
     </message>
     <message id="填充">
-        <location filename="../ui/src/MainWindow.cpp" line="8841"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8935"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="400"/>
         <location filename="../plugins/frame/src/FrameDialog.cpp" line="210"/>
         <source></source>
@@ -11909,7 +11909,7 @@
     <message id="自动增强">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="183"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="64"/>
-        <location filename="../ui/src/MainWindow.cpp" line="300"/>
+        <location filename="../ui/src/MainWindow.cpp" line="302"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="315"/>
         <source></source>
         <translation>Automatic enhancement</translation>
@@ -12091,7 +12091,7 @@
         <translation>Apply built-in filter</translation>
     </message>
     <message id="加载中…">
-        <location filename="../ui/src/MainWindow.cpp" line="496"/>
+        <location filename="../ui/src/MainWindow.cpp" line="498"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="615"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="616"/>
         <source></source>
@@ -12254,7 +12254,7 @@
         <translation>Processing (0/%1)</translation>
     </message>
     <message id="正在处理 %1（%2 / %3）">
-        <location filename="../ui/src/MainWindow.cpp" line="3424"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3450"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1593"/>
         <source></source>
         <translation>Processing %1 (%2 / %3)</translation>
@@ -12268,8 +12268,8 @@
         <translation>Task canceled</translation>
     </message>
     <message id="无法解码">
-        <location filename="../ui/src/MainWindow.cpp" line="481"/>
-        <location filename="../ui/src/MainWindow.cpp" line="7957"/>
+        <location filename="../ui/src/MainWindow.cpp" line="483"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8038"/>
         <source></source>
         <translation>Unable to decode</translation>
     </message>
@@ -12299,7 +12299,7 @@
         <translation>Handling exceptions</translation>
     </message>
     <message id="剩余 ~%1s · %2%">
-        <location filename="../ui/src/MainWindow.cpp" line="3429"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3455"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1731"/>
         <source></source>
         <translation>Remaining ~%1s · %2%</translation>
@@ -12316,7 +12316,7 @@
         <translation>Complete · %1 Success · %2 Skip · %3 Failure</translation>
     </message>
     <message id="调色板提取…">
-        <location filename="../ui/src/MainWindow.cpp" line="308"/>
+        <location filename="../ui/src/MainWindow.cpp" line="310"/>
         <location filename="../plugins/palette/src/PalettePlugin.cpp" line="53"/>
         <source></source>
         <translation>Palette extraction…</translation>
@@ -12467,7 +12467,7 @@
         <translation>Failed to export any slices.</translation>
     </message>
     <message id="图片拼接…">
-        <location filename="../ui/src/MainWindow.cpp" line="307"/>
+        <location filename="../ui/src/MainWindow.cpp" line="309"/>
         <location filename="../plugins/collage/src/CollagePlugin.cpp" line="50"/>
         <source></source>
         <translation>Image Stitching…</translation>
@@ -12635,7 +12635,7 @@
         <translation>Processing Screenshot</translation>
     </message>
     <message id="上一张截图正在保存，请稍候。">
-        <location filename="../ui/src/MainWindow.cpp" line="3479"/>
+        <location filename="../ui/src/MainWindow.cpp" line="3505"/>
         <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="284"/>
         <source></source>
         <translation>The previous screenshot is still being saved. Please wait.</translation>
@@ -12859,7 +12859,7 @@
     </message>
     <message id="提取文字（OCR）…">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="117"/>
-        <location filename="../ui/src/MainWindow.cpp" line="293"/>
+        <location filename="../ui/src/MainWindow.cpp" line="295"/>
         <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="59"/>
         <source></source>
         <translation>Extract Text (OCR)…</translation>
@@ -13002,7 +13002,7 @@
     </message>
     <message id="抠图 / 移除背景…">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="136"/>
-        <location filename="../ui/src/MainWindow.cpp" line="309"/>
+        <location filename="../ui/src/MainWindow.cpp" line="311"/>
         <location filename="../plugins/matting/src/MattingPlugin.cpp" line="83"/>
         <source></source>
         <translation>Cutout / Remove Background…</translation>
@@ -13263,7 +13263,7 @@
     </message>
     <message id="AI 超分辨率…">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="137"/>
-        <location filename="../ui/src/MainWindow.cpp" line="310"/>
+        <location filename="../ui/src/MainWindow.cpp" line="312"/>
         <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="61"/>
         <source></source>
         <translation>AI Super Resolution…</translation>
@@ -13373,7 +13373,7 @@
     </message>
     <message id="AI 消除…">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="138"/>
-        <location filename="../ui/src/MainWindow.cpp" line="311"/>
+        <location filename="../ui/src/MainWindow.cpp" line="313"/>
         <location filename="../plugins/ai-inpaint/src/InpaintPlugin.cpp" line="61"/>
         <source></source>
         <translation>AI Object Removal…</translation>
