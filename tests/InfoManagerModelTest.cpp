@@ -8,6 +8,9 @@
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 
 using namespace janus;
 
@@ -51,6 +54,7 @@ class InfoManagerModelTest : public QObject {
 private slots:
     // 属性
     void props_basicAlwaysPresentEvenEmpty();
+    void props_realFileListsLocationSizeAndTime();
     void props_groupsRenderInSpecOrder();
     void props_friendlyLabelsAndUnmappedPreserved();
     void props_emptyGroupsOmitted();
@@ -70,6 +74,29 @@ void InfoManagerModelTest::props_basicAlwaysPresentEvenEmpty() {
     QCOMPARE(g[0].title, QStringLiteral("基本"));
     QCOMPARE(g[0].rows.first().key, QStringLiteral("文件名"));
     QCOMPARE(g[0].rows.first().value, QStringLiteral("a.jpg"));
+}
+
+// B5-10:路径指向真实文件时,「基本」组在文件名后列 位置 / 大小(含字节数)/ 修改。
+void InfoManagerModelTest::props_realFileListsLocationSizeAndTime() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("shot.png"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QByteArray(2048, 'x'));
+    file.close();
+    const auto g = ui::groupImageProperties(path, core::ImageMetadata{});
+    QCOMPARE(g.size(), 1);
+    const auto& rows = g[0].rows;
+    QCOMPARE(rows.size(), 4);
+    QCOMPARE(rows[0].value, QStringLiteral("shot.png"));
+    QCOMPARE(rows[1].key, QStringLiteral("位置"));
+    QCOMPARE(rows[1].value, QDir::toNativeSeparators(dir.path()));
+    QCOMPARE(rows[2].key, QStringLiteral("大小"));
+    QVERIFY2(rows[2].value.startsWith(QStringLiteral("2.0 KB")) && rows[2].value.contains(QStringLiteral("2,048")),
+             qPrintable(rows[2].value));
+    QCOMPARE(rows[3].key, QStringLiteral("修改"));
+    QVERIFY(!rows[3].value.isEmpty());
 }
 
 void InfoManagerModelTest::props_groupsRenderInSpecOrder() {

@@ -1,7 +1,10 @@
 #include <QCoreApplication>
 #include "InfoManagerModel.h"
 #include <QSet>
+#include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
+#include <QLocale>
 #include <QMap>
 
 namespace janus::ui {
@@ -50,7 +53,7 @@ QString histTimeText(const QDateTime& dt, HistoryBucket b) {
 
 }  // namespace
 
-QVector<PropertyGroup> groupImageProperties(const QString& fileName,
+QVector<PropertyGroup> groupImageProperties(const QString& filePath,
                                             const janus::core::ImageMetadata& meta) {
     using janus::core::ExifGroup;
     // 设计 P10:曝光独立组(曝光时间/光圈/ISO/曝光补偿/测光/焦距),
@@ -74,8 +77,20 @@ QVector<PropertyGroup> groupImageProperties(const QString& fileName,
         PropertyGroup g;
         g.title = qtTrId(sec.titleId);
         const bool exposureSection = g.title == qtTrId("曝光");
-        if (sec.group == ExifGroup::Basic)
-            g.rows.push_back({qtTrId("文件名"), fileName, false});
+        if (sec.group == ExifGroup::Basic) {
+            const QFileInfo file(filePath);
+            g.rows.push_back({qtTrId("文件名"), file.fileName(), false});
+            if (file.isFile()) {
+                g.rows.push_back({qtTrId("位置"), QDir::toNativeSeparators(file.absolutePath()), true});
+                g.rows.push_back({qtTrId("大小"), qtTrId("%1（%2 字节）")
+                                                      .arg(formatFileSize(file.size()),
+                                                           QLocale().toString(file.size())),
+                                  false});
+                g.rows.push_back({qtTrId("修改"),
+                                  file.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm")),
+                                  false});
+            }
+        }
         if (!meta.isEmpty()) {
             for (const auto& e : meta.all) {
                 if (e.group != sec.group) continue;

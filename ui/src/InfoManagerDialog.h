@@ -21,7 +21,8 @@ class InfoManagerDialog final : public QDialog {
 public:
     enum class Page { Properties = 0, History = 1, Plugins = 2 };
 
-    InfoManagerDialog(const QString& fileName,
+    // filePath:当前图片的完整路径(属性页据此列位置 / 大小 / 修改);只给文件名也行。
+    InfoManagerDialog(const QString& filePath,
                       const janus::core::ImageMetadata& meta,
                       const QImage& image,
                       const QList<janus::core::RecentEntry>& recent,
@@ -40,7 +41,7 @@ signals:
     void manageInHubRequested();    // S17 插件页「在插件中心管理…」:对话框随即关闭,由调用方在 exec 返回后打开插件中心
 
 private:
-    QWidget* buildPropertiesPage(const QString& fileName,
+    QWidget* buildPropertiesPage(const QString& filePath,
                                  const janus::core::ImageMetadata& meta,
                                  const QImage& image, QSize sourcePixelSize);
     QWidget* buildHistoryPage(const QList<janus::core::RecentEntry>& recent);

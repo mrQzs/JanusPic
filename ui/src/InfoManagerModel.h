@@ -18,7 +18,8 @@ namespace janus::ui {
 struct PropertyRow   { QString key; QString value; bool mono = false; };
 struct PropertyGroup { QString title; QVector<PropertyRow> rows; };
 // 「基本」组恒在且文件名为首行；其余按 ExifGroup{基本/相机/镜头/GPS/杂项}，空组不产出。
-QVector<PropertyGroup> groupImageProperties(const QString& fileName,
+// filePath 可以只是文件名;指向真实文件时「基本」组另列 位置 / 大小 / 修改(B5-10)。
+QVector<PropertyGroup> groupImageProperties(const QString& filePath,
                                             const janus::core::ImageMetadata& meta);
 // 可派生标签：格式（扩展名大写，JPG→JPEG）+「含 GPS」。
 QStringList deriveTags(const janus::core::ImageMetadata& meta, const QString& fileName);

@@ -7162,6 +7162,11 @@
         <source></source>
         <translation>The three viewing modes use Cyan &amp; White; the three editing modes use Crimson &amp; Black</translation>
     </message>
+    <message id="%1（%2 字节）">
+        <location filename="../ui/src/InfoManagerModel.cpp"/>
+        <source></source>
+        <translation>%1 (%2 bytes)</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
@@ -8559,7 +8564,7 @@
     <message id="修改">
         <location filename="../ui/src/FileInfoPanel.cpp" line="181"/>
         <source></source>
-        <translation>Modification</translation>
+        <translation>Modified</translation>
     </message>
     <message id="评分">
         <location filename="../ui/src/FileInfoPanel.cpp" line="187"/>

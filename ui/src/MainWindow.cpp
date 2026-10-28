@@ -6259,11 +6259,13 @@ void MainWindow::onImageProperties() { openInfoManager(0); }
 
 void MainWindow::openInfoManager(int initialPage) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    QString fileName;
+    QString filePath;
     QImage  image;
     QSize sourcePixelSize;
     if (doc && doc->isOpen()) {
-        fileName = QFileInfo(doc->currentPath()).fileName();
+        // 压缩包里的页是临时文件:只给文件名,不列临时目录的位置 / 大小。
+        const bool inArchive = m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
+        filePath = inArchive ? QFileInfo(doc->currentPath()).fileName() : doc->currentPath();
         const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
         if (snapshot.isValid() && snapshot.fullResolution) {
             sourcePixelSize = snapshot.backing ? snapshot.backing->descriptor().size : snapshot.image.size();
@@ -6278,7 +6280,7 @@ void MainWindow::openInfoManager(int initialPage) {
     const QList<janus::core::RecentEntry> recent =
         m_recent ? m_recent->entries() : QList<janus::core::RecentEntry>{};
 
-    InfoManagerDialog dlg(fileName, m_currentMeta, image, recent, m_pluginManager,
+    InfoManagerDialog dlg(filePath, m_currentMeta, image, recent, m_pluginManager,
                           static_cast<InfoManagerDialog::Page>(initialPage), this, sourcePixelSize);
     connect(&dlg, &InfoManagerDialog::openRequested, this,
             [this](const QString& p) { openPath(p); });

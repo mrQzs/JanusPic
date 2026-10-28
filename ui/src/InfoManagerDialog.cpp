@@ -114,7 +114,7 @@ public:
 
 }  // namespace
 
-InfoManagerDialog::InfoManagerDialog(const QString& fileName,
+InfoManagerDialog::InfoManagerDialog(const QString& filePath,
                                      const janus::core::ImageMetadata& meta,
                                      const QImage& image,
                                      const QList<janus::core::RecentEntry>& recent,
@@ -122,7 +122,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
                                      Page initialPage,
                                      QWidget* parent,
                                      QSize sourcePixelSize)
-    : QDialog(parent), m_fileName(fileName) {
+    : QDialog(parent), m_fileName(QFileInfo(filePath).fileName()) {
     setWindowTitle(qtTrId("信息与管理"));
     resize(840, 680);   // B5-10
 
@@ -139,7 +139,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& fileName,
 
     m_stack = new QStackedWidget(this);
     m_stack->setObjectName(QStringLiteral("infoStack"));
-    m_stack->addWidget(buildPropertiesPage(fileName, meta, image, sourcePixelSize));  // 0
+    m_stack->addWidget(buildPropertiesPage(filePath, meta, image, sourcePixelSize));  // 0
     m_stack->addWidget(buildHistoryPage(recent));                    // 1
     m_stack->addWidget(buildPluginsPage(plugins));                   // 2
     body->addWidget(m_stack, 1);
@@ -169,9 +169,10 @@ void InfoManagerDialog::updateTitle(int page) {
         setWindowTitle(qtTrId("插件管理"));
 }
 
-QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
+QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
                                                 const janus::core::ImageMetadata& meta,
                                                 const QImage& image, QSize sourcePixelSize) {
+    const QString fileName = QFileInfo(filePath).fileName();
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("infoPropertiesPage"));
     auto* body = new QHBoxLayout(page);
@@ -320,7 +321,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
         vbox->addWidget(box);
     }
     const QFont mono = monoFont(font(), 12);
-    for (const auto& g : groupImageProperties(fileName, meta)) {
+    for (const auto& g : groupImageProperties(filePath, meta)) {
         vbox->addSpacing(6);
         vbox->addWidget(groupTitle(g.title, inner));
         auto* grid = new QGridLayout;
@@ -352,9 +353,9 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& fileName,
     auto* copyAll = new QPushButton(qtTrId("复制全部"), page);
     copyAll->setObjectName(QStringLiteral("propCopyAll"));
     copyAll->setAutoDefault(false);
-    connect(copyAll, &QPushButton::clicked, this, [fileName, meta] {
+    connect(copyAll, &QPushButton::clicked, this, [filePath, meta] {
         QStringList lines;
-        for (const auto& g : groupImageProperties(fileName, meta)) {
+        for (const auto& g : groupImageProperties(filePath, meta)) {
             lines << g.title;
             for (const auto& r : g.rows)
                 lines << QStringLiteral("  %1: %2").arg(r.key, r.value);
