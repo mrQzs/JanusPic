@@ -328,3 +328,13 @@
 ### 67. 裸 `git commit` 把用户事先暂存的文件一起提交并推送了
 - **错误**:直方图那次没走 `ship2.sh`,改用 `git add <文件> && git commit`;索引里用户早先暂存的 `Logo/展示板.png`(明确不该提交)跟着进了 2fb1970 并推上 master,只能补一个删除提交(b28d59f),大文件仍留在历史里。
 - **更优**:提交一律带路径(`git commit -- <路径…>`,即 `ship2.sh` 的做法),不靠 `git add` 再裸提交;提交前看一眼 `git diff --cached --name-status`,索引里有不属于本次的条目就停下。
+
+## 2026-10-29 · 修 CI / 待实现页第一批
+
+### 68. 只在 Release 下验证,漏掉 Qt 调试断言抓到的析构期回调
+- **错误**:`OcrSelectDialog` 把子对象 `QGraphicsScene` 的 `selectionChanged` 连到成员槽;对话框析构时场景随 QObject 子对象删除、删框时又发信号,槽进到已析构的对象。Release 下测试全过(未定义行为没露头),照 CI 跑 Debug 才以 `0xc0000409` 断言暴露。
+- **更优**:子对象信号连本类成员槽、且子对象会在析构时发信号(场景选择、模型重置、焦点链)时,在析构函数里先 `child->disconnect(this)`;新加的窗口类合并前至少跑一次 Debug 版测试(CI 两种配置都跑)。
+
+### 69. CI 的翻译检查要求 .ts 与 lupdate 输出逐字一致
+- **错误**:一直用自写脚本往 en_US.ts 插条目,CI 的 `janus_update_translations` + `git diff --exit-code` 早已失败:有 8 条落在错误的上下文、23 条 lupdate 扫不到的 `QT_TRID_NOOP`(头文件不在目标源列表)、140 条早已无源的旧 id、行号位置全过时。
+- **更优**:每次提交前跑 `janus_update_translations`(临时目录 `trsync.sh`:lupdate 后跑 verify-translations),把 lupdate 的输出一起提交;插新条目仍可用脚本,但最终以 lupdate 生成的文件为准。只写在头文件里的 `QT_TRID_NOOP` 表,头文件必须列进目标的源列表。

@@ -2468,7 +2468,7 @@
     <message id="全选">
         <location filename="../ui/src/SettingsDialog.cpp" line="2950"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="163"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="216"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="222"/>
         <source></source>
         <translation>Select all</translation>
     </message>
@@ -7790,18 +7790,18 @@
     </message>
     <message id="在图上拖动选择文字">
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="162"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="205"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="211"/>
         <source></source>
         <translation>Drag on the image to select text</translation>
     </message>
     <message id="选中的文字">
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="189"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="204"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="195"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="210"/>
         <source></source>
         <translation>Selected text</translation>
     </message>
     <message id="%1 行">
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="264"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="270"/>
         <source></source>
         <translation>%1 lines</translation>
     </message>
@@ -8578,7 +8578,7 @@
         <location filename="../ui/src/FileOpDialogs.cpp" line="443"/>
         <location filename="../ui/src/CompareWindow.cpp" line="726"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="164"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="210"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="216"/>
         <source></source>
         <translation>Copy</translation>
     </message>
@@ -12791,7 +12791,7 @@
         <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="338"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="478"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="454"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="274"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="280"/>
         <source></source>
         <translation>Could not save the file: %1</translation>
     </message>
@@ -12897,7 +12897,7 @@
     </message>
     <message id="保存 TXT…">
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="219"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="219"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="225"/>
         <source></source>
         <translation>Save TXT…</translation>
     </message>
@@ -12939,14 +12939,14 @@
     <message id="保存 OCR 文字">
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="444"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="453"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="268"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="274"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="280"/>
         <source></source>
         <translation>Save OCR Text</translation>
     </message>
     <message id="文本文件 (*.txt)">
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="445"/>
-        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="269"/>
+        <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="275"/>
         <source></source>
         <translation>Text Files (*.txt)</translation>
     </message>

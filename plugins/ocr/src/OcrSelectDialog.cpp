@@ -176,6 +176,12 @@ OcrSelectDialog::OcrSelectDialog(const QImage& image, const QVector<OcrLine>& li
     m_view->setFocus();
 }
 
+OcrSelectDialog::~OcrSelectDialog() {
+    // 场景是子对象,要等 QObject 析构才删;删框时它会发 selectionChanged,
+    // 那时本类已析构完,槽不能再进来。
+    m_scene->disconnect(this);
+}
+
 QWidget* OcrSelectDialog::buildPanel() {
     const int fh = fontMetrics().height();
     auto* panel = new QWidget(this);

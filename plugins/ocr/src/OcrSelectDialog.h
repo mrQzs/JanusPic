@@ -20,6 +20,7 @@ class OcrSelectDialog final : public QDialog {
     Q_OBJECT
 public:
     OcrSelectDialog(const QImage& image, const QVector<OcrLine>& lines, QWidget* parent = nullptr);
+    ~OcrSelectDialog() override;
 
     QStringList selectedLines() const;   // 按识别顺序(阅读顺序)
     QGraphicsView* canvas() const { return m_view; }
