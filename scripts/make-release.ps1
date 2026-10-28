@@ -4,6 +4,8 @@ param(
     [string]$OutputDir = "",
     [string]$Repository = "mrQzs/JanusPic",
     [string]$CertificateThumbprint = "",
+    # Bullet points shown in the update dialog (B11-04), one per item.
+    [string[]]$Notes = @(),
     [switch]$AllowUnsigned
 )
 $ErrorActionPreference = "Stop"
@@ -89,6 +91,7 @@ $manifest = [ordered]@{
         'windows-x64-portable' = Artifact $zip "$baseUrl/$([IO.Path]::GetFileName($zip))" $portableSignature
     }
 }
+if ($Notes.Count -gt 0) { $manifest['notes'] = @($Notes) }
 $manifestPath = Join-Path $OutputDir 'latest.json'
 $utf8NoBom = [Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 8), $utf8NoBom)

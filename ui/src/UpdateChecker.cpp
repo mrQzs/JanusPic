@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "UpdateChecker.h"
 #include <QByteArray>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -14,6 +15,24 @@
 #include <memory>
 
 namespace janus::ui {
+
+namespace {
+
+// 清单不可信:只收字符串、去空白、限条数和长度(界面按纯文本显示)。
+QStringList manifestNotes(const QJsonValue& value) {
+    constexpr int kMaxNotes = 8;
+    constexpr int kMaxNoteChars = 160;
+    QStringList notes;
+    for (const QJsonValue& item : value.toArray()) {
+        const QString note = item.toString().simplified();
+        if (note.isEmpty()) continue;
+        notes << note.left(kMaxNoteChars);
+        if (notes.size() == kMaxNotes) break;
+    }
+    return notes;
+}
+
+}  // namespace
 
 UpdateChecker::UpdateChecker(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
@@ -128,6 +147,7 @@ void UpdateChecker::check(const QUrl& endpoint, const QString& currentVersion) {
         UpdateRelease release;
         release.version = latest;
         release.releaseNotesUrl = releaseNotes;
+        release.notes = manifestNotes(root.value(QStringLiteral("notes")));
         const QJsonValue artifactValue =
             root.value(QStringLiteral("artifacts")).toObject().value(
                 QStringLiteral("windows-x64-installer"));

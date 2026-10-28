@@ -7362,6 +7362,11 @@
         <source></source>
         <translation>Cover layers can be hidden or removed; for permanent redaction use Mosaic.</translation>
     </message>
+    <message id="%1 更新说明">
+        <location filename="../ui/src/UpdateDialog.cpp"/>
+        <source></source>
+        <translation>What’s new in %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

@@ -71,6 +71,23 @@ private slots:
         QVERIFY(release.installer.isUsable());
     }
 
+    // B11-04:清单 notes 只收字符串,去空白、跳过空项,最多 8 条。
+    void manifestNotesAreSanitized() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString manifest = writeManifest(QDir(tmp.path()), QStringLiteral("notes.json"),
+            QByteArrayLiteral("{\"version\":\"9.9.9\",\"url\":\"https://example.test/r\","
+                              "\"notes\":[\"  \u4fee\u590d\uff1aA  \",42,\"\",\"2\",\"3\",\"4\","
+                              "\"5\",\"6\",\"7\",\"8\",\"9\"]}"));
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        checker.check(QUrl::fromLocalFile(manifest), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(releaseSpy.count(), 1);
+        const UpdateRelease release = qvariant_cast<UpdateRelease>(releaseSpy.takeFirst().at(0));
+        QCOMPARE(release.notes.size(), 8);
+        QCOMPARE(release.notes.first(), QStringLiteral("修复：A"));
+        QCOMPARE(release.notes.last(), QStringLiteral("8"));
+    }
+
     void malformedInstallerMetadataFailsClosed() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QString manifest = writeManifest(

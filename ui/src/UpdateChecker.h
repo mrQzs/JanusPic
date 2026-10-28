@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 class QNetworkAccessManager;
@@ -24,6 +25,7 @@ struct UpdateArtifact {
 struct UpdateRelease {
     QString version;
     QUrl releaseNotesUrl;
+    QStringList notes;   // B11-04 更新要点(清单 notes,可缺省;纯文本,已截断)
     UpdateArtifact installer;
 };
 

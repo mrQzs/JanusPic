@@ -38,6 +38,7 @@ signals:
 
 private:
     void setButtons(std::initializer_list<QPushButton*> visible, QPushButton* preferred);
+    void showNotes(const UpdateRelease& release);
 
     QLabel* m_head = nullptr;
     QLabel* m_body = nullptr;
@@ -47,6 +48,7 @@ private:
     QLabel* m_progressText = nullptr;
     QLabel* m_progressBytes = nullptr;
     QPushButton* m_notes = nullptr;
+    QLabel* m_notesBox = nullptr;   // B11-04 更新要点块(清单带 notes 时)
     QLabel* m_error = nullptr;
     QLabel* m_foot = nullptr;
     QPushButton* m_skip = nullptr;

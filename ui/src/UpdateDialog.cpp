@@ -146,6 +146,18 @@ UpdateDialog::UpdateDialog(ThemeMode mode, QWidget* parent) : BrandDialog(frame(
     }
     col->addWidget(m_progressRow);
 
+    m_notesBox = new QLabel(this);
+    m_notesBox->setObjectName(QStringLiteral("updateDialogNotesBox"));
+    m_notesBox->setWordWrap(true);
+    m_notesBox->setTextFormat(Qt::RichText);   // 只有标题加粗;要点逐条 toHtmlEscaped
+    m_notesBox->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_notesBox->setContentsMargins(12, 10, 12, 10);
+    m_notesBox->setStyleSheet(QStringLiteral("QLabel#updateDialogNotesBox { background: %1;"
+                                             " border-radius: 8px; color: %2; }")
+                                  .arg(color(ThemeToken::SurfaceSunken).name(), color(ThemeToken::TextMuted).name()));
+    m_notesBox->hide();
+    col->addWidget(m_notesBox);
+
     m_notes = new QPushButton(qtTrId("查看更新说明"), this);
     m_notes->setObjectName(QStringLiteral("updateDialogNotes"));
     m_notes->setProperty("janusToolFlat", QStringLiteral("accent"));
@@ -223,6 +235,7 @@ void UpdateDialog::showChecking() {
     m_steps->setState(0, 0, -1);
     m_progressRow->hide();
     m_notes->hide();
+    m_notesBox->hide();
     m_error->hide();
     m_foot->setText(qtTrId("当前版本 %1").arg(QCoreApplication::applicationVersion()));
     setButtons({m_cancel}, nullptr);
@@ -236,6 +249,7 @@ void UpdateDialog::showLatest(bool checkOnLaunch) {
     m_steps->setState(1, -1, -1);
     m_progressRow->hide();
     m_notes->hide();
+    m_notesBox->hide();
     m_error->hide();
     m_foot->setText(checkOnLaunch ? qtTrId("启动时检查更新：开（可在 设置 ▸ 常规 修改）")
                                   : qtTrId("启动时检查更新：关（可在 设置 ▸ 常规 打开）"));
@@ -255,6 +269,7 @@ void UpdateDialog::showFound(const UpdateRelease& release) {
               .arg(release.version, QCoreApplication::applicationVersion()));
     m_steps->setState(1, 1, -1);
     m_progressRow->hide();
+    showNotes(release);
     m_notes->setVisible(m_usable && !m_notesUrl.isEmpty());
     m_error->hide();
     m_foot->setText(m_usable
@@ -265,6 +280,16 @@ void UpdateDialog::showFound(const UpdateRelease& release) {
     setButtons({m_skip, m_later, m_install}, m_install);
 }
 
+void UpdateDialog::showNotes(const UpdateRelease& release) {
+    QString html = QStringLiteral("<b style=\"color:%1\">%2</b>")
+                       .arg(color(ThemeToken::Text).name(),
+                            qtTrId("%1 更新说明").arg(release.version).toHtmlEscaped());
+    for (const QString& note : release.notes)
+        html += QStringLiteral("<br>· ") + note.toHtmlEscaped();
+    m_notesBox->setText(html);
+    m_notesBox->setVisible(!release.notes.isEmpty());
+}
+
 void UpdateDialog::showDownloading(qint64 received, qint64 total) {
     const int percent = total > 0 ? int((received * 100) / total) : 0;
     if (!m_progressRow->isVisible()) {
@@ -273,6 +298,7 @@ void UpdateDialog::showDownloading(qint64 received, qint64 total) {
         m_body->setText(qtTrId("可以继续看图；下载完成并校验通过后才会询问是否安装。"));
         m_steps->setState(1, 1, -1);
         m_notes->hide();
+        m_notesBox->hide();
         m_error->hide();
         m_foot->hide();
         m_progressRow->show();
@@ -291,6 +317,7 @@ void UpdateDialog::showVerified() {
     m_steps->setState(3, 3, -1);
     m_progressRow->hide();
     m_notes->hide();
+    m_notesBox->hide();
     m_error->hide();
     m_foot->hide();
     setButtons({}, nullptr);
@@ -305,6 +332,7 @@ void UpdateDialog::showFailed(const QString& error, bool duringDownload) {
     m_steps->setState(duringDownload ? 1 : 0, -1, duringDownload ? 2 : 0);
     m_progressRow->hide();
     m_notes->hide();
+    m_notesBox->hide();
     m_error->setText(qtTrId("更新失败：%1。当前版本 %2 不受影响。")
                          .arg(error, QCoreApplication::applicationVersion()));
     m_error->show();
