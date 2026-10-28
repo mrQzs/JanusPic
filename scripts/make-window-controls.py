@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """重新生成标题栏窗控圆钮(最小化 / 最大化 / 关闭)。
 
-母版:仓库根 window-controls-4k-transparent/{minimize,maximize,close}-4k.png(4096px、
-透明底,三张合计约 38 MB,不入库)。三张圆钮的直径与位置略有出入:各自按不透明区域
-(alpha > 8)裁出、补成正方形、清掉外围零星的半透明噪点,再统一缩到 SIZE,保证三颗
-在标题栏里一样大、各自居中。
+母版:4096px 透明底的 {minimize,maximize,close}-4k.png,放在仓库根
+window-controls-4k-transparent/ 下运行本脚本;母版不入库,生成后即删掉该目录,换图时再放回。
+各自按不透明区域(alpha > 8)裁出、补成正方形、清掉外围零星的半透明噪点,再统一缩到
+SIZE,即使几张母版的直径或位置略有出入,三颗在标题栏里也一样大、各自居中。
 
 输出 ui/resources/window/win-{min,max,close}.png(janus_brand.qrc 前缀 /janus/window)。
 SIZE 取 128:标题栏圆钮约 18–22 逻辑像素,300% 缩放下约 66px、字号放大到 150% 也不到
