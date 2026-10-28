@@ -682,6 +682,11 @@ add_executable(tEditorSession EditorSessionTest.cpp)
 target_link_libraries(tEditorSession PRIVATE janus::janus-core Qt6::Test)
 add_test(NAME EditorSession COMMAND tEditorSession)
 
+# B7-T4 编辑记录:序列化、内容指纹、按路径 / 指纹找回、像素步骤图与清理。
+add_executable(tEditRecord EditRecordTest.cpp)
+target_link_libraries(tEditRecord PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
+add_test(NAME EditRecord COMMAND tEditRecord)
+
 add_executable(tMainWindowEditorSession MainWindowEditorSessionTest.cpp)
 target_link_libraries(tMainWindowEditorSession PRIVATE janus::janus-ui
     janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)

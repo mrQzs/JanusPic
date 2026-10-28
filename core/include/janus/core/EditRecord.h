@@ -1,0 +1,89 @@
+#pragma once
+
+#include "janus/core/janus_core_export.h"
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QImage>
+#include <QString>
+#include <QUuid>
+#include <QVariantMap>
+#include <QVector>
+
+#include <optional>
+
+namespace janus::core {
+
+// B7-T4 可重调的编辑记录(设计见 docs/design/B7-T4-edit-history.md)。
+// 一摞按用户操作顺序执行的步骤:参数步骤存操作 id + 完整参数,可回头改;
+// 像素步骤存这一步产出的整图(rasterBlob),只能整体撤销。纯数据,无界面、无插件依赖。
+struct EditStep {
+    enum class Kind { Parametric, Raster };
+
+    QUuid       id = QUuid::createUuid();
+    Kind        kind = Kind::Parametric;
+    QString     opId;            // 参数步骤:操作 id;像素步骤:来源(插件名,可空)
+    int         opVersion = 1;
+    QVariantMap params;          // 参数步骤的完整参数(不存增量)
+    bool        enabled = true;
+    QString     rasterBlob;      // 像素步骤:记录目录里的像素文件名
+    QString     title;           // 落盘的显示文案:操作缺席时面板仍能写出这一步是什么
+    QString     detail;
+
+    JANUS_CORE_API bool operator==(const EditStep& other) const;
+};
+
+struct EditRecord {
+    int       schema = 1;
+    QString   path;              // 打开时的路径(只作提示,身份看指纹)
+    int       page = 0;
+    qint64    size = -1;
+    QDateTime modified;
+    QByteArray fingerprint;      // fileFingerprint() 的结果
+    QVector<EditStep> steps;
+    QDateTime updated;
+};
+
+QByteArray JANUS_CORE_API editRecordToJson(const EditRecord& record);
+// 读不懂的 schema 或损坏的 JSON 返回 false;读不懂的单个步骤保留原样参数,不影响其他步骤。
+bool JANUS_CORE_API editRecordFromJson(const QByteArray& json, EditRecord* out);
+
+// 内容指纹:大小 + 头尾各 64 KiB 的 SHA-256(十六进制)。读不了返回空。
+// 只读两小段,网络盘上的大图也不用整读;移动 / 改名后不变,内容被改写后基本必变。
+QByteArray JANUS_CORE_API fileFingerprint(const QString& path);
+
+// 按图存的记录库:<root>/<key>/stack.json + 像素步骤的图,另有 <root>/index.json 记
+// 「路径+页 → key」。key = 指纹前 16 位 + 页号。只在调用方线程使用;写入都走原子替换。
+class JANUS_CORE_API EditRecordStore {
+public:
+    explicit EditRecordStore(QString rootDir);
+
+    QString rootDir() const { return m_root; }
+
+    // 先按路径索引找,大小 / 修改时间对得上就直接用;对不上或没有索引再按指纹找
+    // (文件被移动、改名时也能找回,并把索引改到新路径)。内容变了(指纹不同)返回空,
+    // 由 hasStaleRecord() 判断「有旧记录但原图被改过」。
+    std::optional<EditRecord> find(const QString& path, int page);
+    // 路径索引里有记录、但原图指纹已经变了:原图在外部被改写。
+    bool hasStaleRecord(const QString& path, int page);
+
+    // 写记录;newBlobs 是本次新出现的像素步骤图(文件名 → 图)。记录里不再引用的旧图删掉。
+    bool save(const EditRecord& record, const QHash<QString, QImage>& newBlobs = {});
+    QImage loadBlob(const EditRecord& record, const QString& blobName) const;
+    bool remove(const QString& path, int page);
+
+    // 总量超过 maxBytes 时按最近更新时间删最旧的记录,返回删掉几条。
+    int prune(qint64 maxBytes);
+
+    static QString keyFor(const QByteArray& fingerprint, int page);
+
+private:
+    QString recordDir(const QString& key) const;
+    QString readIndex(const QString& path, int page) const;
+    void writeIndex(const QString& path, int page, const QString& key);
+    std::optional<EditRecord> readRecord(const QString& key) const;
+
+    QString m_root;
+};
+
+}  // namespace janus::core
