@@ -792,7 +792,18 @@ QWidget* SettingsGroup::addRow(const QString& title, const QString& desc,
     labels->setSpacing(qRound(fh * 0.17));
     auto* lt = new QLabel(title, row);
     lt->setProperty("janusRole", QStringLiteral("rowTitle"));
-    labels->addWidget(lt);
+    // B10 「刚刚改动」:标题旁的小徽标,平时藏着,改了这一行的设置时随「已自动保存」一起亮。
+    auto* titleLine = new QHBoxLayout;
+    titleLine->setContentsMargins(0, 0, 0, 0);
+    titleLine->setSpacing(qRound(fh * 0.45));
+    titleLine->addWidget(lt);
+    auto* badge = new QLabel(qtTrId("刚刚改动"), row);
+    badge->setObjectName(QStringLiteral("settingsRowBadge"));
+    badge->setProperty("janusRole", QStringLiteral("rowBadge"));
+    badge->hide();
+    titleLine->addWidget(badge);
+    titleLine->addStretch(1);
+    labels->addLayout(titleLine);
     if (!desc.isEmpty()) {
         auto* ld = new QLabel(desc, row);
         ld->setProperty("janusRole", QStringLiteral("rowDesc"));
@@ -860,9 +871,10 @@ settings_search::NormalizedFields rowSearchFields(QWidget* row, const QString& p
     settings_search::NormalizedFields fields;
     QStringList descriptions{groupDescription};
     for (auto* lab : row->findChildren<QLabel*>()) {
-        if (lab->property("janusRole").toString() == QLatin1String("rowTitle"))
+        const QString role = lab->property("janusRole").toString();
+        if (role == QLatin1String("rowTitle"))
             fields.title = settings_search::normalized(lab->text());
-        else
+        else if (role != QLatin1String("rowBadge"))   // 「刚刚改动」不是这一行的内容
             descriptions.push_back(lab->text());
     }
     for (auto* btn : row->findChildren<QAbstractButton*>())

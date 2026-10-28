@@ -763,6 +763,8 @@ QLabel[janusRole="groupDesc"] { font-size: %font-size-xs%; }
 QFrame[janusHairline="true"][janusGroupGap="true"] { background: transparent; }
 QWidget[janusSettingsRow="true"] { background: transparent; }
 QWidget[janusSettingsRow="true"][janusRowHit="true"] { background-color: %accent-soft%; border-radius: 9px; }
+QWidget[janusSettingsRow="true"][janusRowChanged="true"] { background-color: %accent-soft%; border-radius: 9px; }
+QLabel[janusRole="rowBadge"] { color: %success%; border: 1px solid %success%; border-radius: 4px; padding: 0px 5px; font-size: %font-size-xs%; background: transparent; }
 QLabel[janusRole="pageTitle"] { font-size: %font-size-xl%; font-weight: 600; background: transparent; }
 QLabel[janusRole="searchHint"] {
     color: %text-faint%; background: transparent; font-size: %font-size-xs%;

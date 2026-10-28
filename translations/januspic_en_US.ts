@@ -7217,6 +7217,11 @@
         <source></source>
         <translation>The icon appears in the notification area only while the window stays in the background.</translation>
     </message>
+    <message id="刚刚改动">
+        <location filename="../ui/src/SettingsForm.cpp"/>
+        <source></source>
+        <translation>Just changed</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

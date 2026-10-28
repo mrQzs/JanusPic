@@ -158,7 +158,9 @@ private:
     void addPage(const QString& title, const QString& iconId, QWidget* page);
     void retintNavIcons();   // 按当前主题重着色导航图标(选中行强调色)
     void applySearchFilter();   // 跨分类搜索,过滤组/行/分隔线并定位命中页
-    void flashSaved();          // 片6:「已自动保存」闪现(设计 .saved)
+    void flashSaved(QWidget* source = nullptr);   // 片6:「已自动保存」闪现(设计 .saved);
+                                                  // 给了来源控件就点亮它那一行的「刚刚改动」
+    void clearChangedRow();
     void applyThemeByMode();    // 主题跟随使用模式:写键并按当前模式换主题
     void wireAutoSaveFlash();   // 片6:控件级通配接线(建页后一次挂全)
     void refreshCacheUsage();   // 片9:用量条取数(会话帧缓存+注入缩略图)
@@ -266,6 +268,7 @@ private:
     SegmentedControl* m_printOrientation = nullptr;   // B10-09 纵向 / 横向
     QWidget*       m_printPreview = nullptr;          // B10-09 页边距示意
     QPushButton*   m_usagePrompt    = nullptr;
+    QPointer<QWidget> m_changedRow;               // 亮着「刚刚改动」的设置行
     QLabel*        m_noResultsHint  = nullptr;   // B10-10 无结果时的说明(查询词是功能而非设置)
     std::function<QString(const QString&)> m_commandHint;
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查

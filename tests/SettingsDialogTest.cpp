@@ -193,6 +193,31 @@ private slots:
 
     // ---- F14 片4:托盘与后台页 ----
 
+    // B10 「刚刚改动」:改了哪一行,哪一行标题旁亮徽标(随「已自动保存」一起收);
+    // 徽标文字不参与设置搜索。
+    void changedRowShowsJustChangedBadge() {
+        m_cfg->remove(QStringLiteral("ui/tray/closeToTray"));
+        SettingsDialog dlg(m_ctx);
+        auto* sw = dlg.findChild<QCheckBox*>(QStringLiteral("trayCloseToTray"));
+        QVERIFY(sw);
+        QWidget* row = sw;
+        while (row && !row->property("janusSettingsRow").toBool()) row = row->parentWidget();
+        QVERIFY(row);
+        auto* badge = row->findChild<QLabel*>(QStringLiteral("settingsRowBadge"));
+        QVERIFY(badge);
+        QVERIFY(badge->isHidden());
+        sw->setChecked(!sw->isChecked());
+        QVERIFY(!badge->isHidden());
+        QVERIFY(row->property("janusRowChanged").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(badge->isHidden(), 4000);
+        QVERIFY(!row->property("janusRowChanged").toBool());
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        QVERIFY(search);
+        search->setText(QStringLiteral("刚刚改动"));
+        QVERIFY(row->isHidden());
+        m_cfg->remove(QStringLiteral("ui/tray/closeToTray"));
+    }
+
     // B10-03 状态组:托盘胶囊跟着「始终显示托盘图标」走;系统没有通知区域时恒为不可用。
     void trayStatusPillFollowsAlwaysShow() {
         m_cfg->remove(QStringLiteral("ui/tray/alwaysShowIcon"));

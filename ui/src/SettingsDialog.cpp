@@ -590,8 +590,10 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     m_savedTimer = new QTimer(this);
     m_savedTimer->setSingleShot(true);
     m_savedTimer->setInterval(1600);   // 设计 settings.js flashSaved 同值
-    connect(m_savedTimer, &QTimer::timeout, this,
-            [this] { m_savedTag->hide(); });
+    connect(m_savedTimer, &QTimer::timeout, this, [this] {
+        m_savedTag->hide();
+        clearChangedRow();
+    });
     auto* closeBtn = new QPushButton(qtTrId("关闭"), foot);
     closeBtn->setObjectName(QStringLiteral("settingsCloseBtn"));
     closeBtn->setDefault(true);
@@ -680,10 +682,31 @@ void SettingsDialog::setThumbnailUsageProvider(std::function<qint64()> provider)
 }
 
 // 片6 「已自动保存」:显示并重启自隐计时(设计 flashSaved 1.6s)。
-void SettingsDialog::flashSaved() {
+void SettingsDialog::flashSaved(QWidget* source) {
     if (!m_savedTag || !m_savedTimer) return;
     m_savedTag->show();
     m_savedTimer->start();
+    QWidget* row = source;
+    while (row && !row->property("janusSettingsRow").toBool()) row = row->parentWidget();
+    if (row == m_changedRow) return;
+    clearChangedRow();
+    auto* badge = row ? row->findChild<QLabel*>(QStringLiteral("settingsRowBadge")) : nullptr;
+    if (!badge) return;   // 撑满行(磁贴、主题卡)没有标题,不标
+    m_changedRow = row;
+    badge->show();
+    row->setProperty("janusRowChanged", true);
+    row->style()->unpolish(row);
+    row->style()->polish(row);
+}
+
+void SettingsDialog::clearChangedRow() {
+    if (!m_changedRow) return;
+    if (auto* badge = m_changedRow->findChild<QLabel*>(QStringLiteral("settingsRowBadge")))
+        badge->hide();
+    m_changedRow->setProperty("janusRowChanged", false);
+    m_changedRow->style()->unpolish(m_changedRow);
+    m_changedRow->style()->polish(m_changedRow);
+    m_changedRow = nullptr;
 }
 
 // 片6:控件级通配接线——IConfigStore 无变更信号,不为一条视觉反馈动持久层
@@ -692,33 +715,33 @@ void SettingsDialog::flashSaved() {
 // 提交点在 commitFontScale。
 void SettingsDialog::wireAutoSaveFlash() {
     for (auto* cb : findChildren<QCheckBox*>())
-        connect(cb, &QCheckBox::toggled, this, [this](bool) { flashSaved(); });
+        connect(cb, &QCheckBox::toggled, this, [this, cb](bool) { flashSaved(cb); });
     for (auto* rb : findChildren<QRadioButton*>())
         connect(rb, &QRadioButton::toggled, this,
-                [this](bool on) { if (on) flashSaved(); });
+                [this, rb](bool on) { if (on) flashSaved(rb); });
     for (auto* seg : findChildren<SegmentedControl*>())
         connect(seg, &SegmentedControl::currentIndexChanged, this,
-                [this](int) { flashSaved(); });
+                [this, seg](int) { flashSaved(seg); });
     for (auto* combo : findChildren<QComboBox*>())
         connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                [this](int) { flashSaved(); });
+                [this, combo](int) { flashSaved(combo); });
     for (auto* spin : findChildren<QSpinBox*>())
         connect(spin, qOverload<int>(&QSpinBox::valueChanged), this,
-                [this](int) { flashSaved(); });
+                [this, spin](int) { flashSaved(spin); });
     // 边距裸输入框(会落库);搜索框是会话态,除外(同滑杆排除字号缩放)。
     for (auto* edit : findChildren<QLineEdit*>())
         if (edit != m_search)
             connect(edit, &QLineEdit::textEdited, this,
-                    [this](const QString&) { flashSaved(); });
+                    [this, edit](const QString&) { flashSaved(edit); });
     for (auto* tool : findChildren<QToolButton*>())
         if (tool->isCheckable())
             connect(tool, &QToolButton::toggled, this,
-                    [this](bool) { flashSaved(); });
+                    [this, tool](bool) { flashSaved(tool); });
     // 滑杆统一挂闪现;字号缩放除外(拖动只预览,提交点在 commitFontScale)。
     for (auto* slider : findChildren<QSlider*>())
         if (slider != m_fontScale)
             connect(slider, &QSlider::valueChanged, this,
-                    [this](int) { flashSaved(); });
+                    [this, slider](int) { flashSaved(slider); });
 }
 
 void SettingsDialog::addPage(const QString& title, const QString& iconId,
