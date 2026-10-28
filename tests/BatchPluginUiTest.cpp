@@ -10,7 +10,9 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
 #include <QAction>
@@ -25,7 +27,9 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QTimer>
 #include <QTreeWidget>
 
@@ -49,7 +53,64 @@ class BatchPluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void queuePipelineProcessAndSummary();
+    void presetsSaveLoadAndFlagMissingSteps();
 };
+
+// B9-T1:存为预设(同名版本 +1)→ 改流水线 → 载入恢复;缺插件的步骤载入时停用并标出。
+void BatchPluginUiTest::presetsSaveLoadAndFlagMissingSteps() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BatchPresetUi"));
+    cfg.remove(QStringLiteral("plugins/batch/presets"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), QDir(tmp.path()).absoluteFilePath(QStringLiteral("fav.db")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.show();
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((act = findPluginActionByText(&window, QStringLiteral("批量处理"))) != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr, 5000);
+
+    const auto invoke = [dlg](const char* method, const QString& name) {
+        bool ok = false;
+        QMetaObject::invokeMethod(dlg, method, Qt::DirectConnection, Q_RETURN_ARG(bool, ok), Q_ARG(QString, name));
+        return ok;
+    };
+    auto* button = dlg->findChild<QToolButton*>(QStringLiteral("batchPresetBtn"));
+    QVERIFY(button);
+    QVERIFY(invoke("savePreset", QStringLiteral("杭州出图")));
+    QCOMPARE(button->text(), QStringLiteral("杭州出图 v1"));
+    QVERIFY(invoke("savePreset", QStringLiteral("杭州出图")));
+    QCOMPARE(button->text(), QStringLiteral("杭州出图 v2"));
+    QCOMPARE(cfg.get(QStringLiteral("plugins/batch/presets"), QVariantList{}).toList().size(), 1);
+
+    // 清空流水线后载入,默认三步回来。
+    dlg->findChild<QPushButton*>(QStringLiteral("batchResetPipe"))->click();
+    auto* badge = dlg->findChild<QLabel*>(QStringLiteral("batchPipeBadge"));
+    QCOMPARE(badge->text(), QStringLiteral("0 步"));
+    QVERIFY(invoke("loadPreset", QStringLiteral("杭州出图")));
+    QCOMPARE(badge->text(), QStringLiteral("3 步"));
+    auto* warn = dlg->findChild<QFrame*>(QStringLiteral("batchPresetWarn"));
+    QVERIFY(warn && warn->isHidden());
+
+    // 水印插件不在时载入:第 3 步(添加水印)停用、卡片标警示、顶上出提示条。
+    auto* watermark = ctx.services()->get<plugin::IWatermarkService>();
+    QVERIFY(watermark);
+    ctx.services()->unregisterService<plugin::IWatermarkService>();
+    const auto restore = qScopeGuard([&] { ctx.services()->registerService<plugin::IWatermarkService>(watermark); });
+    QVERIFY(invoke("loadPreset", QStringLiteral("杭州出图")));
+    QVERIFY(!warn->isHidden());
+    // 重排时旧卡片经 deleteLater 回收:先冲掉,免得找到上一轮的卡。
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    auto* card = dlg->findChild<QFrame*>(QStringLiteral("batchStepCard2"));
+    QVERIFY(card);
+    QCOMPARE(card->property("janusBatchStep").toString(), QStringLiteral("missing"));
+    QVERIFY(!dlg->findChild<QCheckBox*>(QStringLiteral("batchStepToggle2"))->isChecked());
+    dlg->close();
+}
 
 void BatchPluginUiTest::queuePipelineProcessAndSummary() {
     QTemporaryDir tmp; QVERIFY(tmp.isValid());

@@ -8,7 +8,10 @@
 #include "janus/plugin/IWatermarkService.h"
 
 #include <QDate>
+#include <QDateTime>
 #include <QImage>
+#include <QList>
+#include <QVariantMap>
 #include <QSize>
 #include <QString>
 #include <QVector>
@@ -106,5 +109,22 @@ bool outputFormatWritable(const QString& format);
 QString writeOutput(const QImage& img, const QString& sourcePath,
                     const OutputSpec& spec, int seq, const QString& presetName,
                     bool* skipped, QString* note = nullptr);
+
+// B9-T1 流水线预设:步骤 + 输出设置(不含输出文件夹,换一批图常换位置)。同名再存
+// 版本号 +1;存在配置 plugins/batch/presets 里(QVariantList of map)。
+struct PipelinePreset {
+    QString       name;
+    int           version = 1;
+    QDateTime     updated;
+    int           lastUsedCount = 0;   // 上次用于多少张(0 = 还没用过)
+    QVector<Step> steps;
+    OutputSpec    output;
+};
+QVariantMap presetToMap(const PipelinePreset& preset);
+PipelinePreset presetFromMap(const QVariantMap& map);
+
+// 当前可用的服务下跑不了的步骤(下标)。缩放 / 裁剪 / 按 EXIF 旋转不依赖插件,总能跑;
+// 其余步骤缺了对应插件会被原样跳过,载入预设时要标出来。
+QList<int> unavailableSteps(const QVector<Step>& steps, const Services& svc);
 
 }  // namespace batch_engine

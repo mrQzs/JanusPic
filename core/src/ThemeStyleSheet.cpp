@@ -748,6 +748,9 @@ QFrame[janusBatchCol="true"] QLabel { background: transparent; }
 QFrame[janusBatchCol="true"] QTreeWidget, QFrame[janusBatchCol="true"] QListWidget { background: transparent; border: none; }
 QFrame[janusBatchStep="on"], QFrame[janusBatchStep="off"] { background-color: %surface%; border: 1px solid %hairline%; border-radius: 8px; }
 QFrame[janusBatchStep="off"] QLabel { color: %text-faint%; }
+QFrame[janusBatchStep="missing"] { background-color: %surface%; border: 1px solid %warning%; border-radius: 8px; }
+QFrame[janusBatchStep="missing"] QLabel { color: %text-faint%; }
+QFrame[janusBatchStep="missing"] QLabel[janusTone="warning"] { color: %warning%; }
 QLabel[janusRole="batchStepIcon"] { background-color: %accent-soft%; border-radius: 7px; }
 QPushButton[janusDashed="true"] {
     background: transparent; border: 1px dashed %hairline-strong%; border-radius: 6px;

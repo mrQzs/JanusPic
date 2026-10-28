@@ -125,7 +125,7 @@
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="656"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="612"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="957"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1389"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1556"/>
         <source></source>
         <oldsource>取消</oldsource>
         <translation>Cancel</translation>
@@ -791,7 +791,7 @@
         <location filename="../ui/src/CommandPalette.cpp" line="746"/>
         <location filename="../ui/src/FileInfoPanel.cpp" line="136"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="151"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="426"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="428"/>
         <source></source>
         <translation>File</translation>
     </message>
@@ -831,7 +831,7 @@
         <location filename="../ui/src/PluginHubWindow.cpp" line="407"/>
         <location filename="../ui/src/PluginMarketWidget.cpp" line="173"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2447"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="426"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="428"/>
         <source></source>
         <translation>Status</translation>
     </message>
@@ -1738,9 +1738,9 @@
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="453"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="479"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="531"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="937"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1209"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1567"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="963"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1241"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1735"/>
         <source></source>
         <translation>Close</translation>
     </message>
@@ -2104,7 +2104,7 @@
         <location filename="../ui/src/FileOpDialogs.cpp" line="382"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1844"/>
         <location filename="../ui/src/MainWindow.cpp" line="2287"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="703"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="729"/>
         <source></source>
         <translation>View…</translation>
     </message>
@@ -2133,7 +2133,7 @@
         <location filename="../ui/src/SettingsDialog.cpp" line="2006"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2009"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="975"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1306"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1467"/>
         <source></source>
         <translation>%1 seconds</translation>
     </message>
@@ -4404,7 +4404,7 @@
     <message id="无损">
         <location filename="../ui/src/MainWindow.cpp" line="2323"/>
         <location filename="../ui/src/MainWindow.cpp" line="2326"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="757"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="783"/>
         <source></source>
         <translation>lossless</translation>
     </message>
@@ -4554,7 +4554,7 @@
     <message id="复制报告">
         <location filename="../ui/src/CompareWindow.cpp" line="743"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="1018"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="883"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="909"/>
         <source></source>
         <translation>Copy report</translation>
     </message>
@@ -4790,6 +4790,7 @@
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="156"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="154"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="242"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1407"/>
         <source></source>
         <translation>Presets</translation>
     </message>
@@ -4870,7 +4871,7 @@
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="349"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="263"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="125"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1307"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1468"/>
         <source></source>
         <translation>File size</translation>
     </message>
@@ -4897,7 +4898,7 @@
     <message id="未选择">
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="164"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="195"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="701"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="727"/>
         <source></source>
         <translation>None selected</translation>
     </message>
@@ -6227,7 +6228,7 @@
     </message>
     <message id="更小">
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="343"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="758"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="784"/>
         <source></source>
         <translation>Smaller</translation>
     </message>
@@ -6244,7 +6245,7 @@
     </message>
     <message id="本机不支持">
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="355"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="769"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="795"/>
         <source></source>
         <translation>Not supported here</translation>
     </message>
@@ -6361,7 +6362,7 @@
     </message>
     <message id="打开输出文件夹">
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="1023"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="889"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="915"/>
         <source></source>
         <translation>Open output folder</translation>
     </message>
@@ -6371,168 +6372,168 @@
         <translation>Developing %1</translation>
     </message>
     <message id="输入来源">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="358"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="360"/>
         <source></source>
         <translation>Input</translation>
     </message>
     <message id="输入：「%1」里的全部 %2 张">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="364"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="366"/>
         <source></source>
         <translation>Input: all %2 images in &quot;%1&quot;</translation>
     </message>
     <message id="输入：文件浏览里选中的 %1 张">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="367"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="369"/>
         <source></source>
         <translation>Input: the %1 images selected in the browser</translation>
     </message>
     <message id="只处理这 %1 张；「%2」里其余 %3 张不受影响。">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="368"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="370"/>
         <source></source>
         <translation>Only these %1 are processed; the other %3 in &quot;%2&quot; are left alone.</translation>
     </message>
     <message id="当前文件夹 · %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="387"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="389"/>
         <source></source>
         <translation>Current folder · %1</translation>
     </message>
     <message id="浏览窗选中 · %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="388"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="390"/>
         <source></source>
         <translation>Browser selection · %1</translation>
     </message>
     <message id="+ 添加操作">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="480"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="506"/>
         <source></source>
         <translation>+ Add step</translation>
     </message>
     <message id="已在步骤 %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="491"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="517"/>
         <source></source>
         <translation>Already step %1</translation>
     </message>
     <message id="需要启用背景移除插件">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="493"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="519"/>
         <source></source>
         <translation>Needs the background removal plugin</translation>
     </message>
     <message id="效果预览（近似）">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="525"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="551"/>
         <source></source>
         <translation>Preview (approximate)</translation>
     </message>
     <message id="插入到命名规则">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="737"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="763"/>
         <source></source>
         <translation>Insert into the naming rule</translation>
     </message>
     <message id="通用">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="756"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="782"/>
         <source></source>
         <translation>Universal</translation>
     </message>
     <message id="最小">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="759"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="785"/>
         <source></source>
         <translation>Smallest</translation>
     </message>
     <message id="保留 EXIF">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="815"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="841"/>
         <source></source>
         <translation>Keep EXIF</translation>
     </message>
     <message id="处理结果">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="838"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="864"/>
         <source></source>
         <translation>Results</translation>
     </message>
     <message id="成功">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="866"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="892"/>
         <source></source>
         <translation>Succeeded</translation>
     </message>
     <message id="步骤 %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1098"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1127"/>
         <source></source>
         <translation>step %1</translation>
     </message>
     <message id="停用 / 启用">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1107"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1108"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1138"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1139"/>
         <source></source>
         <translation>Turn off / on</translation>
     </message>
     <message id="预览：%1 → %2.%3">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1176"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1208"/>
         <source></source>
         <translation>Preview: %1 → %2.%3</translation>
     </message>
     <message id="约 %1 · 输出 %2 到 %3">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1202"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1234"/>
         <source></source>
         <translation>About %1 · %2 to %3</translation>
     </message>
     <message id="输出到">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1305"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1466"/>
         <source></source>
         <translation>Output to</translation>
     </message>
     <message id="用时">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1306"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1467"/>
         <source></source>
         <translation>Time</translation>
     </message>
     <message id="%1 个文件 · 共 %2">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1308"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1469"/>
         <source></source>
         <translation>%1 files · %2 total</translation>
     </message>
     <message id="输出到 %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1315"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1476"/>
         <source></source>
         <translation>Output to %1</translation>
     </message>
     <message id="失败 · %1 · %2">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1318"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1479"/>
         <source></source>
         <translation>Failed · %1 · %2</translation>
     </message>
     <message id="跳过 · %1 · %2">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1320"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1481"/>
         <source></source>
         <translation>Skipped · %1 · %2</translation>
     </message>
     <message id="无法解码：图像数据不完整。原文件没有被改动。">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1453"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1621"/>
         <source></source>
         <translation>Can&apos;t decode: the image data is incomplete. The original wasn&apos;t changed.</translation>
     </message>
     <message id="目标格式 JPG 不支持透明背景。改用 PNG / WebP 输出可保留透明。">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1493"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1661"/>
         <source></source>
         <translation>JPG can&apos;t keep a transparent background. Output PNG or WebP to keep it.</translation>
     </message>
     <message id="已取消 · %1 成功 · %2 跳过 · %3 失败 · %4 未处理">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1577"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1745"/>
         <source></source>
         <translation>Cancelled · %1 succeeded · %2 skipped · %3 failed · %4 not processed</translation>
     </message>
     <message id="已完成的输出保留在 %1">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1579"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1747"/>
         <source></source>
         <translation>Finished output stays in %1</translation>
     </message>
     <message id="用时 %1 秒">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1587"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1755"/>
         <source></source>
         <translation>Took %1 s</translation>
     </message>
     <message id="取消中…">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1600"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1768"/>
         <source></source>
         <translation>Cancelling…</translation>
     </message>
     <message id="已完成的输出会保留">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1606"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1774"/>
         <source></source>
         <translation>Finished output is kept</translation>
     </message>
@@ -7808,6 +7809,66 @@
         <source></source>
         <translation>Select on Image…</translation>
     </message>
+    <message id="流水线预设">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="468"/>
+        <source></source>
+        <translation>Pipeline presets</translation>
+    </message>
+    <message id="缺少的步骤已停用并标出；启用对应插件后重新载入，或另存为不含这些步骤的新版本。">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="490"/>
+        <source></source>
+        <translation>Missing steps are turned off and marked. Enable the plugins they need and load the preset again, or save a new version without them.</translation>
+    </message>
+    <message id="所需插件未启用 · 已停用">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1130"/>
+        <source></source>
+        <translation>Required plugin not enabled · turned off</translation>
+    </message>
+    <message id="%1 · v%2 · %3 步">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1361"/>
+        <source></source>
+        <translation>%1 · v%2 · %3 steps</translation>
+    </message>
+    <message id="缺少步骤：%1（所需插件未启用）">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1369"/>
+        <source></source>
+        <translation>Missing steps: %1 (required plugins not enabled)</translation>
+    </message>
+    <message id="%1 更新 · 上次用于 %2 张">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1374"/>
+        <source></source>
+        <translation>Updated %1 · last used on %2 images</translation>
+    </message>
+    <message id="%1 更新">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1375"/>
+        <source></source>
+        <translation>Updated %1</translation>
+    </message>
+    <message id="存为预设…">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1381"/>
+        <source></source>
+        <translation>Save as Preset…</translation>
+    </message>
+    <message id="预设名称">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1386"/>
+        <source></source>
+        <translation>Preset name</translation>
+    </message>
+    <message id="删除预设「%1」">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1391"/>
+        <source></source>
+        <translation>Delete Preset “%1”</translation>
+    </message>
+    <message id="%1 v%2">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1408"/>
+        <source></source>
+        <translation>%1 v%2</translation>
+    </message>
+    <message id="已载入预设「%1 v%2」：%3 个步骤不可用">
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1410"/>
+        <source></source>
+        <translation>Loaded preset “%1 v%2”: %3 steps unavailable</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
         <source></source>
@@ -8008,7 +8069,7 @@
         <location filename="../ui/src/CommandPaletteModel.cpp" line="65"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="358"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="400"/>
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="130"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="232"/>
         <source></source>
         <translation>Cutout / Remove Background</translation>
     </message>
@@ -8740,7 +8801,7 @@
     </message>
     <message id="覆盖">
         <location filename="../ui/src/FileOpDialogs.cpp" line="559"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="805"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="831"/>
         <source></source>
         <translation>Overwrite</translation>
     </message>
@@ -9247,8 +9308,8 @@
     </message>
     <message id="无预览">
         <location filename="../ui/src/FileInfoPanel.cpp" line="89"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="603"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="604"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="629"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="630"/>
         <location filename="../plugins/long-image-split/src/LongImageSplitDialog.cpp" line="84"/>
         <location filename="../plugins/collage/src/CollageDialog.cpp" line="68"/>
         <source></source>
@@ -9504,7 +9565,7 @@
     </message>
     <message id="已取消">
         <location filename="../ui/src/UrlImageFetcher.cpp" line="185"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1068"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1094"/>
         <source></source>
         <translation>Canceled</translation>
     </message>
@@ -10029,8 +10090,8 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="220"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="80"/>
         <location filename="../plugins/resize/src/ResizePlugin.cpp" line="149"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="250"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1613"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="252"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1781"/>
         <source></source>
         <translation>Batch processing</translation>
     </message>
@@ -10081,7 +10142,7 @@
         <translation>No modification</translation>
     </message>
     <message id="导出格式">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="751"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="777"/>
         <source></source>
         <translation>Export format</translation>
     </message>
@@ -10253,7 +10314,7 @@
         <location filename="../plugins/filters/src/FilterPresets.cpp" line="215"/>
         <location filename="../plugins/filters/src/FilterPresets.cpp" line="252"/>
         <location filename="../plugins/convert/src/ConvertEngine.cpp" line="236"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1229"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1261"/>
         <source></source>
         <translation>Black &amp; White</translation>
     </message>
@@ -10422,6 +10483,7 @@
     </message>
     <message id="存为预设">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="402"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1386"/>
         <source></source>
         <translation>Save as default</translation>
     </message>
@@ -10851,7 +10913,7 @@
     </message>
     <message id="清空">
         <location filename="../ui/src/EditToolKit.cpp" line="1327"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="411"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="413"/>
         <source></source>
         <translation>Clear</translation>
     </message>
@@ -10870,7 +10932,7 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="189"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="68"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="108"/>
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="126"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="228"/>
         <source></source>
         <translation>Add watermark</translation>
     </message>
@@ -11302,8 +11364,8 @@
     </message>
     <message id="暖色">
         <location filename="../plugins/filters/src/FilterPresets.cpp" line="216"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="262"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1227"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="264"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1259"/>
         <source></source>
         <translation>Warm</translation>
     </message>
@@ -11663,7 +11725,7 @@
     </message>
     <message id="本机 Qt 无 %1 编码插件">
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="361"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="772"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="798"/>
         <source></source>
         <translation>Native Qt has no %1 encoding plug-in</translation>
     </message>
@@ -11685,7 +11747,7 @@
     <message id="质量">
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="334"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="401"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="786"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="812"/>
         <source></source>
         <translation>Quality</translation>
     </message>
@@ -11735,7 +11797,7 @@
     <message id="正在取消…">
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="1121"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="1125"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1605"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1773"/>
         <source></source>
         <translation>Canceling…</translation>
     </message>
@@ -11752,22 +11814,22 @@
     <message id="调整尺寸">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="61"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="100"/>
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="124"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="226"/>
         <source></source>
         <translation>Resize</translation>
     </message>
     <message id="调色预设">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="125"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="227"/>
         <source></source>
         <translation>Color correction preset</translation>
     </message>
     <message id="裁剪比例">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="127"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="229"/>
         <source></source>
         <translation>Crop ratio</translation>
     </message>
     <message id="添加边框">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="128"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="230"/>
         <source></source>
         <translation>Add border</translation>
     </message>
@@ -11775,119 +11837,119 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="183"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="64"/>
         <location filename="../ui/src/MainWindow.cpp" line="300"/>
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="129"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="231"/>
         <source></source>
         <translation>Automatic enhancement</translation>
     </message>
     <message id="旋转 / 拉直">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="131"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="233"/>
         <source></source>
         <translation>Rotate/Straighten</translation>
     </message>
     <message id="套用滤镜">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="132"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="234"/>
         <source></source>
         <translation>Apply filter</translation>
     </message>
     <message id="长边 %1 px · Lanczos%2">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="140"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="242"/>
         <source></source>
         <translation>Long side %1 px · Lanczos%2</translation>
     </message>
     <message id=" · 不放大">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="142"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="244"/>
         <source></source>
         <translation> · No amplification</translation>
     </message>
     <message id="应用预设 %1 · 强度 %2%">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="144"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="246"/>
         <source></source>
         <translation>Apply preset %1 · Strength %2%</translation>
     </message>
     <message id="文字 %1 · 右下 · 不透明度 %2%">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="148"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="250"/>
         <source></source>
         <translation>Text %1 · Lower right · Opacity %2%</translation>
     </message>
     <message id="统一裁切到 %1 : %2 · 居中">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="152"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="254"/>
         <source></source>
         <translation>Unified crop to %1 : %2 · Centered</translation>
     </message>
     <message id="白色 %1% 描边%2">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="155"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="257"/>
         <source></source>
         <translation>White %1% Stroke %2</translation>
     </message>
     <message id=" + EXIF 铭牌">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="157"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="259"/>
         <source></source>
         <translation> + EXIF nameplate</translation>
     </message>
     <message id="一键对比度 / 白平衡（灰世界）">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="159"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="261"/>
         <source></source>
         <translation>One-click contrast/white balance (gray world)</translation>
     </message>
     <message id="自动边缘取样 · 透明背景 · 容差 %1 · 羽化 %2 px">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="161"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="263"/>
         <source></source>
         <translation>Auto edge sampling · Transparent background · Tolerance %1 · Feather %2 px</translation>
     </message>
     <message id="按 EXIF 方向自动校正">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="165"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="505"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="267"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="531"/>
         <source></source>
         <translation>Automatic correction by EXIF orientation</translation>
     </message>
     <message id="滤镜 %1 · 强度 %2%">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="167"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="269"/>
         <source></source>
         <translation>Filter %1 · Strength %2%</translation>
     </message>
     <message id="目标格式不支持透明背景 · 请改用 PNG/WebP/AVIF">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="312"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="414"/>
         <source></source>
         <translation>Target format does not support transparency · Use PNG/WebP/AVIF</translation>
     </message>
     <message id="命名模板越出输出目录,已跳过">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="333"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="435"/>
         <source></source>
         <translation>The named template exceeds the output directory and has been skipped</translation>
     </message>
     <message id="未保留拍摄参数 · 隐私元数据已清除">
-        <location filename="../plugins/batch/src/BatchEngine.cpp" line="354"/>
+        <location filename="../plugins/batch/src/BatchEngine.cpp" line="456"/>
         <source></source>
         <translation>Shooting parameters not retained · Private metadata cleared</translation>
     </message>
     <message id="任务队列">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="397"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="399"/>
         <source></source>
         <translation>Task queue</translation>
     </message>
     <message id="添加到任务队列">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="404"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="406"/>
         <source></source>
         <translation>Add to task queue</translation>
     </message>
     <message id="图片 (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff *.arw *.cr2 *.cr3 *.nef *.dng *.orf *.raf *.rw2)">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="405"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="407"/>
         <source></source>
         <translation>Picture (*.jpg *.jpeg *.png *.webp *.bmp *.gif *.tif *.tiff *.arw *.cr2 *.cr3 *.nef *.dng *.orf *.raf *.rw2)</translation>
     </message>
     <message id="清空队列">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="412"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="414"/>
         <source></source>
         <translation>Clear queue</translation>
     </message>
     <message id="处理流水线">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="456"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="458"/>
         <source></source>
         <translation>Processing pipeline</translation>
     </message>
     <message id="重置">
         <location filename="../ui/src/EditToolKit.cpp" line="129"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="461"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="474"/>
         <source></source>
         <translation>Reset</translation>
     </message>
@@ -11895,7 +11957,7 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1324"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="520"/>
         <location filename="../ui/src/SlideshowWindow.cpp" line="771"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1129"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1160"/>
         <source></source>
         <translation>Move up</translation>
     </message>
@@ -11903,7 +11965,7 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1325"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="522"/>
         <location filename="../ui/src/SlideshowWindow.cpp" line="772"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1130"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1161"/>
         <source></source>
         <translation>Move down</translation>
     </message>
@@ -11911,224 +11973,224 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1326"/>
         <location filename="../ui/src/ConfirmDialog.cpp" line="151"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="123"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1132"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1163"/>
         <source></source>
         <translation>Delete</translation>
     </message>
     <message id="长边 2048 px · 不放大">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="498"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="524"/>
         <source></source>
         <translation>Long side 2048 px · No enlargement</translation>
     </message>
     <message id="应用内置调色预设">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="499"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="525"/>
         <source></source>
         <translation>Apply built-in color correction presets</translation>
     </message>
     <message id="文字 © Studio Janus · 右下">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="500"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="526"/>
         <source></source>
         <translation>Text © Studio Janus · Lower right</translation>
     </message>
     <message id="统一裁切到 3 : 2 · 居中">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="501"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="527"/>
         <source></source>
         <translation>Uniformly crop to 3:2 · Centered</translation>
     </message>
     <message id="白色 4% 描边 + EXIF 铭牌">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="502"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="528"/>
         <source></source>
         <translation>White 4% Stroke + EXIF Nameplate</translation>
     </message>
     <message id="一键对比度 / 白平衡">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="503"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="529"/>
         <source></source>
         <translation>One-click contrast/white balance</translation>
     </message>
     <message id="自动边缘取样 · 透明 PNG">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="504"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="530"/>
         <source></source>
         <translation>Auto edge sampling · Transparent PNG</translation>
     </message>
     <message id="套用内置滤镜">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="506"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="532"/>
         <source></source>
         <translation>Apply built-in filter</translation>
     </message>
     <message id="加载中…">
         <location filename="../ui/src/MainWindow.cpp" line="496"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="586"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="587"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="612"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="613"/>
         <source></source>
         <translation>Loading…</translation>
     </message>
     <message id="输出设置">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="693"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="841"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="719"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="867"/>
         <source></source>
         <translation>Output settings</translation>
     </message>
     <message id="输出位置">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="696"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="722"/>
         <source></source>
         <translation>Output position</translation>
     </message>
     <message id="选择输出位置">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="707"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="733"/>
         <source></source>
         <translation>Select output location</translation>
     </message>
     <message id="保留子目录结构">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="719"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="745"/>
         <source></source>
         <translation>Preserve subdirectory structure</translation>
     </message>
     <message id="镜像源文件夹层级">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="721"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="747"/>
         <source></source>
         <translation>Image source folder hierarchy</translation>
     </message>
     <message id="命名规则">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="725"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="751"/>
         <source></source>
         <translation>Naming rules</translation>
     </message>
     <message id="同名冲突">
         <location filename="../ui/src/FileOpDialogs.cpp" line="530"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="804"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="830"/>
         <source></source>
         <translation>Conflict with the same name</translation>
     </message>
     <message id="跳过">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="805"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="867"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1067"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1294"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="831"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="893"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1093"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1455"/>
         <source></source>
         <translation>Skip</translation>
     </message>
     <message id="自动改名">
         <location filename="../ui/src/CompareWindow.cpp" line="727"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="805"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="831"/>
         <source></source>
         <translation>Automatic name change</translation>
     </message>
     <message id="其他选项">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="814"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="840"/>
         <source></source>
         <translation>Other options</translation>
     </message>
     <message id="仅 JPG 输出：回填拍摄参数白名单">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="818"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="844"/>
         <source></source>
         <translation>JPG output only: backfill shooting parameter whitelist</translation>
     </message>
     <message id="抹除 GPS 定位">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="819"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="845"/>
         <source></source>
         <translation>Erase GPS location</translation>
     </message>
     <message id="分享前移除位置隐私 · 拍摄参数白名单天然不含 GPS，恒生效">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="824"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="850"/>
         <source></source>
         <translation>Remove location privacy before sharing · Shooting parameter whitelist naturally does not include GPS, permanent effect</translation>
     </message>
     <message id="转换至 sRGB">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="825"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="851"/>
         <source></source>
         <translation>Convert to sRGB</translation>
     </message>
     <message id="完成后打开输出文件夹">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="827"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="853"/>
         <source></source>
         <translation>Open the output folder after completion</translation>
     </message>
     <message id="等待">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="972"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1063"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="998"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1089"/>
         <source></source>
         <translation>Wait</translation>
     </message>
     <message id="共 %1 张 · 约 %2">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1053"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1079"/>
         <source></source>
         <translation>Total %1 Zhang · About %2</translation>
     </message>
     <message id="处理中">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1064"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1090"/>
         <source></source>
         <translation>Processing</translation>
     </message>
     <message id="完成">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1065"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1091"/>
         <source></source>
         <translation>Complete</translation>
     </message>
     <message id="失败">
         <location filename="../ui/src/EditToolKit.cpp" line="1025"/>
         <location filename="../ui/src/CompareWindow.cpp" line="746"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="868"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1066"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1294"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="894"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1092"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1455"/>
         <source></source>
         <translation>failed</translation>
     </message>
     <message id="%1 步">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1149"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1180"/>
         <source></source>
         <translation>%1 step</translation>
     </message>
     <message id="就绪 · %1 张待处理">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1197"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1229"/>
         <source></source>
         <translation>Ready · %1 pending</translation>
     </message>
     <message id="重新开始">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1207"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1566"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1239"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1734"/>
         <source></source>
         <translation>Start over</translation>
     </message>
     <message id="开始处理 %1 张">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1207"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1239"/>
         <source></source>
         <translation>Start processing %1 sheets</translation>
     </message>
     <message id="抠图服务不可用 · 请确认背景移除插件已启用">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1344"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1505"/>
         <source></source>
         <translation>Background removal service unavailable · Ensure the Background Removal plugin is enabled</translation>
     </message>
     <message id="输出位置无效 · 请先选择输出文件夹">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="714"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1196"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1350"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="740"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1228"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1511"/>
         <source></source>
         <translation>Invalid output location · Please select the output folder first</translation>
     </message>
     <message id="处理中…">
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="1228"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="624"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1387"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1554"/>
         <source></source>
         <translation>Processing…</translation>
     </message>
     <message id="正在处理（0 / %1）">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1394"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1561"/>
         <source></source>
         <translation>Processing (0/%1)</translation>
     </message>
     <message id="正在处理 %1（%2 / %3）">
         <location filename="../ui/src/MainWindow.cpp" line="3424"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1411"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1578"/>
         <source></source>
         <translation>Processing %1 (%2 / %3)</translation>
     </message>
     <message id="任务已取消">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1436"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1443"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1451"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1469"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1604"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1611"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1619"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1637"/>
         <source></source>
         <translation>Task canceled</translation>
     </message>
@@ -12139,44 +12201,44 @@
         <translation>Unable to decode</translation>
     </message>
     <message id="流水线失败">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1471"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1639"/>
         <source></source>
         <translation>Pipeline failure</translation>
     </message>
     <message id="无法创建输出子目录">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1480"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1648"/>
         <source></source>
         <translation>Unable to create output subdirectory</translation>
     </message>
     <message id="同名冲突 · 跳过">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1506"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1674"/>
         <source></source>
         <translation>Conflict with the same name · Skip</translation>
     </message>
     <message id="写盘失败">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1508"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1676"/>
         <source></source>
         <translation>Failed to write disk</translation>
     </message>
     <message id="处理异常">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1515"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1683"/>
         <source></source>
         <translation>Handling exceptions</translation>
     </message>
     <message id="剩余 ~%1s · %2%">
         <location filename="../ui/src/MainWindow.cpp" line="3429"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1540"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1708"/>
         <source></source>
         <translation>Remaining ~%1s · %2%</translation>
     </message>
     <message id="未处理（任务已取消）">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1553"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1721"/>
         <source></source>
         <translation>Not processed (task canceled)</translation>
     </message>
     <message id="完成 · %1 成功 · %2 跳过 · %3 失败">
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1314"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1585"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1475"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="1753"/>
         <source></source>
         <translation>Complete · %1 Success · %2 Skip · %3 Failure</translation>
     </message>
@@ -12247,7 +12309,7 @@
     </message>
     <message id="添加…">
         <location filename="../ui/src/EditToolKit.cpp" line="1293"/>
-        <location filename="../plugins/batch/src/BatchDialog.cpp" line="401"/>
+        <location filename="../plugins/batch/src/BatchDialog.cpp" line="403"/>
         <source></source>
         <translation>Add…</translation>
     </message>

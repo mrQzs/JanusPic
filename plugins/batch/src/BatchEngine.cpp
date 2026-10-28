@@ -119,6 +119,108 @@ QByteArray writerFormatFor(const QString& fmt) {
 
 }  // namespace
 
+namespace {
+
+QVariantMap stepToMap(const Step& s) {
+    return {{QStringLiteral("type"), int(s.type)},
+            {QStringLiteral("enabled"), s.enabled},
+            {QStringLiteral("longEdge"), s.longEdge},
+            {QStringLiteral("noUpscale"), s.noUpscale},
+            {QStringLiteral("presetName"), s.presetName},
+            {QStringLiteral("strength"), s.strength},
+            {QStringLiteral("wmText"), s.wmText},
+            {QStringLiteral("wmOpacity"), s.wmOpacity},
+            {QStringLiteral("cropW"), s.cropW},
+            {QStringLiteral("cropH"), s.cropH},
+            {QStringLiteral("framePercent"), s.framePercent},
+            {QStringLiteral("frameExifCaption"), s.frameExifCaption},
+            {QStringLiteral("mattingTolerance"), s.mattingTolerance},
+            {QStringLiteral("mattingFeatherRadius"), s.mattingFeatherRadius},
+            {QStringLiteral("mattingDecontaminateEdges"), s.mattingDecontaminateEdges}};
+}
+
+// 缺键取 Step 的默认值:旧版本存的预设少字段也能载入。
+Step stepFromMap(const QVariantMap& m) {
+    Step s;
+    const int type = m.value(QStringLiteral("type"), int(s.type)).toInt();
+    if (type >= int(StepType::Resize) && type <= int(StepType::Filter)) s.type = StepType(type);
+    s.enabled = m.value(QStringLiteral("enabled"), s.enabled).toBool();
+    s.longEdge = m.value(QStringLiteral("longEdge"), s.longEdge).toInt();
+    s.noUpscale = m.value(QStringLiteral("noUpscale"), s.noUpscale).toBool();
+    s.presetName = m.value(QStringLiteral("presetName"), s.presetName).toString();
+    s.strength = m.value(QStringLiteral("strength"), s.strength).toDouble();
+    s.wmText = m.value(QStringLiteral("wmText"), s.wmText).toString();
+    s.wmOpacity = m.value(QStringLiteral("wmOpacity"), s.wmOpacity).toDouble();
+    s.cropW = m.value(QStringLiteral("cropW"), s.cropW).toDouble();
+    s.cropH = m.value(QStringLiteral("cropH"), s.cropH).toDouble();
+    s.framePercent = m.value(QStringLiteral("framePercent"), s.framePercent).toDouble();
+    s.frameExifCaption = m.value(QStringLiteral("frameExifCaption"), s.frameExifCaption).toBool();
+    s.mattingTolerance = m.value(QStringLiteral("mattingTolerance"), s.mattingTolerance).toInt();
+    s.mattingFeatherRadius = m.value(QStringLiteral("mattingFeatherRadius"), s.mattingFeatherRadius).toInt();
+    s.mattingDecontaminateEdges =
+        m.value(QStringLiteral("mattingDecontaminateEdges"), s.mattingDecontaminateEdges).toBool();
+    return s;
+}
+
+}  // namespace
+
+QVariantMap presetToMap(const PipelinePreset& preset) {
+    QVariantList steps;
+    for (const Step& s : preset.steps) steps << stepToMap(s);
+    const OutputSpec& o = preset.output;
+    return {{QStringLiteral("name"), preset.name},
+            {QStringLiteral("version"), preset.version},
+            {QStringLiteral("updated"), preset.updated},
+            {QStringLiteral("lastUsedCount"), preset.lastUsedCount},
+            {QStringLiteral("steps"), steps},
+            {QStringLiteral("nameTemplate"), o.nameTemplate},
+            {QStringLiteral("format"), o.format},
+            {QStringLiteral("quality"), o.quality},
+            {QStringLiteral("conflict"), int(o.conflict)},
+            {QStringLiteral("keepExif"), o.keepExif},
+            {QStringLiteral("toSrgb"), o.toSrgb},
+            {QStringLiteral("openWhenDone"), o.openWhenDone}};
+}
+
+PipelinePreset presetFromMap(const QVariantMap& map) {
+    PipelinePreset p;
+    p.name = map.value(QStringLiteral("name")).toString();
+    p.version = std::max(1, map.value(QStringLiteral("version"), 1).toInt());
+    p.updated = map.value(QStringLiteral("updated")).toDateTime();
+    p.lastUsedCount = map.value(QStringLiteral("lastUsedCount")).toInt();
+    for (const QVariant& v : map.value(QStringLiteral("steps")).toList()) p.steps << stepFromMap(v.toMap());
+    OutputSpec& o = p.output;
+    o.nameTemplate = map.value(QStringLiteral("nameTemplate"), o.nameTemplate).toString();
+    o.format = map.value(QStringLiteral("format"), o.format).toString();
+    o.quality = map.value(QStringLiteral("quality"), o.quality).toInt();
+    const int conflict = map.value(QStringLiteral("conflict"), int(o.conflict)).toInt();
+    if (conflict >= int(Conflict::Overwrite) && conflict <= int(Conflict::AutoRename)) o.conflict = Conflict(conflict);
+    o.keepExif = map.value(QStringLiteral("keepExif"), o.keepExif).toBool();
+    o.toSrgb = map.value(QStringLiteral("toSrgb"), o.toSrgb).toBool();
+    o.openWhenDone = map.value(QStringLiteral("openWhenDone"), o.openWhenDone).toBool();
+    return p;
+}
+
+QList<int> unavailableSteps(const QVector<Step>& steps, const Services& svc) {
+    QList<int> out;
+    for (int i = 0; i < steps.size(); ++i) {
+        bool available = true;
+        switch (steps[i].type) {
+        case StepType::Resize:
+        case StepType::CropRatio:
+        case StepType::RotateExif:       break;
+        case StepType::ColorPreset:
+        case StepType::Filter:           available = svc.filter != nullptr; break;
+        case StepType::Watermark:        available = svc.watermark != nullptr; break;
+        case StepType::Frame:            available = svc.frame != nullptr; break;
+        case StepType::AutoEnhance:      available = svc.enhance != nullptr; break;
+        case StepType::RemoveBackground: available = svc.matting != nullptr; break;
+        }
+        if (!available) out << i;
+    }
+    return out;
+}
+
 QString stepTitle(StepType type) {
     switch (type) {
     case StepType::Resize:      return qtTrId("调整尺寸");

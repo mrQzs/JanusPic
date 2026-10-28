@@ -43,6 +43,52 @@ public:
 class BatchEngineTest : public QObject {
     Q_OBJECT
 private slots:
+    // B9-T1:预设存进配置再读回,步骤参数与输出设置一个不丢;缺键取默认值。
+    void presetRoundTripsThroughVariantMap() {
+        PipelinePreset p;
+        p.name = QStringLiteral("公众号配图");
+        p.version = 2;
+        p.updated = QDateTime(QDate(2026, 10, 18), QTime(9, 30));
+        p.lastUsedCount = 36;
+        Step crop; crop.type = StepType::CropRatio; crop.cropW = 1; crop.cropH = 1;
+        Step wm; wm.type = StepType::Watermark; wm.wmText = QStringLiteral("© 沈知夏"); wm.enabled = false;
+        p.steps = {crop, wm};
+        p.output.format = QStringLiteral("webp");
+        p.output.quality = 72;
+        p.output.conflict = Conflict::Skip;
+        p.output.nameTemplate = QStringLiteral("{name}_{preset}");
+        p.output.dir = QStringLiteral("D:/ignored");
+        const PipelinePreset back = presetFromMap(presetToMap(p));
+        QCOMPARE(back.name, p.name);
+        QCOMPARE(back.version, 2);
+        QCOMPARE(back.updated, p.updated);
+        QCOMPARE(back.lastUsedCount, 36);
+        QCOMPARE(back.steps.size(), 2);
+        QCOMPARE(back.steps[0].type, StepType::CropRatio);
+        QCOMPARE(back.steps[0].cropW, 1.0);
+        QCOMPARE(back.steps[1].wmText, QStringLiteral("© 沈知夏"));
+        QVERIFY(!back.steps[1].enabled);
+        QCOMPARE(back.output.format, QStringLiteral("webp"));
+        QCOMPARE(back.output.quality, 72);
+        QCOMPARE(back.output.conflict, Conflict::Skip);
+        QCOMPARE(back.output.nameTemplate, QStringLiteral("{name}_{preset}"));
+        QVERIFY(back.output.dir.isEmpty());   // 输出文件夹不进预设
+        const Step bare = presetFromMap({{QStringLiteral("steps"),
+                                          QVariantList{QVariantMap{{QStringLiteral("type"), int(StepType::Frame)}}}}}).steps.value(0);
+        QCOMPARE(bare.type, StepType::Frame);
+        QCOMPARE(bare.framePercent, Step{}.framePercent);
+    }
+
+    // B9-T1:缺了对应插件的步骤跑不了;缩放 / 裁剪 / EXIF 旋转不依赖插件。
+    void unavailableStepsFollowMissingServices() {
+        QVector<Step> steps(4);
+        steps[0].type = StepType::Resize;
+        steps[1].type = StepType::Watermark;
+        steps[2].type = StepType::RemoveBackground;
+        steps[3].type = StepType::RotateExif;
+        QCOMPARE(unavailableSteps(steps, Services{}), (QList<int>{1, 2}));
+    }
+
     void renderNameReplacesAllTokens() {
         const QString out = renderName(
             QStringLiteral("{name}_{seq}_{date}_{wxh}_{preset}"),

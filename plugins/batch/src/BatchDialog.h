@@ -23,6 +23,8 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
+class QToolButton;
 class QProgressBar;
 class QPushButton;
 class QSlider;
@@ -60,6 +62,9 @@ public:
     // B9-09:输入来自文件浏览的选中集合(folder 为同文件夹全部图片,可切回去)。
     Q_INVOKABLE void setSource(const QStringList& selection, const QStringList& folder,
                                const QString& folderName);
+    // B9-T1 流水线预设:存当前步骤与输出设置(同名版本 +1)/ 按名字载入。
+    Q_INVOKABLE bool savePreset(const QString& name);
+    Q_INVOKABLE bool loadPreset(const QString& name);
 
 private:
     enum class ItemState { Wait, Run, Done, Err, Skip, Cancelled };
@@ -92,6 +97,11 @@ private:
     QWidget* buildResultPage();
     QWidget* buildFooter();
     QWidget* buildSourceBar();
+    QList<batch_engine::PipelinePreset> storedPresets() const;
+    void storePresets(const QList<batch_engine::PipelinePreset>& presets);
+    void rebuildPresetMenu();
+    void refreshPresetUi();
+    void applyOutputSettings(const batch_engine::OutputSpec& spec);
 
     void replaceQueue(const QStringList& paths);
     void refreshQueueFoot();
@@ -154,6 +164,12 @@ private:
     QListWidget* m_pipeList = nullptr;
     QLabel*      m_pipeBadge = nullptr;
     QPushButton* m_addOp = nullptr;
+    QToolButton* m_presetBtn = nullptr;       // B9-T1 预设下拉
+    QMenu*       m_presetMenu = nullptr;
+    QFrame*      m_presetWarn = nullptr;      // 载入的预设里有跑不了的步骤
+    QLabel*      m_presetWarnText = nullptr;
+    QString      m_presetName;                // 当前载入 / 刚存的预设,空 = 没有
+    int          m_presetVersion = 0;
     QLabel*      m_previewBefore = nullptr;   // 片9:效果预览 原图
     QLabel*      m_previewAfter  = nullptr;   // 片9:效果预览 输出
     QLabel*      m_previewInfo   = nullptr;

@@ -22,6 +22,8 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
+#include <QLocale>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -458,13 +460,37 @@ QWidget* BatchDialog::buildPipelineColumn() {
     m_pipeBadge = chipLabel(card, QStringLiteral("batchPipeBadge"));
     head->addWidget(m_pipeBadge);
     head->addStretch(1);
+    // B9-T1:预设下拉——载入、存为预设、删除当前预设。
+    m_presetBtn = new QToolButton(card);
+    m_presetBtn->setObjectName(QStringLiteral("batchPresetBtn"));
+    m_presetBtn->setProperty("janusMiniSel", true);
+    m_presetBtn->setPopupMode(QToolButton::InstantPopup);
+    m_presetBtn->setAccessibleName(qtTrId("流水线预设"));
+    m_presetMenu = new QMenu(m_presetBtn);
+    m_presetMenu->setToolTipsVisible(true);
+    connect(m_presetMenu, &QMenu::aboutToShow, this, &BatchDialog::rebuildPresetMenu);
+    m_presetBtn->setMenu(m_presetMenu);
+    head->addWidget(m_presetBtn);
     auto* resetBtn = flatButton(qtTrId("重置"), QStringLiteral("batchResetPipe"), card, false);
     connect(resetBtn, &QPushButton::clicked, this, [this]() {
         if (m_running) return;
         m_steps.clear();
+        m_presetName.clear();
         refreshPipelineList();
     });
     head->addWidget(resetBtn);
+
+    m_presetWarn = new QFrame(card);
+    m_presetWarn->setObjectName(QStringLiteral("batchPresetWarn"));
+    m_presetWarn->setProperty("janusMsg", QStringLiteral("warning"));
+    auto* warnRow = new QHBoxLayout(m_presetWarn);
+    warnRow->setContentsMargins(12, 8, 12, 8);
+    m_presetWarnText = new QLabel(m_presetWarn);
+    m_presetWarnText->setWordWrap(true);
+    m_presetWarnText->setToolTip(qtTrId("缺少的步骤已停用并标出；启用对应插件后重新载入，或另存为不含这些步骤的新版本。"));
+    warnRow->addWidget(m_presetWarnText);
+    m_presetWarn->hide();
+    col->addWidget(m_presetWarn);
 
     m_pipeList = new QListWidget(card);
     m_pipeList->setObjectName(QStringLiteral("batchPipeList"));
@@ -1076,12 +1102,15 @@ void BatchDialog::refreshQueueRow(int index) {
 
 void BatchDialog::refreshPipelineList() {
     m_pipeList->clear();
+    const QList<int> missing = batch_engine::unavailableSteps(m_steps, services());
     for (int i = 0; i < m_steps.size(); ++i) {
         const Step& s = m_steps[i];
         auto* item = new QListWidgetItem(m_pipeList);
         item->setText(batch_engine::stepTitle(s.type));   // 读屏 / 测试仍可按文字找
         auto* card = new QFrame(m_pipeList);
-        card->setProperty("janusBatchStep", s.enabled ? QStringLiteral("on") : QStringLiteral("off"));
+        card->setObjectName(QStringLiteral("batchStepCard%1").arg(i));
+        card->setProperty("janusBatchStep", missing.contains(i) ? QStringLiteral("missing")
+                                            : s.enabled ? QStringLiteral("on") : QStringLiteral("off"));
         auto* row = new QHBoxLayout(card);
         row->setContentsMargins(10, 6, 6, 6);
         row->setSpacing(10);
@@ -1097,8 +1126,10 @@ void BatchDialog::refreshPipelineList() {
                                     .arg(batch_engine::stepTitle(s.type).toHtmlEscaped(),
                                          qtTrId("步骤 %1").arg(i + 1).toHtmlEscaped()), card);
         name->setTextFormat(Qt::RichText);
-        auto* sub = new QLabel(batch_engine::stepSummary(s), card);
+        // B9-T1:缺插件的步骤跑不了,摘要换成原因(警示色)。
+        auto* sub = new QLabel(missing.contains(i) ? qtTrId("所需插件未启用 · 已停用") : batch_engine::stepSummary(s), card);
         sub->setProperty("janusRole", QStringLiteral("editSectionNote"));
+        if (missing.contains(i)) sub->setProperty("janusTone", QStringLiteral("warning"));
         sub->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         text->addWidget(name);
         text->addWidget(sub);
@@ -1147,6 +1178,7 @@ void BatchDialog::refreshPipelineList() {
         m_pipeList->setItemWidget(item, card);
     }
     m_pipeBadge->setText(qtTrId("%1 步").arg(m_steps.size()));
+    refreshPresetUi();
     refreshFooterIdle();
     showSettings();
     schedulePreview();   // 片9:步骤增删改/排序/启停重算效果预览
@@ -1172,7 +1204,7 @@ void BatchDialog::refreshNamePreview() {
         : QFileInfo(m_queue.first().path).completeBaseName();
     const QString name = batch_engine::renderName(
         m_nameTemplate->text(), base, 1, QDate::currentDate(),
-        QSize(2048, 1365), QStringLiteral("web"));
+        QSize(2048, 1365), m_presetName.isEmpty() ? QStringLiteral("web") : m_presetName);
     m_namePreview->setText(qtTrId("预览：%1 → %2.%3").arg(base, name, m_fmt));
 }
 
@@ -1249,6 +1281,135 @@ batch_engine::OutputSpec BatchDialog::outputSpec() const {
     spec.toSrgb = m_toSrgb->isChecked();
     spec.openWhenDone = m_openWhenDone->isChecked();
     return spec;
+}
+
+// ───────────── B9-T1 流水线预设 ─────────────
+
+QList<batch_engine::PipelinePreset> BatchDialog::storedPresets() const {
+    QList<batch_engine::PipelinePreset> out;
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        for (const QVariant& v : cfg->get(QStringLiteral("plugins/batch/presets")).toList())
+            if (const auto p = batch_engine::presetFromMap(v.toMap()); !p.name.isEmpty()) out << p;
+    return out;
+}
+
+void BatchDialog::storePresets(const QList<batch_engine::PipelinePreset>& presets) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg) return;
+    QVariantList list;
+    for (const auto& p : presets) list << batch_engine::presetToMap(p);
+    cfg->set(QStringLiteral("plugins/batch/presets"), list);
+}
+
+bool BatchDialog::savePreset(const QString& rawName) {
+    const QString name = rawName.trimmed();
+    if (name.isEmpty() || m_running) return false;
+    auto list = storedPresets();
+    batch_engine::PipelinePreset preset;
+    preset.name = name;
+    for (const auto& p : std::as_const(list))
+        if (p.name == name) {   // 同名:版本 +1,保留「上次用于」
+            preset.version = p.version + 1;
+            preset.lastUsedCount = p.lastUsedCount;
+        }
+    preset.updated = QDateTime::currentDateTime();
+    preset.steps = m_steps;
+    preset.output = outputSpec();
+    list.erase(std::remove_if(list.begin(), list.end(),
+                              [&name](const batch_engine::PipelinePreset& p) { return p.name == name; }),
+               list.end());
+    list.prepend(preset);   // 最近存的排最前
+    storePresets(list);
+    m_presetName = name;
+    m_presetVersion = preset.version;
+    refreshPresetUi();
+    return true;
+}
+
+bool BatchDialog::loadPreset(const QString& name) {
+    if (m_running) return false;
+    for (const auto& p : storedPresets()) {
+        if (p.name != name) continue;
+        m_steps = p.steps;
+        // 跑不了的步骤先停用;卡片和顶上的警示条在 refreshPipelineList 里标出。
+        for (int i : batch_engine::unavailableSteps(m_steps, services())) m_steps[i].enabled = false;
+        applyOutputSettings(p.output);
+        m_presetName = p.name;
+        m_presetVersion = p.version;
+        refreshPipelineList();
+        refreshNamePreview();
+        return true;
+    }
+    return false;
+}
+
+void BatchDialog::applyOutputSettings(const batch_engine::OutputSpec& spec) {
+    m_nameTemplate->setText(spec.nameTemplate);
+    setFormat(spec.format);
+    m_quality->setValue(spec.quality);
+    m_conflictSeg->setCurrent(spec.conflict == batch_engine::Conflict::Overwrite ? 0
+                              : spec.conflict == batch_engine::Conflict::Skip    ? 1 : 2);
+    m_keepExif->setChecked(spec.keepExif);
+    m_toSrgb->setChecked(spec.toSrgb);
+    m_openWhenDone->setChecked(spec.openWhenDone);
+}
+
+void BatchDialog::rebuildPresetMenu() {
+    m_presetMenu->clear();
+    const auto svc = services();
+    for (const auto& p : storedPresets()) {
+        QAction* act = m_presetMenu->addAction(qtTrId("%1 · v%2 · %3 步").arg(p.name).arg(p.version).arg(p.steps.size()));
+        act->setCheckable(true);
+        act->setChecked(p.name == m_presetName);
+        // 设计稿的副标题(更新时间 · 上次用于 / 缺少的步骤)放进悬停提示。
+        const QList<int> missing = batch_engine::unavailableSteps(p.steps, svc);
+        if (!missing.isEmpty()) {
+            QStringList names;
+            for (int i : missing) names << batch_engine::stepTitle(p.steps[i].type);
+            act->setToolTip(qtTrId("缺少步骤：%1（所需插件未启用）").arg(names.join(QStringLiteral("、"))));
+            act->setIcon(janus::ui::IconRepository::icon(QStringLiteral("alert"),
+                                                        tone(this, janus::plugin::ThemeToken::Warning), 14));
+        } else {
+            const QString date = QLocale().toString(p.updated.date(), QStringLiteral("MM-dd"));
+            act->setToolTip(p.lastUsedCount > 0 ? qtTrId("%1 更新 · 上次用于 %2 张").arg(date).arg(p.lastUsedCount)
+                                                : qtTrId("%1 更新").arg(date));
+        }
+        const QString name = p.name;
+        connect(act, &QAction::triggered, this, [this, name] { loadPreset(name); });
+    }
+    if (!m_presetMenu->isEmpty()) m_presetMenu->addSeparator();
+    QAction* save = m_presetMenu->addAction(qtTrId("存为预设…"));
+    save->setObjectName(QStringLiteral("batchPresetSave"));
+    save->setEnabled(!m_running && !m_steps.isEmpty());
+    connect(save, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, qtTrId("存为预设"), qtTrId("预设名称"),
+                                                   QLineEdit::Normal, m_presetName, &ok);
+        if (ok) savePreset(name);
+    });
+    if (!m_presetName.isEmpty()) {
+        QAction* del = m_presetMenu->addAction(qtTrId("删除预设「%1」").arg(m_presetName));
+        del->setObjectName(QStringLiteral("batchPresetDelete"));
+        connect(del, &QAction::triggered, this, [this] {
+            auto list = storedPresets();
+            list.erase(std::remove_if(list.begin(), list.end(),
+                                      [this](const batch_engine::PipelinePreset& p) { return p.name == m_presetName; }),
+                       list.end());
+            storePresets(list);
+            m_presetName.clear();
+            refreshPipelineList();
+        });
+    }
+}
+
+void BatchDialog::refreshPresetUi() {
+    if (!m_presetBtn) return;
+    m_presetBtn->setText(m_presetName.isEmpty() ? qtTrId("预设")
+                                                : qtTrId("%1 v%2").arg(m_presetName).arg(m_presetVersion));
+    const int missing = m_presetName.isEmpty() ? 0 : int(batch_engine::unavailableSteps(m_steps, services()).size());
+    m_presetWarnText->setText(qtTrId("已载入预设「%1 v%2」：%3 个步骤不可用")
+                                  .arg(m_presetName).arg(m_presetVersion).arg(missing));
+    m_presetWarn->setVisible(missing > 0);
 }
 
 batch_engine::Services BatchDialog::services() const {
@@ -1352,6 +1513,12 @@ void BatchDialog::startProcessing() {
     }
     if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
         cfg->set(QStringLiteral("batch/lastOutputDir"), outDir);
+    if (!m_presetName.isEmpty()) {   // B9-T1 预设副标题「上次用于 N 张」
+        auto list = storedPresets();
+        for (auto& p : list)
+            if (p.name == m_presetName) p.lastUsedCount = int(m_queue.size());
+        storePresets(list);
+    }
     showSettings();
     m_running = true;
     m_cancelRequested = false;
@@ -1424,11 +1591,12 @@ void BatchDialog::processNext() {
     const bool keepSubdirs = m_runKeepSubdirs;
     auto* sources = m_runSources;
     const auto cancelled = m_cancelFlag;
+    const QString presetName = m_presetName;   // 命名令牌 {preset}
 
     m_workWatcher->setFuture(QtConcurrent::run(
         &m_workerPool,
         [index, path, seq, steps, svc, spec, commonRoot, keepSubdirs,
-         sources, cancelled]() mutable -> WorkResult {
+         sources, cancelled, presetName]() mutable -> WorkResult {
             const auto wasCancelled = [&] {
                 return cancelled && cancelled->load(std::memory_order_acquire);
             };
@@ -1495,7 +1663,7 @@ void BatchDialog::processNext() {
                 bool skipped = false;
                 QString note;
                 const QString written = batch_engine::writeOutput(
-                    out, path, spec, seq, QString(), &skipped, &note);
+                    out, path, spec, seq, presetName, &skipped, &note);
                 if (!written.isEmpty())
                     return {index, WorkState::Done,
                             note.isEmpty() ? written
