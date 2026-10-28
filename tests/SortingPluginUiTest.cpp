@@ -212,6 +212,11 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                           QStringLiteral("cat-small.png")}));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 2000);
     QCOMPARE(cfg.get(QStringLiteral("plugins/sorting/filter"), {}).toString(), QStringLiteral("cat"));
+    // B3-09:框内显示「命中 / 总数」。
+    auto* count = filter->findChild<QLabel*>(QStringLiteral("sortingFilterCount"));
+    QVERIFY(count);
+    QTRY_COMPARE(count->text(), QStringLiteral("2 / 3"));
+    QVERIFY(!count->isHidden());
 
     // The main Find bar may have installed the same text in Regex mode.
     // Changing sort controls switches it back to Substring and can replace the

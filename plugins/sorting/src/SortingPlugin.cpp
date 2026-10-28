@@ -44,6 +44,52 @@ protected:
     }
 };
 
+// B3-09 筛选框:有筛选时框内右侧(清除钮左边)显示「命中 / 总数」。
+class FilterEdit final : public QLineEdit {
+public:
+    explicit FilterEdit(QWidget* parent) : QLineEdit(parent), m_count(new QLabel(this)) {
+        m_count->setObjectName(QStringLiteral("sortingFilterCount"));
+        m_count->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_count->hide();
+    }
+
+    void setCount(int shown, int total) {
+        const bool on = !text().trimmed().isEmpty() && total > 0;
+        m_count->setText(on ? QStringLiteral("%1 / %2").arg(shown).arg(total) : QString());
+        m_count->setVisible(on);
+        placeCount();
+    }
+
+    void retint(const QColor& color) {
+        m_count->setStyleSheet(QStringLiteral("color:%1;font-family:'JetBrains Mono','Cascadia Mono',Consolas;"
+                                              "font-size:11px;background:transparent;").arg(color.name()));
+        placeCount();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override {
+        QLineEdit::resizeEvent(e);
+        placeCount();
+    }
+
+private:
+    void placeCount() {
+        if (!m_count->isVisible()) {
+            setTextMargins(0, 0, 0, 0);
+            return;
+        }
+        m_count->adjustSize();
+        // 清除钮是框内最右的图标钮;它的左缘就是计数的右界。
+        int right = width() - 4;
+        for (const QWidget* side : findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
+            if (side->x() > width() / 2) right = qMin(right, side->x());
+        m_count->move(right - m_count->width() - 2, (height() - m_count->height()) / 2);
+        setTextMargins(0, 0, m_count->width() + 4, 0);
+    }
+
+    QLabel* m_count;
+};
+
 class SortingPlugin final : public janus::plugin::IPlugin {
 public:
     janus::plugin::PluginMetadata metadata() const override {
@@ -130,7 +176,7 @@ private:
         m_desc->setCursor(Qt::PointingHandCursor);
         const int side = qRound(m_desc->fontMetrics().height() * 1.6);
         m_desc->setFixedSize(side, side);
-        m_filter = new QLineEdit(m_widget);
+        m_filter = new FilterEdit(m_widget);
         m_filter->setObjectName(QStringLiteral("sortingFilterEdit"));
         m_filter->setProperty("janusMiniSel", true);
         m_filter->setAccessibleName(qtTrId("筛选文件名"));   // 复核修正(中3)
@@ -164,6 +210,12 @@ private:
         m_desc->setIcon(desc);
         m_desc->setIconSize(QSize(14, 14));
         m_search->setIcon(icon(QStringLiteral("search"), muted, 12));
+        m_filter->retint(m_widget->palette().color(QPalette::PlaceholderText));
+    }
+
+    void refreshCount() {
+        auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+        if (m_filter) m_filter->setCount(nav ? nav->count() : 0, nav ? nav->unfilteredCount() : 0);
     }
 
     void loadSettings() {
@@ -255,6 +307,7 @@ private:
 
     void refreshUiOnly() {
         if (m_ui) m_ui->refresh();
+        refreshCount();
     }
 
     janus::core::ICoreContext* m_ctx = nullptr;
@@ -262,7 +315,7 @@ private:
     QWidget* m_widget = nullptr;
     QComboBox* m_sort = nullptr;
     QToolButton* m_desc = nullptr;
-    QLineEdit* m_filter = nullptr;
+    FilterEdit* m_filter = nullptr;
     QAction* m_search = nullptr;
     janus::plugin::IEventBus::SubscriptionId m_dirSub = 0;
 };
