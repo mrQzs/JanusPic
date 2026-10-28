@@ -15,6 +15,7 @@ class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 
+namespace janus::base { class IConfigStore; }
 namespace janus::plugin { class IPluginManager; }
 
 namespace janus::ui {
@@ -30,7 +31,9 @@ class PluginMarketWidget;
 class PluginHubWindow : public QWidget {
     Q_OBJECT
 public:
-    explicit PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent = nullptr);
+    // config:记下扫到过的插件,好在插件文件不见了时列出「未找到」(可为空:不记、不列)。
+    explicit PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent = nullptr,
+                             janus::base::IConfigStore* config = nullptr);
 
     // ── 可测种子(不依赖鼠标/真实插件 DLL)──────────────────────────────
     void setView(HubView v);
@@ -57,8 +60,10 @@ private:
     void clearDetail();
     void onToggle(const QString& id, bool on);
     void rescan();
+    void reloadItems();                    // 重新投影已扫描插件 + 补上「未找到」的
 
     janus::plugin::IPluginManager* m_plugins = nullptr;
+    janus::base::IConfigStore*     m_config = nullptr;
     QVector<HubItem> m_items;              // 全量(构造时投影一次,启停就地更新)
     HubView m_view = HubView::Installed;
     QString m_query;
@@ -86,6 +91,7 @@ private:
     QPushButton*    m_dCopy = nullptr;
     QPushButton*    m_dRescan = nullptr;
     QPushButton*    m_dRestart = nullptr;
+    QPushButton*    m_dForget = nullptr;   // 「未找到」:从列表移除(删掉记录)
     QWidget*        m_dKv = nullptr;
     QGridLayout*    m_dKvGrid = nullptr;
     QLabel*         m_dTrust = nullptr;

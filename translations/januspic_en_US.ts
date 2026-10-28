@@ -7267,6 +7267,31 @@
         <source></source>
         <translation>Windows reported: %1 (0x%2)</translation>
     </message>
+    <message id="从列表移除">
+        <location filename="../ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Remove from List</translation>
+    </message>
+    <message id="上次记录 v%1">
+        <location filename="../ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Last seen v%1</translation>
+    </message>
+    <message id="未找到插件。请在插件中心检查此插件是否已安装，或重新扫描本地插件。">
+        <location filename="../ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation>Plugin not found. Check in the Plugin Center whether it is installed, or rescan local plugins.</translation>
+    </message>
+    <message id="（文件不存在）">
+        <location filename="../ui/src/PluginHubWindow.cpp"/>
+        <source></source>
+        <translation> (file missing)</translation>
+    </message>
+    <message id="未找到">
+        <location filename="../ui/src/PluginHubModel.cpp"/>
+        <source></source>
+        <translation>Not found</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

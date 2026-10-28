@@ -5,6 +5,7 @@
 #include "PluginHubModel.h"
 #include "PluginMarketWidget.h"
 
+#include "janus/base/ConfigStore.h"
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
@@ -85,6 +86,40 @@ private slots:
     void focusedPluginToggleAcceptsKeyboard();
     void recoveryRescanFindsNewPluginAndReplacesMissingDetail();
     void manualFiltersRemainAfterRecoveryRescan();
+
+    // B11-01「未找到」:窗口记下扫到的插件;记录里有、这次没扫到的列成「未找到」(归异常,
+    // 没有启停开关),抽屉给「重新扫描 / 从列表移除」,移除后记录与行都没了。
+    void missingPluginListedAndForgettable() {
+        class MemConfig final : public janus::base::IConfigStore {
+        public:
+            QVariant get(const QString& k, const QVariant& d = {}) const override { return m.value(k, d); }
+            void set(const QString& k, const QVariant& v) override { m.insert(k, v); }
+            void remove(const QString& k) override { m.remove(k); }
+            void sync() override {}
+            QHash<QString, QVariant> m;
+        } cfg;
+        cfg.set(QStringLiteral("plugins/known"), QVariantMap{
+            {QStringLiteral("com.janus.favorites"),
+             QVariantMap{{QStringLiteral("name"), QStringLiteral("收藏")},
+                         {QStringLiteral("version"), QStringLiteral("2.0.0")},
+                         {QStringLiteral("library"), QStringLiteral("D:/x/favorites.dll")}}}});
+        FakePluginManager f = makeFake();
+        PluginHubWindow w(&f, nullptr, &cfg);
+        QCOMPARE(w.visibleRowCount(), 4);   // 3 个扫到的 + 1 个未找到
+        QCOMPARE(cfg.get(QStringLiteral("plugins/known")).toMap().size(), 4);   // 扫到的也记下
+        w.setView(HubView::Problem);
+        QCOMPARE(w.visibleRowCount(), 2);   // P20(加载失败)+ 收藏(未找到)
+        for (QCheckBox* c : w.findChildren<QCheckBox*>())
+            QVERIFY(c->property("pluginId").toString() != QStringLiteral("com.janus.favorites"));
+        w.selectRow(QStringLiteral("com.janus.favorites"));
+        QVERIFY(w.detailText().contains(QStringLiteral("未找到插件")));
+        QVERIFY(w.detailText().contains(QStringLiteral("文件不存在")));
+        auto* forget = w.findChild<QPushButton*>(QStringLiteral("hubDrawerForget"));
+        QVERIFY(forget && forget->isVisibleTo(&w));
+        forget->click();
+        QVERIFY(!cfg.get(QStringLiteral("plugins/known")).toMap().contains(QStringLiteral("com.janus.favorites")));
+        QCOMPARE(w.visibleRowCount(), 1);   // 只剩 P20
+    }
 
     // P09 底栏:打开插件目录/重新扫描按钮存在,重扫不崩且列表保持。
     void footerActionButtons() {

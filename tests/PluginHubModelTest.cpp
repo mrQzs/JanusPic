@@ -33,6 +33,7 @@ private slots:
     void filterHub_viewAndSearch();
     void groupHubByTier_sortedStable();
     void hubStats_counts();
+    void missingPluginsComeFromEarlierRecords();
     void editToolAvailabilityStates_data();
     void editToolAvailabilityStates();
     void editToolFailureKeepsDiagnostic();
@@ -163,6 +164,35 @@ void PluginHubModelTest::hubStats_counts() {
     QCOMPARE(s.scanned, 3);
     QCOMPARE(s.enabled, 1);                               // 仅 a
     QCOMPARE(s.disabled, 2);                              // b + c
+}
+
+// B11-01「未找到」:扫到过的记下来;记录里有、这次没扫到的补成未找到条目——
+// 状态词「未找到」、归「异常」、不算已扫描、不进「已禁用」。
+void PluginHubModelTest::missingPluginsComeFromEarlierRecords() {
+    HubItem fav = mkItem("com.janus.favorites", 0, true, PluginState::Active);
+    fav.name = QStringLiteral("收藏");
+    fav.version = QStringLiteral("2.0.0");
+    fav.libraryPath = QStringLiteral("D:/x/favorites.dll");
+    const QVector<HubItem> before{fav, mkItem("com.janus.ocr", 0, true, PluginState::Active)};
+    const QVariantMap known = rememberPlugins(before, {});
+    QCOMPARE(known.size(), 2);
+    QVERIFY(missingPlugins(before, known).isEmpty());
+
+    const QVector<HubItem> now{mkItem("com.janus.ocr", 0, true, PluginState::Active)};
+    const QVector<HubItem> missing = missingPlugins(now, rememberPlugins(now, known));
+    QCOMPARE(missing.size(), 1);
+    const HubItem& m = missing.first();
+    QCOMPARE(m.id, QStringLiteral("com.janus.favorites"));
+    QCOMPARE(m.name, QStringLiteral("收藏"));
+    QCOMPARE(m.version, QStringLiteral("2.0.0"));
+    QCOMPARE(m.libraryPath, QStringLiteral("D:/x/favorites.dll"));
+    QVERIFY(m.missing);
+    QCOMPARE(hubStatusText(m), QStringLiteral("未找到"));
+    QCOMPARE(hubStatusTone(m), QStringLiteral("missing"));
+    QVERIFY(matchesView(m, HubView::Problem));
+    QVERIFY(!matchesView(m, HubView::Disabled));
+    QVERIFY(!matchesView(m, HubView::Enabled));
+    QCOMPARE(hubStats(now + missing).scanned, 1);
 }
 
 void PluginHubModelTest::editToolAvailabilityStates_data() {

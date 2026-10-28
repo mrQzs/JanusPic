@@ -5318,7 +5318,7 @@ void MainWindow::onPluginManager() { openInfoManager(2); }
 
 void MainWindow::onPluginHub() {
     if (m_pluginHub) { m_pluginHub->raise(); m_pluginHub->activateWindow(); return; }
-    m_pluginHub = new PluginHubWindow(m_pluginManager, this);
+    m_pluginHub = new PluginHubWindow(m_pluginManager, this, m_ctx ? m_ctx->config() : nullptr);
     m_pluginHub->setAttribute(Qt::WA_DeleteOnClose);
     connect(m_pluginHub, &PluginHubWindow::restartRequested, this, &MainWindow::requestRestart,
             Qt::QueuedConnection);
@@ -6315,7 +6315,10 @@ void MainWindow::openInfoManager(int initialPage) {
         m_recent ? m_recent->entries() : QList<janus::core::RecentEntry>{};
 
     InfoManagerDialog dlg(filePath, m_currentMeta, image, recent, m_pluginManager,
-                          static_cast<InfoManagerDialog::Page>(initialPage), this, sourcePixelSize);
+                          static_cast<InfoManagerDialog::Page>(initialPage), this, sourcePixelSize,
+                          m_ctx && m_ctx->config()
+                              ? m_ctx->config()->get(QStringLiteral("plugins/known")).toMap()
+                              : QVariantMap{});
     connect(&dlg, &InfoManagerDialog::openRequested, this,
             [this](const QString& p) { openPath(p); });
     connect(&dlg, &InfoManagerDialog::removeHistoryRequested, this, [this](const QString& p) {

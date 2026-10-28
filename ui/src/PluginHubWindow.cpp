@@ -2,6 +2,7 @@
 #include "PluginHubWindow.h"
 #include "PluginMarketWidget.h"
 #include "PluginStatusPill.h"
+#include "janus/base/ConfigStore.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/ui/IconRepository.h"
@@ -334,14 +335,15 @@ QLabel* selectableLabel(QWidget* parent, const char* role = nullptr) {
 
 }  // namespace
 
-PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent)
-    : QWidget(parent, Qt::Window), m_plugins(plugins) {
+PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget* parent,
+                                 janus::base::IConfigStore* config)
+    : QWidget(parent, Qt::Window), m_plugins(plugins), m_config(config) {
     setObjectName(QStringLiteral("pluginHubWindow"));
     setWindowTitle(qtTrId("插件中心"));
     const int fh = fontMetrics().height();
     resize(qMax(960, fh * 72), qMax(640, fh * 46));
 
-    m_items = toHubItems(plugins ? plugins->entries() : QList<janus::plugin::PluginEntry>{});
+    reloadItems();
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -494,7 +496,9 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
         m_dRestart->setObjectName(QStringLiteral("hubDrawerRestart"));
         m_dRestart->setProperty("janusPrimary", true);
         m_dRestart->setToolTip(qtTrId("当前图片的未保存编辑会先提示你保存。"));
-        for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart}) {
+        m_dForget = new QPushButton(qtTrId("从列表移除"), m_dMsg);
+        m_dForget->setObjectName(QStringLiteral("hubDrawerForget"));
+        for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart, m_dForget}) {
             b->setAutoDefault(false);
             b->hide();
             btns->addWidget(b);
@@ -516,6 +520,16 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     });
     connect(m_dRescan, &QPushButton::clicked, this, &PluginHubWindow::rescan);
     connect(m_dRestart, &QPushButton::clicked, this, &PluginHubWindow::restartRequested);
+    connect(m_dForget, &QPushButton::clicked, this, [this] {
+        if (!m_config || m_detailId.isEmpty()) return;
+        QVariantMap known = m_config->get(QStringLiteral("plugins/known")).toMap();
+        known.remove(m_detailId);
+        m_config->set(QStringLiteral("plugins/known"), known);
+        reloadItems();
+        clearDetail();
+        rebuild();
+        refreshStats();
+    });
     dLay->addWidget(m_dMsg);
     m_dKv = new QWidget(body);
     m_dKvGrid = new QGridLayout(m_dKv);
@@ -578,16 +592,23 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
 void PluginHubWindow::rescan() {
     // 只登记新条目(DLL 不热装,激活待重启,提示语义同 hubHint);
     // 重扫后刷新数据源(Codex review 高级项:m_items 是快照)。
-    if (m_plugins) {
-        m_plugins->scan(hubPluginsDir());
-        m_items = toHubItems(m_plugins->entries());
-    }
+    if (m_plugins) m_plugins->scan(hubPluginsDir());
+    reloadItems();
     if (!m_recoveryPluginId.isEmpty()) {
         focusPlugin(m_recoveryPluginId);
         return;
     }
     rebuild();
     refreshStats();
+}
+
+void PluginHubWindow::reloadItems() {
+    m_items = m_plugins ? toHubItems(m_plugins->entries()) : QVector<HubItem>{};
+    if (!m_config) return;
+    const QVariantMap before = m_config->get(QStringLiteral("plugins/known")).toMap();
+    const QVariantMap known = rememberPlugins(m_items, before);
+    if (known != before) m_config->set(QStringLiteral("plugins/known"), known);
+    m_items += missingPlugins(m_items, known);
 }
 
 void PluginHubWindow::rebuild() {
@@ -620,12 +641,13 @@ void PluginHubWindow::rebuild() {
             it->setText(ColName, h.name);
             it->setToolTip(ColName, h.id);
             it->setText(ColCategory, hubCategoryLabel(h));
-            it->setText(ColVersion, h.version);
+            it->setText(ColVersion, h.version.isEmpty() ? QStringLiteral("—") : h.version);
             it->setText(ColStatus, hubStatusText(h));
             it->setData(ColStatus, kToneRole, hubStatusTone(h));
             it->setData(0, kIdRole, h.id);
             it->setData(0, kIconRole, iconFor(h));
             if (!h.error.isEmpty()) it->setToolTip(ColStatus, h.error);
+            if (h.missing) continue;   // 插件文件不在,没有可启停的东西
 
             auto* sw = new HubSwitch(m_list);
             sw->setProperty("pluginId", h.id);
@@ -703,7 +725,9 @@ void PluginHubWindow::showDetail(const HubItem& h) {
     m_dIcon->setPixmap(cachedIcon(iconFor(h), token(this, ThemeToken::TextMuted), qRound(fh * 1.2),
                                   devicePixelRatioF()));
     m_dName->setText(h.name);
-    m_dVer->setText(h.version.isEmpty() ? QString() : QStringLiteral("v%1").arg(h.version));
+    m_dVer->setText(h.version.isEmpty() ? QString()
+                    : h.missing ? qtTrId("上次记录 v%1").arg(h.version)
+                                : QStringLiteral("v%1").arg(h.version));
     m_dVer->setVisible(!h.version.isEmpty());
     const QString tone = hubStatusTone(h);
     m_dStatus->setText(hubStatusText(h));
@@ -713,7 +737,11 @@ void PluginHubWindow::showDetail(const HubItem& h) {
 
     // 状态说明 + 下一步。错误原文一律写进说明(复制按钮复制的就是它)。
     QString msg;
-    if (h.state == PluginState::Error) {
+    if (h.missing) {
+        msg = qtTrId("未找到插件。请在插件中心检查此插件是否已安装，或重新扫描本地插件。");
+        m_dRescan->show();
+        m_dForget->setVisible(m_config != nullptr);
+    } else if (h.state == PluginState::Error) {
         msg = qtTrId("插件加载失败。") + QLatin1Char(' ')
             + (h.error.isEmpty() ? qtTrId("请检查插件后重新扫描，并重启应用。") : h.error);
         m_dRescan->show();
@@ -749,7 +777,8 @@ void PluginHubWindow::showDetail(const HubItem& h) {
     addKv(qtTrId("作者"), h.author);
     addKv(qtTrId("分类"), h.category.isEmpty() ? QString() : hubCategoryLabel(h));
     addKv(qtTrId("依赖"), h.dependsOn.join(QStringLiteral(", ")));
-    addKv(qtTrId("库路径"), h.libraryPath, true);
+    addKv(qtTrId("库路径"), h.missing && !h.libraryPath.isEmpty()
+                               ? h.libraryPath + qtTrId("（文件不存在）") : h.libraryPath, true);
     m_dKv->setVisible(row > 0);
 
     QStringList trust{qtTrId("运行信任：进程内完全信任（与宿主同权）"),
@@ -802,7 +831,7 @@ void PluginHubWindow::selectRow(const QString& id) {
 
 void PluginHubWindow::focusPlugin(const QString& id) {
     m_recoveryPluginId = id;
-    m_items = m_plugins ? toHubItems(m_plugins->entries()) : QVector<HubItem>{};
+    reloadItems();
     setView(HubView::Installed);
     setSearch(id);
     refreshStats();

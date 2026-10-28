@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QImage>
 #include <QList>
+#include <QVariantMap>
 
 class QListWidget;
 class QStackedWidget;
@@ -29,7 +30,8 @@ public:
                       janus::plugin::IPluginManager* plugins,
                       Page initialPage = Page::Properties,
                       QWidget* parent = nullptr,
-                      QSize sourcePixelSize = {});
+                      QSize sourcePixelSize = {},
+                      const QVariantMap& knownPlugins = {});   // 插件页列「未找到」用(插件中心记下的)
 
 signals:
     void openRequested(const QString& path);   // 历史页打开某文件
@@ -45,7 +47,7 @@ private:
                                  const janus::core::ImageMetadata& meta,
                                  const QImage& image, QSize sourcePixelSize);
     QWidget* buildHistoryPage(const QList<janus::core::RecentEntry>& recent);
-    QWidget* buildPluginsPage(janus::plugin::IPluginManager* plugins);
+    QWidget* buildPluginsPage(janus::plugin::IPluginManager* plugins, const QVariantMap& knownPlugins);
 
     void updateTitle(int page);
 

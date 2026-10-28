@@ -26,7 +26,8 @@ inline QColor hubToneColor(const QWidget* w, const QString& tone) {
     const auto mode = hubPillModeOf(w);
     if (tone == QLatin1String("on")) return janus::core::tokenColor(ThemeToken::Success, mode);
     if (tone == QLatin1String("fail")) return janus::core::tokenColor(ThemeToken::Danger, mode);
-    if (tone == QLatin1String("restart")) return janus::core::tokenColor(ThemeToken::Warning, mode);
+    if (tone == QLatin1String("restart") || tone == QLatin1String("missing"))
+        return janus::core::tokenColor(ThemeToken::Warning, mode);
     return janus::core::tokenColor(ThemeToken::TextMuted, mode);
 }
 
@@ -44,8 +45,11 @@ inline int paintHubStatusPill(QPainter* p, const QWidget* w, const QRect& cell, 
     QColor soft = c;
     soft.setAlpha(mode == janus::plugin::ThemeMode::Dark ? 46 : 30);
     const bool off = tone == QLatin1String("off");
-    p->setPen(off ? QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1) : QPen(Qt::NoPen));
-    p->setBrush(off ? janus::core::tokenColor(ThemeToken::SurfaceSunken, mode) : soft);
+    const bool missing = tone == QLatin1String("missing");   // 设计:「未找到」只描边、不铺底
+    p->setPen(off ? QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1)
+              : missing ? QPen(c, 1) : QPen(Qt::NoPen));
+    p->setBrush(off ? janus::core::tokenColor(ThemeToken::SurfaceSunken, mode)
+                : missing ? QBrush(Qt::NoBrush) : QBrush(soft));
     p->drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), h / 2.0, h / 2.0);
     p->setPen(Qt::NoPen);
     p->setBrush(c);

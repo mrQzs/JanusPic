@@ -841,9 +841,10 @@ QLabel[janusRole="hubPill"][janusTone="on"] { color: %success%; background-color
 QLabel[janusRole="hubPill"][janusTone="off"] { color: %text-muted%; background-color: %surface-sunken%; border: 1px solid %hairline%; }
 QLabel[janusRole="hubPill"][janusTone="fail"] { color: %danger%; background-color: %danger-soft%; }
 QLabel[janusRole="hubPill"][janusTone="restart"] { color: %warning%; background-color: %warning-soft%; }
+QLabel[janusRole="hubPill"][janusTone="missing"] { color: %warning%; background: transparent; border: 1px solid %warning%; }
 QFrame[janusHubMsg] { border-radius: 8px; background-color: %surface-sunken%; border: 1px solid %hairline%; }
 QFrame[janusHubMsg="fail"] { background-color: %danger-soft%; border: 1px solid %danger%; }
-QFrame[janusHubMsg="restart"] { background-color: %warning-soft%; border: 1px solid %warning%; }
+QFrame[janusHubMsg="restart"], QFrame[janusHubMsg="missing"] { background-color: %warning-soft%; border: 1px solid %warning%; }
 QFrame[janusHubMsg] QLabel { background: transparent; }
 QFrame[janusMarketBanner] { border-radius: 10px; background-color: %surface-sunken%; border: 1px solid %hairline%; }
 QFrame[janusMarketBanner="ok"] { background-color: %success-soft%; border: 1px solid transparent; }

@@ -40,6 +40,7 @@ PluginKind kindForTier(int tier) {
 }
 
 QString hubStatusText(const HubItem& item) {
+    if (item.missing) return qtTrId("未找到");
     // 运行态(非期望):state 才是本会话实际状态；enabled 仅是「下次启动是否加载」。
     if (item.state == PluginState::Error) return qtTrId("加载失败");
     if (item.state == PluginState::Active) return qtTrId("已启用");
@@ -48,6 +49,7 @@ QString hubStatusText(const HubItem& item) {
 }
 
 QString hubStatusTone(const HubItem& item) {
+    if (item.missing) return QStringLiteral("missing");
     if (item.state == PluginState::Error) return QStringLiteral("fail");
     if (item.state == PluginState::Active) return QStringLiteral("on");
     return item.enabled ? QStringLiteral("restart") : QStringLiteral("off");
@@ -84,10 +86,11 @@ bool matchesView(const HubItem& item, HubView view) {
     switch (view) {
         case HubView::Installed: return true;
         case HubView::Enabled:   return item.state == PluginState::Active;   // 本会话运行中
-        case HubView::Disabled:  // 没在运行、也没设为启用、也不是加载失败
-            return item.state != PluginState::Active && item.state != PluginState::Error && !item.enabled;
-        case HubView::Problem:   // 加载失败,或设为启用却还没加载(需重启)
-            return item.state == PluginState::Error
+        case HubView::Disabled:  // 没在运行、也没设为启用、也不是加载失败或找不到
+            return item.state != PluginState::Active && item.state != PluginState::Error
+                && !item.enabled && !item.missing;
+        case HubView::Problem:   // 加载失败、找不到,或设为启用却还没加载(需重启)
+            return item.missing || item.state == PluginState::Error
                 || (item.state != PluginState::Active && item.enabled);
         case HubView::Market:    return false;   // 市场不含已装条目
     }
@@ -161,12 +164,47 @@ QVector<HubTierGroup> groupHubByCategory(const QVector<HubItem>& items) {
 
 HubStats hubStats(const QVector<HubItem>& items) {
     HubStats s;
-    s.scanned = int(items.size());
     for (const HubItem& h : items) {
+        if (h.missing) continue;   // 没扫到的不算「已扫描」
+        ++s.scanned;
         if (h.state == PluginState::Active) ++s.enabled;   // 统计运行中数(非期望启停)
         else ++s.disabled;
     }
     return s;
+}
+
+QVariantMap rememberPlugins(const QVector<HubItem>& present, QVariantMap known) {
+    for (const HubItem& h : present) {
+        if (h.missing || h.id.isEmpty()) continue;
+        known.insert(h.id, QVariantMap{
+            {QStringLiteral("name"), h.name},
+            {QStringLiteral("version"), h.version},
+            {QStringLiteral("category"), h.category},
+            {QStringLiteral("library"), h.libraryPath},
+        });
+    }
+    return known;
+}
+
+QVector<HubItem> missingPlugins(const QVector<HubItem>& present, const QVariantMap& known) {
+    QVector<HubItem> out;
+    for (auto it = known.constBegin(); it != known.constEnd(); ++it) {
+        const bool found = std::any_of(present.cbegin(), present.cend(),
+                                       [&](const HubItem& h) { return h.id == it.key(); });
+        if (found) continue;
+        const QVariantMap rec = it.value().toMap();
+        HubItem h;
+        h.id = it.key();
+        h.name = rec.value(QStringLiteral("name")).toString();
+        if (h.name.isEmpty()) h.name = h.id;
+        h.version = rec.value(QStringLiteral("version")).toString();
+        h.category = rec.value(QStringLiteral("category")).toString();
+        h.libraryPath = rec.value(QStringLiteral("library")).toString();
+        h.missing = true;
+        h.enabled = true;
+        out.push_back(h);
+    }
+    return out;
 }
 
 }  // namespace janus::ui

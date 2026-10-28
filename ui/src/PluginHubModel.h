@@ -5,6 +5,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <QVector>
 
 // 插件中心的纯函数模型层：把已扫描插件投影为可渲染条目，并提供视图过滤 / 搜索 /
@@ -23,6 +24,7 @@ struct HubItem {
     PluginKind kind = PluginKind::View;
     janus::plugin::PluginState state = janus::plugin::PluginState::Unloaded;
     bool enabled = false;
+    bool missing = false;   // B11-01「未找到」:以前扫到过,这次插件文件不在了(数据来自上次的记录)
 };
 struct HubTierGroup { int tier = 0; QString title; QVector<HubItem> rows; };
 struct HubStats { int scanned = 0; int enabled = 0; int disabled = 0; };
@@ -54,5 +56,11 @@ bool matchesQuery(const HubItem& item, const QString& query);  // name/id/author
 QVector<HubItem> filterHub(const QVector<HubItem>& items, HubView view, const QString& query);
 QVector<HubTierGroup> groupHubByTier(const QVector<HubItem>& items);  // tier 升序，组内保序
 HubStats hubStats(const QVector<HubItem>& items);          // 全量（不受视图/搜索影响）
+
+// B11-01「未找到」:known 是以前扫到过的插件记录(id → 名称 / 版本 / 分类 / 库路径,
+// 调用方存在配置键 plugins/known 里)。rememberPlugins 把这次扫到的写进记录;
+// missingPlugins 给出记录里有、这次没扫到的条目(missing = true)。本层不做 I/O。
+QVariantMap rememberPlugins(const QVector<HubItem>& present, QVariantMap known);
+QVector<HubItem> missingPlugins(const QVector<HubItem>& present, const QVariantMap& known);
 
 }  // namespace janus::ui

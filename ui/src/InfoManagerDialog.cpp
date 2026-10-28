@@ -121,7 +121,8 @@ InfoManagerDialog::InfoManagerDialog(const QString& filePath,
                                      janus::plugin::IPluginManager* plugins,
                                      Page initialPage,
                                      QWidget* parent,
-                                     QSize sourcePixelSize)
+                                     QSize sourcePixelSize,
+                                     const QVariantMap& knownPlugins)
     : QDialog(parent), m_fileName(QFileInfo(filePath).fileName()) {
     setWindowTitle(qtTrId("信息与管理"));
     resize(840, 680);   // B5-10
@@ -141,7 +142,7 @@ InfoManagerDialog::InfoManagerDialog(const QString& filePath,
     m_stack->setObjectName(QStringLiteral("infoStack"));
     m_stack->addWidget(buildPropertiesPage(filePath, meta, image, sourcePixelSize));  // 0
     m_stack->addWidget(buildHistoryPage(recent));                    // 1
-    m_stack->addWidget(buildPluginsPage(plugins));                   // 2
+    m_stack->addWidget(buildPluginsPage(plugins, knownPlugins));     // 2
     body->addWidget(m_stack, 1);
 
     root->addLayout(body, 1);
@@ -545,7 +546,8 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
     return page;
 }
 
-QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plugins) {
+QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plugins,
+                                             const QVariantMap& knownPlugins) {
     // S17:状态词与胶囊与插件中心同源(PluginHubModel 投影 + PluginStatusPill);这里只看不改,
     // 启停与详情去插件中心。按功能分组的顺序平铺(编辑 / 本地 AI / 工具 / 体验)。
     auto* page = new QWidget(this);
@@ -590,7 +592,9 @@ QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plug
     v->addLayout(foot);
 
     const QFont mono = monoFont(font(), 12);
-    const auto fill = [tree, stats, mono](const QVector<HubItem>& items) {
+    // 插件中心记下的、这次没扫到的也列出来(「未找到」),两处说法一致。
+    const auto fill = [tree, stats, mono, knownPlugins](QVector<HubItem> items) {
+        items += missingPlugins(items, knownPlugins);
         tree->clear();
         for (const auto& g : groupHubByCategory(items)) {
             for (const HubItem& h : g.rows) {
