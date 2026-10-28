@@ -1,6 +1,6 @@
-// P08 快捷键管理器插件端到端：插件装载 → 插件菜单出现"快捷键管理器" →
-// 对话框列出全部命令 → 选中收藏 toggle 改键为 J 并应用 → 主窗口动作快捷键
-// 实时变更且配置落盘 → 冲突键被拒绝并提示。
+// P08 / B10-08 快捷键管理器插件端到端：插件装载 → 插件菜单出现"快捷键管理器" →
+// 对话框列出全部命令 → 双击收藏 toggle 那一行、在单元格里按 J → 主窗口动作快捷键
+// 实时变更且配置落盘 → 冲突键被拒绝并提示,仍在录制;Esc 退出录制。
 
 #include "janus/ui/MainWindow.h"
 
@@ -15,10 +15,8 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDir>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QMenu>
-#include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
 
@@ -89,13 +87,20 @@ void KeybindingsPluginUiTest::managerRebindsAndDetectsConflicts() {
         (dlg = window.findChild<QDialog*>(QStringLiteral("keybindingsDialog"))) != nullptr
             && dlg->isVisible(), 5000);
     auto* table = dlg->findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
-    auto* edit  = dlg->findChild<QKeySequenceEdit*>(QStringLiteral("keybindingsEdit"));
-    auto* apply = dlg->findChild<QPushButton*>(QStringLiteral("keybindingsApply"));
-    auto* conflict = dlg->findChild<QLabel*>(QStringLiteral("keybindingsConflictLabel"));
+    auto* hint  = dlg->findChild<QLabel*>(QStringLiteral("keybindingsHint"));
     QVERIFY(table);
-    QVERIFY(edit);
-    QVERIFY(apply);
-    QVERIFY(conflict);
+    QVERIFY(hint);
+    const QString idleHint = hint->text();
+    QVERIFY(!idleHint.isEmpty());
+    const auto recordRow = [table](int row) {
+        // 双击快捷键单元格开始录制(单元格里出现录制框,不再另有输入框)。
+        const QRect cell = table->visualItemRect(table->item(row, 1));
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, cell.center());
+        QTest::mouseDClick(table->viewport(), Qt::LeftButton, {}, cell.center());
+    };
+    const auto recording = [table](int row) {
+        return table->item(row, 1)->data(Qt::UserRole + 2).isValid();
+    };
 
     // 列出全部命令：至少收藏 toggle/panel 与管理器自身。
     const QString toggleId = QStringLiteral("com.janus.favorites.toggle");
@@ -105,29 +110,36 @@ void KeybindingsPluginUiTest::managerRebindsAndDetectsConflicts() {
     QVERIFY2(toggleRow >= 0, "表格缺少收藏 toggle 命令行");
     QVERIFY(rowOfCommand(table, QStringLiteral("com.janus.keybindings.manager")) >= 0);
 
-    // 选中收藏 toggle（声明键 F），改为 J 应用：动作实时换键 + 配置落盘。
-    table->setCurrentCell(toggleRow, 0);
-    QCOMPARE(edit->keySequence(), QKeySequence(Qt::Key_F));   // 选中即载入当前生效键
-    edit->setKeySequence(QKeySequence(Qt::Key_J));
-    apply->click();
+    // 收藏 toggle（声明键 F）:双击后按 J,不冲突立即生效——动作实时换键 + 配置落盘。
+    QCOMPARE(table->item(toggleRow, 1)->text(), QKeySequence(Qt::Key_F).toString(QKeySequence::NativeText));
+    recordRow(toggleRow);
+    QVERIFY(recording(toggleRow));
+    QVERIFY(hint->text() != idleHint);   // 录制中换成 Esc / Backspace 的说明
+    QTest::keyClick(table, Qt::Key_J);
     QAction* toggleAct = findActionByText(&window, QStringLiteral("收藏/取消收藏"));
     QVERIFY(toggleAct);
     QTRY_COMPARE_WITH_TIMEOUT(toggleAct->shortcut(), QKeySequence(Qt::Key_J), 5000);
     QCOMPARE(cfg.get(QStringLiteral("keybindings/overrides/") + toggleId, {}).toString(),
              QStringLiteral("J"));
-    QVERIFY(conflict->text().isEmpty());
+    const int toggleRowAfter = rowOfCommand(table, toggleId);
+    QVERIFY(!recording(toggleRowAfter));
+    QCOMPARE(table->item(toggleRowAfter, 1)->text(), QKeySequence(Qt::Key_J).toString(QKeySequence::NativeText));
+    QCOMPARE(hint->text(), idleHint);
 
-    // 冲突：把收藏面板也改成 J → 拒绝应用并提示，面板动作保持原键。
+    // 冲突：把收藏面板也录成 J → 不落盘、提示占用方,仍在录制;Esc 退出,面板动作保持原键。
     const int panelRow = rowOfCommand(table, panelId);
     QVERIFY(panelRow >= 0);
-    table->setCurrentCell(panelRow, 0);
-    edit->setKeySequence(QKeySequence(Qt::Key_J));
-    apply->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!conflict->text().isEmpty(), 3000);
+    recordRow(panelRow);
+    QVERIFY(recording(panelRow));
+    QTest::keyClick(table, Qt::Key_J);
     // B10-08:冲突提示写占用方的命令名(不再露命令 id)。
-    QVERIFY2(conflict->text().contains(QStringLiteral("收藏/取消收藏")), "冲突提示应指出占用方命令");
+    QVERIFY2(hint->text().contains(QStringLiteral("收藏/取消收藏")), "冲突提示应指出占用方命令");
+    QVERIFY(recording(panelRow));
     QCOMPARE(cfg.get(QStringLiteral("keybindings/overrides/") + panelId,
                      QStringLiteral("<none>")).toString(), QStringLiteral("<none>"));
+    QTest::keyClick(table, Qt::Key_Escape);
+    QVERIFY(!recording(panelRow));
+    QVERIFY(dlg->isVisible());   // Esc 只退出录制,不关管理器
     QAction* panelAct = findActionByText(&window, QStringLiteral("收藏夹"));
     QVERIFY(panelAct);
     QCOMPARE(panelAct->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+B")));

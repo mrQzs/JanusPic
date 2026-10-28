@@ -10,10 +10,11 @@
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QKeySequence>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -29,6 +30,7 @@ constexpr int kColCommand  = 0;
 constexpr int kColShortcut = 1;
 constexpr int kColWhere    = 2;
 constexpr int kModifiedRole = Qt::UserRole + 1;
+constexpr int kCaptureRole  = Qt::UserRole + 2;   // 正在录制:已按住的修饰键文字(空串 = 还没按)
 
 // 快捷键列画成键帽:「Ctrl+Shift+S」→ Ctrl / Shift / S 各一枚;文字本身仍是单元格的
 // DisplayRole(读屏与测试读它)。
@@ -42,6 +44,10 @@ public:
         opt.text.clear();
         const QStyle* style = opt.widget ? opt.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &opt, p, opt.widget);
+        if (const QVariant held = index.data(kCaptureRole); held.isValid()) {
+            paintCapture(p, opt, held.toString());
+            return;
+        }
         if (text.isEmpty()) return;
         QStringList keys;
         for (const QString& chord : text.split(QStringLiteral(", "), Qt::SkipEmptyParts)) {
@@ -86,7 +92,56 @@ public:
         }
         p->restore();
     }
+
+private:
+    // B10-08 录制中:强调色虚线框,框里是已按住的修饰键「Ctrl+Alt+…」和「请按下新的组合键」。
+    static void paintCapture(QPainter* p, const QStyleOptionViewItem& opt, const QString& held) {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        QFont f = opt.font;
+        f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.9 : 9);
+        const QFontMetrics fm(f);
+        const int h = fm.height() + 8;
+        const QRectF box(opt.rect.left() + 4.5, opt.rect.center().y() - h / 2.0 + 0.5,
+                         opt.rect.width() - 9.0, h - 1.0);
+        const QColor accent = opt.palette.color(QPalette::Link);
+        p->setPen(QPen(accent, 1.5, Qt::DashLine));
+        p->setBrush(opt.palette.color(QPalette::Base));
+        p->drawRoundedRect(box, 6, 6);
+        const QRectF inner = box.adjusted(8, 0, -8, 0);
+        qreal x = inner.left();
+        if (!held.isEmpty()) {
+            QFont bold = f;
+            bold.setWeight(QFont::DemiBold);
+            p->setFont(bold);
+            p->setPen(accent);
+            const QString lead = held + QStringLiteral("…");
+            p->drawText(QRectF(x, inner.top(), inner.width(), inner.height()),
+                        Qt::AlignVCenter | Qt::AlignLeft, lead);
+            x += QFontMetrics(bold).horizontalAdvance(lead) + 6;
+        }
+        p->setFont(f);
+        p->setPen(held.isEmpty() ? accent : opt.palette.color(QPalette::PlaceholderText));
+        const QRectF rest(x, inner.top(), std::max<qreal>(0, inner.right() - x), inner.height());
+        p->drawText(rest, Qt::AlignVCenter | Qt::AlignLeft,
+                    fm.elidedText(qtTrId("请按下新的组合键"), Qt::ElideRight, int(rest.width())));
+        p->restore();
+    }
 };
+
+// 只按住修饰键时显示「Ctrl+Alt+」:QKeySequence 不能只有修饰键,拼一个占位键再去掉。
+QString heldModifiersText(Qt::KeyboardModifiers mods) {
+    mods &= Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier;
+    if (!mods) return {};
+    QString text = QKeySequence(QKeyCombination(mods, Qt::Key_A)).toString(QKeySequence::NativeText);
+    text.chop(1);
+    return text;
+}
+
+bool isModifierKey(int key) {
+    return key == Qt::Key_Control || key == Qt::Key_Shift || key == Qt::Key_Alt
+        || key == Qt::Key_Meta || key == Qt::Key_AltGr || key == Qt::Key_unknown;
+}
 
 // 命令所在位置:anchor "main_menu/<menu>/…" 的菜单段;认不出就原样给段名。
 QString whereOf(const QString& anchor) {
@@ -203,32 +258,24 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     m_table->horizontalHeader()->setSectionResizeMode(kColWhere, QHeaderView::Interactive);
     m_table->setColumnWidth(kColShortcut, fh * 12);
     m_table->setColumnWidth(kColWhere, fh * 7);
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_table->installEventFilter(this);
     layout->addWidget(m_table, 1);
 
-    auto* editRow = new QHBoxLayout;
-    editRow->addWidget(new QLabel(qtTrId("新快捷键:"), this));
-    m_edit = new QKeySequenceEdit(this);
-    m_edit->setObjectName(QStringLiteral("keybindingsEdit"));
-    m_edit->setAccessibleName(qtTrId("新快捷键"));
-    auto* applyBtn = new QPushButton(qtTrId("应用"), this);
-    auto* clearBtn = new QPushButton(qtTrId("恢复默认"), this);
-    applyBtn->setObjectName(QStringLiteral("keybindingsApply"));
-    clearBtn->setObjectName(QStringLiteral("keybindingsClear"));
-    editRow->addWidget(m_edit, /*stretch=*/1);
-    editRow->addWidget(applyBtn);
-    editRow->addWidget(clearBtn);
-    layout->addLayout(editRow);
-
-    m_conflict = new QLabel(this);
-    m_conflict->setObjectName(QStringLiteral("keybindingsConflictLabel"));
-    m_conflict->setProperty("janusRole", "danger");   // 危险色随全局主题（Danger 令牌）
-    layout->addWidget(m_conflict);
-
-    auto* bottom = new QHBoxLayout;
+    // ---- 表格下:当前操作的说明(录制中 / 冲突时换成对应的话)· 命令与冲突计数 ----
+    auto* hintRow = new QHBoxLayout;
+    m_hint = new QLabel(this);
+    m_hint->setObjectName(QStringLiteral("keybindingsHint"));
+    m_hint->setProperty("janusRole", "faint");
+    m_hint->setWordWrap(true);
+    hintRow->addWidget(m_hint, 1);
     m_count = new QLabel(this);
     m_count->setObjectName(QStringLiteral("keybindingsCount"));
     m_count->setProperty("janusRole", "faint");
-    bottom->addWidget(m_count);
+    hintRow->addWidget(m_count);
+    layout->addLayout(hintRow);
+
+    auto* bottom = new QHBoxLayout;
     bottom->addStretch();
     auto* presetBtn = new QPushButton(qtTrId("恢复此预设默认"), this);
     presetBtn->setObjectName(QStringLiteral("keybindingsApplyPreset"));
@@ -238,34 +285,21 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     layout->addLayout(bottom);
 
     // 表格内操作不能让 Enter 被 autoDefault 按钮抢走（收藏夹面板同款教训）。
-    for (QPushButton* btn : {applyBtn, clearBtn, presetBtn, importBtn, exportBtn, closeBtn,
-                             m_keepFirst, m_rebindSecond}) {
+    for (QPushButton* btn : {presetBtn, importBtn, exportBtn, closeBtn, m_keepFirst, m_rebindSecond}) {
         btn->setAutoDefault(false);
         btn->setDefault(false);
     }
 
+    // 换行即放弃正在录的那一行(按键不会落到别的命令上)。
     connect(m_table, &QTableWidget::currentCellChanged, this,
-            [this](int, int, int, int) {
-                m_conflict->clear();
-                if (m_edit && m_store) {
-                    const QString sc = m_store->effectiveShortcut(selectedCommandId());
-                    m_edit->setKeySequence(sc.isEmpty() ? QKeySequence()
-                                                        : QKeySequence::fromString(sc));
-                }
-            });
-    // 双击某行 = 准备给它录新键(焦点进录键框,清掉旧值等按键)。
-    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int, int) {
-        m_edit->clear();
-        m_edit->setFocus();
-    });
+            [this](int, int, int, int) { endCapture(); });
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { startCapture(row); });
+    connect(m_table, &QWidget::customContextMenuRequested, this, &KeybindingsDialog::showContextMenu);
     connect(m_search, &QLineEdit::textChanged, this, [this](const QString&) { applyFilter(); });
     connect(m_filter, &QButtonGroup::idClicked, this, [this](int) { applyFilter(); });
-    connect(applyBtn, &QPushButton::clicked, this, [this]() { applyCurrent(); });
-    connect(clearBtn, &QPushButton::clicked, this, [this]() { clearCurrent(); });
     connect(presetBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
         m_store->applyPreset(m_presets->currentText());
-        m_conflict->clear();
         reload();
     });
     connect(m_keepFirst, &QPushButton::clicked, this, [this]() {
@@ -280,8 +314,7 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
         m_search->clear();
         applyFilter();
         selectCommand(m_bannerPair.at(1));
-        m_edit->clear();
-        m_edit->setFocus();
+        startCapture(m_table->currentRow());
     });
     connect(importBtn, &QPushButton::clicked, this, [this]() {
         if (!m_store) return;
@@ -303,10 +336,12 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::close);
 
     reload();
+    showHint();
 }
 
 void KeybindingsDialog::reload() {
     if (!m_table) return;
+    endCapture();
     const QString remembered = selectedCommandId();
     m_table->setRowCount(0);
     if (!m_registry) return;
@@ -423,29 +458,125 @@ QString KeybindingsDialog::titleOf(const QString& id) const {
     return id;
 }
 
-void KeybindingsDialog::applyCurrent() {
-    const QString id = selectedCommandId();
-    if (id.isEmpty() || !m_store) return;
-    const QString shortcut = m_edit
-        ? m_edit->keySequence().toString(QKeySequence::PortableText) : QString();
-    const QString conflictId = m_store->conflictingCommand(id, shortcut);
-    if (!conflictId.isEmpty()) {
-        m_conflict->setText(qtTrId("快捷键 %1 已被「%2」占用")
-                                .arg(QKeySequence::fromString(shortcut).toString(QKeySequence::NativeText),
-                                     titleOf(conflictId)));
-        return;
-    }
-    m_conflict->clear();
-    m_store->setOverride(id, shortcut);
-    reload();
+void KeybindingsDialog::startCapture(int row) {
+    QTableWidgetItem* command = m_table->item(row, kColCommand);
+    if (!command || !m_store) return;
+    endCapture();
+    m_captureId = command->data(Qt::UserRole).toString();
+    m_table->item(row, kColShortcut)->setData(kCaptureRole, QString());
+    m_table->setFocus(Qt::OtherFocusReason);
+    showHint();
 }
 
-void KeybindingsDialog::clearCurrent() {
-    const QString id = selectedCommandId();
-    if (id.isEmpty() || !m_store) return;
-    m_store->clearOverride(id);
-    m_conflict->clear();
+void KeybindingsDialog::endCapture() {
+    if (m_captureId.isEmpty()) return;
+    m_captureId.clear();
+    for (int row = 0; row < m_table->rowCount(); ++row)
+        if (QTableWidgetItem* keys = m_table->item(row, kColShortcut); keys && keys->data(kCaptureRole).isValid())
+            keys->setData(kCaptureRole, QVariant());
+    showHint();
+}
+
+void KeybindingsDialog::captureKey(QKeyEvent* event) {
+    const QString id = m_captureId;
+    const int key = event->key();
+    const Qt::KeyboardModifiers mods = event->modifiers() & ~Qt::KeypadModifier;
+    if (isModifierKey(key)) {
+        for (int row = 0; row < m_table->rowCount(); ++row)
+            if (QTableWidgetItem* keys = m_table->item(row, kColShortcut); keys && keys->data(kCaptureRole).isValid())
+                keys->setData(kCaptureRole, heldModifiersText(mods));
+        return;
+    }
+    if (mods == Qt::NoModifier && key == Qt::Key_Escape) {
+        endCapture();
+        return;
+    }
+    const bool clear = mods == Qt::NoModifier && (key == Qt::Key_Backspace || key == Qt::Key_Delete);
+    const QString shortcut = clear ? QString()
+        : QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
+    if (const QString taken = m_store->conflictingCommand(id, shortcut); !taken.isEmpty()) {
+        // 不落盘,留在录制里换一个(同一组键给两条命令时 Qt 哪个都不触发)。
+        showHint(qtTrId("%1 已被「%2」占用，换一个组合键，或按 Esc 取消。")
+                     .arg(QKeySequence::fromString(shortcut).toString(QKeySequence::NativeText),
+                          titleOf(taken)),
+                 true);
+        return;
+    }
+    m_store->setOverride(id, shortcut);
     reload();
+    selectCommand(id);
+}
+
+void KeybindingsDialog::showHint(const QString& text, bool problem) {
+    m_hint->setText(!text.isEmpty() ? text
+        : !m_captureId.isEmpty() ? qtTrId("Esc 取消 · Backspace 清除 · 按下后立即检查冲突")
+                                 : qtTrId("双击一行录制新快捷键 · 改动即时生效"));
+    const char* role = problem ? "danger" : "faint";
+    if (m_hint->property("janusRole").toByteArray() != role) {
+        m_hint->setProperty("janusRole", role);
+        m_hint->style()->unpolish(m_hint);
+        m_hint->style()->polish(m_hint);
+    }
+}
+
+void KeybindingsDialog::showContextMenu(const QPoint& pos) {
+    const int row = m_table->rowAt(pos.y());
+    QTableWidgetItem* command = m_table->item(row, kColCommand);
+    if (!command || !m_store) return;
+    m_table->setCurrentCell(row, kColCommand);
+    const QString id = command->data(Qt::UserRole).toString();
+    QMenu menu(this);
+    QAction* record = menu.addAction(qtTrId("录制新快捷键"));
+    QAction* clear = menu.addAction(qtTrId("清除快捷键"));
+    clear->setEnabled(!m_store->effectiveShortcut(id).isEmpty());
+    QAction* restore = menu.addAction(qtTrId("恢复默认"));
+    restore->setEnabled(m_store->hasOverride(id));
+    QAction* chosen = menu.exec(m_table->viewport()->mapToGlobal(pos));
+    if (chosen == record) {
+        startCapture(row);
+    } else if (chosen == clear) {
+        m_store->setOverride(id, QString());
+        reload();
+    } else if (chosen == restore) {
+        m_store->clearOverride(id);
+        reload();
+    }
+}
+
+bool KeybindingsDialog::eventFilter(QObject* watched, QEvent* event) {
+    if (watched != m_table) return QDialog::eventFilter(watched, event);
+    if (m_captureId.isEmpty()) {
+        if (event->type() == QEvent::KeyPress) {
+            const int key = static_cast<QKeyEvent*>(event)->key();
+            if ((key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_F2)
+                && m_table->currentRow() >= 0) {
+                startCapture(m_table->currentRow());
+                return true;
+            }
+        }
+        return QDialog::eventFilter(watched, event);
+    }
+    switch (event->type()) {
+    case QEvent::ShortcutOverride:   // 录制时按键一律归录制,不触发任何快捷键
+        event->accept();
+        return true;
+    case QEvent::KeyPress:
+        captureKey(static_cast<QKeyEvent*>(event));
+        return true;
+    case QEvent::KeyRelease:
+        if (isModifierKey(static_cast<QKeyEvent*>(event)->key()))
+            captureKey(static_cast<QKeyEvent*>(event));   // 松开修饰键:显示随之变回
+        return true;
+    case QEvent::FocusOut: {
+        // 切去别的窗口(比如回主窗口试键)不算放弃;点到本窗别处才算。
+        const Qt::FocusReason reason = static_cast<QFocusEvent*>(event)->reason();
+        if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason) endCapture();
+        break;
+    }
+    default:
+        break;
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 QString KeybindingsDialog::selectedCommandId() const {
