@@ -55,6 +55,7 @@ private slots:
     void textInputKeepsStandardCopyShortcut();
     void copyIsDisabledWithoutSource();
     void defaultToolIsArrowAndHintFollows();
+    void blurModeAndStrengthDriveSelectedItem();
 };
 
 void AnnotationDialogTest::floatToolbarHasElevenToolsAndSwitches() {
@@ -353,6 +354,32 @@ void AnnotationDialogTest::copyIsDisabledWithoutSource() {
     QApplication::clipboard()->setText(QStringLiteral("existing clipboard"));
     copy->click();
     QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("existing clipboard"));
+}
+
+void AnnotationDialogTest::blurModeAndStrengthDriveSelectedItem() {
+    // B4-03:遮挡/模糊只出「方式 / 强度」和一句说明;遮挡是实块,收起强度。
+    AnnotationDialog dlg(makeWhite());
+    dlg.show();
+    dlg.findChild<QToolButton*>(QStringLiteral("anToolBlur"))->click();
+    auto* strength = dlg.findChild<QSlider*>(QStringLiteral("anBlurStrength"));
+    auto* cover = dlg.findChild<QPushButton*>(QStringLiteral("anBlurModeCover"));
+    QVERIFY(strength && cover);
+    QVERIFY(strength->isVisible());
+    QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("anBlurNote"))->isVisible());
+    QVERIFY(!dlg.findChild<QPushButton*>(QStringLiteral("anColorRed"))->isVisible());
+
+    Item blur;
+    blur.type = Type::Blur;
+    blur.points = {QPoint(2, 2), QPoint(30, 30)};
+    const int id = dlg.document()->add(blur);
+    dlg.canvas()->setTool(Tool::Select);
+    dlg.canvas()->selectId(id);
+    strength->setValue(20);
+    QCOMPARE(dlg.document()->item(id)->blurStrength, 20);
+    cover->click();
+    QCOMPARE(dlg.document()->item(id)->blurMode, annotation::BlurMode::Cover);
+    QVERIFY(cover->isChecked());
+    QVERIFY(!strength->isVisible());
 }
 
 void AnnotationDialogTest::defaultToolIsArrowAndHintFollows() {

@@ -7347,6 +7347,21 @@
         <source></source>
         <translation>The OCR engine has not returned yet, so this window cannot close; you can retry first.</translation>
     </message>
+    <message id="模糊">
+        <location filename="../plugins/annotation/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Blur</translation>
+    </message>
+    <message id="遮挡">
+        <location filename="../plugins/annotation/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Cover</translation>
+    </message>
+    <message id="遮挡层也可隐藏、可撤下；要不可逆打码请用「马赛克」。">
+        <location filename="../plugins/annotation/src/AnnotationDialog.cpp"/>
+        <source></source>
+        <translation>Cover layers can be hidden or removed; for permanent redaction use Mosaic.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

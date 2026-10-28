@@ -49,6 +49,7 @@ private:
     void positionOverlays();                   // 浮条贴画布左缘 + 提示条底部
     // 样式变化分发：改选中项（有选中）+ 同步新建默认。
     void applyStyle(const std::function<bool(Item&)>& mutator);
+    void syncBlurRows(bool blur);
     void pushUndoSnapshot();
     void undo();
     void redo();
@@ -77,6 +78,8 @@ private:
     QSlider*   m_opacity = nullptr;
     QVector<QPushButton*> m_fillSeg;
     QVector<QPushButton*> m_capSeg;
+    QVector<QPushButton*> m_blurSeg;           // 方式:模糊 / 遮挡
+    QSlider*   m_blurStrength = nullptr;
     QSlider*   m_fontSize = nullptr;
     QCheckBox* m_backplate = nullptr;
     QListWidget* m_layerList = nullptr;
@@ -88,6 +91,10 @@ private:
     QWidget*     m_rowOpacity = nullptr;
     QWidget*     m_rowFill = nullptr;
     QWidget*     m_rowCap = nullptr;
+    QWidget*     m_rowBlurMode = nullptr;
+    QWidget*     m_rowBlurStrength = nullptr;
+    QLabel*      m_blurNote = nullptr;
+    QLabel*      m_blurStrengthValue = nullptr;
     QWidget*     m_textSection = nullptr;
     QLabel*      m_widthValue = nullptr;
     QLabel*      m_opacityValue = nullptr;

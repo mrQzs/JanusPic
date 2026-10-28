@@ -452,6 +452,60 @@ QWidget* AnnotationDialog::buildStylePanel() {
     }
     lay->addWidget(m_rowCap);
 
+    // B4-03 遮挡 / 模糊:方式 + 强度(遮挡是实块,没有强度)。
+    m_rowBlurMode = panelRow(qtTrId("方式"), panel, &h);
+    h->setSpacing(0);
+    const struct { QString text; QString name; BlurMode mode; } kBlurs[] = {
+        {qtTrId("模糊"), QStringLiteral("anBlurModeBlur"),  BlurMode::Blur},
+        {qtTrId("遮挡"), QStringLiteral("anBlurModeCover"), BlurMode::Cover},
+    };
+    for (int k = 0; k < 2; ++k) {
+        const auto& b = kBlurs[k];
+        auto* seg = new QPushButton(b.text, m_rowBlurMode);
+        seg->setObjectName(b.name);
+        segment(seg, k, 2);
+        seg->setChecked(b.mode == BlurMode::Blur);
+        connect(seg, &QPushButton::clicked, this, [this, mode = b.mode]() {
+            m_canvas->setBlurMode(mode);
+            applyStyle([mode](Item& it) {
+                if (it.type != Type::Blur || it.blurMode == mode) return false;
+                it.blurMode = mode;
+                return true;
+            });
+            updatePanelRows();
+        });
+        m_blurSeg.push_back(seg);
+        h->addWidget(seg, 1);
+    }
+    lay->addWidget(m_rowBlurMode);
+
+    m_rowBlurStrength = panelRow(qtTrId("强度"), panel, &h);
+    m_blurStrength = new QSlider(Qt::Horizontal, m_rowBlurStrength);
+    m_blurStrength->setObjectName(QStringLiteral("anBlurStrength"));
+    m_blurStrength->setRange(1, 25);
+    m_blurStrength->setValue(12);
+    m_blurStrength->setAccessibleName(qtTrId("强度"));
+    h->addWidget(m_blurStrength, 1);
+    m_blurStrengthValue = valueLabel(m_rowBlurStrength);
+    m_blurStrengthValue->setText(QString::number(12));
+    h->addWidget(m_blurStrengthValue);
+    lay->addWidget(m_rowBlurStrength);
+    connect(m_blurStrength, &QSlider::valueChanged, this, [this](int v) {
+        m_blurStrengthValue->setText(QString::number(v));
+        m_canvas->setBlurStrength(v);
+        applyStyle([v](Item& it) {
+            if (it.type != Type::Blur || it.blurStrength == v) return false;
+            it.blurStrength = v;
+            return true;
+        });
+    });
+
+    m_blurNote = new QLabel(qtTrId("遮挡层也可隐藏、可撤下；要不可逆打码请用「马赛克」。"), panel);
+    m_blurNote->setObjectName(QStringLiteral("anBlurNote"));
+    m_blurNote->setWordWrap(true);
+    m_blurNote->setProperty("janusRole", QStringLiteral("rowDesc"));
+    lay->addWidget(m_blurNote);
+
     // —— 文字(文字 / 气泡 / 序号) ——
     m_textSection = new QWidget(panel);
     auto* tl = new QVBoxLayout(m_textSection);
@@ -651,6 +705,29 @@ void AnnotationDialog::updatePanelRows() {
     m_rowFill->setVisible(!generic && (tool == Tool::Rect || tool == Tool::Ellipse));
     m_rowCap->setVisible(!generic && tool == Tool::Arrow);
     m_textSection->setVisible(textual);
+    syncBlurRows(blur);
+}
+
+// 选中的遮挡项显示它自己的方式/强度;没选中时显示新建默认。
+void AnnotationDialog::syncBlurRows(bool blur) {
+    m_rowBlurMode->setVisible(blur);
+    m_blurNote->setVisible(blur);
+    if (!blur) {
+        m_rowBlurStrength->setVisible(false);
+        return;
+    }
+    const Item* it = m_doc.item(m_canvas->selectedId());
+    const bool own = it && it->type == Type::Blur;
+    const BlurMode mode = own ? it->blurMode : m_canvas->blurMode();
+    m_blurSeg[0]->setChecked(mode == BlurMode::Blur);
+    m_blurSeg[1]->setChecked(mode == BlurMode::Cover);
+    {
+        const QSignalBlocker block(m_blurStrength);
+        const int v = own ? it->blurStrength : m_canvas->blurStrength();
+        m_blurStrength->setValue(v);
+        m_blurStrengthValue->setText(QString::number(v));
+    }
+    m_rowBlurStrength->setVisible(mode == BlurMode::Blur);
 }
 
 void AnnotationDialog::updateHint() {

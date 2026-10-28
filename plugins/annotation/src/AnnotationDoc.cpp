@@ -139,26 +139,27 @@ QBrush fillBrush(const Item& it) {
 }
 
 // 遮挡/模糊：区域像素化（8×8 块）+ 细网格（设计 backdrop blur + 9px 网格）。
-void pixelateRegion(QImage& out, const QRect& regionIn) {
+// 柔化:按强度缩小再平滑放大(缩小时 Qt 做区域平均,放大双线性),全 QImage API、位深无关。
+// 不可逆打码另有「马赛克」工具;这里求的是看不清,且可隐藏、可撤下。
+void blurRegion(QImage& out, const QRect& regionIn, int strength) {
     const QRect region = regionIn.normalized().intersected(out.rect());
     if (region.width() < 2 || region.height() < 2) return;
-    const QImage patch = out.copy(region);
-    const int block = qMax(6, qMin(region.width(), region.height()) / 14);
-    const QImage small = patch.scaled(
-        qMax(1, region.width() / block), qMax(1, region.height() / block),
+    const int factor = qBound(2, strength, 25);
+    const QImage small = out.copy(region).scaled(
+        qMax(1, region.width() / factor), qMax(1, region.height() / factor),
         Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    const QImage mosaic = small.scaled(region.size(), Qt::IgnoreAspectRatio,
-                                       Qt::FastTransformation);
     QPainter p(&out);
-    p.drawImage(region.topLeft(), mosaic);
-    // 9px 网格质感 + 内描边。
-    p.setPen(QColor(255, 255, 255, 26));
-    for (int x = region.left() + 9; x < region.right(); x += 9)
-        p.drawLine(x, region.top(), x, region.bottom());
-    for (int y = region.top() + 9; y < region.bottom(); y += 9)
-        p.drawLine(region.left(), y, region.right(), y);
-    p.setPen(QColor(0, 0, 0, 46));
-    p.drawRect(region.adjusted(0, 0, -1, -1));
+    p.drawImage(region.topLeft(), small.scaled(region.size(), Qt::IgnoreAspectRatio,
+                                               Qt::SmoothTransformation));
+}
+
+void obscureRegion(QImage& out, const Item& it) {
+    const QRect region = QRect(it.points[0], it.points[1]).normalized().intersected(out.rect());
+    if (it.blurMode == BlurMode::Cover) {
+        QPainter(&out).fillRect(region, QColor(0x1c, 0x24, 0x30));   // 设计「墨」
+        return;
+    }
+    blurRegion(out, region, it.blurStrength);
 }
 
 void drawItem(QPainter& p, const Item& it) {
@@ -368,7 +369,7 @@ QImage Document::flatten(const QImage& base) const {
     if (base.isNull()) return {};
     if (m_entries.isEmpty()) return base;   // 无标注时原样返回（含原格式）
     // 16h(设计 D8):高位深底图经 RGBA64_Premultiplied 画布中转(QPainter
-    // 64-bit 快路径,矢量元素合成 16-bit 域;pixelateRegion 全 QImage API,
+    // 64-bit 快路径,矢量元素合成 16-bit 域;blurRegion 全 QImage API,
     // 位深无关),出口转回非预乘;8-bit 路径不变。保真边界:不透明像素
     // 预乘往返位级无损;半透明像素 unpremul 舍入随 1/alpha 放大,不承诺
     // 位级保真(照片底图通常全不透明)。
@@ -383,7 +384,7 @@ QImage Document::flatten(const QImage& base) const {
             // 遮挡/模糊直接改写底图区域（需已合成的像素）。
             if (e.item.points.size() >= 2) {
                 p.end();
-                pixelateRegion(out, QRect(e.item.points[0], e.item.points[1]));
+                obscureRegion(out, e.item);
                 p.begin(&out);
                 p.setRenderHint(QPainter::Antialiasing, false);
             }

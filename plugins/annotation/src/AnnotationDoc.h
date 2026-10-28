@@ -17,8 +17,11 @@ enum class Type {
     Highlight,     // 高亮：正片叠底半透明矩形（马克笔）
     Callout,       // 气泡标注：标题 + 描述 + 指向尾巴
     StepNumber,    // 步骤序号：自动递增圆徽
-    Blur,          // 遮挡/模糊：矩形区域像素化
+    Blur,          // 遮挡/模糊：矩形区域柔化或纯色盖住(见 BlurMode)
 };
+
+// B4-03 遮挡/模糊的「方式」:模糊=柔化底图;遮挡=墨色实块。
+enum class BlurMode { Blur, Cover };
 
 // 箭头端点（设计稿 capSeg：单向 / 双向 / 无）。
 enum class ArrowCap { Single, Both, None };
@@ -39,6 +42,8 @@ struct Item {
     bool            textBackplate = true;   // 文字底色板（设计默认勾选）
     ArrowCap        arrowCap = ArrowCap::Single;
     int             number = 1;      // StepNumber 序号
+    BlurMode        blurMode = BlurMode::Blur;
+    int             blurStrength = 12;   // 模糊半径级别(1..25),遮挡不用
     bool            visible = true;  // 图层眼睛
 };
 

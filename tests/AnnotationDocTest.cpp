@@ -45,7 +45,8 @@ private slots:
     void hiddenItemSkipsRenderAndHit();
     void stepNumberAutoIncrementBasis();
     void highlightDarkensByMultiply();
-    void blurPixelatesRegion();
+    void blurSoftensRegion();
+    void coverFillsRegionWithInk();
     void calloutRendersBoxAndHits();
     void arrowCapNoneOmitsHead();
 
@@ -103,7 +104,7 @@ void deepFlattenBlurItemRuns() {
     it.type = Type::Blur;
     it.points = {QPoint(8, 8), QPoint(40, 32)};
     doc.add(it);
-    const QImage out = doc.flatten(base);   // pixelateRegion 全 QImage API,位深无关
+    const QImage out = doc.flatten(base);   // blurRegion 全 QImage API,位深无关
     QCOMPARE(out.format(), QImage::Format_RGBA64);
     QCOMPARE(out.size(), base.size());
 }
@@ -287,8 +288,21 @@ void AnnotationDocTest::highlightDarkensByMultiply() {
     QCOMPARE(flat.pixelColor(2, 2), QColor(Qt::white));   // 区域外不动
 }
 
-void AnnotationDocTest::blurPixelatesRegion() {
-    // 棋盘细节区域像素化后应变均匀（相邻块差异消失）。
+void AnnotationDocTest::coverFillsRegionWithInk() {
+    // B4-03「遮挡」:区域整块盖成墨色,区域外不动。
+    Document doc;
+    annotation::Item cover;
+    cover.type = Type::Blur;
+    cover.blurMode = annotation::BlurMode::Cover;
+    cover.points = {QPoint(8, 8), QPoint(40, 32)};
+    doc.add(cover);
+    const QImage flat = doc.flatten(whiteBase(64, 48));
+    QCOMPARE(flat.pixelColor(20, 20), QColor(0x1c, 0x24, 0x30));
+    QCOMPARE(flat.pixelColor(50, 40), QColor(Qt::white));
+}
+
+void AnnotationDocTest::blurSoftensRegion() {
+    // 棋盘细节区域柔化后应变均匀（相邻像素差异消失）。
     QImage base(64, 48, QImage::Format_ARGB32);
     for (int y = 0; y < 48; ++y)
         for (int x = 0; x < 64; ++x)

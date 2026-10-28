@@ -70,6 +70,8 @@ Item AnnotationCanvas::makeItem(const QVector<QPoint>& pts) const {
     it.arrowCap = m_arrowCap;
     it.fontPointSize = m_fontSize;
     it.textBackplate = m_textBackplate;
+    it.blurMode = m_blurMode;
+    it.blurStrength = m_blurStrength;
     it.fillMode = (it.type == Type::Rect || it.type == Type::Ellipse)
                       ? m_fillMode : FillMode::None;
     return it;

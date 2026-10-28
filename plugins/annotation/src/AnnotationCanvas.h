@@ -32,6 +32,8 @@ public:
     void setArrowCap(ArrowCap c)     { m_arrowCap = c; }
     void setFontPointSize(int s)     { m_fontSize = qBound(8, s, 96); }
     void setTextBackplate(bool on)   { m_textBackplate = on; }
+    void setBlurMode(BlurMode m)     { m_blurMode = m; }
+    void setBlurStrength(int s)      { m_blurStrength = qBound(1, s, 25); }
     Tool     tool()          const { return m_tool; }
     QColor   color()         const { return m_color; }
     int      lineWidth()     const { return m_width; }
@@ -40,6 +42,8 @@ public:
     ArrowCap arrowCap()      const { return m_arrowCap; }
     int      fontPointSize() const { return m_fontSize; }
     bool     textBackplate() const { return m_textBackplate; }
+    BlurMode blurMode()      const { return m_blurMode; }
+    int      blurStrength()  const { return m_blurStrength; }
     int      selectedId()    const { return m_selected; }
 
     bool deleteSelected();                        // 删除当前选中对象
@@ -78,6 +82,8 @@ private:
     ArrowCap  m_arrowCap = ArrowCap::Single;
     int       m_fontSize = 22;                     // 设计字号滑杆 reset 22
     bool      m_textBackplate = true;
+    BlurMode  m_blurMode = BlurMode::Blur;
+    int       m_blurStrength = 12;
 
     bool            m_dragging = false;
     bool            m_moving   = false;            // Select 工具拖动选中对象
