@@ -1221,19 +1221,19 @@
         <translation>Check whether the local plugin is installed, or select Rescan to update the list.</translation>
     </message>
     <message id="全 %1 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="957"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1022"/>
         <source></source>
         <translation>Full %1 page</translation>
     </message>
     <message id="封面">
         <location filename="../ui/src/BookInfoCard.cpp" line="133"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="593"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="658"/>
         <location filename="../ui/src/MainWindow.cpp" line="8285"/>
         <source></source>
         <translation>Cover</translation>
     </message>
     <message id="空格 / 方向键 翻页    ·    C 切封面偏移    ·    D 切方向    ·    Esc 退出">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1219"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1296"/>
         <source></source>
         <translation>Space/arrow keys to turn pages · C to cut cover offset · D to cut direction · Esc to exit</translation>
     </message>
@@ -1243,9 +1243,9 @@
         <translation>Print preview</translation>
     </message>
     <message id="首页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="804"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1172"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1173"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="869"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1249"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1250"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="197"/>
         <source></source>
         <translation>Home page</translation>
@@ -1265,9 +1265,9 @@
         <translation>Next page</translation>
     </message>
     <message id="末页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="804"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1172"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1173"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="869"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1249"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1250"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="202"/>
         <source></source>
         <translation>Last page</translation>
@@ -2129,7 +2129,7 @@
         <translation>Zoom</translation>
     </message>
     <message id="%1 秒">
-        <location filename="../ui/src/DualPageWindow.cpp" line="416"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="476"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2006"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2009"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="975"/>
@@ -2929,8 +2929,9 @@
         <location filename="../ui/src/EditToolKit.cpp" line="999"/>
         <location filename="../ui/src/EditToolKit.cpp" line="1004"/>
         <location filename="../ui/src/UpdateDialog.cpp" line="194"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="764"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1040"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="829"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1105"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1728"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="1222"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1728"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2349"/>
@@ -5740,146 +5741,141 @@
         <translation>Selection %1 × %2 px, processed at up to 512 pixels.</translation>
     </message>
     <message id="阅读控制">
-        <location filename="../ui/src/DualPageWindow.cpp" line="276"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="301"/>
         <source></source>
         <translation>Reading controls</translation>
     </message>
-    <message id="单页 / 双页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="327"/>
-        <source></source>
-        <translation>Single / two pages</translation>
-    </message>
     <message id="单页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="342"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="367"/>
         <location filename="../ui/src/MainWindow.cpp" line="6304"/>
         <source></source>
         <translation>Single</translation>
     </message>
     <message id="双页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="343"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="368"/>
         <location filename="../ui/src/MainWindow.cpp" line="6304"/>
         <source></source>
         <translation>Two pages</translation>
     </message>
     <message id="切换阅读方向">
-        <location filename="../ui/src/DualPageWindow.cpp" line="348"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="408"/>
         <source></source>
         <translation>Switch reading direction</translation>
     </message>
     <message id="切换阅读方向 (D)">
-        <location filename="../ui/src/DualPageWindow.cpp" line="349"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="409"/>
         <source></source>
         <translation>Switch reading direction (D)</translation>
     </message>
     <message id="封面单页 (C)">
-        <location filename="../ui/src/DualPageWindow.cpp" line="365"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="425"/>
         <source></source>
         <translation>Cover alone (C)</translation>
     </message>
     <message id="返回看图">
-        <location filename="../ui/src/DualPageWindow.cpp" line="383"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="384"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="443"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="444"/>
         <source></source>
         <translation>Back to viewer</translation>
     </message>
     <message id="沉浸阅读">
-        <location filename="../ui/src/DualPageWindow.cpp" line="412"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="472"/>
         <source></source>
         <translation>Immersive reading</translation>
     </message>
     <message id="不操作时，控件和光标会自动隐藏">
-        <location filename="../ui/src/DualPageWindow.cpp" line="416"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="476"/>
         <source></source>
         <translation>Controls and the pointer hide when you stop interacting</translation>
     </message>
     <message id="移动 / 按键">
-        <location filename="../ui/src/DualPageWindow.cpp" line="417"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="477"/>
         <source></source>
         <translation>Move / key</translation>
     </message>
     <message id="任何输入都会唤回控件">
-        <location filename="../ui/src/DualPageWindow.cpp" line="417"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="477"/>
         <source></source>
         <translation>Any input brings the controls back</translation>
     </message>
     <message id="第一次点击">
-        <location filename="../ui/src/DualPageWindow.cpp" line="418"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="478"/>
         <source></source>
         <translation>First click</translation>
     </message>
     <message id="只唤回控件，不会翻页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="418"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="478"/>
         <source></source>
         <translation>Only brings the controls back; it doesn&apos;t turn the page</translation>
     </message>
     <message id="知道了">
-        <location filename="../ui/src/DualPageWindow.cpp" line="434"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="494"/>
         <source></source>
         <translation>Got it</translation>
     </message>
     <message id=" / 共 %1 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="562"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="627"/>
         <source></source>
         <translation> / %1 pages</translation>
     </message>
     <message id="第 %1 页，共 %2 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="563"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="628"/>
         <source></source>
         <translation>Page %1 of %2</translation>
     </message>
     <message id="跳过此页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="765"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="1047"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="830"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1112"/>
         <source></source>
         <translation>Skip this page</translation>
     </message>
     <message id="全 %1 页 · %2">
-        <location filename="../ui/src/DualPageWindow.cpp" line="958"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1023"/>
         <source></source>
         <translation>%1 pages · %2</translation>
     </message>
     <message id="正在解码第 %1 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="994"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1059"/>
         <source></source>
         <translation>Decoding page %1</translation>
     </message>
     <message id="正在解码第 %1 页 · %2">
-        <location filename="../ui/src/DualPageWindow.cpp" line="995"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1060"/>
         <source></source>
         <translation>Decoding page %1 · %2</translation>
     </message>
     <message id="第 %1 页无法显示">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1018"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1083"/>
         <source></source>
         <translation>Page %1 can&apos;t be shown</translation>
     </message>
     <message id="「%1」可能已损坏。其余页面不受影响。">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1030"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1095"/>
         <source></source>
         <translation>&quot;%1&quot; may be damaged. Other pages are not affected.</translation>
     </message>
     <message id="跳到第 %1–%2 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1200"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1277"/>
         <source></source>
         <translation>Go to pages %1–%2</translation>
     </message>
     <message id="跳到第 %1 页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1201"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1278"/>
         <source></source>
         <translation>Go to page %1</translation>
     </message>
     <message id="下一页 · %1">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1259"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1336"/>
         <source></source>
         <translation>Next · %1</translation>
     </message>
     <message id="上一页 · %1">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1259"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1336"/>
         <source></source>
         <translation>Previous · %1</translation>
     </message>
     <message id="已唤回控件 · 这次点击不翻页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="1281"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="1358"/>
         <source></source>
         <translation>Controls are back · this click didn&apos;t turn the page</translation>
     </message>
@@ -7925,6 +7921,27 @@
         <source></source>
         <translation>Retry the %1 Failed Only</translation>
     </message>
+    <message id="阅读方式">
+        <location filename="../ui/src/DualPageWindow.cpp" line="352"/>
+        <source></source>
+        <translation>Reading layout</translation>
+    </message>
+    <message id="连续">
+        <location filename="../ui/src/DualPageWindow.cpp" line="369"/>
+        <source></source>
+        <translation>Continuous</translation>
+    </message>
+    <message id="页间隙">
+        <location filename="../ui/src/DualPageWindow.cpp" line="389"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="393"/>
+        <source></source>
+        <translation>Page gap</translation>
+    </message>
+    <message id="第 %1 页无法显示，已跳过（%2）">
+        <location filename="../ui/src/DualPageWindow.cpp" line="1724"/>
+        <source></source>
+        <translation>Page %1 can&apos;t be shown and was skipped (%2)</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
         <source></source>
@@ -8416,8 +8433,8 @@
         <translation>Reading direction</translation>
     </message>
     <message id="封面单页">
-        <location filename="../ui/src/DualPageWindow.cpp" line="363"/>
-        <location filename="../ui/src/DualPageWindow.cpp" line="369"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="423"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="429"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="150"/>
         <location filename="../ui/src/MainWindow.cpp" line="2773"/>
         <location filename="../ui/src/MainWindow.cpp" line="6304"/>
@@ -8484,14 +8501,14 @@
         <translation>Page</translation>
     </message>
     <message id="右 → 左">
-        <location filename="../ui/src/DualPageWindow.cpp" line="524"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="588"/>
         <location filename="../ui/src/MainWindow.cpp" line="3908"/>
         <location filename="../ui/src/MainWindow.cpp" line="6303"/>
         <source></source>
         <translation>Right → left</translation>
     </message>
     <message id="左 → 右">
-        <location filename="../ui/src/DualPageWindow.cpp" line="524"/>
+        <location filename="../ui/src/DualPageWindow.cpp" line="588"/>
         <location filename="../ui/src/MainWindow.cpp" line="3908"/>
         <location filename="../ui/src/MainWindow.cpp" line="6303"/>
         <source></source>

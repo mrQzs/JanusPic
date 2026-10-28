@@ -20,6 +20,7 @@
 #include <QImage>
 #include <QHash>
 #include <QKeyEvent>
+#include <QWheelEvent>
 #include <QFrame>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -171,6 +172,8 @@ private slots:
     void failedPageOffersRetryAndSkip();    // B8-03:解码失败页画「重试 / 跳过此页」并可点
     void immersiveHintShownOnce();          // B8-02:首次沉浸提示,「知道了」后不再出现
     void lastReadRecordedPerArchive();      // B8-04:按压缩包记上次读到的页
+    void continuousStripScrollsPagesInOrder();   // B8-T1:连续长条竖排、滚动换页、按真实页高重排
+    void continuousStripFailedPageRetries();     // B8-T1:无法显示的页只占一条,可重试
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -923,6 +926,68 @@ void DualPageWindowTest::topBarControlsDriveController() {
     QVERIFY(!w.controllerForTest()->coverAlone());
     QVERIFY(!cover->isChecked());
     QVERIFY(!w.findChild<QPushButton*>(QStringLiteral("readerExit"))->accessibleName().isEmpty());
+}
+
+void DualPageWindowTest::continuousStripScrollsPagesInOrder() {
+    PageRegistry registry;
+    const auto paths = fakePages(12);
+    DualPageWindow w(&registry, paths, 4);
+    w.resize(1000, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    auto* cont = w.findChild<QPushButton*>(QStringLiteral("readerContinuous"));
+    QVERIFY(cont);
+    QTest::mouseClick(cont, Qt::LeftButton);
+    QVERIFY(w.continuousMode());
+    QVERIFY(cont->isChecked());
+    QVERIFY(w.findChild<QPushButton*>(QStringLiteral("readerDirection"))->isHidden());
+    QCOMPARE(w.continuousPage(), 3);                       // 从当前跨页 [3,4] 的左页接着读
+
+    // 页按顺序竖排,中间隔着页间隙;解出来后按真实开本(16×12)重排。
+    QTRY_COMPARE(w.continuousPageRect(4).height(), qRound(w.continuousPageRect(4).width() * 0.75));
+    const QRect p4 = w.continuousPageRect(4), p5 = w.continuousPageRect(5);
+    QCOMPARE(p5.top() - p4.bottom() - 1, w.pageGap());
+    w.setPageGap(24);
+    QCOMPARE(w.continuousPageRect(5).top() - w.continuousPageRect(4).bottom() - 1, 24);
+
+    // 键盘往下翻一页、滚轮往回滚。
+    w.setFocus();
+    QTest::keyClick(&w, Qt::Key_Right);
+    QCOMPARE(w.continuousPage(), 4);
+    const Spread follow = w.controllerForTest()->currentSpread();     // 控制器跟着走
+    QVERIFY(follow.left == 4 || follow.right == 4);
+    QWheelEvent wheel(QPointF(500, 350), w.mapToGlobal(QPointF(500, 350)), {}, QPoint(0, 2400),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&w, &wheel);
+    QVERIFY(w.continuousPage() < 4);
+    QImage shot(w.size(), QImage::Format_ARGB32);
+    w.render(&shot);                                       // 连续模式可画
+
+    // 回到双页:停在刚才读的那页所在的跨页。
+    const int reading = w.continuousPage();
+    QTest::mouseClick(w.findChild<QPushButton*>(QStringLiteral("readerDouble")), Qt::LeftButton);
+    QVERIFY(!w.continuousMode());
+    const Spread sp = w.controllerForTest()->currentSpread();
+    QVERIFY(sp.left == reading || sp.right == reading);
+}
+
+void DualPageWindowTest::continuousStripFailedPageRetries() {
+    PageRegistry registry;
+    const auto paths = fakePages(6);
+    registry.state(paths[1])->fail.store(true);
+    DualPageWindow w(&registry, paths, 0);
+    w.resize(1000, 900);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    w.setContinuousMode(true);
+    QTRY_VERIFY(w.pageFailedForTest(1));
+    QTRY_COMPARE(w.continuousPageRect(1).height(), 56);    // 坏页只占一条
+    const QRect retry = w.continuousRetryRect(1);
+    QVERIFY(!retry.isEmpty());
+    QVERIFY(w.continuousRetryRect(0).isEmpty());
+    const int readsBefore = registry.state(paths[1])->reads.load();
+    QTest::mouseClick(&w, Qt::LeftButton, Qt::NoModifier, retry.center());
+    QTRY_VERIFY(registry.state(paths[1])->reads.load() > readsBefore);
 }
 
 void DualPageWindowTest::failedPageOffersRetryAndSkip() {

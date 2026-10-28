@@ -26,7 +26,10 @@
 #include <QScopeGuard>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QVariantAnimation>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <limits>
@@ -65,6 +68,10 @@ const char* const kKeyCover = "dualPage/coverAlone";
 const char* const kKeySingle = "dualPage/singlePage";
 const char* const kKeyHint = "dualPage/immersiveHintShown";
 const char* const kKeyLastRead = "dualPage/lastRead";
+const char* const kKeyContinuous = "dualPage/continuous";
+const char* const kKeyGap = "dualPage/continuousGap";
+constexpr int kFailedStrip = 56;                // 连续模式里无法显示的页只占一条
+constexpr qreal kDefaultAspect = 1.42;          // 还没有任何页解出来时按常见漫画开本估页高
 
 // 首选设计字体，再以中文族兜底——QFont 单 family 不会为中字自动 fallback。
 QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
@@ -181,6 +188,15 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
             if (m_closeWhenIdle) return;
             if (path == m_leftPath) m_leftImg = image;
             if (path == m_rightPath) m_rightImg = image;
+            const int page = m_pageOfPath.value(path, -1);
+            if (page >= 0 && image.width() > 0) {
+                m_aspect[page] = qreal(image.height()) / image.width();
+                if (m_continuous) {
+                    m_contImages.insert(page, image);
+                    m_contScaled.remove(page);
+                    m_contLayoutTimer->start();
+                }
+            }
             m_failed.remove(path);
             reportHeldImages();
             updateLoadingTicker();
@@ -189,6 +205,7 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     connect(m_loader, &ImageLoadCoordinator::imageFailed, this, [this](const QString& path) {
         if (m_closeWhenIdle) return;
         m_failed.insert(path);
+        if (m_continuous) m_contLayoutTimer->start();
         updateLoadingTicker();
         update();
     });
@@ -203,6 +220,12 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     });
     m_ctrl = new DualPageController(this);
     m_ctrl->start(paths.size(), startIndex);
+    m_aspect.fill(0.0, paths.size());
+    for (int i = 0; i < paths.size(); ++i) m_pageOfPath.insert(paths.at(i), i);
+    m_contLayoutTimer = new QTimer(this);
+    m_contLayoutTimer->setSingleShot(true);
+    m_contLayoutTimer->setInterval(0);
+    connect(m_contLayoutTimer, &QTimer::timeout, this, [this] { if (m_continuous) layoutContinuous(); });
 
     // 恢复持久化偏好（在 start 之后，避免被 start 覆盖）。
     if (m_config) {
@@ -211,6 +234,7 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
         const bool cover = m_config->get(QString::fromUtf8(kKeyCover), true).toBool();
         m_ctrl->setCoverAlone(cover);
         m_ctrl->setSinglePage(m_config->get(QString::fromUtf8(kKeySingle), false).toBool());
+        m_gap = qBound(8, m_config->get(QString::fromUtf8(kKeyGap), 8).toInt(), 24);
     }
 
     m_idleTimer = new QTimer(this);
@@ -251,6 +275,7 @@ DualPageWindow::DualPageWindow(janus::core::IImageSourceRegistry* sources, const
     connect(m_ctrl, &DualPageController::changed, this,
             [this] { refreshSpreadImages(); syncChrome(); update(); });
     refreshSpreadImages();   // 首帧解码当前跨页(start/config 恢复期的 changed 早于本连接，须显式补一次)
+    if (m_config && m_config->get(QString::fromUtf8(kKeyContinuous), false).toBool()) setContinuousMode(true);
     syncChrome();
     poke();
     showImmersiveHint();
@@ -324,7 +349,7 @@ void DualPageWindow::buildChrome() {
 
     auto* seg = new QFrame(m_topBar);
     seg->setObjectName(QStringLiteral("readerLayoutSeg"));
-    seg->setAccessibleName(qtTrId("单页 / 双页"));
+    seg->setAccessibleName(qtTrId("阅读方式"));
     auto* segRow = new QHBoxLayout(seg);
     segRow->setContentsMargins(3, 3, 3, 3);
     segRow->setSpacing(2);
@@ -341,9 +366,44 @@ void DualPageWindow::buildChrome() {
     };
     m_singleBtn = segButton(QStringLiteral("readerSingle"), qtTrId("单页"));
     m_doubleBtn = segButton(QStringLiteral("readerDouble"), qtTrId("双页"));
-    connect(m_singleBtn, &QPushButton::clicked, this, [this] { m_ctrl->setSinglePage(true); syncChrome(); });
-    connect(m_doubleBtn, &QPushButton::clicked, this, [this] { m_ctrl->setSinglePage(false); syncChrome(); });
+    m_contBtn = segButton(QStringLiteral("readerContinuous"), qtTrId("连续"));
+    connect(m_singleBtn, &QPushButton::clicked, this, [this] {
+        setContinuousMode(false);
+        m_ctrl->setSinglePage(true);
+        syncChrome();
+    });
+    connect(m_doubleBtn, &QPushButton::clicked, this, [this] {
+        setContinuousMode(false);
+        m_ctrl->setSinglePage(false);
+        syncChrome();
+    });
+    connect(m_contBtn, &QPushButton::clicked, this, [this] { setContinuousMode(true); });
     row->addWidget(seg);
+
+    // B8-T1 连续模式的页间隙(8–24 px)。
+    m_gapBox = new QWidget(m_topBar);
+    m_gapBox->setObjectName(QStringLiteral("readerGapBox"));
+    auto* gapRow = new QHBoxLayout(m_gapBox);
+    gapRow->setContentsMargins(0, 0, 0, 0);
+    gapRow->setSpacing(8);
+    auto* gapLabel = new QLabel(qtTrId("页间隙"), m_gapBox);
+    gapLabel->setProperty("readerHintText", true);
+    auto* gapSlider = new QSlider(Qt::Horizontal, m_gapBox);
+    gapSlider->setObjectName(QStringLiteral("readerGap"));
+    gapSlider->setAccessibleName(qtTrId("页间隙"));
+    gapSlider->setRange(8, 24);
+    gapSlider->setValue(m_gap);
+    gapSlider->setFixedWidth(84);
+    gapSlider->setFocusPolicy(Qt::NoFocus);   // 方向键留给滚动
+    gapSlider->installEventFilter(this);
+    m_gapValue = new QLabel(QStringLiteral("%1 px").arg(m_gap), m_gapBox);
+    m_gapValue->setProperty("readerKey", true);
+    connect(gapSlider, &QSlider::valueChanged, this, [this](int px) { setPageGap(px); });
+    gapRow->addWidget(gapLabel);
+    gapRow->addWidget(gapSlider);
+    gapRow->addWidget(m_gapValue);
+    m_gapBox->hide();
+    row->addWidget(m_gapBox);
 
     m_dirBtn = chip(QStringLiteral("readerDirection"), qtTrId("切换阅读方向"), false);
     m_dirBtn->setToolTip(qtTrId("切换阅读方向 (D)"));
@@ -517,8 +577,12 @@ void DualPageWindow::refreshTitle() {
 void DualPageWindow::syncChrome() {
     if (!m_topBar || !m_ctrl) return;
     const bool single = m_ctrl->singlePage();
-    m_singleBtn->setChecked(single);
-    m_doubleBtn->setChecked(!single);
+    m_singleBtn->setChecked(!m_continuous && single);
+    m_doubleBtn->setChecked(!m_continuous && !single);
+    m_contBtn->setChecked(m_continuous);
+    m_dirBtn->setVisible(!m_continuous);     // 连续模式竖着读:没有左右方向和封面配对
+    m_coverBtn->setVisible(!m_continuous);
+    m_gapBox->setVisible(m_continuous);
     const bool rtl = m_ctrl->direction() == ReadDir::RTL;
     const qreal dpr = devicePixelRatioF();
     m_dirText->setText(rtl ? qtTrId("右 → 左") : qtTrId("左 → 右"));
@@ -556,11 +620,12 @@ void DualPageWindow::syncChrome() {
         m_logoDpr = dpr;
     }
     const Spread sp = m_ctrl->currentSpread();
+    const QString label = m_continuous ? QString::number(continuousPage() + 1) : spreadLabel(sp);
     m_counter->setText(QStringLiteral("<span style=\"color:%1;font-weight:600\">%2</span>"
                                       "<span style=\"color:%3\">%4</span>")
-                           .arg(m_accent.name(), spreadLabel(sp).toHtmlEscaped(), kInkMuted.name(),
+                           .arg(m_accent.name(), label.toHtmlEscaped(), kInkMuted.name(),
                                 qtTrId(" / 共 %1 页").arg(m_ctrl->pageCount()).toHtmlEscaped()));
-    m_counter->setAccessibleName(qtTrId("第 %1 页，共 %2 页").arg(spreadLabel(sp)).arg(m_ctrl->pageCount()));
+    m_counter->setAccessibleName(qtTrId("第 %1 页，共 %2 页").arg(label).arg(m_ctrl->pageCount()));
     const bool hinting = m_hintCard && !m_hintCard->isHidden();
     m_topBar->setVisible(!m_idle && !hinting);
 }
@@ -619,7 +684,7 @@ void DualPageWindow::reportHeldImages() {
 }
 
 void DualPageWindow::refreshSpreadImages() {
-    if (m_closeWhenIdle) return;
+    if (m_closeWhenIdle || m_continuous) return;
     const Spread sp = m_ctrl->currentSpread();
     const int spreadIndex = m_ctrl->spreadIndex();
     const bool coverAlone = m_ctrl->coverAlone();
@@ -1075,6 +1140,18 @@ void DualPageWindow::paintEvent(QPaintEvent*) {
     bg.setColorAt(1.0, dark ? QColor(0x05, 0x05, 0x06) : QColor(0x13, 0x14, 0x16));
     p.fillRect(rect(), bg);
 
+    if (m_continuous) {
+        paintContinuous(p);
+        if (!m_idle && (!m_hintCard || m_hintCard->isHidden())) {
+            QLinearGradient topScrim(0, 0, 0, kTopBar + 16);
+            topScrim.setColorAt(0.0, QColor(0, 0, 0, 166));
+            topScrim.setColorAt(1.0, QColor(0, 0, 0, 0));
+            p.fillRect(QRect(0, 0, width(), kTopBar + 16), topScrim);
+        }
+        drawImmersiveExtras(p);
+        return;
+    }
+
     const QRect canvas = canvasRect();
     if (canvas.width() <= 0 || canvas.height() <= 0) return;
 
@@ -1332,10 +1409,35 @@ void DualPageWindow::resizeEvent(QResizeEvent* e) {
     }
     if (m_hintCard && !m_hintCard->isHidden())
         m_hintCard->move((width() - m_hintCard->width()) / 2, (height() - m_hintCard->height()) / 2);
+    if (m_continuous) layoutContinuous();
 }
 
 void DualPageWindow::keyPressEvent(QKeyEvent* e) {
     if (e->key() != Qt::Key_Escape) dismissImmersiveHint();   // 按了键 = 已经会用了
+    if (m_continuous && e->key() != Qt::Key_Escape) {
+        const qreal screen = height() - kTopBar - kBotBar;
+        const int page = continuousPage();
+        bool handled = true;
+        switch (e->key()) {
+        case Qt::Key_Space:
+            scrollContinuousBy(e->modifiers() & Qt::ShiftModifier ? -screen * 0.85 : screen * 0.85);
+            break;
+        case Qt::Key_PageDown: scrollContinuousBy(screen * 0.85); break;
+        case Qt::Key_PageUp:   scrollContinuousBy(-screen * 0.85); break;
+        case Qt::Key_Down:     scrollContinuousBy(120); break;
+        case Qt::Key_Up:       scrollContinuousBy(-120); break;
+        case Qt::Key_Right:    scrollToPage(page + 1); break;
+        case Qt::Key_Left:     scrollToPage(page - 1); break;
+        case Qt::Key_Home:     scrollToPage(0); break;
+        case Qt::Key_End:      scrollContinuousBy(m_tops.value(m_tops.size() - 1)); break;
+        default: handled = false; break;
+        }
+        if (handled) {
+            poke();
+            e->accept();
+            return;
+        }
+    }
     const bool rtl = m_ctrl->direction() == ReadDir::RTL;
     // 复核修正(Codex 高):键盘导航同样唤醒并重置 idle——否则纯键盘翻页时 chrome/光标
     // 进入沉浸态后一直隐藏(仅鼠标移动能唤醒),看不到页码/进度。Esc 直接关不需唤醒。
@@ -1369,6 +1471,19 @@ void DualPageWindow::mousePressEvent(QMouseEvent* e) {
         return;
     }
 
+    if (m_continuous) {
+        for (int page = 0; page < m_paths.size(); ++page) {
+            if (!continuousRetryRect(page).contains(e->pos())) continue;
+            m_failed.remove(pagePath(page));
+            layoutContinuous();
+            return;
+        }
+        m_dragging = true;                                // 按住拖动 = 平移长条
+        m_dragFrom = e->pos();
+        m_dragScroll = m_scroll;
+        setCursor(Qt::ClosedHandCursor);
+        return;
+    }
     if (isOnScrub(e->pos())) {                            // 进度条：跳页
         m_scrubbing = true;
         m_ctrl->goToPage(pageFromScrubX(e->pos().x()));
@@ -1401,12 +1516,17 @@ void DualPageWindow::mousePressEvent(QMouseEvent* e) {
 
 void DualPageWindow::mouseReleaseEvent(QMouseEvent* e) {
     m_scrubbing = false;
+    if (m_dragging) {
+        m_dragging = false;
+        unsetCursor();
+    }
     QWidget::mouseReleaseEvent(e);
 }
 
 void DualPageWindow::mouseMoveEvent(QMouseEvent* e) {
     m_mousePos = e->pos();
     if (m_scrubbing) m_ctrl->goToPage(pageFromScrubX(e->pos().x()));
+    if (m_dragging) scrollContinuousBy(m_dragScroll - (e->pos().y() - m_dragFrom.y()) - m_scroll);
     poke();
     update();                                            // 刷新 hover 热区/进度条
     QWidget::mouseMoveEvent(e);
@@ -1438,6 +1558,221 @@ void DualPageWindow::closeEvent(QCloseEvent* e) {
     QWidget::closeEvent(e);
 }
 
+// ── B8-T1 连续长条 ──────────────────────────────────────────────────
+
+void DualPageWindow::setContinuousMode(bool on) {
+    if (on == m_continuous) return;
+    const int page = on ? m_ctrl->currentSpread().left : continuousPage();
+    m_continuous = on;
+    if (m_config) m_config->set(QString::fromUtf8(kKeyContinuous), on);
+    if (on) {
+        // 跨页那两张不再单独持有,连续模式按视口自己要页。
+        m_leftImg = {}; m_rightImg = {};
+        m_leftScaled = {}; m_rightScaled = {};
+        m_leftPath.clear(); m_rightPath.clear();
+        reportHeldImages();
+        m_contLastPage = -1;
+        layoutContinuous();
+        scrollToPage(qMax(0, page));
+    } else {
+        m_contImages.clear();
+        m_contScaled.clear();
+        m_dragging = false;
+        m_ctrl->goToPage(qMax(0, page));
+        refreshSpreadImages();
+    }
+    syncChrome();
+    update();
+}
+
+int DualPageWindow::columnWidth() const {
+    // 按窗口高定列宽(1440×900 下约 720,与设计稿一致),窄窗占满可用宽。
+    return qMax(1, qMin(width() - 2 * kGap, qMax(480, qRound(height() * 0.8))));
+}
+
+void DualPageWindow::layoutContinuous() {
+    const int n = int(m_paths.size());
+    // 以视口上 1/3 处的页为锚:上面的页换成真实高度、或换了列宽,读着的地方不跳。
+    const bool laidOut = m_tops.size() == n + 1;
+    const int anchor = laidOut ? continuousPage() : -1;
+    const qreal anchorFrac = anchor >= 0 && m_tops[anchor + 1] > m_tops[anchor]
+        ? (m_scroll + kTopBar - m_tops[anchor]) / (m_tops[anchor + 1] - m_tops[anchor]) : 0;
+    const int w = columnWidth();
+    qreal sum = 0;
+    int known = 0;
+    for (qreal a : std::as_const(m_aspect))
+        if (a > 0) { sum += a; ++known; }
+    const qreal estimate = known > 0 ? sum / known : kDefaultAspect;
+    m_tops.resize(n + 1);
+    qreal y = kTopBar;
+    for (int i = 0; i < n; ++i) {
+        m_tops[i] = y;
+        y += m_failed.contains(m_paths.at(i)) ? kFailedStrip : w * (m_aspect[i] > 0 ? m_aspect[i] : estimate);
+        y += m_gap;
+    }
+    m_tops[n] = y;
+    if (anchor >= 0) m_scroll = m_tops[anchor] + anchorFrac * (m_tops[anchor + 1] - m_tops[anchor]) - kTopBar;
+    scrollContinuousBy(0);
+}
+
+int DualPageWindow::continuousPage() const {
+    const int n = int(m_paths.size());
+    if (m_tops.size() != n + 1 || n == 0) return qMax(0, m_ctrl->currentSpread().left);
+    const qreal probe = m_scroll + kTopBar + (height() - kTopBar) / 3.0;
+    const auto it = std::upper_bound(m_tops.cbegin(), m_tops.cend() - 1, probe);
+    return qBound(0, int(it - m_tops.cbegin()) - 1, n - 1);
+}
+
+void DualPageWindow::scrollToPage(int page) {
+    const int n = int(m_paths.size());
+    if (m_tops.size() != n + 1 || n == 0) return;
+    page = qBound(0, page, n - 1);
+    scrollContinuousBy(m_tops[page] - kTopBar - m_scroll);
+}
+
+void DualPageWindow::scrollContinuousBy(qreal dy) {
+    const int n = int(m_paths.size());
+    if (m_tops.size() != n + 1) return;
+    const qreal maxScroll = qMax<qreal>(0, m_tops[n] + kBotBar - height());
+    m_scroll = qBound<qreal>(0, m_scroll + dy, maxScroll);
+    requestContinuousPages();
+    const int page = continuousPage();
+    if (page != m_contLastPage) {   // 控制器跟着当前页走:页码、上次读到、切回单 / 双页都从这里接
+        m_contLastPage = page;
+        m_ctrl->goToPage(page);
+    }
+    update();
+}
+
+void DualPageWindow::setPageGap(int px) {
+    px = qBound(8, px, 24);
+    if (px == m_gap) return;
+    m_gap = px;
+    if (m_gapValue) m_gapValue->setText(QStringLiteral("%1 px").arg(px));
+    if (auto* slider = findChild<QSlider*>(QStringLiteral("readerGap")); slider && slider->value() != px) {
+        const QSignalBlocker block(slider);
+        slider->setValue(px);
+    }
+    if (m_config) m_config->set(QString::fromUtf8(kKeyGap), px);
+    if (m_continuous) layoutContinuous();
+}
+
+QRect DualPageWindow::continuousPageRect(int page) const {
+    if (page < 0 || page + 1 >= m_tops.size()) return {};
+    const int w = columnWidth();
+    const qreal top = m_tops[page] - m_scroll;
+    const qreal h = m_tops[page + 1] - m_tops[page] - m_gap;
+    return QRect(QPoint((width() - w) / 2, qRound(top)), QSize(w, qRound(h)));
+}
+
+QRect DualPageWindow::continuousRetryRect(int page) const {
+    if (!m_continuous || page < 0 || page >= m_paths.size() || !m_failed.contains(pagePath(page))) return {};
+    const QRect strip = continuousPageRect(page);
+    return QRect(strip.right() - 16 - 64, strip.center().y() - 14, 64, 28);
+}
+
+void DualPageWindow::requestContinuousPages() {
+    const int n = int(m_paths.size());
+    if (m_closeWhenIdle || m_tops.size() != n + 1 || n == 0) return;
+    const qreal top = m_scroll, bottom = m_scroll + height();
+    int first = int(std::upper_bound(m_tops.cbegin(), m_tops.cend() - 1, top) - m_tops.cbegin()) - 1;
+    first = qBound(0, first, n - 1);
+    int last = first;
+    while (last + 1 < n && m_tops[last + 1] < bottom) ++last;
+    const auto wanted = [this](int page) {
+        return page >= 0 && page < m_paths.size() && !m_contImages.contains(page)
+            && !m_failed.contains(m_paths.at(page));
+    };
+    QStringList primary, neighbors;
+    for (int i = first; i <= last; ++i)
+        if (wanted(i)) primary << m_paths.at(i);
+    for (int i : {last + 1, last + 2, first - 1, last + 3})
+        if (wanted(i)) neighbors << m_paths.at(i);
+    // 离视口远的页放掉(解码缓存里可能还在,回滚时取得快)。
+    for (auto it = m_contImages.begin(); it != m_contImages.end();) {
+        if (it.key() < first - 3 || it.key() > last + 5) {
+            m_contScaled.remove(it.key());
+            it = m_contImages.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!primary.isEmpty() || !neighbors.isEmpty()) m_loader->request(primary, neighbors);
+}
+
+void DualPageWindow::paintContinuous(QPainter& p) {
+    const int n = int(m_paths.size());
+    if (m_tops.size() != n + 1) return;
+    const qreal dpr = devicePixelRatioF();
+    const int w = columnWidth();
+    if (w != m_contScaledWidth || !qFuzzyCompare(dpr, m_contScaledDpr)) {
+        m_contScaled.clear();
+        m_contScaledWidth = w;
+        m_contScaledDpr = dpr;
+    }
+    for (int i = 0; i < n; ++i) {
+        const QRect r = continuousPageRect(i);
+        if (r.bottom() < 0) continue;
+        if (r.top() > height()) break;
+        if (m_failed.contains(m_paths.at(i))) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 122, 92, 31));
+            p.drawRoundedRect(r, 6, 6);
+            p.setFont(uiFont(13));
+            p.setPen(QColor(0xFF, 0x7A, 0x5C));
+            p.drawText(r.adjusted(16, 0, -96, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                       qtTrId("第 %1 页无法显示，已跳过（%2）").arg(i + 1).arg(QFileInfo(m_paths.at(i)).fileName()));
+            const QRect retry = continuousRetryRect(i);
+            p.setFont(uiFont(13, QFont::DemiBold));
+            p.setPen(m_accent.isValid() ? m_accent : kInk);
+            p.drawText(retry, Qt::AlignCenter, qtTrId("重试"));
+            continue;
+        }
+        const QImage image = m_contImages.value(i);
+        if (image.isNull()) {   // 还没解出来:素纸 + 页码
+            p.fillRect(r, QColor(255, 255, 255, 14));
+            p.setFont(monoFont(13));
+            p.setPen(kInkMuted);
+            p.drawText(r, Qt::AlignCenter, QString::number(i + 1));
+            continue;
+        }
+        QPixmap& scaled = m_contScaled[i];
+        if (scaled.isNull()) {
+            scaled = QPixmap::fromImage(image.scaled(r.size() * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            scaled.setDevicePixelRatio(dpr);
+        }
+        p.drawPixmap(r.topLeft(), scaled);
+    }
+    if (m_idle) return;
+    // 右缘位置条(设计 B8-T1):细轨 + 当前位置 + 「12 / 42」。
+    const qreal maxScroll = qMax<qreal>(1, m_tops[n] + kBotBar - height());
+    const QRect track(width() - 10, kTopBar + 12, 3, height() - kTopBar - kBotBar - 24);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(242, 242, 244, 46));
+    p.drawRoundedRect(track, 1.5, 1.5);
+    const int thumbY = track.top() + qRound((track.height() - 28) * (m_scroll / maxScroll));
+    p.setBrush(m_accent.isValid() ? m_accent : kInk);
+    p.drawRoundedRect(QRect(track.left(), thumbY, 3, 28), 1.5, 1.5);
+    const QString pos = QStringLiteral("%1 / %2").arg(continuousPage() + 1).arg(n);
+    p.setFont(monoFont(11));
+    const QRect label(track.left() - 12 - p.fontMetrics().horizontalAdvance(pos) - 12, thumbY + 2, 0, 24);
+    const QRect pill = label.adjusted(0, 0, p.fontMetrics().horizontalAdvance(pos) + 12, 0);
+    p.setBrush(QColor(18, 20, 23, 204));
+    p.drawRoundedRect(pill, 12, 12);
+    p.setPen(kInk);
+    p.drawText(pill, Qt::AlignCenter, pos);
+}
+
+void DualPageWindow::wheelEvent(QWheelEvent* e) {
+    if (!m_continuous) {
+        QWidget::wheelEvent(e);
+        return;
+    }
+    poke();
+    scrollContinuousBy(-e->angleDelta().y());
+    e->accept();
+}
+
 void DualPageWindow::poke() {
     if (m_idle) { m_idle = false; syncChrome(); update(); }
     unsetCursor();                                       // 退出 idle：恢复光标
@@ -1458,7 +1793,7 @@ void DualPageWindow::rememberLastRead() {
     if (!m_config || m_bookPath.isEmpty()) return;
     QJsonObject map = readLastReadMap(m_config);
     const QString key = lastReadKeyFor(m_bookPath);
-    const int page = m_ctrl->currentSpread().left;
+    const int page = m_continuous ? continuousPage() : m_ctrl->currentSpread().left;
     if (page > 0) {
         map.insert(key, QJsonObject{{QStringLiteral("p"), page},
                                     {QStringLiteral("t"), QDateTime::currentMSecsSinceEpoch()}});

@@ -76,6 +76,16 @@ public:
     };
     SpreadGeometry spreadGeometry() const;          // 当前跨页在当前画布下的页框(供单测)
 
+    // B8-T1 连续长条:各页竖排、按列宽缩放、滚动阅读;只解码视口附近的页。
+    bool continuousMode() const noexcept { return m_continuous; }
+    void setContinuousMode(bool on);
+    int  continuousPage() const;                    // 视口上 1/3 处那一页
+    void scrollToPage(int page);                    // 该页顶贴顶栏下沿
+    int  pageGap() const noexcept { return m_gap; }
+    void setPageGap(int px);                        // 8..24 px,持久化
+    QRect continuousPageRect(int page) const;       // widget 坐标(供单测)
+    QRect continuousRetryRect(int page) const;      // 无法显示页上的「重试」;不是失败页 → 空
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void paintEvent(QPaintEvent*) override;
@@ -84,6 +94,7 @@ protected:
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
     void leaveEvent(QEvent*) override;
     void closeEvent(QCloseEvent*) override;
 
@@ -122,6 +133,11 @@ private:
     void drawScrub(QPainter& p);          // 底部拖动条 + 键位行
     void drawNavHint(QPainter& p);        // hover 热区的柔光 + 圆形 chevron + 去向
     void drawImmersiveExtras(QPainter& p);   // 沉浸态把手 / 唤回提示
+    void paintContinuous(QPainter& p);
+    void layoutContinuous();                 // 重算各页顶(列宽 / 间隙 / 页高变了),视口内容不跳
+    void requestContinuousPages();           // 视口里的页优先解,前后几页预取,远处的放掉
+    void scrollContinuousBy(qreal dy);
+    int  columnWidth() const;
 
     janus::base::IConfigStore* m_config = nullptr;
     QStringList m_paths;
@@ -150,6 +166,9 @@ private:
     QLabel* m_titleLabel = nullptr;
     QPushButton* m_singleBtn = nullptr;
     QPushButton* m_doubleBtn = nullptr;
+    QPushButton* m_contBtn = nullptr;         // B8-T1 连续
+    QWidget* m_gapBox = nullptr;
+    QLabel* m_gapValue = nullptr;
     QPushButton* m_dirBtn = nullptr;
     QLabel* m_dirIcon = nullptr;
     QLabel* m_dirText = nullptr;
@@ -173,6 +192,23 @@ private:
     bool m_lastCoverAlone = true;
     bool m_lastSingle = false;
     bool m_closeWhenIdle = false;
+
+    // B8-T1 连续长条
+    bool m_continuous = false;
+    int m_gap = 8;
+    qreal m_scroll = 0;                       // 长条顶到窗口顶的距离
+    QVector<qreal> m_aspect;                  // 每页 高 / 宽;0 = 还没解出来(按已知页的均值估)
+    QVector<qreal> m_tops;                    // 各页顶的长条坐标;末项 = 长条总高
+    QHash<QString, int> m_pageOfPath;
+    QHash<int, QImage> m_contImages;          // 视口附近已解出的页
+    QHash<int, QPixmap> m_contScaled;         // 按当前列宽缩好的
+    int m_contScaledWidth = 0;
+    qreal m_contScaledDpr = 0;
+    int m_contLastPage = -1;
+    QTimer* m_contLayoutTimer = nullptr;      // 新页到达时合并重排(解码回调可能在 request 里同步到达)
+    bool m_dragging = false;
+    QPoint m_dragFrom;
+    qreal m_dragScroll = 0;
 };
 
 }  // namespace janus::ui
