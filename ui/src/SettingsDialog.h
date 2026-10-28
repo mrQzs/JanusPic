@@ -167,6 +167,7 @@ private:
     QWidget* buildGeneralPage();
     QWidget* buildTrayPage();        // F14 片4:托盘与后台(5 开关 + 说明卡)
     void     refreshAutostartRow();  // 自启三态呈现(注册表现读,T6)
+    void     refreshTrayStatus();    // 托盘状态胶囊:运行中 / 驻留时显示 / 不可用
     QWidget* buildGesturesPage();    // F35 片4:鼠标手势(开关/触发/灵敏度/映射)
     void     rebuildGestureMappingRows();   // 映射列表重渲(删除/录制/重置后)
     QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
@@ -259,6 +260,7 @@ private:
     bool           m_gpuInitial     = false;
     SettingsGroup* m_commonKeysGroup = nullptr;  // B10-08 常用快捷键(只读)
     QToolButton*   m_trayAutostartRetry  = nullptr;   // B10-03:写入失败后重试
+    QLabel*        m_trayStatus = nullptr;            // B10-03 状态组:托盘图标此刻的状态胶囊
     QToolButton*   m_trayAutostartSystem = nullptr;   // B10-03:去系统设置管理启动项
     bool           m_trayAutostartWanted = false;
     SegmentedControl* m_printOrientation = nullptr;   // B10-09 纵向 / 横向

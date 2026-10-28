@@ -44,6 +44,7 @@
 #include <QVBoxLayout>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
+#include <QSystemTrayIcon>
 
 #include <memory>   // 片3 复核修正:可变探测谓词(shared_ptr 捕获)
 
@@ -191,6 +192,26 @@ private slots:
     }
 
     // ---- F14 片4:托盘与后台页 ----
+
+    // B10-03 状态组:托盘胶囊跟着「始终显示托盘图标」走;系统没有通知区域时恒为不可用。
+    void trayStatusPillFollowsAlwaysShow() {
+        m_cfg->remove(QStringLiteral("ui/tray/alwaysShowIcon"));
+        SettingsDialog dlg(m_ctx);
+        auto* pill = dlg.findChild<QLabel*>(QStringLiteral("trayStatusPill"));
+        auto* always = dlg.findChild<QCheckBox*>(QStringLiteral("trayAlwaysShow"));
+        QVERIFY(pill && always);
+        if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+            QCOMPARE(pill->text(), QStringLiteral("不可用"));
+            QCOMPARE(pill->property("janusTone").toString(), QStringLiteral("fail"));
+            return;
+        }
+        QCOMPARE(pill->text(), QStringLiteral("运行中"));
+        always->setChecked(false);
+        QCOMPARE(pill->text(), QStringLiteral("驻留时显示"));
+        QCOMPARE(pill->property("janusTone").toString(), QStringLiteral("off"));
+        always->setChecked(true);
+        QCOMPARE(pill->property("janusTone").toString(), QStringLiteral("on"));
+    }
 
     void trayPageSwitchesPersistAndSignal() {
         for (const char* k : {"ui/tray/closeToTray", "ui/tray/alwaysShowIcon",

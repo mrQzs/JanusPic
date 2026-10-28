@@ -51,6 +51,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QStyleHints>
+#include <QSystemTrayIcon>
 #include <QToolButton>
 #include <QUrl>
 #include <QValidator>
@@ -2418,13 +2419,50 @@ QWidget* SettingsDialog::buildTrayPage() {
     clickGroup->addRow(qtTrId("右键单击"), {},
                        plainNote(qtTrId("显示菜单")));
 
+    // B10-03 状态:托盘图标此刻在不在通知区域(随「始终显示托盘图标」即时变)。
+    auto* statusGroup = new SettingsGroup(qtTrId("状态"), {}, page);
+    statusGroup->setProperty("janusNoReset", true);   // 只是读数
+    m_trayStatus = new QLabel(page);
+    m_trayStatus->setObjectName(QStringLiteral("trayStatusPill"));
+    m_trayStatus->setProperty("janusRole", QStringLiteral("hubPill"));
+    statusGroup->addRow(qtTrId("托盘"),
+                        qtTrId("版本 %1").arg(QCoreApplication::applicationVersion()),
+                        m_trayStatus);
+    connect(m_trayAlwaysShow, &QCheckBox::toggled, page, [this] { refreshTrayStatus(); });
+    refreshTrayStatus();
+
     auto* lay = makePageLayout(page);
     addGroup(lay, trayGroup);
     addGroup(lay, bootGroup);
+    addGroup(lay, statusGroup);
     addGroup(lay, clickGroup);
     lay->addStretch(1);
     refreshAutostartRow();
     return wrapSettingsPage(page);
+}
+
+void SettingsDialog::refreshTrayStatus() {
+    if (!m_trayStatus) return;
+    QString text, tone, detail;
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+        text = qtTrId("不可用");
+        tone = QStringLiteral("fail");
+        detail = qtTrId("系统没有提供通知区域，关闭窗口会直接退出。");
+    } else if (m_trayAlwaysShow && m_trayAlwaysShow->isChecked()) {
+        text = qtTrId("运行中");
+        tone = QStringLiteral("on");
+        detail = qtTrId("图标一直显示在通知区域。");
+    } else {
+        text = qtTrId("驻留时显示");
+        tone = QStringLiteral("off");
+        detail = qtTrId("图标只在窗口驻留后台时出现在通知区域。");
+    }
+    m_trayStatus->setText(text);
+    m_trayStatus->setToolTip(detail);
+    m_trayStatus->setAccessibleDescription(detail);
+    m_trayStatus->setProperty("janusTone", tone);
+    m_trayStatus->style()->unpolish(m_trayStatus);
+    m_trayStatus->style()->polish(m_trayStatus);
 }
 
 // ---- F35 片4:鼠标手势页(设计 T7:开关/触发键/灵敏度 + 映射列表 +

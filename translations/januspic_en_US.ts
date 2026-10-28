@@ -7182,6 +7182,41 @@
         <source></source>
         <translation> Not available now: %1.</translation>
     </message>
+    <message id="托盘">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Tray</translation>
+    </message>
+    <message id="版本 %1">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Version %1</translation>
+    </message>
+    <message id="不可用">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Unavailable</translation>
+    </message>
+    <message id="系统没有提供通知区域，关闭窗口会直接退出。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The system has no notification area, so closing the window quits.</translation>
+    </message>
+    <message id="图标一直显示在通知区域。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The icon always shows in the notification area.</translation>
+    </message>
+    <message id="驻留时显示">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>Shown when resident</translation>
+    </message>
+    <message id="图标只在窗口驻留后台时出现在通知区域。">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The icon appears in the notification area only while the window stays in the background.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>
