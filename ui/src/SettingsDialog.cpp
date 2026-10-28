@@ -523,6 +523,13 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
         m_noSearchResults->setAlignment(Qt::AlignCenter);
         m_noSearchResults->setProperty("janusRole", QStringLiteral("emptyTitle"));
         el->addWidget(m_noSearchResults);
+        m_noResultsHint = new QLabel(m_emptyState);
+        m_noResultsHint->setObjectName(QStringLiteral("settingsNoResultsHint"));
+        m_noResultsHint->setAlignment(Qt::AlignCenter);
+        m_noResultsHint->setWordWrap(true);
+        m_noResultsHint->setProperty("janusRole", QStringLiteral("rowDesc"));
+        m_noResultsHint->hide();
+        el->addWidget(m_noResultsHint);   // 不带对齐:折行标签按列宽分高(第 60 条)
         auto* btns = new QHBoxLayout;
         btns->setSpacing(qRound(fh * 0.45));
         btns->addStretch(1);
@@ -607,6 +614,10 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
 
 void SettingsDialog::setPaletteSearchAvailable(bool available) {
     if (m_paletteSearchBtn) m_paletteSearchBtn->setVisible(available);
+}
+
+void SettingsDialog::setCommandHint(std::function<QString(const QString&)> hint) {
+    m_commandHint = std::move(hint);
 }
 
 void SettingsDialog::positionSearchHint() {
@@ -851,6 +862,11 @@ void SettingsDialog::applySearchFilter() {
     }
     m_stack->setVisible(firstMatch >= 0);
     if (m_emptyState) m_emptyState->setVisible(firstMatch < 0);
+    if (m_noResultsHint) {
+        const QString hint = firstMatch < 0 && m_commandHint ? m_commandHint(q) : QString();
+        m_noResultsHint->setText(hint);
+        m_noResultsHint->setVisible(!hint.isEmpty());
+    }
     int total = 0;
     for (int n : std::as_const(pageCounts)) total += n;
     if (m_searchHint) {

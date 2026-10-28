@@ -5768,6 +5768,7 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
         dlg.setCommonShortcuts(common);
     }
     dlg.setPaletteSearchAvailable(true);
+    dlg.setCommandHint([this](const QString& q) { return settingsCommandHint(q); });
     dlg.exec();
     if (restartAfter) {
         QTimer::singleShot(0, this, &MainWindow::requestRestart);
@@ -5838,7 +5839,10 @@ void MainWindow::scheduleAssocOnboardingHint() {
 }
 
 void MainWindow::buildPaletteCommands() {
-    if (!m_palette) return;
+    if (m_palette) m_palette->setCommands(paletteCommands());
+}
+
+QList<PaletteCommand> MainWindow::paletteCommands() {
     refreshQuickEditActions();
     // 插件命令 QAction*→id 反向表（内置动作不在表内，靠合成 id 兜底）。
     QHash<QAction*, QString> idByAction;
@@ -5947,7 +5951,37 @@ void MainWindow::buildPaletteCommands() {
                 commands.append(c);
             }
     }
-    m_palette->setCommands(commands);
+    return commands;
+}
+
+// 设计 B10-10:「「水印」不是偏好设置。……在 编辑 ▸ 添加水印；这个插件现在已禁用。」
+// 位置取动作所在的菜单链(不在菜单里的取面板分类);不可用时接上原因。
+QString MainWindow::settingsCommandHint(const QString& query) {
+    if (query.isEmpty()) return {};
+    for (const PaletteCommand& c : paletteCommands()) {
+        if (!c.title.contains(query, Qt::CaseInsensitive)
+            && !c.keywords.contains(query, Qt::CaseInsensitive))
+            continue;
+        QStringList path;
+        QAction* inner = c.action;
+        for (int depth = 0; depth < 4 && inner; ++depth) {
+            QMenu* holder = nullptr;
+            for (QObject* o : inner->associatedObjects())
+                if ((holder = qobject_cast<QMenu*>(o))) break;
+            if (!holder) break;
+            path.prepend(cleanCommandTitle(holder->title()));
+            inner = holder->menuAction();
+        }
+        path.removeAll(QString());
+        const QString where = path.isEmpty()
+            ? qtTrId("全部功能 ▸ %1").arg(c.category)
+            : path.join(QStringLiteral(" ▸ ")) + QStringLiteral(" ▸ ") + c.title;
+        QString text = qtTrId("「%1」不是偏好设置。「%2」在 %3。").arg(query, c.title, where);
+        if (!c.unavailableReason.isEmpty())
+            text += qtTrId("现在不可用：%1。").arg(c.unavailableReason);
+        return text;
+    }
+    return {};
 }
 
 void MainWindow::onCommandPalette() { showCommandPalette({}); }

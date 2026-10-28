@@ -2325,6 +2325,27 @@ private slots:
         QCOMPARE(finished.count(), 1);
     }
 
+    // B10-10:搜不到设置项、查询词其实是个功能时,空态下说明它在哪(由宿主注入)。
+    void unmatchedSearchExplainsWhereTheCommandIs() {
+        SettingsDialog dlg(m_ctx);
+        QString asked;
+        dlg.setCommandHint([&asked](const QString& q) {
+            asked = q;
+            return q == QStringLiteral("zzzz-feature") ? QStringLiteral("它在 编辑 ▸ zzzz") : QString();
+        });
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* search = dlg.findChild<QLineEdit*>(QStringLiteral("settingsSearch"));
+        auto* hint = dlg.findChild<QLabel*>(QStringLiteral("settingsNoResultsHint"));
+        QVERIFY(search && hint);
+        search->setText(QStringLiteral("zzzz-feature"));
+        QCOMPARE(asked, QStringLiteral("zzzz-feature"));
+        QVERIFY(hint->isVisibleTo(&dlg));
+        QCOMPARE(hint->text(), QStringLiteral("它在 编辑 ▸ zzzz"));
+        search->setText(QStringLiteral("zzzz-nothing"));
+        QVERIFY(!hint->isVisibleTo(&dlg));   // 宿主说不出来就不显示
+    }
+
     // ---- 设计对齐片5:打印页四向联动锁 + 关联页磁贴/警示条 ----
 
     void printMarginLockSyncsAllSides() {

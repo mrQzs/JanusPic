@@ -7167,6 +7167,21 @@
         <source></source>
         <translation>%1 (%2 bytes)</translation>
     </message>
+    <message id="全部功能 ▸ %1">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>All features ▸ %1</translation>
+    </message>
+    <message id="「%1」不是偏好设置。「%2」在 %3。">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>“%1” is not a setting. “%2” is in %3.</translation>
+    </message>
+    <message id="现在不可用：%1。">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation> Not available now: %1.</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

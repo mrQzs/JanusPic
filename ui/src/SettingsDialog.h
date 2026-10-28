@@ -73,6 +73,9 @@ public:
     void restoreDefaults(const QString& pageObjectName = {});
     // B10-10:搜不到设置项时「在全部功能中搜索」——MainWindow 打开前开启,关窗后读查询。
     void setPaletteSearchAvailable(bool available);
+    // B10-10 无结果:查询词其实是个功能(不是偏好设置)时,说清它在哪、现在能不能用。
+    // MainWindow 注入;返回空 = 不解释。
+    void setCommandHint(std::function<QString(const QString& query)> hint);
     // B10-08:快捷键页「常用快捷键」(标题, 按键原文);MainWindow 按当前真实绑定注入,只读。
     void setCommonShortcuts(const QList<QPair<QString, QString>>& items);
     QString paletteQuery() const { return m_paletteQuery; }
@@ -261,6 +264,8 @@ private:
     SegmentedControl* m_printOrientation = nullptr;   // B10-09 纵向 / 横向
     QWidget*       m_printPreview = nullptr;          // B10-09 页边距示意
     QPushButton*   m_usagePrompt    = nullptr;
+    QLabel*        m_noResultsHint  = nullptr;   // B10-10 无结果时的说明(查询词是功能而非设置)
+    std::function<QString(const QString&)> m_commandHint;
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
     QComboBox*     m_language       = nullptr;   // A2:system / zh_CN / en_US
 

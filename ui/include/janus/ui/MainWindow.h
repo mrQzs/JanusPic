@@ -51,6 +51,7 @@ class ThumbnailModel;
 class ThumbnailStripUiService;
 class ImageEditUiService;
 class CommandPalette;
+struct PaletteCommand;
 class StateView;
 class FullScreenBar;
 class FloatToolbar;
@@ -370,6 +371,8 @@ private:
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
     bool isInTitleBar(const QPoint& globalLogical) const;   // NC 命中:是否标题栏可拖区
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
+    QList<PaletteCommand> paletteCommands();             // 面板与设置无结果说明共用的命令清单
+    QString settingsCommandHint(const QString& query);   // B10-10:设置搜不到时,查询词对应的功能在哪
     void buildFindBar();              // 构建文件名搜索栏（默认隐藏）
     void placeFindBar();              // 查找栏贴到画布顶边(画布移动 / 缩放时跟随)
     void applyNameSearch();           // 把搜索栏内容/模式套到 navigator 过滤
