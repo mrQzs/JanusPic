@@ -268,3 +268,18 @@
 - **错误**:托盘面板用 `palette().color(QPalette::Window)` 判断主题;全局 QSS 给它设了 `background: transparent`,QSS 抛光后会把这个画刷写进控件调色板,Window 成了全透明,`lightness()` 为 0,绿白主题被当成红黑(顾问审核时拦下,离屏测试没有全局 QSS 测不出来)。
 - **避免**:给透明 / 自绘控件(或它的父链)读 `palette()` 定主题。
 - **更优**:主题深浅看应用调色板 `QGuiApplication::palette()`(ThemeService 设的),或直接问主题服务;只有 QSS 底色不透明的控件(QMenu、QTreeView 等)才能用自身调色板。
+
+## 2026-10-29 · 第 12 轮 补欠项(任务进行中 / 立即重启 / 快捷键内联录制)
+
+### 56. 半成品文本发进了编辑工具,落盘后才发现
+- **错误**:写中文注释的编辑调用里,`// ` 后面只发出了乱码占位(换页符 + `f`),有一次 `newText` 还截在半句,把原有的 `protected:` 一行一起替换掉了;靠事后 `grep` / `git diff` 才发现并补回。
+- **避免**:编辑内容没想完整就先发出调用;中文注释直接塞进 Edit 的 JSON。
+- **更优**:多行或带中文注释的改动先用 Write 写成 Python 脚本(edit_lib `F.rep`,断言命中次数),再执行;每次编辑后 `git diff <文件>` 看一眼,确认没有控制字符、没吞掉相邻行。
+
+### 57. Git Bash 的 `sed -i` 会把 CRLF 改成 LF
+- **错误**:用 `sed -i` 改一行注释,整份 MainWindow.cpp / PluginHubWindow.h 的换行变成 LF(autocrlf 提交时会归一,所以 diff 看不出来,但工作区混了两种换行,后续按 CRLF 写的锚点会对不上)。
+- **更优**:改文件只走 Edit 或 edit_lib 脚本(读写都 `newline=''`,按文件原有换行写回);不用 `sed -i`。
+
+### 58. 以为状态栏空闲时 `currentMessage()` 为空
+- **错误**:后台任务进度先写成「状态栏没在显示别的消息才 `showMessage`」;但 JanusStatusBar 的常驻信息行本身就是经 `showMessage` 显示的,打开图片后 `currentMessage()` 永远非空,进度根本不会出现(自查时发现,未提交)。
+- **更优**:要在状态栏常驻显示的东西,加进 JanusStatusBar 的显示层级(临时消息 > 警告 > 任务进度 > 信息行,`setTaskLine`),不要绕过它直接 `showMessage`;改状态栏前先读 `persistentText()`。
