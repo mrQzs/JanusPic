@@ -7152,6 +7152,16 @@
         <source></source>
         <translation>Restore</translation>
     </message>
+    <message id="跟随使用模式">
+        <location filename="../ui/src/MainWindow.cpp"/>
+        <source></source>
+        <translation>Follow Usage Mode</translation>
+    </message>
+    <message id="看图的三种模式用绿白，修图的三种模式用红黑">
+        <location filename="../ui/src/SettingsDialog.cpp"/>
+        <source></source>
+        <translation>The three viewing modes use Cyan &amp; White; the three editing modes use Crimson &amp; Black</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

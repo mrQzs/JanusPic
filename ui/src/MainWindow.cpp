@@ -1405,7 +1405,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 t->setMode(dark ? janus::plugin::ThemeMode::Dark
                                 : janus::plugin::ThemeMode::Light);
         };
-        if (cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
+        // 跟随使用模式优先:旧配置里的「跟随系统」只在用户之后明确选它时才生效。
+        if (themeFollowsUsageMode())
+            applyUsageModeTheme();   // 默认主题跟着上次的使用模式
+        else if (cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
             applySystemScheme();
         // 监听无条件建立:lambda 每次读最新 config,运行期在设置中开启
         // 跟随后同样联动(Codex review 高级项)。
@@ -1413,7 +1416,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 &QStyleHints::colorSchemeChanged, this,
                 [this, applySystemScheme](Qt::ColorScheme) {
             if (auto* c = m_ctx ? m_ctx->config() : nullptr)
-                if (c->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
+                if (!themeFollowsUsageMode()
+                    && c->get(QStringLiteral("ui/theme/followSystem"), false).toBool())
                     applySystemScheme();
         });
     }
@@ -2761,12 +2765,14 @@ void MainWindow::buildMenus() {
     m_dailyActions.insert(QStringLiteral("restoreDaily"), restoreAct);
     connect(restoreAct, &QAction::triggered, this, &MainWindow::restoreDailyLayout);
 
-    // 视图 ▸ 主题:绿白 / 红黑 / 跟随系统,与设置 ▸ 外观同一配置;手选颜色即退出跟随系统。
+    // 视图 ▸ 主题:跟随使用模式(默认)/ 绿白 / 红黑 / 跟随系统,与设置 ▸ 外观同一配置;
+    // 手选颜色即退出跟随。
     m_themeMenu = addMenuBarSubmenu(m_viewMenu, qtTrId("主题"));
     m_themeMenu->setObjectName(QStringLiteral("menuViewTheme"));
     {
         auto* group = new QActionGroup(m_themeMenu);
         const struct { const char* name; QString text; ThemeChoice choice; } kThemes[] = {
+            {"actThemeMode",   qtTrId("跟随使用模式"), ThemeChoice::Mode},
             {"actThemeLight",  qtTrId("绿白"),     ThemeChoice::Light},
             {"actThemeDark",   qtTrId("红黑"),     ThemeChoice::Dark},
             {"actThemeSystem", qtTrId("跟随系统"), ThemeChoice::System},
@@ -3198,6 +3204,7 @@ void MainWindow::applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout
 void MainWindow::restoreDailyLayout() {
     m_usageMode = UsageMode::Daily;   // 「恢复日常看图布局」也回到日常看图模式
     if (m_modeToast) m_modeToast->dismiss();   // 旧提示的「撤销」已不对
+    applyUsageModeTheme();
     applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
     if (isFullScreen()) onActionFullScreen();
     if (m_dailyToolbar) m_dailyToolbar->show();
@@ -3303,6 +3310,7 @@ void MainWindow::setUsageMode(UsageMode mode) {
     if (m_modeToast) m_modeToast->dismiss();   // 别的途径切换过,旧提示的「撤销」已不对
     if (m_taskCard) m_taskCard->dismiss();
     m_usageMode = mode;
+    applyUsageModeTheme();   // 先换主题,新工具栏直接按新调色板建
     rebuildQuickBar();
 }
 
@@ -4591,7 +4599,15 @@ void MainWindow::setThemeChoice(ThemeChoice choice) {
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
     const bool follow = choice == ThemeChoice::System;
-    if (cfg) cfg->set(QStringLiteral("ui/theme/followSystem"), follow);
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/theme/followSystem"), follow);
+        cfg->set(QStringLiteral("ui/theme/followMode"), choice == ThemeChoice::Mode);
+    }
+    if (choice == ThemeChoice::Mode) {
+        applyUsageModeTheme();
+        syncThemeMenu();
+        return;
+    }
     const bool dark = follow
         ? QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark
         : choice == ThemeChoice::Dark;
@@ -4602,13 +4618,27 @@ void MainWindow::setThemeChoice(ThemeChoice choice) {
 void MainWindow::syncThemeMenu() {
     if (!m_themeMenu) return;
     const auto actions = m_themeMenu->actions();
-    if (actions.size() < 3) return;
+    if (actions.size() < 4) return;
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
     const bool follow = cfg && cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool();
     const bool dark = ts && ts->mode() == janus::plugin::ThemeMode::Dark;
-    actions[follow ? 2 : dark ? 1 : 0]->setChecked(true);
+    actions[themeFollowsUsageMode() ? 0 : follow ? 3 : dark ? 2 : 1]->setChecked(true);
+}
+
+bool MainWindow::themeFollowsUsageMode() const {
+    // 旧配置没有这个键:一律按跟随模式(用户 2026-10-29 定的新默认,也压过以前选的跟随系统);
+    // 之后手选绿白 / 红黑 / 跟随系统才写 false。
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    return cfg && cfg->get(QStringLiteral("ui/theme/followMode"), true).toBool();
+}
+
+void MainWindow::applyUsageModeTheme() {
+    if (!themeFollowsUsageMode()) return;
+    if (auto* ts = (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
+        ts->setMode(themeForUsageMode(m_usageMode));
 }
 
 void MainWindow::buildFindBar() {

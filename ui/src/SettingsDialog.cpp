@@ -1053,14 +1053,36 @@ QWidget* SettingsDialog::buildAppearancePage() {
             t->setMode(sysDark ? janus::plugin::ThemeMode::Dark
                                : janus::plugin::ThemeMode::Light);
     });
-    // 手选浅/深 = 退出跟随系统。
+    // 跟随使用模式(默认):看图的三种模式绿白,修图的三种模式红黑;选别的卡即退出。
+    auto* modeCard = new ThemeCard(ThemeCard::Preview::Mode, qtTrId("跟随使用模式"), page);
+    modeCard->setObjectName(QStringLiteral("themeByMode"));
+    modeCard->setDescription(qtTrId("看图的三种模式用绿白，修图的三种模式用红黑"));
+    m_themeByMode = modeCard;
+    themeGroup->addButton(m_themeByMode);
+    // 没有这个键 = 跟随(新默认,压过以前选的跟随系统);在跟随系统卡之后勾,互斥组里它赢。
+    if (auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        cfg && cfg->get(QStringLiteral("ui/theme/followMode"), true).toBool()) {
+        QSignalBlocker bm(m_themeByMode);
+        m_themeByMode->setChecked(true);
+    }
+    connect(m_themeByMode, &QRadioButton::toggled, page, [this](bool on) {
+        if (on) applyThemeByMode();
+    });
+    // 手选浅/深 = 退出跟随系统与跟随模式;选跟随系统 = 退出跟随模式。
     const auto leaveAuto = [this](bool on) {
         if (!on) return;
-        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr) {
             cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+            cfg->set(QStringLiteral("ui/theme/followMode"), false);
+        }
     };
     connect(m_themeLight, &QRadioButton::toggled, page, leaveAuto);
     connect(m_themeDark, &QRadioButton::toggled, page, leaveAuto);
+    connect(m_themeAuto, &QRadioButton::toggled, page, [this](bool on) {
+        if (!on) return;
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/theme/followMode"), false);
+    });
 
     // 界面字号缩放 85–130%(设计):鼠标拖动释放时立即应用;键盘方向键/
     // PageUp/PageDown、滚轮、槽点击等非拖动调值走防抖提交(无障碍路径同样
@@ -1169,12 +1191,13 @@ QWidget* SettingsDialog::buildAppearancePage() {
     // ---- 片2/片3c:行式分组(设计 外观与主题 页) ----
     auto* themeGroup2 = new SettingsGroup(
         qtTrId("主题"), QStringLiteral("sun"), page);
-    // 主题三选择卡撑满行(设计 .theme-cards 三等分栅格)。
+    // 主题选择卡撑满行(设计 .theme-cards 等分栅格;跟随使用模式在最前,是默认)。
     auto* cardsHost = new QWidget(page);
     {
         auto* cl = new QHBoxLayout(cardsHost);
         cl->setContentsMargins(0, 0, 0, 0);
         cl->setSpacing(qRound(page->fontMetrics().height() * 0.78));  // 14px
+        cl->addWidget(m_themeByMode, 1);
         cl->addWidget(m_themeLight, 1);
         cl->addWidget(m_themeDark, 1);
         cl->addWidget(m_themeAuto, 1);
@@ -3447,6 +3470,19 @@ QWidget* SettingsDialog::buildPrintPage() {
     return wrapSettingsPage(page);
 }
 
+void SettingsDialog::applyThemeByMode() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (cfg) {
+        cfg->set(QStringLiteral("ui/theme/followMode"), true);
+        cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+    }
+    const auto mode = usageModeFromConfigId(
+        cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString());
+    if (auto* ts = (m_ctx && m_ctx->services())
+            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
+        ts->setMode(themeForUsageMode(mode.value_or(UsageMode::Daily)));
+}
+
 void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     auto* cfg = m_ctx ? m_ctx->config() : nullptr;
     // B10-10:空 = 全部页;否则只动那一页的键(各页键互不交叉)。
@@ -3455,15 +3491,11 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     };
 
     if (page("appearancePage")) {
-    // 主题 → Light(经服务即时生效);单选 UI 无论有无主题服务都同步,
-    // 否则无服务场景下 followSystem 已写回 false 而 UI 仍显示"跟随系统"(Codex 低级项)。
-    if (m_ctx && m_ctx->services()) {
-        if (auto* ts = m_ctx->services()->get<janus::plugin::IThemeService>())
-            ts->setMode(janus::plugin::ThemeMode::Light);
-    }
-    if (m_themeLight) { QSignalBlocker b(m_themeLight); m_themeLight->setChecked(true); }
+    // 主题 → 跟随使用模式(默认,经服务即时生效);单选 UI 无论有无主题服务都同步,
+    // 否则无服务场景下键已写回而 UI 仍显示旧选择(Codex 低级项)。
+    if (m_themeByMode) { QSignalBlocker b(m_themeByMode); m_themeByMode->setChecked(true); }
+    applyThemeByMode();
     if (cfg) {
-        cfg->set(QStringLiteral("ui/theme/followSystem"), false);
         cfg->set(QStringLiteral("ui/appearance/fontScale"), 100);
         cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
         cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));

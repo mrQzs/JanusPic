@@ -690,6 +690,7 @@ private slots:
     void appearanceExtrasWriteConfigAndEmit() {
         m_cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
         m_cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        m_cfg->remove(QStringLiteral("ui/theme/followMode"));
         SettingsDialog dlg(m_ctx);
         QSignalSpy sbSpy(&dlg, &SettingsDialog::statusBarVisibleChanged);
         auto* sb = dlg.findChild<QCheckBox*>(QStringLiteral("statusBarVisible"));
@@ -698,15 +699,25 @@ private slots:
         QCOMPARE(m_cfg->get(QStringLiteral("ui/appearance/statusBar"), true).toBool(),
                  false);
         QCOMPARE(sbSpy.count(), 1);
+        // 没有 followMode 键 = 默认跟随使用模式。
+        auto* byMode = dlg.findChild<QRadioButton*>(QStringLiteral("themeByMode"));
+        QVERIFY(byMode && byMode->isChecked());
         auto* autoTheme = dlg.findChild<QRadioButton*>(QStringLiteral("themeAuto"));
         QVERIFY(autoTheme);
         autoTheme->setChecked(true);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool(),
                  true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followMode"), true).toBool(), false);
         // 手选深色退出跟随。
         dlg.findChild<QRadioButton*>(QStringLiteral("themeDark"))->setChecked(true);
         QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followSystem"), false).toBool(),
                  false);
+        // 选回跟随使用模式:键写回,主题按当前模式(修图与创作 → 红黑)。
+        m_cfg->set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+        byMode->setChecked(true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/theme/followMode"), false).toBool(), true);
+        QCOMPARE(m_theme->mode(), ThemeMode::Dark);
+        m_cfg->remove(QStringLiteral("ui/usageMode"));
         auto* fontScale = dlg.findChild<QSlider*>(QStringLiteral("fontScale"));
         QVERIFY(fontScale);
         QCOMPARE(fontScale->minimum(), 85);
@@ -925,6 +936,7 @@ private slots:
         QCOMPARE(cfg->get(QStringLiteral("ui/general/singleInstance"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("update/checkOnLaunch"), true).toBool(), false);
         QCOMPARE(cfg->get(QStringLiteral("ui/theme/followSystem"), true).toBool(), false);
+        QCOMPARE(cfg->get(QStringLiteral("ui/theme/followMode"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("ui/appearance/fontScale"), 0).toInt(), 100);
         QCOMPARE(cfg->get(QStringLiteral("ui/appearance/statusBar"), false).toBool(), true);
         QCOMPARE(cfg->get(QStringLiteral("perf/decodeThreads"), 0).toInt(), 2);
@@ -2496,17 +2508,22 @@ private slots:
                  "未选卡失焦应移除焦点环");
     }
 
-    // ---- B10-05:主题三选择卡「绿白 / 红黑 / 跟随系统」 ----
+    // ---- B10-05:主题选择卡「跟随使用模式 / 绿白 / 红黑 / 跟随系统」 ----
 
     void themeChoicesUseDesignCards() {
-        // 复核修正(中2):followSystem 是持久键,前次运行残留 true 会让
-        // 「跟随系统」卡选中、浅色卡断言失败——用例开头显式复位。
+        // 复核修正(中2):followSystem / followMode 是持久键,前次运行残留会让别的卡
+        // 选中、浅色卡断言失败——用例开头显式复位成手选。
         m_cfg->set(QStringLiteral("ui/theme/followSystem"), false);
+        m_cfg->set(QStringLiteral("ui/theme/followMode"), false);
         SettingsDialog dlg(m_ctx);
         auto* light = dlg.findChild<QRadioButton*>(QStringLiteral("themeLight"));
         auto* dark  = dlg.findChild<QRadioButton*>(QStringLiteral("themeDark"));
         auto* autoC = dlg.findChild<QRadioButton*>(QStringLiteral("themeAuto"));
-        QVERIFY(light); QVERIFY(dark); QVERIFY(autoC);
+        auto* byMode = dlg.findChild<QRadioButton*>(QStringLiteral("themeByMode"));
+        QVERIFY(light); QVERIFY(dark); QVERIFY(autoC); QVERIFY(byMode);
+        QVERIFY(qobject_cast<janus::ui::ThemeCard*>(byMode));
+        QCOMPARE(byMode->text(), QStringLiteral("跟随使用模式"));
+        QVERIFY(!byMode->isChecked());
         // 三卡都是 ThemeCard(QRadioButton 子类,互斥/信号契约不变)。
         QVERIFY(qobject_cast<janus::ui::ThemeCard*>(light));
         QVERIFY(qobject_cast<janus::ui::ThemeCard*>(dark));

@@ -151,8 +151,8 @@ void MainWindowMenuBarTest::menuBarFollowsTheDesign() {
     QMenu* theme = submenu(view, QStringLiteral("主题"));
     QVERIFY(theme);
     QCOMPARE(objectNames(theme),
-             QStringList({QStringLiteral("actThemeLight"), QStringLiteral("actThemeDark"),
-                          QStringLiteral("actThemeSystem")}));
+             QStringList({QStringLiteral("actThemeMode"), QStringLiteral("actThemeLight"),
+                          QStringLiteral("actThemeDark"), QStringLiteral("actThemeSystem")}));
     for (QAction* action : theme->actions()) {
         QVERIFY(action->isCheckable());
         QVERIFY(action->actionGroup() && action->actionGroup()->isExclusive());
@@ -263,13 +263,18 @@ void MainWindowMenuBarTest::themeMenuSwitchesThemeAndFollowSystem() {
     QAction* light = windowAction(window, QStringLiteral("actThemeLight"));
     QAction* dark = windowAction(window, QStringLiteral("actThemeDark"));
     QAction* system = windowAction(window, QStringLiteral("actThemeSystem"));
-    QVERIFY(light && dark && system);
+    QAction* byMode = windowAction(window, QStringLiteral("actThemeMode"));
+    QVERIFY(light && dark && system && byMode);
     const QString follow = QStringLiteral("ui/theme/followSystem");
+    const QString followMode = QStringLiteral("ui/theme/followMode");
+    QVERIFY(byMode->isChecked());   // 默认跟随使用模式(日常看图 → 绿白)
+    QCOMPARE(theme.mode(), plugin::ThemeMode::Light);
 
     cfg.set(follow, true);
     dark->trigger();
     QCOMPARE(theme.mode(), plugin::ThemeMode::Dark);
     QCOMPARE(cfg.get(follow, true).toBool(), false);   // 手选颜色 = 退出跟随系统
+    QCOMPARE(cfg.get(followMode, true).toBool(), false);   // ……也退出跟随模式
     QVERIFY(dark->isChecked());
 
     system->trigger();
@@ -466,6 +471,7 @@ void MainWindowMenuBarTest::snapshotMenusAndFindBar() {
         {"file", "文件"}, {"edit", "编辑"}, {"view", "视图"},
         {"plugin", "插件"}, {"settings", "设置"}, {"help", "帮助"},
     };
+    cfg.set(QStringLiteral("ui/theme/followMode"), false);   // 两套主题各看一遍
     for (plugin::ThemeMode themeMode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
         theme.setMode(themeMode);
         theme.apply();

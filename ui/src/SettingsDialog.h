@@ -156,6 +156,7 @@ private:
     void retintNavIcons();   // 按当前主题重着色导航图标(选中行强调色)
     void applySearchFilter();   // 跨分类搜索,过滤组/行/分隔线并定位命中页
     void flashSaved();          // 片6:「已自动保存」闪现(设计 .saved)
+    void applyThemeByMode();    // 主题跟随使用模式:写键并按当前模式换主题
     void wireAutoSaveFlash();   // 片6:控件级通配接线(建页后一次挂全)
     void refreshCacheUsage();   // 片9:用量条取数(会话帧缓存+注入缩略图)
     QWidget* buildAppearancePage();
@@ -265,6 +266,7 @@ private:
 
     // P25 扩容成员
     QRadioButton* m_themeAuto = nullptr;
+    QRadioButton* m_themeByMode = nullptr;   // 跟随使用模式(默认):看图绿白,修图红黑
     QSlider*      m_fontScale = nullptr;
     QTimer*       m_fontScaleCommitTimer = nullptr;   // 键盘/滚轮调值防抖提交
     int           m_fontScaleCommitted = 100;         // 上次已提交(写键+发信号)的值

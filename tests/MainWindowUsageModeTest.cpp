@@ -115,6 +115,7 @@ private slots:
     void contextMenuAddsModeActions();
     void restoreDailyLayoutReturnsToDaily();
     void switchToastUndoesQuietly();
+    void viewingModesLightEditingModesDark();
     void readerToolsDriveDualPageSettings();
     void goToPageJumpsWithinTheFolder();
     void ratingStarsWriteTheSharedCullStore();
@@ -125,6 +126,42 @@ private slots:
     void snapshotEachModeToolbar();
     void snapshotEditorWithPlugins();
 };
+
+// 用户 2026-10-29:看图的三种模式用绿白,修图的三种模式用红黑(默认跟随);
+// 手选主题后切模式不再改主题,选回「跟随使用模式」又按当前模式换。
+void MainWindowUsageModeTest::viewingModesLightEditingModesDark() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    const auto oldPalette = qApp->palette();
+    const auto oldStyle = qApp->styleSheet();
+    ui::ThemeService theme(&cfg, ctx.eventBus());
+    ctx.services()->registerService<plugin::IThemeService>(&theme);
+    const auto restore = qScopeGuard([&] {
+        ctx.services()->unregisterService<plugin::IThemeService>();
+        qApp->setStyleSheet(oldStyle);
+        qApp->setPalette(oldPalette);
+    });
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("create"));
+    theme.setMode(plugin::ThemeMode::Light);
+    ui::MainWindow window(&ctx);
+    QCOMPARE(theme.mode(), plugin::ThemeMode::Dark);   // 启动即按上次的模式
+
+    for (const auto& info : ui::usageModes()) {
+        modeAction(window, info.configId)->trigger();
+        QCOMPARE(theme.mode(), info.viewing ? plugin::ThemeMode::Light : plugin::ThemeMode::Dark);
+    }
+
+    window.findChild<QAction*>(QStringLiteral("actThemeLight"))->trigger();
+    modeAction(window, "office")->trigger();
+    QCOMPARE(theme.mode(), plugin::ThemeMode::Light);   // 手选过:不跟模式
+    QCOMPARE(cfg.get(QStringLiteral("ui/theme/followMode"), true).toBool(), false);
+
+    auto* follow = window.findChild<QAction*>(QStringLiteral("actThemeMode"));
+    QVERIFY(follow);
+    follow->trigger();
+    QCOMPARE(theme.mode(), plugin::ThemeMode::Dark);    // 截图与办公属于修图组
+    QVERIFY(follow->isChecked());
+}
 
 void MainWindowUsageModeTest::modeMenuOffersSixModesInTwoGroups() {
     Config cfg;
@@ -754,6 +791,7 @@ void MainWindowUsageModeTest::snapshotEachModeToolbar() {
         qApp->setStyleSheet(oldStyle);
         qApp->setPalette(oldPalette);
     });
+    cfg.set(QStringLiteral("ui/theme/followMode"), false);   // 对稿要两套主题各截一遍
     for (plugin::ThemeMode themeMode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
         theme.setMode(themeMode);
         theme.apply();

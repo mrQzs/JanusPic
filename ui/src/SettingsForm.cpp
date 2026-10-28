@@ -215,9 +215,10 @@ ThemeCard::ThemeCard(Preview preview, const QString& name, QWidget* parent)
 }
 
 QSize ThemeCard::sizeHint() const {
-    // B10-05 @ fm≈18:三等分卡,预览 118 + 名称行(不显示说明,AGENTS.md 规则 6)。
+    // B10-05 @ fm≈18:四等分卡(多了「跟随使用模式」),预览 118 + 名称行
+    // (不显示说明,AGENTS.md 规则 6)。宽只是下限,卡按行宽均分。
     const int fh = fontMetrics().height();
-    return QSize(qRound(fh * 8.6) + kCardRingPad * 2,
+    return QSize(qRound(fh * 7.4) + kCardRingPad * 2,
                  qRound(fh * 6.55) + qRound(fh * 2.2) + kCardRingPad * 2);
 }
 
@@ -305,6 +306,14 @@ void ThemeCard::paintEvent(QPaintEvent*) {
         tri.addPolygon(QPolygonF({prev.topRight(), prev.bottomRight(), prev.bottomLeft()}));
         tri.closeSubpath();
         p.setClipPath(tri, Qt::IntersectClip);
+        paintPreview(ThemeMode::Dark);
+        p.restore();
+    } else if (m_preview == Preview::Mode) {
+        // 跟随使用模式:左半绿白(看图),右半红黑(修图),竖直分开以区别于跟随系统的斜分。
+        paintPreview(ThemeMode::Light);
+        p.save();
+        p.setClipRect(QRectF(prev.center().x(), prev.top(), prev.width() / 2, prev.height()),
+                      Qt::IntersectClip);
         paintPreview(ThemeMode::Dark);
         p.restore();
     } else {

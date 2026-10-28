@@ -264,6 +264,7 @@ void MainWindowFullScreenTest::snapshotFullScreenStates() {
         qApp->setStyleSheet(oldStyle);
         qApp->setPalette(oldPalette);
     });
+    cfg.set(QStringLiteral("ui/theme/followMode"), false);   // 两套主题各看一遍
     for (plugin::ThemeMode themeMode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
         theme.setMode(themeMode);
         theme.apply();

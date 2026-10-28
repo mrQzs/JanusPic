@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/plugin/ThemeTypes.h"
+
 #include <QString>
 #include <QtGlobal>
 
@@ -11,7 +13,8 @@ namespace janus::ui {
 
 // 使用模式(产品文档 03 §4、设计稿 B2-01):只调整主工具栏的专属工具段与画布
 // 右键的模式动作,全部功能仍可从菜单、「更多」和 Ctrl+K 找到。切换不重开图片、
-// 不打断编辑与后台任务,也不改主题、语言和快捷键(文档 03 §6.3)。
+// 不打断编辑与后台任务,不改语言和快捷键(文档 03 §6.3)。主题默认跟着模式走
+// (用户 2026-10-29 改定,压过文档 03 §6.3):看图组绿白,动手组红黑。
 enum class UsageMode { Daily, Office, Organize, Create, Reader, Batch };
 
 struct UsageModeInfo {
@@ -45,6 +48,12 @@ inline const UsageModeInfo& usageModeInfo(UsageMode mode) {
     for (const auto& info : usageModes())
         if (info.mode == mode) return info;
     return usageModes().front();
+}
+
+// 主题跟随使用模式时(ui/theme/followMode,默认开;手选绿白 / 红黑或跟随系统即关)的主题。
+inline janus::plugin::ThemeMode themeForUsageMode(UsageMode mode) {
+    return usageModeInfo(mode).viewing ? janus::plugin::ThemeMode::Light
+                                       : janus::plugin::ThemeMode::Dark;
 }
 
 // 未知值(更新的版本写入、手改配置)返回空:调用方按 M1 显示,但不回写覆盖。

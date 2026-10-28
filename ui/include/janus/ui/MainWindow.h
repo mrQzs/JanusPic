@@ -341,8 +341,10 @@ private:
     void applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout& layout);
     ToolbarEditorSpec modeToolbarEditorSpec(UsageMode mode) const;   // B2-06 模式工具栏的编辑范围
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
-    enum class ThemeChoice { Light, Dark, System };
-    void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随系统
+    enum class ThemeChoice { Mode, Light, Dark, System };
+    void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随模式 / 系统
+    bool themeFollowsUsageMode() const;        // 默认开;手选主题或跟随系统后关
+    void applyUsageModeTheme();                // 跟随模式时:看图组绿白,动手组红黑
     void syncThemeMenu();             // 主题子菜单勾选随配置与当前主题
     void retintQuickBar();           // 按当前主题色重渲 qbar 矢量图标
     // 品牌色金属栏(B2-12 / B3-10):按当前主题给标题栏、状态栏、窗控、徽标着色。

@@ -36,13 +36,14 @@ protected:
 };
 
 // 主题选择卡(设计 .tcard):上部迷你预览按「目标模式」的令牌色还原菜单条
-// (含双品牌点)/画布/照片渐变(跟随系统卡对角分割),下部名称+单选圈。
+// (含双品牌点)/画布/照片渐变(跟随系统卡对角分割,跟随使用模式卡左右各半),
+// 下部名称+单选圈。
 // 继承 QRadioButton 保互斥/信号/findChild 契约,整体自绘;全件可点
 // (hitButton,JanusSwitch 同教训);选中环画预留边距内不被裁。
 class ThemeCard final : public QRadioButton {
     Q_OBJECT
 public:
-    enum class Preview { Light, Dark, Auto };
+    enum class Preview { Light, Dark, Auto, Mode };
     ThemeCard(Preview preview, const QString& name, QWidget* parent = nullptr);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
