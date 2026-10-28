@@ -7222,6 +7222,51 @@
         <source></source>
         <translation>Just changed</translation>
     </message>
+    <message id="脱机">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>is offline</translation>
+    </message>
+    <message id="缺纸">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>is out of paper</translation>
+    </message>
+    <message id="卡纸">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>has a paper jam</translation>
+    </message>
+    <message id="机盖没有合上">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>has a cover open</translation>
+    </message>
+    <message id="墨水或墨粉用完">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>is out of ink or toner</translation>
+    </message>
+    <message id="需要在打印机上处理">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>needs attention at the printer</translation>
+    </message>
+    <message id="出错">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>reports an error</translation>
+    </message>
+    <message id="打印机「%1」%2，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Printer “%1” %2; no pages were sent. Check the printer&apos;s power and connection and try again, or save as PDF first.</translation>
+    </message>
+    <message id="Windows 返回：%1（0x%2）">
+        <location filename="../ui/src/PrintPreviewDialog.cpp"/>
+        <source></source>
+        <translation>Windows reported: %1 (0x%2)</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp"/>
         <source></source>

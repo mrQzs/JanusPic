@@ -28,6 +28,11 @@
 #include <cmath>
 #include <functional>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <winspool.h>
+#endif
+
 namespace janus::ui {
 
 using namespace print_layout;
@@ -1037,6 +1042,38 @@ bool PrintPreviewDialog::exportPdfTo(const QString& filePath) {
         });
 }
 
+namespace {
+// B11-06:打印机此刻的问题(按 Windows 报告的状态,网络打印机常报不全)。查不到 / 没问题为空。
+QString printerProblem(const QString& printerName) {
+#ifdef Q_OS_WIN
+    HANDLE printer = nullptr;
+    std::wstring name = printerName.toStdWString();
+    if (!OpenPrinterW(name.data(), &printer, nullptr)) return {};
+    DWORD needed = 0;
+    GetPrinterW(printer, 2, nullptr, 0, &needed);
+    QByteArray buffer(int(needed), 0);
+    QString problem;
+    if (needed && GetPrinterW(printer, 2, reinterpret_cast<LPBYTE>(buffer.data()), needed, &needed)) {
+        const auto* info = reinterpret_cast<const PRINTER_INFO_2W*>(buffer.constData());
+        const DWORD s = info->Status;
+        if ((info->Attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE) || (s & PRINTER_STATUS_OFFLINE))
+            problem = qtTrId("脱机");
+        else if (s & PRINTER_STATUS_PAPER_OUT) problem = qtTrId("缺纸");
+        else if (s & PRINTER_STATUS_PAPER_JAM) problem = qtTrId("卡纸");
+        else if (s & PRINTER_STATUS_DOOR_OPEN) problem = qtTrId("机盖没有合上");
+        else if (s & PRINTER_STATUS_NO_TONER) problem = qtTrId("墨水或墨粉用完");
+        else if (s & PRINTER_STATUS_USER_INTERVENTION) problem = qtTrId("需要在打印机上处理");
+        else if (s & (PRINTER_STATUS_ERROR | PRINTER_STATUS_NOT_AVAILABLE)) problem = qtTrId("出错");
+    }
+    ClosePrinter(printer);
+    return problem;
+#else
+    Q_UNUSED(printerName);
+    return {};
+#endif
+}
+}  // namespace
+
 void PrintPreviewDialog::doPrint() {
     const QString printerName = m_printerSel->currentText();
     if (printerName == qtTrId("存为 PDF")) {
@@ -1057,7 +1094,13 @@ void PrintPreviewDialog::doPrint() {
         accept();
         return;
     }
-    if (totalPages() > 0) showFailure(false, printerName);   // 没有页可打不是打印机的错
+#ifdef Q_OS_WIN
+    const quint32 code = GetLastError();   // 紧跟失败的 StartDoc / EndPage,先取再做别的
+#else
+    const quint32 code = 0;
+#endif
+    if (totalPages() > 0)   // 没有页可打不是打印机的错
+        showFailure(false, printerName, printerProblem(printerName), code);
 }
 
 namespace {
@@ -1079,7 +1122,8 @@ protected:
 };
 }  // namespace
 
-void PrintPreviewDialog::showFailure(bool pdf, const QString& target) {
+void PrintPreviewDialog::showFailure(bool pdf, const QString& target, const QString& reason,
+                                     quint32 code) {
     // 可能正从旧失败层里的「重试 / 换个位置」一路调进来:旧层延后删,不在它的信号里删自己。
     if (m_failOverlay) {
         m_failOverlay->hide();
@@ -1122,12 +1166,30 @@ void PrintPreviewDialog::showFailure(bool pdf, const QString& target) {
     title->setFont(tf);
     auto* body = new QLabel(pdf
         ? qtTrId("无法写入「%1」。请换一个位置或文件名再试。").arg(QFileInfo(target).fileName())
-        : qtTrId("打印机「%1」没有接受这次打印，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。")
-              .arg(target), card);
+        : !reason.isEmpty()
+            ? qtTrId("打印机「%1」%2，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。")
+                  .arg(target, reason)
+            : qtTrId("打印机「%1」没有接受这次打印，没有发送任何页面。请检查打印机电源和连接后重试，或者先存为 PDF。")
+                  .arg(target), card);
     body->setObjectName(QStringLiteral("printFailureBody"));
     body->setWordWrap(true);
     texts->addWidget(title);
     texts->addWidget(body);
+    if (code != 0) {   // 设计:「Windows 返回：打印机脱机（0x0000079F）」,等宽小字
+        const QString hex = QStringLiteral("%1").arg(code, 8, 16, QLatin1Char('0')).toUpper();
+        auto* winCode = new QLabel(qtTrId("Windows 返回：%1（0x%2）")
+                                       .arg(qt_error_string(int(code)).trimmed(), hex), card);
+        winCode->setObjectName(QStringLiteral("printFailureCode"));
+        winCode->setWordWrap(true);
+        winCode->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        QFont mono = winCode->font();
+        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
+                          QStringLiteral("Consolas")});
+        mono.setPixelSize(qRound(fh * 0.64));
+        winCode->setFont(mono);
+        winCode->setStyleSheet(QStringLiteral("color: %1;").arg(palette().color(QPalette::PlaceholderText).name()));
+        texts->addWidget(winCode);
+    }
     row->addLayout(texts, 1);
     lay->addLayout(row);
     auto* btns = new QHBoxLayout;

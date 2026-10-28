@@ -99,7 +99,10 @@ private:
     void doPrint();
     void onSavePdfClicked();
     // B11-06:打印 / 存 PDF 没成功时,在预览上盖一层说明卡(不弹系统框,预览与参数都留着)。
-    void showFailure(bool pdf, const QString& target);
+    // 打印失败时 reason 是打印机现状(脱机 / 缺纸…,查不到为空),code 是 Windows 的错误码
+    // (0 = 没有),两者都只在有时才写。
+    void showFailure(bool pdf, const QString& target, const QString& reason = {},
+                     quint32 code = 0);
     void resizeEvent(QResizeEvent* event) override;
     QWidget* m_failOverlay = nullptr;
 
