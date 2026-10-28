@@ -8236,8 +8236,10 @@ void MainWindow::updateStatus() {
     const QString exifInfo = exifPart.isEmpty() ? QString{}
                                                 : exifPart + QStringLiteral(" — ");
     QString line;
-    // 过滤跟着查找框的文字走(全屏时查找栏让位,过滤照样生效)。
-    const QString query = m_findEdit ? m_findEdit->text().trimmed() : QString();
+    // 过滤跟着查找框的文字走(全屏时查找栏让位,过滤照样生效);查找框空着时取缩略条
+    // 「筛选文件名」落在导航上的过滤词(B3-09 筛选计数)。
+    QString query = m_findEdit ? m_findEdit->text().trimmed() : QString();
+    if (query.isEmpty() && nav) query = nav->nameFilter().trimmed();
     if (!query.isEmpty() && total > cnt) {
         // B3-10 第 03 行:有筛选时先说筛选与命中数。
         line = qtTrId("筛选「%1」— 命中 %2/%3").arg(query).arg(cnt).arg(total)

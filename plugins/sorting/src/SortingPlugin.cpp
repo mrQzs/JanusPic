@@ -8,6 +8,7 @@
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/ui/IThumbnailStripUiService.h"
 #include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/ui/IconRepository.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFileInfo>
@@ -112,6 +113,10 @@ private:
         m_filter->setPlaceholderText(qtTrId("筛选文件名"));
         m_filter->setClearButtonEnabled(true);
         m_filter->setMinimumWidth(180);
+        // B3-09:框头放一枚放大镜(设计 .dock-controls 筛选框)。
+        m_filter->addAction(janus::ui::IconRepository::icon(
+                                QStringLiteral("search"), m_filter->palette().color(QPalette::PlaceholderText), 12),
+                            QLineEdit::LeadingPosition);
 
         layout->addWidget(m_sort);
         layout->addWidget(m_desc);
