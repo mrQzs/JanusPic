@@ -346,3 +346,7 @@
 ### 71. ThemeStyleSheet 的单个原始字符串超过 MSVC 16 KB 上限
 - **错误**:往样式表中间那段 `QStringLiteral(R"(...)")` 里加编辑记录抽屉的规则,MSVC 报 C2026「字符串太大」。
 - **更优**:样式表按段拼接,新功能的规则另起一段 `qss += QStringLiteral(R"(...)");`,不往已有的长段里塞。
+
+### 72. 测试里写 `T obj(QString());` 被当成函数声明
+- **错误**:`ui::EditHistory history(QString());` 编译报 C2228「.registerOperation 的左边必须有类」:这是 most vexing parse,编译器把它当成返回 EditHistory、参数是函数指针的函数声明。
+- **更优**:临时对象做构造参数时用花括号 `T obj{QString()};`,或先起个具名变量。
