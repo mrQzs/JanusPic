@@ -57,7 +57,72 @@ private slots:
     void queuePipelineProcessAndSummary();
     void presetsSaveLoadAndFlagMissingSteps();
     void interruptedRunOffersRecovery();
+    void folderWatchProcessesOnlyNewImages();
 };
+
+// B9-T3:开始监控后才放进来的图片按流水线处理;开始前就在的、视频、非图片都不处理。
+void BatchPluginUiTest::folderWatchProcessesOnlyNewImages() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QDir root(tmp.path());
+    QVERIFY(root.mkpath(QStringLiteral("in")) && root.mkpath(QStringLiteral("out")));
+    const QDir in(root.absoluteFilePath(QStringLiteral("in")));
+    const QString outDir = root.absoluteFilePath(QStringLiteral("out"));
+    writeImage(in, QStringLiteral("before.png"), 64, 48);
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BatchWatchUi"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), root.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.set(QStringLiteral("plugins/batch/journalPath"), root.absoluteFilePath(QStringLiteral("journal.json")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((act = findPluginActionByText(&window, QStringLiteral("批量处理"))) != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr, 5000);
+
+    QVERIFY(QMetaObject::invokeMethod(dlg, "setOutputDir", Qt::DirectConnection, Q_ARG(QString, outDir)));
+    QVERIFY(QMetaObject::invokeMethod(dlg, "setWatchStableMs", Qt::DirectConnection, Q_ARG(int, 300)));
+    bool started = false;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startWatch", Qt::DirectConnection, Q_RETURN_ARG(bool, started),
+                                      Q_ARG(QString, in.absolutePath())));
+    QVERIFY(started);
+    auto* bar = dlg->findChild<QWidget*>(QStringLiteral("batchWatchBar"));
+    QVERIFY(bar && bar->isVisibleTo(dlg));
+
+    writeImage(in, QStringLiteral("after.png"), 64, 48);
+    QFile video(in.absoluteFilePath(QStringLiteral("clip.mp4")));
+    QVERIFY(video.open(QIODevice::WriteOnly) && video.write("not really a video") > 0);
+    video.close();
+    QFile text(in.absoluteFilePath(QStringLiteral("notes.txt")));
+    QVERIFY(text.open(QIODevice::WriteOnly) && text.write("hello") > 0);
+    text.close();
+
+    auto* log = dlg->findChild<QTreeWidget*>(QStringLiteral("batchWatchLog"));
+    QVERIFY(log);
+    const auto statusOf = [log](const QString& file) {
+        for (int i = 0; i < log->topLevelItemCount(); ++i)
+            if (log->topLevelItem(i)->text(1) == file) return log->topLevelItem(i)->text(2);
+        return QString();
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(statusOf(QStringLiteral("after.png")), QStringLiteral("完成"), 15000);
+    QCOMPARE(statusOf(QStringLiteral("clip.mp4")), QStringLiteral("已忽略（视频）"));
+    QCOMPARE(statusOf(QStringLiteral("notes.txt")), QStringLiteral("已忽略（不是图片）"));
+    QVERIFY(statusOf(QStringLiteral("before.png")).isEmpty());   // 开始前就在的不处理
+    const QStringList outputs = QDir(outDir).entryList(QDir::Files);
+    QCOMPARE(outputs.size(), 1);
+    QVERIFY(outputs.front().startsWith(QStringLiteral("after")));
+
+    QVERIFY(QMetaObject::invokeMethod(dlg, "stopWatch", Qt::DirectConnection));
+    bool still = true;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "watching", Qt::DirectConnection, Q_RETURN_ARG(bool, still)));
+    QVERIFY(!still);
+    QVERIFY(!bar->isVisibleTo(dlg));
+    dlg->close();
+}
 
 // B9-T1:存为预设(同名版本 +1)→ 改流水线 → 载入恢复;缺插件的步骤载入时停用并标出。
 void BatchPluginUiTest::presetsSaveLoadAndFlagMissingSteps() {

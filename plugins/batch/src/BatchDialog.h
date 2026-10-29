@@ -3,6 +3,7 @@
 #include "BatchEngine.h"
 
 #include "janus/core/ImageMetadata.h"
+#include "janus/plugin/ThemeTypes.h"
 
 #include <QDialog>
 #include <QElapsedTimer>
@@ -33,6 +34,7 @@ class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QCloseEvent;
+class FolderWatch;
 
 namespace janus::core {
 class ICoreContext;
@@ -65,6 +67,11 @@ public:
     // B9-T1 流水线预设:存当前步骤与输出设置(同名版本 +1)/ 按名字载入。
     Q_INVOKABLE bool savePreset(const QString& name);
     Q_INVOKABLE bool loadPreset(const QString& name);
+    // B9-T3 文件夹监控:冻结当前流水线和输出设置,之后新来的图片逐张处理。
+    Q_INVOKABLE bool startWatch(const QString& dir);
+    Q_INVOKABLE void stopWatch();
+    Q_INVOKABLE bool watching() const;
+    Q_INVOKABLE void setWatchStableMs(int ms);   // 测试把「稳定 3 秒」调短
 
 private:
     enum class ItemState { Wait, Run, Done, Err, Skip, Cancelled };
@@ -83,6 +90,21 @@ private:
         QSize sourceSize;
         janus::core::ImageMetadata metadata;
     };
+    // 一张图的一次处理所需的全部输入(都是值,可以交给工作线程)。
+    struct RunJob {
+        int index = -1;
+        QString path;
+        int seq = 0;
+        QVector<batch_engine::Step> steps;
+        batch_engine::Services services;
+        batch_engine::OutputSpec spec;
+        QString commonRoot;
+        bool keepSubdirs = false;
+        janus::core::IImageSourceRegistry* sources = nullptr;
+        std::shared_ptr<std::atomic_bool> cancelled;
+        QString presetName;
+    };
+    static WorkResult runOne(RunJob job);
     struct QueueItem {
         QString   path;
         ItemState state = ItemState::Wait;
@@ -97,6 +119,12 @@ private:
     QWidget* buildResultPage();
     QWidget* buildFooter();
     QWidget* buildSourceBar();
+    QWidget* buildWatchBar();
+    QWidget* buildWatchPage();
+    bool prepareRun();   // 校验输出位置并冻结步骤 / 服务 / 输出设置(批量和监控共用)
+    void setEditingLocked(bool locked);
+    void watchNext();
+    void logWatch(const QString& path, const QString& status, janus::plugin::ThemeToken tone);
     QList<batch_engine::PipelinePreset> storedPresets() const;
     void storePresets(const QList<batch_engine::PipelinePreset>& presets);
     void rebuildPresetMenu();
@@ -242,4 +270,19 @@ private:
     bool m_runKeepSubdirs = false;
     QString m_runCommonRoot;
     janus::core::IImageSourceRegistry* m_runSources = nullptr;
+
+    // B9-T3 文件夹监控
+    FolderWatch*  m_watch = nullptr;
+    QFrame*       m_watchBar = nullptr;
+    QWidget*      m_watchPage = nullptr;
+    QLabel*       m_watchDot = nullptr;
+    QLabel*       m_watchState = nullptr;
+    QLabel*       m_watchPaths = nullptr;
+    QPushButton*  m_watchPause = nullptr;
+    QTreeWidget*  m_watchLog = nullptr;
+    QPushButton*  m_watchBtn = nullptr;
+    QStringList   m_watchQueue;
+    bool          m_watchBusy = false;
+    int           m_watchDone = 0;
+    QFutureWatcher<WorkResult>* m_watchWatcher = nullptr;
 };

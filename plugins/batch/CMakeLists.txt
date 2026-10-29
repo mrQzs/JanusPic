@@ -7,6 +7,8 @@ janus_add_plugin(batch
         src/BatchEngine.h
         src/BatchDialog.cpp
         src/BatchDialog.h
+        src/FolderWatch.cpp
+        src/FolderWatch.h
     LINKS
         Qt6::Core
         Qt6::Concurrent
