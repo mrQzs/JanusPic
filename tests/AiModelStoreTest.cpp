@@ -3,6 +3,7 @@
 #include <QtConcurrent>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <future>
 
@@ -28,6 +29,48 @@ private slots:
         }
         QVERIFY(!runtimeSpec().files.isEmpty());
         QCOMPARE(runtimeSpec().archive.sha256.size(), 64);
+    }
+    // B7-T1:占用读数只看文件大小;残留只认已知形态,用户放进模型目录的别的文件不动。
+    void footprintLeftoversRemoveAndRelocate() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString root = tmp.filePath(QStringLiteral("a"));
+        const auto sized = [](const QString& path, qint64 size) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.resize(size));
+        };
+        for (const auto& asset : runtimeSpec().files)
+            sized(QFileInfo(runtimePath(root)).absolutePath() + QLatin1Char('/') + asset.fileName, asset.size);
+        sized(modelPath(ModelId::SuperResolution, root), modelSpec(ModelId::SuperResolution).asset.size);
+        sized(modelPath(ModelId::PortraitMatting, root), 1000);   // 下载到一半
+        QCOMPARE(runtimeFootprint(root).state, AssetState::Ready);
+        QCOMPARE(modelFootprint(ModelId::SuperResolution, root).state, AssetState::Ready);
+        QCOMPARE(modelFootprint(ModelId::PortraitMatting, root).state, AssetState::Broken);
+        QCOMPARE(modelFootprint(ModelId::PortraitMatting, root).bytes, qint64(1000));
+        QCOMPARE(modelFootprint(ModelId::Inpainting, root).state, AssetState::Missing);
+
+        sized(root + QStringLiteral("/runtime-download.zip"), 10);
+        sized(root + QStringLiteral("/onnxruntime-1.0.0/onnxruntime.dll"), 5);
+        sized(QFileInfo(modelPath(ModelId::PortraitMatting, root)).absolutePath() + QStringLiteral("/tmp.part"), 7);
+        sized(root + QStringLiteral("/notes.txt"), 3);   // 不是我们的
+        QCOMPARE(leftoverPaths(root).size(), 3);
+        QCOMPARE(leftoverBytes(root), qint64(22));
+        QVERIFY(removeLeftovers(root));
+        QVERIFY(leftoverPaths(root).isEmpty());
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/notes.txt")));
+
+        QVERIFY(removeModel(ModelId::PortraitMatting, root));
+        QCOMPARE(modelFootprint(ModelId::PortraitMatting, root).state, AssetState::Missing);
+
+        const QString moved = tmp.filePath(QStringLiteral("b"));
+        QVERIFY(relocate(root, moved).succeeded());
+        QCOMPARE(runtimeFootprint(moved).state, AssetState::Ready);
+        QCOMPARE(modelFootprint(ModelId::SuperResolution, moved).state, AssetState::Ready);
+        QCOMPARE(runtimeFootprint(root).state, AssetState::Missing);
+        QVERIFY(removeRuntime(moved));
+        QCOMPARE(runtimeFootprint(moved).state, AssetState::Missing);
     }
     void missingAndCancelledAreExplicit() {
         QTemporaryDir root;

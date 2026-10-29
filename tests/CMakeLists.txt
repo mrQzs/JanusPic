@@ -3562,6 +3562,16 @@ add_test(NAME AiModelStore COMMAND tAiModelStore)
 set_tests_properties(AiModelStore PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
 
+# B7-T1 AI 模型管理页(直接编译对话框,不联网)。
+add_executable(tAiModelsDialog AiModelsDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiModelsDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiModelsDialog.h)
+target_include_directories(tAiModelsDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-models/src)
+target_link_libraries(tAiModelsDialog PRIVATE janus::ai janus::janus-plugin-sdk Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME AiModelsDialog COMMAND tAiModelsDialog)
+set_tests_properties(AiModelsDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
 add_executable(tMattingModelEngine MattingModelEngineTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/matting/src/MattingModelEngine.cpp)

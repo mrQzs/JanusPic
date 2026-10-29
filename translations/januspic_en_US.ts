@@ -122,6 +122,7 @@
         <location filename="../ui/src/UrlOpenDialog.cpp" line="136"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="256"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="318"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="320"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="656"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="612"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="957"/>
@@ -214,7 +215,7 @@
     <message id="当前没有可用图像">
         <location filename="../ui/src/WallpaperSetter.cpp" line="50"/>
         <location filename="../ui/src/MainWindow.cpp" line="7176"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9239"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9240"/>
         <source></source>
         <translation>No images are currently available</translation>
     </message>
@@ -1228,7 +1229,7 @@
     <message id="封面">
         <location filename="../ui/src/BookInfoCard.cpp" line="133"/>
         <location filename="../ui/src/DualPageWindow.cpp" line="658"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8694"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8695"/>
         <source></source>
         <translation>Cover</translation>
     </message>
@@ -1628,6 +1629,7 @@
     <message id="就绪">
         <location filename="../ui/src/EditToolKit.cpp" line="1024"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="872"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="334"/>
         <source></source>
         <translation>Ready</translation>
     </message>
@@ -1738,6 +1740,7 @@
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="555"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="453"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="479"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="189"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="531"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="966"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1244"/>
@@ -2941,6 +2944,8 @@
         <location filename="../ui/src/StateView.cpp" line="798"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="229"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="329"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="330"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="342"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="371"/>
         <source></source>
         <translation>Try again</translation>
@@ -3148,8 +3153,8 @@
     <message id="就绪 — 打开图片或文件夹 (Ctrl+O)">
         <location filename="../ui/src/MainWindow.cpp" line="1222"/>
         <location filename="../ui/src/MainWindow.cpp" line="1253"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8261"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8674"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8262"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8675"/>
         <source></source>
         <translation>Ready — Open image or folder (Ctrl+O)</translation>
     </message>
@@ -3419,14 +3424,14 @@
     </message>
     <message id="居中">
         <location filename="../ui/src/MainWindow.cpp" line="2542"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9266"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="40"/>
         <source></source>
         <translation>Center</translation>
     </message>
     <message id="平铺">
         <location filename="../ui/src/MainWindow.cpp" line="2543"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9266"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="314"/>
         <source></source>
         <translation>Tile</translation>
@@ -3834,7 +3839,7 @@
         <translation>Copied to clipboard: %1</translation>
     </message>
     <message id="筛选「%1」— 命中 %2/%3">
-        <location filename="../ui/src/MainWindow.cpp" line="8712"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8713"/>
         <source></source>
         <translation>Filter &quot;%1&quot; — %2/%3 matches</translation>
     </message>
@@ -3927,7 +3932,7 @@
         <translation>Notice</translation>
     </message>
     <message id="已复制 %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8629"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8630"/>
         <source></source>
         <translation>Copied %1</translation>
     </message>
@@ -4025,12 +4030,12 @@
         <translation>The last opened file no longer exists — kept in the recent list; remove it manually</translation>
     </message>
     <message id="正在解码 %1…">
-        <location filename="../ui/src/MainWindow.cpp" line="8215"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8216"/>
         <source></source>
         <translation>Decoding %1…</translation>
     </message>
     <message id="%1 — 0 张图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8517"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8518"/>
         <source></source>
         <translation>%1 — 0 images</translation>
     </message>
@@ -4860,7 +4865,7 @@
         <translation>Not available in this build</translation>
     </message>
     <message id="色彩">
-        <location filename="../ui/src/MainWindow.cpp" line="8611"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8612"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="340"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="256"/>
         <source></source>
@@ -5450,31 +5455,35 @@
     </message>
     <message id="下载中">
         <location filename="../ui/src/EditToolKit.cpp" line="1022"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="318"/>
         <source></source>
         <translation>Downloading</translation>
     </message>
     <message id="校验中">
         <location filename="../ui/src/EditToolKit.cpp" line="1023"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="318"/>
         <source></source>
         <translation>Verifying</translation>
     </message>
     <message id="空间不足">
         <location filename="../ui/src/EditToolKit.cpp" line="1026"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
         <source></source>
         <translation>Low disk space</translation>
     </message>
     <message id="离线">
         <location filename="../ui/src/EditToolKit.cpp" line="1026"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
         <source></source>
         <translation>Offline</translation>
     </message>
     <message id="现在没有网络。模型需要联网下载一次。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="174"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="176"/>
         <source></source>
         <translation>No network connection. The model must be downloaded once.</translation>
     </message>
     <message id="需要 %1 MB，模型所在的 %2 只剩 %3 MB。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="309"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="472"/>
         <source></source>
         <translation>Needs %1 MB, but %2 (where models are stored) has only %3 MB free.</translation>
     </message>
@@ -5928,7 +5937,7 @@
     </message>
     <message id="压缩包超出可读取的上限">
         <location filename="../ui/src/StateView.cpp" line="790"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8476"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8477"/>
         <source></source>
         <translation>The archive exceeds the readable limits</translation>
     </message>
@@ -7504,17 +7513,17 @@
         <translation>Found only %1 folder(s).</translation>
     </message>
     <message id="≈ %1（8 位）">
-        <location filename="../ui/src/MainWindow.cpp" line="8608"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8609"/>
         <source></source>
         <translation>≈ %1 (8-bit)</translation>
     </message>
     <message id="16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8612"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8613"/>
         <source></source>
         <translation>16-bit raw values</translation>
     </message>
     <message id="%1 · 16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8612"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8613"/>
         <source></source>
         <translation>%1 · 16-bit raw values</translation>
     </message>
@@ -7961,7 +7970,7 @@
         <translation>Your %1 edits from last time are back and still adjustable</translation>
     </message>
     <message id="这张图在外部被修改过，上次的编辑记录没有套用">
-        <location filename="../ui/src/MainWindow.cpp" line="8069"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8070"/>
         <source></source>
         <translation>This image was changed outside JanusPic, so the last edit history was not applied</translation>
     </message>
@@ -8169,6 +8178,162 @@
         <location filename="../plugins/filters/src/FilterOperation.cpp" line="39"/>
         <source></source>
         <translation>Vignette %1</translation>
+    </message>
+    <message id="%1 MB">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="60"/>
+        <source></source>
+        <translation>%1 MB</translation>
+    </message>
+    <message id="共享运行库">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="68"/>
+        <source></source>
+        <translation>Shared runtime</translation>
+    </message>
+    <message id="所有 AI 工具共用，只装一次">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="79"/>
+        <source></source>
+        <translation>Shared by every AI tool; installed once</translation>
+    </message>
+    <message id="抠图 · 复杂背景">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="81"/>
+        <source></source>
+        <translation>Cutout · complex backgrounds</translation>
+    </message>
+    <message id="抠图 · 人像">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="82"/>
+        <source></source>
+        <translation>Cutout · portraits</translation>
+    </message>
+    <message id="用于 2× / 4×">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="83"/>
+        <source></source>
+        <translation>For 2× / 4×</translation>
+    </message>
+    <message id="AI 模型">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="117"/>
+        <source></source>
+        <translation>AI Models</translation>
+    </message>
+    <message id="模型和共享运行库都放在本机；删除后用到时会重新提示下载。">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="118"/>
+        <source></source>
+        <translation>Models and the shared runtime are stored on this PC. After deletion you will be prompted to download again when needed.</translation>
+    </message>
+    <message id="本机 AI 模型">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="125"/>
+        <source></source>
+        <translation>AI models on this PC</translation>
+    </message>
+    <message id="更改位置…">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="187"/>
+        <source></source>
+        <translation>Change Location…</translation>
+    </message>
+    <message id="位置：%1">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="295"/>
+        <source></source>
+        <translation>Location: %1</translation>
+    </message>
+    <message id="清理 %1">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="298"/>
+        <source></source>
+        <translation>Clean Up %1</translation>
+    </message>
+    <message id="%1 / %2">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="319"/>
+        <source></source>
+        <translation>%1 / %2</translation>
+    </message>
+    <message id="正在准备…">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="319"/>
+        <source></source>
+        <translation>Preparing…</translation>
+    </message>
+    <message id="已损坏">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="339"/>
+        <source></source>
+        <translation>Damaged</translation>
+    </message>
+    <message id="文件不完整，用到时会提示重新下载">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="340"/>
+        <source></source>
+        <translation>Incomplete file; you will be prompted to download again when needed</translation>
+    </message>
+    <message id="下载任一模型时一起下载">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="351"/>
+        <source></source>
+        <translation>Downloaded together with any model</translation>
+    </message>
+    <message id="未下载 · 用到时才下载">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="353"/>
+        <source></source>
+        <translation>Not downloaded · downloaded when needed</translation>
+    </message>
+    <message id="运行库 %1">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="399"/>
+        <source></source>
+        <translation>Runtime %1</translation>
+    </message>
+    <message id="模型 %1">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="399"/>
+        <source></source>
+        <translation>Models %1</translation>
+    </message>
+    <message id="待清理 %1">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="400"/>
+        <source></source>
+        <translation>To clean up %1</translation>
+    </message>
+    <message id="共 %1 · %2 剩余 %3">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="408"/>
+        <source></source>
+        <translation>%1 total · %3 free on %2</translation>
+    </message>
+    <message id="删除共享运行库？所有 AI 工具都要重新下载它（约 %1）才能用。">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="445"/>
+        <source></source>
+        <translation>Delete the shared runtime? Every AI tool will need to download it again (about %1) before it works.</translation>
+    </message>
+    <message id="删除「%1」？用到时会重新提示下载（约 %2）。">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="446"/>
+        <source></source>
+        <translation>Delete “%1”? You will be prompted to download it again when needed (about %2).</translation>
+    </message>
+    <message id="删除模型">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="447"/>
+        <source></source>
+        <translation>Delete Model</translation>
+    </message>
+    <message id="选择模型位置">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="458"/>
+        <source></source>
+        <translation>Choose Model Location</translation>
+    </message>
+    <message id="更改模型位置">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="463"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="484"/>
+        <source></source>
+        <translation>Change Model Location</translation>
+    </message>
+    <message id="把已下载的 %1 一起移到新位置？">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="464"/>
+        <source></source>
+        <translation>Move the downloaded %1 to the new location as well?</translation>
+    </message>
+    <message id="不移动">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="467"/>
+        <source></source>
+        <translation>Don&apos;t Move</translation>
+    </message>
+    <message id="AI 模型…">
+        <location filename="../plugins/ai-models/src/AiModelsPlugin.cpp" line="58"/>
+        <source></source>
+        <translation>AI Models…</translation>
+    </message>
+    <message id="无法把模型复制到新位置，请检查磁盘空间。">
+        <location filename="../libs/ai/src/ModelStore.cpp" line="432"/>
+        <source></source>
+        <translation>Could not copy the models to the new location. Check the free disk space.</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
@@ -8834,6 +8999,7 @@
     </message>
     <message id="移动">
         <location filename="../ui/src/FileOpDialogs.cpp" line="443"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="466"/>
         <source></source>
         <translation>Move</translation>
     </message>
@@ -9311,158 +9477,158 @@
         <translation>Moved to: %1</translation>
     </message>
     <message id="正在加载第 %1 页…">
-        <location filename="../ui/src/MainWindow.cpp" line="8178"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8179"/>
         <source></source>
         <translation>Loading page %1…</translation>
     </message>
     <message id="第 %1 页解码失败: %2">
-        <location filename="../ui/src/MainWindow.cpp" line="8288"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8289"/>
         <source></source>
         <translation>Decoding of page %1 failed: %2</translation>
     </message>
     <message id="压缩包已加密,暂不支持">
-        <location filename="../ui/src/MainWindow.cpp" line="8471"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8472"/>
         <source></source>
         <translation>The compressed package has been encrypted and is not supported yet.</translation>
     </message>
     <message id="压缩包已损坏或不完整">
-        <location filename="../ui/src/MainWindow.cpp" line="8473"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8474"/>
         <source></source>
         <translation>The compressed package is damaged or incomplete</translation>
     </message>
     <message id="压缩包内没有可显示的图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8475"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8476"/>
         <location filename="../ui/src/BrowseModel.cpp" line="360"/>
         <source></source>
         <translation>There are no images that can be displayed in the compressed package.</translation>
     </message>
     <message id="磁盘空间不足,无法解压">
-        <location filename="../ui/src/MainWindow.cpp" line="8477"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8478"/>
         <source></source>
         <translation>Insufficient disk space, unable to decompress</translation>
     </message>
     <message id="无法打开压缩包">
-        <location filename="../ui/src/MainWindow.cpp" line="8478"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8479"/>
         <source></source>
         <translation>Unable to open compressed package</translation>
     </message>
     <message id="文件夹不可访问或已被移除: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8510"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8511"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed: %1</translation>
     </message>
     <message id="文件夹不可访问或已被移除">
-        <location filename="../ui/src/MainWindow.cpp" line="8514"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8515"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed</translation>
     </message>
     <message id="第 %1/%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8689"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8690"/>
         <source></source>
         <translation>No. %1/%2</translation>
     </message>
     <message id="当前没有可复制的图像">
-        <location filename="../ui/src/MainWindow.cpp" line="8979"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8980"/>
         <source></source>
         <translation>There are currently no images available for copying</translation>
     </message>
     <message id="已复制图像 %1×%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8988"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8989"/>
         <source></source>
         <translation>Copied image %1×%2</translation>
     </message>
     <message id="原文件已不存在，无法复制文件">
-        <location filename="../ui/src/MainWindow.cpp" line="8998"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8999"/>
         <source></source>
         <translation>The original file no longer exists and the file cannot be copied.</translation>
     </message>
     <message id="已复制文件：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9006"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9007"/>
         <source></source>
         <translation>File copied: %1</translation>
     </message>
     <message id="剪贴板中没有可打开的图像或文件">
-        <location filename="../ui/src/MainWindow.cpp" line="9049"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9084"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9050"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9085"/>
         <source></source>
         <translation>There is no image or file in the clipboard to open</translation>
     </message>
     <message id="粘贴失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9059"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9068"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9060"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9069"/>
         <source></source>
         <translation>Paste failed</translation>
     </message>
     <message id="无法创建临时目录: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9060"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9061"/>
         <source></source>
         <translation>Unable to create temporary directory: %1</translation>
     </message>
     <message id="无法写入临时文件: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9069"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9070"/>
         <source></source>
         <translation>Unable to write to temporary file: %1</translation>
     </message>
     <message id="已打开 · %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9132"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9133"/>
         <source></source>
         <translation>Opened · %1</translation>
     </message>
     <message id="已保留副本：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9137"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9138"/>
         <source></source>
         <translation>Copy reserved: %1</translation>
     </message>
     <message id="保留副本失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9142"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9143"/>
         <source></source>
         <translation>Failed to retain copy: %1</translation>
     </message>
     <message id="无效的图片网址：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9155"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9156"/>
         <source></source>
         <translation>Invalid image URL: %1</translation>
     </message>
     <message id="已下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9203"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9204"/>
         <source></source>
         <translation>Downloaded: %1</translation>
     </message>
     <message id="已取消下载">
         <location filename="../ui/src/SettingsDialog.cpp" line="2320"/>
         <location filename="../ui/src/MainWindow.cpp" line="1922"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9210"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9211"/>
         <source></source>
         <translation>Download canceled</translation>
     </message>
     <message id="下载图片失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9214"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9215"/>
         <source></source>
         <translation>Failed to download image: %1</translation>
     </message>
     <message id="已有图片正在下载，请稍候">
-        <location filename="../ui/src/MainWindow.cpp" line="9218"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9219"/>
         <source></source>
         <translation>There are already pictures being downloaded, please wait.</translation>
     </message>
     <message id="正在下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9222"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9223"/>
         <source></source>
         <translation>Downloading: %1</translation>
     </message>
     <message id="设为壁纸失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9245"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9261"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9246"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9262"/>
         <source></source>
         <translation>Failed to set as wallpaper</translation>
     </message>
     <message id="无法定位应用数据目录">
-        <location filename="../ui/src/MainWindow.cpp" line="9246"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9247"/>
         <source></source>
         <translation>Unable to locate application data directory</translation>
     </message>
     <message id="已设为桌面壁纸（%1）">
-        <location filename="../ui/src/MainWindow.cpp" line="9268"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9269"/>
         <source></source>
         <translation>Set as desktop wallpaper (%1)</translation>
     </message>
@@ -9584,6 +9750,7 @@
         <location filename="../ui/src/FolderTreePanel.cpp" line="192"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="449"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="712"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="354"/>
         <source></source>
         <translation>Download</translation>
     </message>
@@ -9992,7 +10159,7 @@
         <translation>This is not an image file</translation>
     </message>
     <message id="格式不受支持">
-        <location filename="../ui/src/MainWindow.cpp" line="8366"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8367"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="533"/>
         <source></source>
         <translation>Format not supported</translation>
@@ -11014,6 +11181,7 @@
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="419"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="709"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="1170"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="70"/>
         <source></source>
         <translation>General (complex backgrounds)</translation>
     </message>
@@ -11021,6 +11189,7 @@
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="422"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="709"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="1170"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="71"/>
         <source></source>
         <translation>Portraits and hair</translation>
     </message>
@@ -11537,7 +11706,7 @@
         <translation>Annotated image copied and ready to paste</translation>
     </message>
     <message id="填充">
-        <location filename="../ui/src/MainWindow.cpp" line="9266"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="400"/>
         <location filename="../plugins/frame/src/FrameDialog.cpp" line="210"/>
         <source></source>
@@ -12304,6 +12473,8 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1326"/>
         <location filename="../ui/src/ConfirmDialog.cpp" line="151"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="123"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="335"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="345"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1166"/>
         <source></source>
         <translation>Delete</translation>
@@ -12460,6 +12631,7 @@
     <message id="失败">
         <location filename="../ui/src/EditToolKit.cpp" line="1025"/>
         <location filename="../ui/src/CompareWindow.cpp" line="746"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="897"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1095"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1458"/>
@@ -12527,7 +12699,7 @@
     </message>
     <message id="无法解码">
         <location filename="../ui/src/MainWindow.cpp" line="486"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8366"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8367"/>
         <source></source>
         <translation>Unable to decode</translation>
     </message>
@@ -13266,115 +13438,118 @@
         <translation>Cutout / Remove Background…</translation>
     </message>
     <message id="模型下载清单无效。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="116"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="118"/>
         <source></source>
         <translation>The model download manifest is invalid.</translation>
     </message>
     <message id="无法写入模型目录。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="118"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="120"/>
         <location filename="../libs/ai/src/WorkerClient.cpp" line="47"/>
         <source></source>
         <translation>Could not write to the model folder.</translation>
     </message>
     <message id="模型下载大小与清单不符。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="138"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="140"/>
         <source></source>
         <translation>The model download size does not match the manifest.</translation>
     </message>
     <message id="模型写入失败，请检查磁盘空间。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="143"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="145"/>
         <source></source>
         <translation>Could not save the model. Check the available disk space.</translation>
     </message>
     <message id="模型下载超时，请稍后重试。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="158"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="160"/>
         <source></source>
         <translation>The model download timed out. Please try again later.</translation>
     </message>
     <message id="模型下载失败：%1">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="176"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="178"/>
         <source></source>
         <translation>Model download failed: %1</translation>
     </message>
     <message id="模型校验失败，下载内容未被安装。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="180"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="182"/>
         <source></source>
         <translation>Model verification failed. The download has not been installed.</translation>
     </message>
     <message id="模型安装写入失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="181"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="183"/>
         <source></source>
         <translation>Could not save the model installation.</translation>
     </message>
     <message id="无法读取模型运行库。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="188"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="190"/>
         <source></source>
         <translation>Could not read the model runtime.</translation>
     </message>
     <message id="模型运行库压缩包无效。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="192"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="194"/>
         <source></source>
         <translation>The model runtime archive is invalid.</translation>
     </message>
     <message id="模型运行库内容与清单不符。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="203"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="205"/>
         <source></source>
         <translation>The model runtime contents do not match the manifest.</translation>
     </message>
     <message id="模型运行库校验失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="208"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="210"/>
         <source></source>
         <translation>Model runtime verification failed.</translation>
     </message>
     <message id="模型运行库安装失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="212"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="214"/>
         <source></source>
         <translation>Model runtime installation failed.</translation>
     </message>
     <message id="首次安装需下载约 %1 MB 模型和 %2 MB 共享运行库。图片仅在本机处理。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="254"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="265"/>
         <source></source>
         <translation>First-time setup downloads about %1 MB for the model and %2 MB for the shared runtime. Images are processed only on this device.</translation>
     </message>
     <message id="模型处理程序缺失，请重新安装 JanusPic。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="260"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="271"/>
         <source></source>
         <translation>The model processing helper is missing. Reinstall JanusPic.</translation>
     </message>
     <message id="此模型尚未安装，或文件不完整。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="262"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="273"/>
         <source></source>
         <translation>This model is not installed, or its files are incomplete.</translation>
     </message>
     <message id="模型运行库尚未安装，或文件不完整。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="265"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="276"/>
         <source></source>
         <translation>The model runtime is not installed, or its files are incomplete.</translation>
     </message>
     <message id="模型已安装，处理将在本机完成。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="266"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="277"/>
         <source></source>
         <translation>Model installed. Images will be processed on this device.</translation>
     </message>
     <message id="模型校验失败，请重新安装模型。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="270"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="281"/>
         <source></source>
         <translation>Model verification failed. Reinstall the model.</translation>
     </message>
     <message id="模型运行库校验失败，请重新安装模型。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="273"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="284"/>
         <source></source>
         <translation>Model runtime verification failed. Reinstall the model.</translation>
     </message>
     <message id="无法创建模型目录。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="279"/>
-        <location filename="../libs/ai/src/ModelStore.cpp" line="286"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="405"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="426"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="442"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="449"/>
         <location filename="../libs/ai/src/WorkerClient.cpp" line="39"/>
         <source></source>
         <translation>Could not create the model folder.</translation>
     </message>
     <message id="另一个模型正在安装，请稍后重试。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="282"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="408"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="445"/>
         <source></source>
         <translation>Another model is being installed. Please try again later.</translation>
     </message>
@@ -13534,6 +13709,7 @@
     <message id="AI 超分辨率">
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="218"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="254"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="72"/>
         <source></source>
         <translation>AI Super Resolution</translation>
     </message>
@@ -13640,11 +13816,13 @@
         <location filename="../plugins/ai-inpaint/src/InpaintPlugin.cpp" line="97"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="55"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="116"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="73"/>
         <source></source>
         <translation>AI Object Removal</translation>
     </message>
     <message id="消除画笔">
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="145"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="84"/>
         <source></source>
         <translation>Removal brush</translation>
     </message>
@@ -14112,6 +14290,7 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1021"/>
         <location filename="../ui/src/PluginMarketWidget.cpp" line="424"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="704"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="349"/>
         <source></source>
         <translation>Not installed</translation>
     </message>

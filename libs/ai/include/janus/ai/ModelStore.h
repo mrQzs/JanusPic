@@ -55,6 +55,9 @@ struct InferenceResult : Result { QImage matte; };
 const ModelSpec& modelSpec(ModelId id);
 const RuntimeSpec& runtimeSpec();
 QString modelRoot();
+// B7-T1「更改位置」:写进进程环境变量 JANUS_AI_MODEL_ROOT,本进程里各插件各自链接的
+// ModelStore 副本和之后启动的 worker 都按它走。空 = 回到默认位置。
+void setModelRoot(const QString& root);
 QString modelPath(ModelId id, const QString& root = {});
 QString runtimePath(const QString& root = {});
 QString downloadDescription(ModelId id);
@@ -72,5 +75,28 @@ Result verify(ModelId id, const std::atomic_bool* cancel = nullptr,
 InferenceResult inferMatte(const QImage& source, ModelId id,
                           const std::atomic_bool* cancel = nullptr,
                           const QString& root = {});
+
+// ---- B7-T1 模型管理页 ----
+// 只看文件大小(界面线程可用):没有文件 = Missing,大小对 = Ready,大小不对 = Broken。
+enum class AssetState { Missing, Ready, Broken };
+struct Footprint {
+    AssetState state = AssetState::Missing;
+    qint64 bytes = 0;   // 磁盘上实际占用(Broken 时是残缺文件的大小)
+};
+QVector<ModelId> allModels();
+Footprint modelFootprint(ModelId id, const QString& root = {});
+Footprint runtimeFootprint(const QString& root = {});
+// 下载中断留下的压缩包 / 临时文件、旧版本运行库目录。只认这几种已知形态,
+// 模型目录里用户自己放的其它东西不算(位置可能被改到一个普通文件夹)。
+QStringList leftoverPaths(const QString& root = {});
+qint64 leftoverBytes(const QString& root = {});
+bool removeModel(ModelId id, const QString& root = {});
+bool removeRuntime(const QString& root = {});
+bool removeLeftovers(const QString& root = {});
+// 只装共享运行库(运行库坏了而模型都好时用)。工作线程调用。
+Result installRuntime(const std::atomic_bool* cancel = nullptr, const QString& root = {},
+                      InstallProgress* progress = nullptr);
+// 把清单里的文件从 from 移到 to(同盘改名,跨盘复制后删)。工作线程调用。
+Result relocate(const QString& from, const QString& to, const std::atomic_bool* cancel = nullptr);
 
 } // namespace janus::ai

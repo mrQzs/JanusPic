@@ -2,6 +2,7 @@
 #include "miniz.h"
 
 #include <QCoreApplication>
+#include <QDirIterator>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoop>
@@ -20,6 +21,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <cstdlib>
+#include <stdlib.h>
 
 // Explicit resource initialization keeps this catalog in consumers of the
 // static library, even when the linker otherwise discards unreferenced qrcs.
@@ -231,6 +233,15 @@ QString modelRoot() {
     if (!override.isEmpty()) return QDir(override).absolutePath();
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/models");
 }
+void setModelRoot(const QString& root) {
+#ifdef Q_OS_WIN
+    // qputenv 走 ANSI 代码页,中文路径会被读回成乱码;直接用宽字符版本。
+    _wputenv_s(L"JANUS_AI_MODEL_ROOT", reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(root).utf16()));
+#else
+    if (root.isEmpty()) qunsetenv("JANUS_AI_MODEL_ROOT");
+    else qputenv("JANUS_AI_MODEL_ROOT", root.toLocal8Bit());
+#endif
+}
 QString modelPath(ModelId id, const QString& root) {
     const auto& spec = modelSpec(id);
     return rootPath(root) + QLatin1Char('/') + spec.id + QLatin1Char('/') + spec.asset.fileName;
@@ -273,6 +284,158 @@ Result verify(ModelId id, const std::atomic_bool* cancel, const QString& root) {
             return cancelled(cancel) ? Result{{}, true} : Result{qtTrId("模型运行库校验失败，请重新安装模型。")};
     return {};
 }
+namespace {
+Footprint footprintOf(const QString& path, const Asset& asset) {
+    const QFileInfo info(path);
+    if (!info.isFile()) return {};
+    return {info.size() == asset.size ? AssetState::Ready : AssetState::Broken, info.size()};
+}
+qint64 pathBytes(const QString& path) {
+    const QFileInfo info(path);
+    if (info.isFile()) return info.size();
+    qint64 total = 0;
+    QDirIterator it(path, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) total += QFileInfo(it.next()).size();
+    return total;
+}
+bool removePath(const QString& path) {
+    const QFileInfo info(path);
+    if (!info.exists()) return true;
+    return info.isDir() ? QDir(path).removeRecursively() : QFile::remove(path);
+}
+// 清单里的全部文件:相对路径 → 清单项。
+QVector<QPair<QString, Asset>> catalogFiles() {
+    QVector<QPair<QString, Asset>> files;
+    for (const ModelId id : allModels()) {
+        const auto& spec = modelSpec(id);
+        files.push_back({spec.id + QLatin1Char('/') + spec.asset.fileName, spec.asset});
+    }
+    const QString runtimeDir = QStringLiteral("onnxruntime-") + runtimeSpec().version;
+    for (const auto& asset : runtimeSpec().files)
+        files.push_back({runtimeDir + QLatin1Char('/') + asset.fileName, asset});
+    return files;
+}
+Result installRuntimeLocked(const QString& root, const std::atomic_bool* cancel,
+                            InstallProgress* progress, qint64* base) {
+    const QString archive = rootPath(root) + QStringLiteral("/runtime-download.zip");
+    const Result downloaded = download(runtimeSpec().archive, archive, cancel, progress, *base);
+    if (!downloaded.succeeded()) return downloaded;
+    *base += runtimeSpec().archive.size;
+    if (progress) progress->phase.store(int(InstallPhase::Verifying), std::memory_order_relaxed);
+    const Result extracted = extractRuntime(archive, runtimeDirectory(root), cancel);
+    if (!extracted.succeeded()) return extracted;
+    QFile::remove(archive);
+    return {};
+}
+}  // namespace
+
+QVector<ModelId> allModels() {
+    return {ModelId::GeneralMatting, ModelId::PortraitMatting, ModelId::SuperResolution, ModelId::Inpainting};
+}
+
+Footprint modelFootprint(ModelId id, const QString& root) {
+    return footprintOf(modelPath(id, root), modelSpec(id).asset);
+}
+
+Footprint runtimeFootprint(const QString& root) {
+    Footprint total;
+    bool anyMissing = false, anyBroken = false, anyPresent = false;
+    for (const auto& asset : runtimeSpec().files) {
+        const Footprint f = footprintOf(runtimeDirectory(root) + QLatin1Char('/') + asset.fileName, asset);
+        total.bytes += f.bytes;
+        anyMissing = anyMissing || f.state == AssetState::Missing;
+        anyBroken = anyBroken || f.state == AssetState::Broken;
+        anyPresent = anyPresent || f.state != AssetState::Missing;
+    }
+    total.state = anyBroken || (anyMissing && anyPresent) ? AssetState::Broken
+                : anyMissing                              ? AssetState::Missing
+                                                          : AssetState::Ready;
+    return total;
+}
+
+QStringList leftoverPaths(const QString& root) {
+    const QDir dir(rootPath(root));
+    QStringList paths;
+    if (!dir.exists()) return paths;
+    const QString archive = dir.filePath(QStringLiteral("runtime-download.zip"));
+    if (QFileInfo::exists(archive)) paths << archive;
+    const QString currentRuntime = QStringLiteral("onnxruntime-") + runtimeSpec().version;
+    for (const QString& name : dir.entryList({QStringLiteral("onnxruntime-*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+        if (name != currentRuntime) paths << dir.filePath(name);
+    // 模型目录 / 当前运行库目录里清单以外的文件(QSaveFile 中断留下的临时文件等)。
+    QHash<QString, QStringList> expected;
+    for (const auto& [relative, asset] : catalogFiles()) {
+        const int slash = relative.indexOf(QLatin1Char('/'));
+        expected[relative.left(slash)] << relative.mid(slash + 1);
+    }
+    for (auto it = expected.cbegin(); it != expected.cend(); ++it) {
+        const QDir sub(dir.filePath(it.key()));
+        if (!sub.exists()) continue;
+        for (const QString& name : sub.entryList(QDir::Files | QDir::Hidden))
+            if (!it.value().contains(name)) paths << sub.filePath(name);
+    }
+    return paths;
+}
+
+qint64 leftoverBytes(const QString& root) {
+    qint64 total = 0;
+    for (const QString& path : leftoverPaths(root)) total += pathBytes(path);
+    return total;
+}
+
+bool removeModel(ModelId id, const QString& root) {
+    return removePath(modelPath(id, root));
+}
+
+bool removeRuntime(const QString& root) {
+    bool ok = true;
+    for (const auto& asset : runtimeSpec().files)
+        ok = removePath(runtimeDirectory(root) + QLatin1Char('/') + asset.fileName) && ok;
+    return ok;
+}
+
+bool removeLeftovers(const QString& root) {
+    bool ok = true;
+    for (const QString& path : leftoverPaths(root)) ok = removePath(path) && ok;
+    return ok;
+}
+
+Result installRuntime(const std::atomic_bool* cancel, const QString& root, InstallProgress* progress) {
+    const QString directory = rootPath(root);
+    if (!QDir().mkpath(runtimeDirectory(root))) return {qtTrId("无法创建模型目录。")};
+    QLockFile lock(directory + QStringLiteral("/install.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(0)) return {qtTrId("另一个模型正在安装，请稍后重试。")};
+    if (progress) {
+        progress->total.store(runtimeSpec().archive.size, std::memory_order_relaxed);
+        progress->done.store(0, std::memory_order_relaxed);
+    }
+    qint64 base = 0;
+    return installRuntimeLocked(root, cancel, progress, &base);
+}
+
+Result relocate(const QString& from, const QString& to, const std::atomic_bool* cancel) {
+    const QDir source(QDir(from).absolutePath());
+    const QDir target(QDir(to).absolutePath());
+    if (source == target) return {};
+    for (const auto& [relative, asset] : catalogFiles()) {
+        if (cancelled(cancel)) return {{}, true};
+        const QString src = source.filePath(relative);
+        if (!QFileInfo(src).isFile()) continue;
+        const QString dst = target.filePath(relative);
+        if (!QDir().mkpath(QFileInfo(dst).absolutePath())) return {qtTrId("无法创建模型目录。")};
+        QFile::remove(dst);
+        if (QFile::rename(src, dst)) continue;
+        // 跨盘:先复制再删,复制失败不动原文件。
+        if (!QFile::copy(src, dst)) {
+            QFile::remove(dst);
+            return {qtTrId("无法把模型复制到新位置，请检查磁盘空间。")};
+        }
+        QFile::remove(src);
+    }
+    return {};
+}
+
 Result install(ModelId id, const std::atomic_bool* cancel, const QString& root,
                InstallProgress* progress) {
     const QString directory = rootPath(root);
@@ -313,14 +476,8 @@ Result install(ModelId id, const std::atomic_bool* cancel, const QString& root,
     }
     qint64 base = 0;
     if (!runtimeReady) {
-        const QString archive = directory + QStringLiteral("/runtime-download.zip");
-        const Result downloaded = download(runtimeSpec().archive, archive, cancel, progress, base);
-        if (!downloaded.succeeded()) return downloaded;
-        base += runtimeSpec().archive.size;
-        if (progress) progress->phase.store(int(InstallPhase::Verifying), std::memory_order_relaxed);
-        const Result extracted = extractRuntime(archive, runtimeDirectory(root), cancel);
-        if (!extracted.succeeded()) return extracted;
-        QFile::remove(archive);
+        const Result runtime = installRuntimeLocked(root, cancel, progress, &base);
+        if (!runtime.succeeded()) return runtime;
     }
     return download(spec.asset, modelPath(id, root), cancel, progress, base);
 }

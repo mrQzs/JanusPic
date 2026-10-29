@@ -7770,6 +7770,7 @@ static QString groupedPluginAnchor(const QString& commandId) {
         {QStringLiteral("ai-matting"),   QStringLiteral("adjust")},
         {QStringLiteral("ai-upscale"),   QStringLiteral("adjust")},
         {QStringLiteral("ai-inpaint"),   QStringLiteral("adjust")},
+        {QStringLiteral("ai-models"),    QStringLiteral("tools")},   // B7-T1
         {QStringLiteral("color-adjust"), QStringLiteral("adjust")},
         {QStringLiteral("filters"),      QStringLiteral("adjust")},
         {QStringLiteral("redeye"),       QStringLiteral("adjust")},
