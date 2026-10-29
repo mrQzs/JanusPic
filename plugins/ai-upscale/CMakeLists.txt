@@ -7,6 +7,8 @@ janus_add_plugin(ai-upscale
         src/UpscaleDialog.h
         src/UpscaleEngine.cpp
         src/UpscaleEngine.h
+        src/UpscalePrecheckDialog.cpp
+        src/UpscalePrecheckDialog.h
     LINKS
         Qt6::Core
         Qt6::Concurrent

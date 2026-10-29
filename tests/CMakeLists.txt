@@ -3607,6 +3607,17 @@ add_test(NAME UpscaleEngine COMMAND tUpscaleEngine)
 set_tests_properties(UpscaleEngine PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
 
+# B7-T2 超分处理前检查对话框。
+add_executable(tUpscalePrecheckDialog UpscalePrecheckDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src/UpscaleEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src/UpscalePrecheckDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src/UpscalePrecheckDialog.h)
+target_include_directories(tUpscalePrecheckDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-upscale/src)
+target_link_libraries(tUpscalePrecheckDialog PRIVATE janus::ai janus::janus-core Qt6::Widgets Qt6::Test)
+add_test(NAME UpscalePrecheckDialog COMMAND tUpscalePrecheckDialog)
+set_tests_properties(UpscalePrecheckDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_FORCE_STDERR_LOGGING=set:1")
+
 add_executable(tUpscalePluginUi UpscalePluginUiTest.cpp)
 target_link_libraries(tUpscalePluginUi PRIVATE
     janus::ai janus::janus-ui janus::janus-core janus::janus-base

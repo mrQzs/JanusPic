@@ -122,6 +122,7 @@
         <location filename="../ui/src/UrlOpenDialog.cpp" line="136"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="256"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="318"/>
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="88"/>
         <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="320"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="656"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="612"/>
@@ -7394,6 +7395,7 @@
     </message>
     <message id="不可用">
         <location filename="../ui/src/SettingsDialog.cpp" line="2530"/>
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="133"/>
         <source></source>
         <translation>Unavailable</translation>
     </message>
@@ -8104,7 +8106,7 @@
         <translation>Delete This Step</translation>
     </message>
     <message id="超分辨率">
-        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="98"/>
+        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="130"/>
         <source></source>
         <translation>Upscale</translation>
     </message>
@@ -8334,6 +8336,81 @@
         <location filename="../libs/ai/src/ModelStore.cpp" line="432"/>
         <source></source>
         <translation>Could not copy the models to the new location. Check the free disk space.</translation>
+    </message>
+    <message id="处理前检查">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="27"/>
+        <source></source>
+        <translation>Pre-processing Check</translation>
+    </message>
+    <message id="这张图直接做 %1× 会超出安全范围">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="36"/>
+        <source></source>
+        <translation>Upscaling this whole image %1× would exceed the safe limits</translation>
+    </message>
+    <message id="输出 %1（%2 Mi 像素），超过 32 Mi 像素上限。">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="47"/>
+        <source></source>
+        <translation>The output would be %1 (%2 Mi pixels), over the 32 Mi pixel limit.</translation>
+    </message>
+    <message id="输出 %1 需要约 %2 MB 工作内存，超过 768 MB 上限。">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="48"/>
+        <source></source>
+        <translation>An output of %1 needs about %2 MB of working memory, over the 768 MB limit.</translation>
+    </message>
+    <message id="只处理一块区域">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="63"/>
+        <source></source>
+        <translation>Process one region only</translation>
+    </message>
+    <message id="推荐">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="65"/>
+        <source></source>
+        <translation>Recommended</translation>
+    </message>
+    <message id="在画布上框选，最大约 %1 → 输出 %2；框大了会自动收小">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="67"/>
+        <source></source>
+        <translation>Drag a box on the canvas, up to about %1 → output %2; larger boxes shrink automatically</translation>
+    </message>
+    <message id="先缩小再放大">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="71"/>
+        <source></source>
+        <translation>Downscale first, then upscale</translation>
+    </message>
+    <message id="先缩到 %1，输出 %2（%3 Mi）">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="75"/>
+        <source></source>
+        <translation>Downscale to %1, output %2 (%3 Mi)</translation>
+    </message>
+    <message id="整张图处理">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="78"/>
+        <source></source>
+        <translation>Process the whole image</translation>
+    </message>
+    <message id="超出 32 Mi 输出上限，无法安全处理">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="81"/>
+        <source></source>
+        <translation>Over the 32 Mi output limit; cannot be processed safely</translation>
+    </message>
+    <message id="超出内存上限，无法安全处理">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="81"/>
+        <source></source>
+        <translation>Over the memory limit; cannot be processed safely</translation>
+    </message>
+    <message id="按所选方式开始">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="91"/>
+        <source></source>
+        <translation>Start with Selected Option</translation>
+    </message>
+    <message id="可行">
+        <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="133"/>
+        <source></source>
+        <translation>Feasible</translation>
+    </message>
+    <message id="框选要放大的区域，松开后打开超分">
+        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="113"/>
+        <source></source>
+        <translation>Drag a box around the area to enlarge; release to open super resolution</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
@@ -13666,7 +13743,7 @@
     </message>
     <message id="安装模型时内存不足。">
         <location filename="../plugins/matting/src/MattingModelEngine.cpp" line="94"/>
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="50"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="95"/>
         <location filename="../plugins/ai-inpaint/src/InpaintEngine.cpp" line="69"/>
         <source></source>
         <translation>Not enough memory to install the model.</translation>
@@ -13685,8 +13762,8 @@
         <location filename="../libs/ai/src/WorkerClient.cpp" line="101"/>
         <location filename="../libs/ai/src/WorkerProtocol.cpp" line="15"/>
         <location filename="../plugins/matting/src/MattingModelEngine.cpp" line="205"/>
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="64"/>
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="80"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="109"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="125"/>
         <location filename="../plugins/ai-inpaint/src/InpaintEngine.cpp" line="96"/>
         <location filename="../plugins/ai-inpaint/src/InpaintEngine.cpp" line="99"/>
         <location filename="../plugins/ai-inpaint/src/InpaintEngine.cpp" line="154"/>
@@ -13697,7 +13774,7 @@
     <message id="AI 超分辨率…">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="137"/>
         <location filename="../ui/src/MainWindow.cpp" line="315"/>
-        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="61"/>
+        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="63"/>
         <source></source>
         <translation>AI Super Resolution…</translation>
     </message>
@@ -13707,6 +13784,7 @@
         <translation>Preparing the detail preview…</translation>
     </message>
     <message id="AI 超分辨率">
+        <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="113"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="218"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="254"/>
         <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="72"/>
@@ -13759,28 +13837,28 @@
         <translation>Detail preview updated. Apply will process the whole image.</translation>
     </message>
     <message id="当前没有可处理的图片。">
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="19"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="63"/>
         <location filename="../plugins/ai-inpaint/src/InpaintEngine.cpp" line="25"/>
         <source></source>
         <translation>There is no image to process.</translation>
     </message>
     <message id="超分仅支持 2× 或 4× 输出。">
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="23"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="21"/>
         <source></source>
         <translation>Upscaling supports only 2× or 4× output.</translation>
     </message>
     <message id="超分输出不能超过 32 Mi 像素或单边 32768 像素，请先裁切图片或选择较小倍率。">
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="30"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="28"/>
         <source></source>
         <translation>Upscaled output cannot exceed 32 Mi pixels or 32,768 pixels on either side. Crop the image first or choose a smaller scale factor.</translation>
     </message>
     <message id="此图片的超分内存需求超出限制，请先裁切图片或选择较小倍率。">
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="42"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="39"/>
         <source></source>
         <translation>Upscaling this image would exceed the memory limit. Crop it first or choose a smaller scale factor.</translation>
     </message>
     <message id="超分处理返回了无效图片，原图未被修改。">
-        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="75"/>
+        <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="120"/>
         <source></source>
         <translation>Upscaling returned an invalid image. The original has not been changed.</translation>
     </message>

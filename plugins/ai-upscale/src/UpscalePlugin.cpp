@@ -1,6 +1,8 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
 #include "UpscaleDialog.h"
+#include "UpscaleEngine.h"
+#include "UpscalePrecheckDialog.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -90,10 +92,40 @@ private:
         }
         const auto snapshot = m_edit->captureSnapshot();
         if (snapshot.image.isNull()) return;
-        m_dialog = new upscale::UpscaleDialog(snapshot.image, mainWindowParent());
+        // B7-T2:整张 2× 都超限时先做处理前检查,用户选区域或先缩小。
+        if (!upscale::plan(snapshot.image, {2}).allowed()) {
+            precheck(snapshot.image);
+            return;
+        }
+        showDialog(snapshot.image, snapshot.version);
+    }
+
+    void precheck(const QImage& source) {
+        upscale::UpscalePrecheckDialog check(source, 2, mainWindowParent());
+        if (check.exec() != QDialog::Accepted || !m_edit) return;
+        if (check.choice() == upscale::UpscalePrecheckDialog::Choice::Downscale) {
+            const auto snapshot = m_edit->captureSnapshot();
+            if (snapshot.image.isNull()) return;
+            showDialog(snapshot.image.scaled(check.downscaledSize(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation),
+                       snapshot.version);
+            return;
+        }
+        m_edit->setRegionSelectionHint(qtTrId("AI 超分辨率"), qtTrId("框选要放大的区域，松开后打开超分"),
+                                       QStringLiteral("ai"), 1);
+        m_edit->beginRegionSelection(0.0, [this](const QRect& rect) {
+            if (!rect.isValid() || !m_edit) return;   // Esc 取消
+            const auto snapshot = m_edit->captureSnapshot();
+            const QRect fitted = upscale::fitRegion(snapshot.image, rect, 2);
+            if (fitted.isEmpty()) return;
+            showDialog(snapshot.image.copy(fitted), snapshot.version);
+        });
+    }
+
+    void showDialog(const QImage& source, const janus::core::EditorVersion& version) {
+        m_dialog = new upscale::UpscaleDialog(source, mainWindowParent());
         m_dialog->setAttribute(Qt::WA_DeleteOnClose);
         m_dialog->setWindowModality(Qt::WindowModal);
-        m_dialog->setCommitHandler([this, version = snapshot.version](const QImage& image) {
+        m_dialog->setCommitHandler([this, version](const QImage& image) {
             return m_edit && m_context
                 && m_edit->applyRaster(image, qtTrId("超分辨率"),
                                        QStringLiteral("%1 × %2").arg(image.width()).arg(image.height()), version);

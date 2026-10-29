@@ -37,6 +37,28 @@ private slots:
         QVERIFY(!upscale::plan(narrow, {4}).allowed());
         QVERIFY(upscale::plan(narrow, {2}).allowed());
     }
+    // B7-T2 处理前检查的两条出路用的是和 plan() 同一套上限:算出来的尺寸刚好能过。
+    void fitsDownscaleAndRegionToTheSameBudget() {
+        QImage source(1600, 1600, QImage::Format_ARGB32);
+        QVERIFY(!upscale::plan(source, {4}).allowed());
+        const QSize down = upscale::fitSourceSize(source, 4);
+        QCOMPARE(down, QSize(1448, 1448));   // 5792² ≤ 32 Mi < 5796²
+        QVERIFY(upscale::plan(source.scaled(down), {4}).allowed());
+        QVERIFY(!upscale::plan(source.scaled(down + QSize(1, 1)), {4}).allowed());
+        QCOMPARE(upscale::maxRegionSize(source, 4), QSize(1448, 1448));
+
+        const QRect small(0, 0, 1600, 800);
+        QCOMPARE(upscale::fitRegion(source, small, 4), small);   // 本来就放得下:不动
+        const QRect fitted = upscale::fitRegion(source, source.rect(), 4);
+        QCOMPARE(fitted.size(), QSize(1448, 1448));
+        QVERIFY(source.rect().contains(fitted));
+        QVERIFY(qAbs(fitted.center().x() - source.rect().center().x()) <= 1);
+        QVERIFY(upscale::fitRegion(source, QRect(5000, 5000, 10, 10), 4).isEmpty());   // 框在图外
+
+        QImage wide(6000, 600, QImage::Format_ARGB32);
+        const QSize wideDown = upscale::fitSourceSize(wide, 4);
+        QVERIFY(qAbs(wideDown.width() / double(wideDown.height()) - 10.0) < 0.05);   // 保持比例
+    }
     void cancellationNeverProducesAnImage() {
         QImage source(13, 7, QImage::Format_RGBA64);
         source.fill(QColor(53, 117, 199, 80));
