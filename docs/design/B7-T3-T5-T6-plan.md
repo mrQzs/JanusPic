@@ -1,6 +1,38 @@
-# B7-T3 / T5 / T6 实现方案(待定)
+# B7-T3 / T5 / T6 实现方案
 
-> 日期:2026-10-30。B7-T1(AI 模型管理)、B7-T2(超分处理前检查)已实现;这三块各有一个要先定的取舍,定了再动手。
+> 日期:2026-10-30。B7-T1(AI 模型管理)、B7-T2(超分处理前检查)已实现。用户的决定:T3、T6 参考市面上的做法,T5 按推荐走 B。
+
+## 决定(参考市面做法,2026-10-30 查证)
+
+**T3 → Windows ML 运行库(自带 DirectML),设备页照商业软件的「自动 / 指定显卡 / 只用 CPU」+ 出错回退。**
+- 微软官方渠道:DirectML 转入维护后,ORT 的 DirectML 版改由 Windows ML 分发。
+  - NuGet `Microsoft.Windows.AI.MachineLearning` 2.5.96 自带 ORT 1.28.3 + DirectML,最低 Win10 1903。
+  - C/C++ 只能自包含部署,约 41 MB。Win11 24H2+ 还能按硬件自动下载 NVIDIA / Intel / AMD / 高通的 EP。
+  - 这就是独立的 DirectML NuGet 停在 1.24.4 的原因:换了发行渠道,不是没人维护(ORT 1.30 / 1.31 的发布说明里仍有 DirectML 修复)。
+- 开源:
+  - chaiNNer:NVIDIA 走 CUDA / TensorRT,AMD / Intel 走 NCNN(Vulkan)。
+  - Upscayl:只用 NCNN Vulkan 跑 Real-ESRGAN。
+  - Krita AI Diffusion:PyTorch 的 CUDA / ROCm / XPU。
+  - 这些路线要么得装 CUDA 或 PyTorch,要么只适合超分;LaMa / BiRefNet 这类模型用不了。
+- 商业:DxO PhotoLab、Topaz、Lightroom 在 Windows 上走 DirectML / Windows ML 或厂商后端,都给「自动 / 指定显卡 / 只用 CPU」(这是已有了解,本次没能联网逐条核实)。
+- 计划:
+  - 用 Windows ML 带的 ORT 换掉现在的 CPU 运行库,只留一套。它的下载包 52 MB,比现在的 83 MB 还小。
+  - 要在 1.28.3 上重做四个模型的加载与结果校验;不过关就退回「CPU 1.31 + Windows ML 显卡包」两套。
+  - 许可证(微软软件许可,NuGet 要求接受)接入前要看清再分发条款。
+
+**T5 → 方案 B(解码层 + 16 位图像层混合)。**
+
+**T6 → 照 darktable:lensfun 数据库随安装包内置。**
+- 开源:
+  - darktable 链接 lensfun,打包时跑 `lensfun-update-data`,把最新数据库打进安装包;校正方式三选一:嵌入元数据(索尼 / 富士 / 奥林巴斯 / 松下 / DNG 自带的参数)、lensfun、只校正暗角。
+  - RawTherapee 用 lensfun 自动匹配,另可用用户自带的 Adobe LCP 配置。
+  - digiKam 用 lensfun。
+- 商业:Lightroom、Capture One 用自家配置,随版本更新;DxO 按检测到的机身镜头在线下载光学模块(未核实)。
+- 计划:
+  - 数据库固定到某个提交,放进仓库,随插件打包;用脚本更新。
+  - 校正方式先做 lensfun 和只校正暗角;嵌入元数据要解析各家 makernote,放到下一步。
+  - 匹配规则照 lensfun:按字符类分词,EXIF 镜头名的每个词都要在库里的型号中出现,得分 = 2×命中 / (两边词数之和)。
+  - 插值:畸变、色差在相邻焦距间插值;暗角按焦距 / 光圈 / 对焦距离做反距离加权(p = 3.5),和 lensfun 一致。
 
 ## T3 AI 推理设备(显卡加速)
 
