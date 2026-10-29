@@ -354,3 +354,7 @@
 ### 73. 没看依赖边界就让 ui 链接 libs/ai
 - **错误**:为 B7-T1 模型管理页把对话框放进 janus-ui 并链接 `janus::ai`,CMake configure 直接报「janus-ui: forbidden link to janus::ai」;`docs/持续集成与依赖边界.md` 早写明 ui 只能依赖 base / plugin-sdk / core,AI 只给插件用。
 - **更优**:新功能要跨模块时先查 `cmake/dependency-boundaries.json` 和那份文档,再决定放哪一层;这次改成独立插件 `ai-models`(插件可依赖 ai),界面用普通 QDialog + IThemeService 取色。
+
+### 74. 第 33 / 47 / 50 条又犯:两百行的多文件生成脚本塞进 heredoc
+- **错误**:为镜头校正插件一次性在 Bash heredoc 里用 Python 写三个新文件(含正则),heredoc 在中途被截断,Python 报字符串未闭合,什么都没写成。
+- **更优**:新文件一律用 Write 工具逐个写;要批量改已有文件就先 Write 一个 .py 脚本再跑。heredoc 只留给几行、不含反斜杠的小改。
