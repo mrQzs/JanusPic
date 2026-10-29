@@ -687,6 +687,16 @@ add_executable(tEditRecord EditRecordTest.cpp)
 target_link_libraries(tEditRecord PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME EditRecord COMMAND tEditRecord)
 
+# B7-T4 宿主侧编辑记录的逐步缓存(直接编译 EditHistory)。
+add_executable(tEditHistory EditHistoryTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/EditHistory.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/EditHistory.h)
+target_compile_definitions(tEditHistory PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tEditHistory PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tEditHistory PRIVATE janus::janus-core Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME EditHistory COMMAND tEditHistory)
+
 # B7-T4 编辑记录接进主窗口:落盘、重开套用、撤销、原图被改写。
 add_executable(tMainWindowEditRecord MainWindowEditRecordTest.cpp)
 target_link_libraries(tMainWindowEditRecord PRIVATE janus::janus-ui

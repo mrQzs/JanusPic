@@ -5357,10 +5357,11 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
     const auto steps = record.steps;
     const QImage input = snapshot.image;
     const auto version = snapshot.version;
-    auto* watcher = new QFutureWatcher<QImage>(this);
-    connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, cancel, steps, version, count] {
+    auto* watcher = new QFutureWatcher<EditRenderResult>(this);
+    connect(watcher, &QFutureWatcher<EditRenderResult>::finished, this, [this, watcher, cancel, steps, version, count] {
         watcher->deleteLater();
-        const QImage result = watcher->result();
+        const EditRenderResult rendered = watcher->result();
+        const QImage result = rendered.image;
         auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
         if (cancel->load() || result.isNull() || !currentDoc || !currentDoc->isOpen()
             || m_editorSourceChanging || m_editPromptActive || m_saveInProgress
@@ -5368,6 +5369,7 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
             return;   // 换图了、用户已经动手编辑了,或重算被取消:不再套用
         const QScopedValueRollback presenting(m_editorSourceChanging, true);
         m_editHistory->recordState(currentEditorStateId(), steps);
+        m_editHistory->storeOutputs(steps, rendered.from, rendered.outputs);
         invalidateApngCandidate();
         m_view->setImage(result);
         refreshUndoActions();
@@ -5376,7 +5378,9 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
         m_editRecordToast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count), qtTrId("查看编辑记录"));
     });
     watcher->setFuture(QtConcurrent::run([context, steps, input, cancel] {
-        return context.run(steps, 0, input, cancel.get());
+        EditRenderResult r;
+        r.image = context.run(steps, 0, input, cancel.get(), nullptr, &r.outputs);
+        return r;
     }));
 }
 
@@ -5466,7 +5470,13 @@ void MainWindow::adjustEditStep(int index) {
     if (!confirmDropRasterSteps(steps, index)) return;
     // 这一步的输入 = 原图走完前面的步骤;工具按它打开,带出这一步的参数。
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const QImage input = m_editHistory->renderContext().run(steps.mid(0, index), 0, editorOriginalImage(), nullptr);
+    const auto prefix = steps.mid(0, index);
+    const auto start = m_editHistory->cachedStart(prefix, editorOriginalImage());
+    QVector<QImage> outputs;
+    const QImage input = start.from >= prefix.size()
+        ? start.input
+        : m_editHistory->renderContext().run(prefix, start.from, start.input, nullptr, nullptr, &outputs);
+    m_editHistory->storeOutputs(prefix, start.from, outputs);
     QApplication::restoreOverrideCursor();
     if (input.isNull()) return;
     QVariantMap params = step.params;
@@ -5504,19 +5514,20 @@ void MainWindow::deleteEditStep(int index) {
 void MainWindow::commitEditSteps(const QVector<janus::core::EditStep>& steps) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || !m_editHistory) return;
-    const QImage original = editorOriginalImage();
-    if (original.isNull()) return;
+    const auto start = m_editHistory->cachedStart(steps, editorOriginalImage());
+    if (start.input.isNull()) return;
     if (m_editRestoreCancel) m_editRestoreCancel->store(true);
     m_editRestoreCancel = std::make_shared<std::atomic_bool>(false);
     const auto cancel = m_editRestoreCancel;
     const auto context = m_editHistory->renderContext();
     const auto version = m_editorSession->version();
     QApplication::setOverrideCursor(Qt::BusyCursor);
-    auto* watcher = new QFutureWatcher<QImage>(this);
-    connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, cancel, steps, version] {
+    auto* watcher = new QFutureWatcher<EditRenderResult>(this);
+    connect(watcher, &QFutureWatcher<EditRenderResult>::finished, this, [this, watcher, cancel, steps, version] {
         watcher->deleteLater();
         QApplication::restoreOverrideCursor();
-        const QImage result = watcher->result();
+        const EditRenderResult rendered = watcher->result();
+        const QImage result = rendered.image;
         auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
         if (cancel->load() || result.isNull() || !currentDoc || !currentDoc->isOpen()
             || m_editorSourceChanging || m_editPromptActive || m_saveInProgress
@@ -5524,14 +5535,20 @@ void MainWindow::commitEditSteps(const QVector<janus::core::EditStep>& steps) {
             return;
         const QScopedValueRollback presenting(m_editorSourceChanging, true);
         m_editHistory->recordState(currentEditorStateId(), steps);
+        m_editHistory->storeOutputs(steps, rendered.from, rendered.outputs);
         invalidateApngCandidate();
         m_view->setImage(result);
         refreshUndoActions();
         updateStatus();
     });
-    // 第 1 期从原图整条重算(像素步骤直接换成它存下的结果);逐步缓存留到后面。
-    watcher->setFuture(QtConcurrent::run([context, steps, original, cancel] {
-        return context.run(steps, 0, original, cancel.get());
+    // 从缓存里能命中的最长前缀接着算(改第 k 步只重算 k 之后;像素步骤直接换成它存下的结果)。
+    watcher->setFuture(QtConcurrent::run([context, steps, start, cancel] {
+        EditRenderResult r;
+        r.from = start.from;
+        r.image = start.from >= steps.size()
+            ? start.input
+            : context.run(steps, start.from, start.input, cancel.get(), nullptr, &r.outputs);
+        return r;
     }));
 }
 

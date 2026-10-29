@@ -1,6 +1,9 @@
 #include "EditHistory.h"
 
+#include <QCryptographicHash>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointer>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -11,10 +14,12 @@ using core::EditRecordStore;
 using core::EditStep;
 
 QImage EditRenderContext::run(const QVector<EditStep>& steps, int from, const QImage& input,
-                              const std::atomic_bool* cancel, QList<int>* missing) const {
+                              const std::atomic_bool* cancel, QList<int>* missing,
+                              QVector<QImage>* outputs) const {
     QImage image = input;
     for (int i = qMax(0, from); i < steps.size(); ++i) {
         if (cancel && cancel->load(std::memory_order_relaxed)) return {};
+        if (outputs && i > qMax(0, from)) outputs->append(image);   // 上一步的输出
         const EditStep& step = steps.at(i);
         if (!step.enabled) continue;
         if (step.kind == EditStep::Kind::Raster) {
@@ -47,6 +52,7 @@ QImage EditRenderContext::run(const QVector<EditStep>& steps, int from, const QI
         }
         image = next;
     }
+    if (outputs && qMax(0, from) < steps.size()) outputs->append(image);
     return image;
 }
 
@@ -81,6 +87,8 @@ std::optional<EditRecord> EditHistory::documentOpened(const QString& path, int p
                                                       bool persistable) {
     persistNow(true);
     m_io.waitForDone();
+    m_cache.clear();
+    m_cacheOrder.clear();
     m_states.clear();
     m_rasterPixels.clear();
     m_stale = false;
@@ -109,9 +117,57 @@ std::optional<EditRecord> EditHistory::documentOpened(const QString& path, int p
     return found;
 }
 
+QByteArray EditHistory::prefixKey(const QVector<EditStep>& steps, int last) const {
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    hash.addData(m_record.path.toUtf8());
+    hash.addData(QByteArray::number(m_record.page));
+    for (int i = 0; i <= last && i < steps.size(); ++i) {
+        const EditStep& s = steps.at(i);
+        // 显示文案不进指纹:只看会影响像素的东西。
+        hash.addData(s.id.toRfc4122());
+        hash.addData(QByteArray::number(int(s.kind)) + QByteArray::number(s.enabled ? 1 : 0)
+                     + QByteArray::number(s.opVersion));
+        hash.addData(s.opId.toUtf8());
+        hash.addData(QJsonDocument(QJsonObject::fromVariantMap(s.params)).toJson(QJsonDocument::Compact));
+    }
+    return hash.result();
+}
+
+EditHistory::Start EditHistory::cachedStart(const QVector<EditStep>& steps, const QImage& original) const {
+    for (int last = steps.size() - 1; last >= 0; --last) {
+        const auto it = m_cache.constFind(prefixKey(steps, last));
+        if (it != m_cache.constEnd()) return {last + 1, it.value()};
+    }
+    return {0, original};
+}
+
+void EditHistory::storeOutputs(const QVector<EditStep>& steps, int from, const QVector<QImage>& outputs) {
+    for (int k = 0; k < outputs.size(); ++k) {
+        const int index = from + k;
+        if (index >= steps.size() || outputs.at(k).isNull()) break;
+        const QByteArray key = prefixKey(steps, index);
+        m_cache.insert(key, outputs.at(k));
+        m_cacheOrder.removeAll(key);
+        m_cacheOrder.append(key);
+    }
+    trimCache();
+}
+
+void EditHistory::trimCache() {
+    qint64 total = 0;
+    for (const QImage& image : std::as_const(m_cache)) total += image.sizeInBytes();
+    while (total > m_cacheBudget && !m_cacheOrder.isEmpty()) {
+        const QByteArray oldest = m_cacheOrder.takeFirst();
+        total -= m_cache.value(oldest).sizeInBytes();
+        m_cache.remove(oldest);
+    }
+}
+
 void EditHistory::documentClosed() {
     persistNow(true);
     m_io.waitForDone();
+    m_cache.clear();
+    m_cacheOrder.clear();
     m_states.clear();
     m_rasterPixels.clear();
     m_current = 0;

@@ -24,8 +24,17 @@ struct EditRenderContext {
 
     // 从 input 开始依次应用 steps[from..]。停用的步骤跳过;像素步骤直接换成它记下的输出图;
     // 缺操作 / 读不出像素的步骤原样跳过,下标报进 missing。取消返回空图。
+    // outputs(可空):收下 from 起每一步之后的图,供逐步缓存。
     QImage run(const QVector<core::EditStep>& steps, int from, const QImage& input,
-               const std::atomic_bool* cancel, QList<int>* missing = nullptr) const;
+               const std::atomic_bool* cancel, QList<int>* missing = nullptr,
+               QVector<QImage>* outputs = nullptr) const;
+};
+
+// 一次后台重算的结果:最终图 + 各步输出(回到 GUI 线程后进逐步缓存)。
+struct EditRenderResult {
+    QImage image;
+    int from = 0;
+    QVector<QImage> outputs;
 };
 
 // B7-T4 宿主侧编辑记录(设计 docs/design/B7-T4-edit-history.md)。EditorSession 管像素和
@@ -64,6 +73,13 @@ public:
     void adoptBaseState(quint64 stateId);
 
     EditRenderContext renderContext() const;
+
+    // 逐步缓存(设计 §7):每步输出按「原图 + 前面所有步骤」的指纹存,内存按预算淘汰最久没用的。
+    // 重算时从能命中的最长前缀接着算:改第 k 步只重算 k 之后。换图时清空。
+    struct Start { int from = 0; QImage input; };
+    Start cachedStart(const QVector<core::EditStep>& steps, const QImage& original) const;
+    void storeOutputs(const QVector<core::EditStep>& steps, int from, const QVector<QImage>& outputs);
+    void setCacheBudget(qint64 bytes) { m_cacheBudget = bytes; trimCache(); }
     void flush();   // 立即把当前记录写盘并等写完(关文档 / 退出前)
     void setCapBytes(qint64 bytes) { m_capBytes = bytes; }   // 记录总量上限;关图落盘后按最近使用清理
 
@@ -73,6 +89,8 @@ signals:
 private:
     void schedulePersist();
     void persistNow(bool closing = false);
+    QByteArray prefixKey(const QVector<core::EditStep>& steps, int last) const;
+    void trimCache();
 
     std::unique_ptr<core::EditRecordStore> m_store;
     QHash<QString, IEditOperation*> m_ops;
@@ -87,6 +105,9 @@ private:
     qint64 m_capBytes = 2LL * 1024 * 1024 * 1024;              // 这张图在记录目录里已有记录(打开时找到或存过)
     QTimer m_persistTimer;
     QThreadPool m_io;                      // 一条线程:PNG 编码和写盘不卡界面、也不互相踩
+    QHash<QByteArray, QImage> m_cache;     // 前缀指纹 → 这一步之后的图
+    QList<QByteArray> m_cacheOrder;        // 最近用过的排在后面
+    qint64 m_cacheBudget = 256LL * 1024 * 1024;
 };
 
 }  // namespace janus::ui
