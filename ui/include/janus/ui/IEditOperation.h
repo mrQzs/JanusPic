@@ -34,6 +34,9 @@ public:
     // 「调整…」:用这些参数打开插件自己的工具;用户确认后回调新参数,取消则不回调。
     virtual void edit(const QImage& input, const QVariantMap& params, QWidget* parent,
                       std::function<void(const QVariantMap&)> accepted) const = 0;
+    // 没有可调参数的一键操作(自动增强、去红眼)返回 false:卡片不给「调整…」,
+    // 但仍按参数记录——改了前面的步骤时跟着重算,而不是被当成像素步骤丢掉。
+    virtual bool canEdit() const { return true; }
 };
 
 // 宿主提供(经 ServiceLocator 取)。插件在 initialize 里注册、shutdown 里注销;操作对象由插件持有。

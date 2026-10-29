@@ -114,6 +114,15 @@ void RedEyePluginUiTest::fixViaSelectionWithUndo() {
     // 圆心红被去除；角落（圆外）保持红。
     QTRY_VERIFY_WITH_TIMEOUT(!isRedish(edit->currentImage().pixelColor(30, 30)), 5000);
     QVERIFY(isRedish(edit->currentImage().pixelColor(2, 2)));
+    // B7-T4:记成参数步骤(卡片亮着、不是像素步骤的暗卡),但没有可调参数,不给「调整…」。
+    auto* history = window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+    QVERIFY(history);
+    history->setChecked(true);
+    QWidget* card = nullptr;
+    QTRY_VERIFY((card = window.findChild<QWidget*>(QStringLiteral("editStep0"))) != nullptr);
+    QCOMPARE(card->property("janusEditStep").toString(), QStringLiteral("on"));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("editStepAdjust0")));
+    history->setChecked(false);
 
     undoAct->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(isRedish(edit->currentImage().pixelColor(30, 30)), 5000);

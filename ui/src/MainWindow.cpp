@@ -5415,8 +5415,8 @@ void MainWindow::refreshEditHistoryPanel() {
     const QString name = doc && doc->isOpen() ? QFileInfo(doc->currentPath()).fileName() : QString();
     m_editPanel->setSteps(steps, name,
         [this, steps](int i) {
-            return steps.at(i).kind == janus::core::EditStep::Kind::Parametric
-                && m_editHistory->operation(steps.at(i).opId) != nullptr;
+            const auto* op = m_editHistory->operation(steps.at(i).opId);
+            return steps.at(i).kind == janus::core::EditStep::Kind::Parametric && op && op->canEdit();
         },
         [this, steps](int i) {
             return steps.at(i).kind == janus::core::EditStep::Kind::Parametric

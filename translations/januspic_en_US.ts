@@ -5364,17 +5364,17 @@
         <translation>Color card exported</translation>
     </message>
     <message id="框住双眼，松开即修正">
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="100"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="135"/>
         <source></source>
         <translation>Frame both eyes and release to fix</translation>
     </message>
     <message id="未检测到红眼">
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="113"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="148"/>
         <source></source>
         <translation>No red eye found</translation>
     </message>
     <message id="图片没有变化">
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="113"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="148"/>
         <source></source>
         <translation>The image is unchanged</translation>
     </message>
@@ -8102,7 +8102,7 @@
         <translation>Annotations · %1 layers</translation>
     </message>
     <message id="去红眼">
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="117"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="34"/>
         <source></source>
         <translation>Red-eye removal</translation>
     </message>
@@ -10245,7 +10245,7 @@
         <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="185"/>
         <location filename="../plugins/mosaic/src/MosaicPlugin.cpp" line="69"/>
         <location filename="../plugins/annotation/src/AnnotationPlugin.cpp" line="69"/>
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="62"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="95"/>
         <source></source>
         <translation>Undo Edit</translation>
     </message>
@@ -10253,7 +10253,7 @@
         <location filename="../plugins/geometry/src/GeometryPlugin.cpp" line="188"/>
         <location filename="../plugins/mosaic/src/MosaicPlugin.cpp" line="72"/>
         <location filename="../plugins/annotation/src/AnnotationPlugin.cpp" line="72"/>
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="65"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="98"/>
         <source></source>
         <translation>Redo Edit</translation>
     </message>
@@ -10830,19 +10830,22 @@
     <message id="自动白平衡（灰世界）">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="186"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="63"/>
-        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="90"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="71"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="138"/>
         <source></source>
         <translation>Automatic white balance (gray world)</translation>
     </message>
     <message id="自动增强（Retinex）">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="184"/>
-        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="94"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="72"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="142"/>
         <source></source>
         <translation>Automatic enhancement (Retinex)</translation>
     </message>
     <message id="自动增强（CLAHE）">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="185"/>
-        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="97"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="73"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="145"/>
         <source></source>
         <translation>Automatic enhancement (CLAHE)</translation>
     </message>
@@ -11868,8 +11871,8 @@
     <message id="红眼消除">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="187"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="74"/>
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="100"/>
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="118"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="135"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="153"/>
         <source></source>
         <translation>Red-eye removal</translation>
     </message>
@@ -11910,7 +11913,7 @@
     </message>
     <message id="红眼消除（框选眼睛）">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="115"/>
-        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="59"/>
+        <location filename="../plugins/redeye/src/RedEyePlugin.cpp" line="92"/>
         <source></source>
         <translation>Red-eye removal (frame selection of eyes)</translation>
     </message>
@@ -12159,6 +12162,7 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="183"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="64"/>
         <location filename="../ui/src/MainWindow.cpp" line="305"/>
+        <location filename="../plugins/auto-enhance/src/AutoEnhancePlugin.cpp" line="68"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="315"/>
         <source></source>
         <translation>Automatic enhancement</translation>

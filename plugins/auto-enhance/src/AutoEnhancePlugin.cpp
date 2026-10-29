@@ -8,6 +8,7 @@
 #include "janus/plugin/IAutoEnhanceService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
 #include <QApplication>
 #include <QImage>
@@ -56,6 +57,51 @@ public:
     }
 };
 
+// B7-T4:自动增强记成参数步骤(只有策略),改了前面的步骤时按新输入重算。
+class AutoEnhanceOperation final : public janus::ui::IEditOperation {
+public:
+    static QVariantMap toParams(auto_enhance::Strategy s) {
+        return {{QStringLiteral("strategy"), strategyKey(s)}};
+    }
+    QString id() const override { return QStringLiteral("autoEnhance.strategy"); }
+    int version() const override { return 1; }
+    QString title() const override { return qtTrId("自动增强"); }
+    QString titleFor(const QVariantMap& params) const override {
+        switch (strategyOf(params)) {
+        case auto_enhance::Strategy::GrayWorld: return qtTrId("自动白平衡（灰世界）");
+        case auto_enhance::Strategy::Retinex:   return qtTrId("自动增强（Retinex）");
+        case auto_enhance::Strategy::Clahe:     return qtTrId("自动增强（CLAHE）");
+        }
+        return title();
+    }
+    QString summarize(const QVariantMap&) const override { return {}; }
+    QVariantMap upgrade(const QVariantMap& params, int fromVersion) const override {
+        return fromVersion == version() ? params : QVariantMap{};
+    }
+    QImage apply(const QImage& input, const QVariantMap& params, const std::atomic_bool*) const override {
+        return auto_enhance::enhance(input, strategyOf(params));
+    }
+    void edit(const QImage&, const QVariantMap&, QWidget*, std::function<void(const QVariantMap&)>) const override {}
+    bool canEdit() const override { return false; }
+
+private:
+    // 记录里存字符串而不是枚举值:以后调整枚举顺序不会读错旧记录。
+    static QString strategyKey(auto_enhance::Strategy s) {
+        switch (s) {
+        case auto_enhance::Strategy::GrayWorld: return QStringLiteral("grayWorld");
+        case auto_enhance::Strategy::Retinex:   return QStringLiteral("retinex");
+        case auto_enhance::Strategy::Clahe:     return QStringLiteral("clahe");
+        }
+        return QStringLiteral("grayWorld");
+    }
+    static auto_enhance::Strategy strategyOf(const QVariantMap& params) {
+        const QString key = params.value(QStringLiteral("strategy")).toString();
+        if (key == QLatin1String("retinex")) return auto_enhance::Strategy::Retinex;
+        if (key == QLatin1String("clahe")) return auto_enhance::Strategy::Clahe;
+        return auto_enhance::Strategy::GrayWorld;
+    }
+};
+
 class AutoEnhancePlugin final : public janus::plugin::IPlugin {
 public:
     ~AutoEnhancePlugin() override { stopAsync(); }
@@ -84,6 +130,8 @@ public:
 
         m_service = std::make_unique<AutoEnhanceService>();
         m_ctx->services()->registerService<janus::plugin::IAutoEnhanceService>(m_service.get());
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         // 仅注册本构建可用的策略命令（无 OpenCV 时只剩灰世界）。
         registerStrategy(QStringLiteral("com.janus.auto-enhance.gray-world"),
@@ -108,6 +156,8 @@ public:
         stopAsync();
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IAutoEnhanceService>();
+        if (m_registry) m_registry->unregisterOperation(m_op.id());
+        m_registry = nullptr;
         m_service.reset();
         m_edit = nullptr;
         m_ctx = nullptr;
@@ -141,7 +191,7 @@ private:
         // B6-09:超过 300ms 才显示「正在应用 …」(定时器挂在 watcher 上,完成即作废)。
         QTimer::singleShot(300, watcher, [title] { editFeedback("busy", title); });
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, version, generation, title] {
+                         [this, watcher, version, generation, title, strategy] {
             QImage out;
             try { out = watcher->future().takeResult(); } catch (...) {}
             if (m_watcher == watcher) m_watcher = nullptr;
@@ -150,7 +200,8 @@ private:
                 editFeedback("clear", QString());
                 return;
             }
-            if (m_edit->applyRaster(out, title, QString(), version)) editFeedback("applied", title);
+            if (m_edit->applyOperation(m_op.id(), AutoEnhanceOperation::toParams(strategy), out, version))
+                editFeedback("applied", title);
             else editFeedback("clear", QString());
         });
         watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {
@@ -175,6 +226,8 @@ private:
     janus::core::ICoreContext*       m_ctx  = nullptr;
     janus::ui::IImageEditUiService*  m_edit = nullptr;
     std::unique_ptr<AutoEnhanceService> m_service;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    AutoEnhanceOperation             m_op;
     QStringList                      m_commandIds;
     QThreadPool                      m_pool;
     QFutureWatcher<QImage>*          m_watcher = nullptr;
