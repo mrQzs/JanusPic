@@ -150,7 +150,7 @@ private:
                 editFeedback("clear", QString());
                 return;
             }
-            if (m_edit->applyImage(out, version)) editFeedback("applied", title);
+            if (m_edit->applyRaster(out, title, QString(), version)) editFeedback("applied", title);
             else editFeedback("clear", QString());
         });
         watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {

@@ -75,6 +75,7 @@
 #include "FloatToolbar.h"
 #include "FullScreenBar.h"
 #include "EditHistory.h"
+#include "EditHistoryPanel.h"
 #include "janus/core/EditRecord.h"
 #include "DiagnosticsDialog.h"
 #include "CompareBar.h"
@@ -922,6 +923,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     m_editRecordToast = new CanvasToast(m_view->viewport());
     m_editRecordToast->setTopAnchored(true);
     connect(m_editRecordToast, &CanvasToast::actionTriggered, this, [this] {
+        if (!m_editToastRestores) {
+            showEditHistoryPanel(true);
+            return;
+        }
         auto* doc = m_ctx ? m_ctx->document() : nullptr;
         if (!doc || !m_editHistory) return;
         const auto full = ensureFullCurrentImage();
@@ -1470,6 +1475,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             recordDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
                       + QStringLiteral("/edits");
         m_editHistory = new EditHistory(recordDir, this);
+        connect(m_editHistory, &EditHistory::changed, this, &MainWindow::refreshEditHistoryPanel);
         if (m_ctx && m_ctx->services())
             m_ctx->services()->registerService<IEditOperationRegistry>(m_editHistory);
     }
@@ -2273,6 +2279,10 @@ void MainWindow::buildMenus() {
 
     // 片U1:全局编辑撤销/重做——编辑类插件统一经 applyImage 换帧,此处是
     // 用户侧唯一回撤入口;无历史时置灰(refreshUndoActions 联动)。
+    m_editPanelAct = new QAction(qtTrId("编辑记录"), this);
+    m_editPanelAct->setObjectName(QStringLiteral("actEditHistory"));
+    m_editPanelAct->setCheckable(true);
+    connect(m_editPanelAct, &QAction::toggled, this, &MainWindow::showEditHistoryPanel);
     m_undoAct = m_editMenu->addAction(qtTrId("撤销(&U)"));
     m_undoAct->setObjectName(QStringLiteral("actEditUndo"));
     m_undoAct->setShortcut(QKeySequence::Undo);   // Windows: Ctrl+Z
@@ -2283,6 +2293,7 @@ void MainWindow::buildMenus() {
     m_redoAct->setShortcut(QKeySequence::Redo);   // Windows: Ctrl+Y
     m_redoAct->setEnabled(false);
     connect(m_redoAct, &QAction::triggered, this, &MainWindow::onEditRedo);
+    m_editMenu->addAction(m_editPanelAct);   // B7-T4 编辑记录
 
     // 片F3(P30):剪贴板互通。复制走显示帧(含已应用编辑,与保存链路同源),
     // 粘贴支持位图(截图)与文件/目录 URL;位图落临时 PNG 走常规打开。
@@ -5334,6 +5345,7 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
     const int count = int(record.steps.size());
     if (!snapshot.fullResolution) {
         // 超大图打开时只解了预览:要先完整解码原图才能重算,点「恢复」再做。
+        m_editToastRestores = true;
         m_editRecordToast->popup(qtTrId("这张图有上次的 %1 步编辑").arg(count), qtTrId("恢复"));
         return;
     }
@@ -5359,10 +5371,166 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
         m_view->setImage(result);
         refreshUndoActions();
         updateStatus();
-        m_editRecordToast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count));
+        m_editToastRestores = false;
+        m_editRecordToast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count), qtTrId("查看编辑记录"));
     });
     watcher->setFuture(QtConcurrent::run([context, steps, input, cancel] {
         return context.run(steps, 0, input, cancel.get());
+    }));
+}
+
+void MainWindow::showEditHistoryPanel(bool show) {
+    if (show && !m_editPanel && m_view) {
+        m_editPanel = new EditHistoryPanel(m_view->viewport());
+        connect(m_editPanel, &EditHistoryPanel::closeRequested, this, [this] { showEditHistoryPanel(false); });
+        connect(m_editPanel, &EditHistoryPanel::adjustRequested, this, &MainWindow::adjustEditStep);
+        connect(m_editPanel, &EditHistoryPanel::toggleRequested, this, &MainWindow::toggleEditStep);
+        connect(m_editPanel, &EditHistoryPanel::deleteRequested, this, &MainWindow::deleteEditStep);
+        connect(m_editPanel, &EditHistoryPanel::revertRequested, this, [this] {
+            if (m_editHistory && !m_editHistory->currentSteps().isEmpty()) commitEditSteps({});
+        });
+    }
+    if (m_editPanelAct && m_editPanelAct->isChecked() != show) {
+        const QSignalBlocker block(m_editPanelAct);
+        m_editPanelAct->setChecked(show);
+    }
+    if (!m_editPanel) return;
+    m_editPanel->setVisible(show);
+    if (show) {
+        refreshEditHistoryPanel();
+        placeEditHistoryPanel();
+        m_editPanel->raise();
+    }
+}
+
+void MainWindow::refreshEditHistoryPanel() {
+    if (!m_editPanel || !m_editPanel->isVisible() || !m_editHistory) return;
+    const auto steps = m_editHistory->currentSteps();
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QString name = doc && doc->isOpen() ? QFileInfo(doc->currentPath()).fileName() : QString();
+    m_editPanel->setSteps(steps, name,
+        [this, steps](int i) {
+            return steps.at(i).kind == janus::core::EditStep::Kind::Parametric
+                && m_editHistory->operation(steps.at(i).opId) != nullptr;
+        },
+        [this, steps](int i) {
+            return steps.at(i).kind == janus::core::EditStep::Kind::Parametric
+                && m_editHistory->operation(steps.at(i).opId) == nullptr;
+        });
+}
+
+void MainWindow::placeEditHistoryPanel() {
+    if (!m_editPanel || !m_view) return;
+    const QRect vp = m_view->viewport()->rect();
+    const int w = qMin(vp.width(), qRound(fontMetrics().height() * 19.0));   // 设计 340 px @ 13 px 字号
+    m_editPanel->setGeometry(vp.right() + 1 - w, 0, w, vp.height());
+}
+
+QImage MainWindow::editorOriginalImage() const {
+    QImage original = m_editorSession->originalImage();
+    if (original.isNull()) {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (doc) original = m_editorSession->originalSnapshot(doc->stateRevision()).materialize().image;
+    }
+    return original;
+}
+
+bool MainWindow::confirmDropRasterSteps(const QVector<janus::core::EditStep>& steps, int index) {
+    QStringList names;
+    for (int i = index + 1; i < steps.size(); ++i)
+        if (steps.at(i).kind == janus::core::EditStep::Kind::Raster) names << steps.at(i).title;
+    if (names.isEmpty()) return true;
+    // 决策 3:后面的像素步骤是按旧输入算的,不能原样叠上去;确认后丢弃,撤销可找回。
+    return QMessageBox::question(this, qtTrId("编辑记录"),
+               qtTrId("改动第 %1 步会丢弃之后的 %2 个像素级步骤（%3）。可以用撤销找回。")
+                   .arg(index + 1).arg(names.size()).arg(names.join(QStringLiteral("、"))),
+               QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok) == QMessageBox::Ok;
+}
+
+namespace {
+QVector<janus::core::EditStep> withoutRasterAfter(QVector<janus::core::EditStep> steps, int index) {
+    for (int i = steps.size() - 1; i > index; --i)
+        if (steps.at(i).kind == janus::core::EditStep::Kind::Raster) steps.removeAt(i);
+    return steps;
+}
+}  // namespace
+
+void MainWindow::adjustEditStep(int index) {
+    if (!m_editHistory) return;
+    const auto steps = m_editHistory->currentSteps();
+    if (index < 0 || index >= steps.size()) return;
+    const janus::core::EditStep step = steps.at(index);
+    const IEditOperation* op = m_editHistory->operation(step.opId);
+    if (step.kind != janus::core::EditStep::Kind::Parametric || !op) return;
+    if (!confirmDropRasterSteps(steps, index)) return;
+    // 这一步的输入 = 原图走完前面的步骤;工具按它打开,带出这一步的参数。
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const QImage input = m_editHistory->renderContext().run(steps.mid(0, index), 0, editorOriginalImage(), nullptr);
+    QApplication::restoreOverrideCursor();
+    if (input.isNull()) return;
+    QVariantMap params = step.params;
+    if (step.opVersion != op->version()) params = op->upgrade(params, step.opVersion);
+    const auto version = m_editorSession->version();
+    op->edit(input, params, this, [this, steps, index, op, version](const QVariantMap& changed) {
+        if (m_editorSession->version() != version) return;   // 编辑期间图换了
+        auto next = withoutRasterAfter(steps, index);
+        next[index].params = changed;
+        next[index].opVersion = op->version();
+        next[index].title = op->titleFor(changed);
+        next[index].detail = op->summarize(changed);
+        commitEditSteps(next);
+    });
+}
+
+void MainWindow::toggleEditStep(int index) {
+    if (!m_editHistory) return;
+    const auto steps = m_editHistory->currentSteps();
+    if (index < 0 || index >= steps.size() || !confirmDropRasterSteps(steps, index)) return;
+    auto next = withoutRasterAfter(steps, index);
+    next[index].enabled = !next[index].enabled;
+    commitEditSteps(next);
+}
+
+void MainWindow::deleteEditStep(int index) {
+    if (!m_editHistory) return;
+    const auto steps = m_editHistory->currentSteps();
+    if (index < 0 || index >= steps.size() || !confirmDropRasterSteps(steps, index)) return;
+    auto next = withoutRasterAfter(steps, index);
+    next.removeAt(index);
+    commitEditSteps(next);
+}
+
+void MainWindow::commitEditSteps(const QVector<janus::core::EditStep>& steps) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_editHistory) return;
+    const QImage original = editorOriginalImage();
+    if (original.isNull()) return;
+    if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+    m_editRestoreCancel = std::make_shared<std::atomic_bool>(false);
+    const auto cancel = m_editRestoreCancel;
+    const auto context = m_editHistory->renderContext();
+    const auto version = m_editorSession->version();
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    auto* watcher = new QFutureWatcher<QImage>(this);
+    connect(watcher, &QFutureWatcher<QImage>::finished, this, [this, watcher, cancel, steps, version] {
+        watcher->deleteLater();
+        QApplication::restoreOverrideCursor();
+        const QImage result = watcher->result();
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (cancel->load() || result.isNull() || !currentDoc || !currentDoc->isOpen()
+            || m_editorSourceChanging || m_editPromptActive || m_saveInProgress
+            || !m_editorSession->tryApply(result, version, currentDoc->stateRevision()))
+            return;
+        const QScopedValueRollback presenting(m_editorSourceChanging, true);
+        m_editHistory->recordState(currentEditorStateId(), steps);
+        invalidateApngCandidate();
+        m_view->setImage(result);
+        refreshUndoActions();
+        updateStatus();
+    });
+    // 第 1 期从原图整条重算(像素步骤直接换成它存下的结果);逐步缓存留到后面。
+    watcher->setFuture(QtConcurrent::run([context, steps, original, cancel] {
+        return context.run(steps, 0, original, cancel.get());
     }));
 }
 
@@ -8692,6 +8860,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
     }
+    if (m_editPanel && m_editPanel->isVisible() && watched == m_view->viewport()
+        && event->type() == QEvent::Resize)
+        placeEditHistoryPanel();
     if (m_stateView && watched == m_view->viewport() && event->type() == QEvent::Resize)
         m_stateView->setGeometry(m_view->viewport()->rect());
     // R1/T2.5:hint 以 viewport 自身 Resize 为准——MainWindow::resizeEvent

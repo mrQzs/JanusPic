@@ -50,6 +50,8 @@ set(_sources
     src/DiagnosticsDialog.h
     src/EditHistory.cpp
     src/EditHistory.h
+    src/EditHistoryPanel.cpp
+    src/EditHistoryPanel.h
     src/ConfirmDialog.cpp
     src/ConfirmDialog.h
     src/DialogTitleBar.cpp

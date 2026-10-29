@@ -123,7 +123,7 @@ private:
         if (!snapshot.isValid()) return;
         annotation::Document after;
         after.add(item);
-        m_edit->applyImage(after.flatten(snapshot.image), snapshot.version);
+        m_edit->applyRaster(after.flatten(snapshot.image), qtTrId("标注"), QString(), snapshot.version);
     }
 
     // 打开标注工作台对话框；应用后把扁平化结果作为单个撤销单元压栈。
@@ -137,7 +137,8 @@ private:
         if (dlg.exec() != QDialog::Accepted) return;
         const QImage after = dlg.result();
         if (after.isNull() || after == before) return;
-        m_edit->applyImage(after, snapshot.version);
+        m_edit->applyRaster(after, qtTrId("标注 · %1 个图层").arg(dlg.document()->count()), QString(),
+                            snapshot.version);
     }
 
     void beginShape(annotation::Type type) {

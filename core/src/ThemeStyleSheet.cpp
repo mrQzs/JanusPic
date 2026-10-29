@@ -524,6 +524,19 @@ QWidget[janusDockControls="true"] {
     background-color: %chrome%;
     border-bottom: 1px solid %hairline%;
 }
+)");
+    // MSVC 单个字符串字面量上限 16 KB:新段落另起一块。
+    qss += QStringLiteral(R"(
+/* B7-T4 编辑记录抽屉:画布右侧,左边一道发丝线;每步一张卡,像素步骤 / 停用淡显,缺插件警示描边。 */
+QFrame#editHistoryPanel { background-color: %surface%; border-left: 1px solid %hairline%; }
+QFrame#editHistoryHead { border-bottom: 1px solid %hairline%; }
+QFrame[janusEditStep="on"], QFrame[janusEditStep="dim"], QFrame[janusEditStep="missing"] {
+    background-color: %surface%; border: 1px solid %hairline%; border-radius: 8px;
+}
+QFrame[janusEditStep="on"]:focus { border-color: %accent-ring%; }
+QFrame[janusEditStep="dim"] QLabel { color: %text-faint%; }
+QFrame[janusEditStep="missing"] { border-color: %warning%; }
+QLabel#editStepNumber { background-color: %surface-sunken%; border-radius: 9px; font-size: 11px; }
 /* 收起的缩略图栏悬停浮出(盖在画布上):与坞同底色,贴画布一侧一道发丝线。 */
 QFrame#thumbnailPeek {
     background-color: %chrome%;

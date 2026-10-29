@@ -160,7 +160,7 @@ private:
                     ? source : applyCubeText(source, cube, m_dialog->strength());
                 if (grain > 0 || vignette > 0)
                     out = filters::applyGrainVignette(out, grain, vignette);
-                if (out.isNull() || (out != source && !m_edit->applyImage(out, version))) return;
+                if (out.isNull() || (out != source && !m_edit->applyRaster(out, qtTrId("滤镜"), QString(), version))) return;
             }
             // 片5 B3:恒等参数(仅另存当前图)也尊重另存意图——调色同语义。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())

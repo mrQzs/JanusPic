@@ -143,7 +143,7 @@ private:
                       source, m_dialog->textStyle(), m_dialog->placement())
                 : watermark::applyImageWatermark(
                       source, logo, m_dialog->placement());
-            if (!out.isNull() && out != source && !m_edit->applyImage(out, version)) return;
+            if (!out.isNull() && out != source && !m_edit->applyRaster(out, qtTrId("添加水印"), QString(), version)) return;
             // B6-07「应用并另存为…」:图像应用成功后再进入另存为。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(

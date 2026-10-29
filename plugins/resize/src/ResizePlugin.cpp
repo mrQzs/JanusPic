@@ -177,7 +177,8 @@ private:
             watcher->deleteLater();
             if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
                 return;
-            m_edit->applyImage(out, version);
+            m_edit->applyRaster(out, qtTrId("调整尺寸"),
+                                QStringLiteral("%1 × %2").arg(out.width()).arg(out.height()), version);
         });
         watcher->setFuture(QtConcurrent::run(
             &m_pool, [source, target, algorithm, dpi] {

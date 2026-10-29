@@ -1,6 +1,7 @@
 // B7-T4 编辑记录接进主窗口:编辑落盘、重开套用、撤销回原图、原图被改写不套用、离开不再问保存。
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -9,7 +10,9 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include <QAction>
 #include <QDir>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -34,6 +37,33 @@ public:
 };
 
 // 记录目录与图片放在测试级的临时目录里,两个 Env 共用 = 模拟关掉程序再打开。
+// 测试用的可重调操作:红通道加 amount;「调整…」不弹窗,直接回调预设好的新参数。
+class AddRed final : public ui::IEditOperation {
+public:
+    QVariantMap nextParams;
+    QString id() const override { return QStringLiteral("test.addRed"); }
+    int version() const override { return 1; }
+    QString title() const override { return QStringLiteral("加红"); }
+    QString summarize(const QVariantMap& p) const override {
+        return QStringLiteral("+%1").arg(p.value(QStringLiteral("amount")).toInt());
+    }
+    QVariantMap upgrade(const QVariantMap& p, int) const override { return p; }
+    QImage apply(const QImage& input, const QVariantMap& p, const std::atomic_bool*) const override {
+        QImage out = input.convertToFormat(QImage::Format_ARGB32);
+        const int amount = p.value(QStringLiteral("amount")).toInt();
+        for (int y = 0; y < out.height(); ++y)
+            for (int x = 0; x < out.width(); ++x) {
+                const QRgb c = out.pixel(x, y);
+                out.setPixel(x, y, qRgb(qMin(255, qRed(c) + amount), qGreen(c), qBlue(c)));
+            }
+        return out;
+    }
+    void edit(const QImage&, const QVariantMap&, QWidget*,
+              std::function<void(const QVariantMap&)> accepted) const override {
+        if (accepted) accepted(nextParams);
+    }
+};
+
 struct Env {
     explicit Env(const QString& root) : root(root) { ctx.registerBuiltinImageSources(); }
     QString root;
@@ -115,6 +145,55 @@ private slots:
         QVERIFY(again.ready(a));
         QTest::qWait(200);
         QCOMPARE(again.shown(), QColor(Qt::yellow));     // 不把旧编辑套到新内容上
+    }
+
+    void panelAdjustsTogglesDeletesAndReverts() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        Env e(tmp.path());
+        AddRed op;
+        auto* registry = e.ctx.services()->get<ui::IEditOperationRegistry>();
+        QVERIFY(registry && registry->registerOperation(&op));
+        const QString a = e.image(QStringLiteral("a.png"));   // 蓝:r = 0
+        e.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&e.window));
+        e.window.openImage(a);
+        QVERIFY(e.ready(a));
+        const auto addRed = [&](int amount) {
+            const QVariantMap params{{QStringLiteral("amount"), amount}};
+            const auto snapshot = e.edit->captureSnapshot();
+            return e.edit->applyOperation(op.id(), params, op.apply(snapshot.image, params, nullptr), snapshot.version);
+        };
+        QVERIFY(addRed(10));
+        QVERIFY(addRed(20));
+        QCOMPARE(e.shown().red(), 30);
+
+        auto* act = e.window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+        QVERIFY(act);
+        act->setChecked(true);
+        auto* panel = e.window.findChild<QWidget*>(QStringLiteral("editHistoryPanel"));
+        QVERIFY(panel && panel->isVisible());
+        QTRY_VERIFY(e.window.findChild<QPushButton*>(QStringLiteral("editStepAdjust1")));
+
+        // 调整第 1 步:10 → 50,原地替换,后面的步骤照常重算。
+        op.nextParams = {{QStringLiteral("amount"), 50}};
+        e.window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0"))->click();
+        QTRY_COMPARE(e.shown().red(), 70);
+        QVERIFY(e.edit->undo());                              // 撤销回到调整前
+        QCOMPARE(e.shown().red(), 30);
+        QVERIFY(e.edit->redo());
+        QCOMPARE(e.shown().red(), 70);
+
+        // 停用第 2 步 / 删除第 1 步 / 复原到原图。
+        QMetaObject::invokeMethod(panel, "toggleRequested", Q_ARG(int, 1));
+        QTRY_COMPARE(e.shown().red(), 50);
+        QMetaObject::invokeMethod(panel, "deleteRequested", Q_ARG(int, 0));
+        QTRY_COMPARE(e.shown().red(), 0);                     // 剩下的那步是停用的
+        QMetaObject::invokeMethod(panel, "toggleRequested", Q_ARG(int, 0));
+        QTRY_COMPARE(e.shown().red(), 20);
+        QMetaObject::invokeMethod(panel, "revertRequested");
+        QTRY_COMPARE(e.shown().red(), 0);
+        QCOMPARE(e.shown(), QColor(Qt::blue));
+        registry->unregisterOperation(op.id());
     }
 
     void undoingEverythingThenLeavingDropsTheRecord() {

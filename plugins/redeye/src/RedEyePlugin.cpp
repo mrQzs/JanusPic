@@ -114,7 +114,7 @@ private:
                              QStringLiteral("com.janus.redeye.fix"));
                 return;
             }
-            if (m_edit->applyImage(after, snapshot.version))
+            if (m_edit->applyRaster(after, qtTrId("去红眼"), QString(), snapshot.version))
                 editFeedback("applied", qtTrId("红眼消除"));
         });
     }

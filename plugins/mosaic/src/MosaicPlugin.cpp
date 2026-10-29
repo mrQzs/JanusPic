@@ -126,7 +126,7 @@ private:
         const QImage after = dlg.result();
         if (after.isNull()) return;
         if (after != before)
-            if (!m_edit->applyImage(after, snapshot.version)) return;
+            if (!m_edit->applyRaster(after, qtTrId("马赛克"), QString(), snapshot.version)) return;
         // 片5 B3:无区域恒等(仅另存当前图)也尊重另存意图——调色同语义。
         if (dlg.saveAsRequested() && m_ctx && m_ctx->eventBus())
             m_ctx->eventBus()->publish(
@@ -147,7 +147,7 @@ private:
             if (before.isNull()) return;
             QImage after = mosaic::applyRegion(before, rect, style, s);
             if (after.isNull() || after == before) return;
-            m_edit->applyImage(after, snapshot.version);
+            m_edit->applyRaster(after, qtTrId("马赛克"), QString(), snapshot.version);
         });
     }
 

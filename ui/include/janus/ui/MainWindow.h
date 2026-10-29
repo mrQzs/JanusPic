@@ -84,6 +84,7 @@ class UpdateDialog;
 class UpdateInstaller;
 struct UpdateRelease;
 class EditHistory;       // B7-T4 编辑记录(ui/src 私有)
+class EditHistoryPanel;
 class UrlImageFetcher;   // F11:网络 URL 图片下载(ui/src 私有,QObject 子对象持有)
 class UrlOpenDialog;     // F11 片1:打开网络图片对话框(ui/src 私有,懒建复用)
 class WindowsShareController; // Snow:Windows Share contract adapter
@@ -277,6 +278,16 @@ private:
     quint64 currentEditorStateId() const;
     void restoreEditRecord(const janus::core::EditRecord& record);   // B7-T4 重开时套用上次的编辑
     void noteSavedTo(const QString& path);                           // 写回原图 → 旧编辑记录作废
+    // B7-T4 编辑记录面板:显示 / 刷新 / 摆放;对第 index 步的调整、停用、删除、复原到原图。
+    void showEditHistoryPanel(bool show);
+    void refreshEditHistoryPanel();
+    void placeEditHistoryPanel();
+    void adjustEditStep(int index);
+    void toggleEditStep(int index);
+    void deleteEditStep(int index);
+    bool confirmDropRasterSteps(const QVector<janus::core::EditStep>& steps, int index);
+    void commitEditSteps(const QVector<janus::core::EditStep>& steps);
+    QImage editorOriginalImage() const;
     bool confirmLeaveEditedImage(const QString& targetName = {});
     bool saveCurrentCopy();
     bool beginUpdateInstall();
@@ -477,6 +488,9 @@ private:
     QString                                   m_sizeText;
     CanvasToast*                              m_captureToast = nullptr;   // B4-08 截图保留 / 保存中
     CanvasToast*                              m_editRecordToast = nullptr;   // B7-T4「上次的 N 步编辑仍可调整」
+    bool                                      m_editToastRestores = false;   // 提示条按钮 = 恢复(超大图)/ 查看记录
+    EditHistoryPanel*                         m_editPanel = nullptr;
+    QAction*                                  m_editPanelAct = nullptr;
     EditHistory*                              m_editHistory = nullptr;       // B7-T4 每个像素状态对应的编辑步骤
     std::shared_ptr<std::atomic_bool>         m_editRestoreCancel;
     CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)

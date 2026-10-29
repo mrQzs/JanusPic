@@ -152,7 +152,7 @@ private:
             const QImage out = frame::apply(source, m_dialog->spec());
             // 内容比较:四边全 0 的纯圆角/投影尺寸不变但内容已变
             // (Codex review 高级项:尺寸判定会丢弃该路径)。
-            if (!out.isNull() && out != source && !m_edit->applyImage(out, version)) return;
+            if (!out.isNull() && out != source && !m_edit->applyRaster(out, qtTrId("添加边框"), QString(), version)) return;
             // B6-08「应用并另存为…」:图像应用成功后再进入另存为。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(

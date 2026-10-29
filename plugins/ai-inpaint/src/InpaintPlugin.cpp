@@ -94,7 +94,7 @@ private:
         m_dialog->setAttribute(Qt::WA_DeleteOnClose);
         m_dialog->setWindowModality(Qt::WindowModal);
         m_dialog->setCommitHandler([this, version = snapshot.version](const QImage& image) {
-            return m_edit && m_context && m_edit->applyImage(image, version);
+            return m_edit && m_context && m_edit->applyRaster(image, qtTrId("AI 消除"), QString(), version);
         });
         // B7「应用并另存为…」:提交成功(accepted)后再进入另存为。
         QObject::connect(m_dialog, &QDialog::accepted, m_dialog, [this] {

@@ -133,7 +133,7 @@ private:
                          [this, version] {
             if (!m_dialog || !m_context || !m_edit) return;
             const QImage result = m_dialog->resultImage();
-            if (result.isNull() || !m_edit->applyImage(result, version)) return;
+            if (result.isNull() || !m_edit->applyRaster(result, qtTrId("抠图 / 移除背景"), QString(), version)) return;
             // B7-01「应用并另存为…」:抠图结果应用成功后再进入另存为。
             if (m_dialog->saveAsRequested() && m_context->eventBus())
                 m_context->eventBus()->publish(
