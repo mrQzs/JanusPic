@@ -8,7 +8,9 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/IResizeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "ResizeOperation.h"
 #include <QApplication>
 #include <QFutureWatcher>
 #include <QMessageBox>
@@ -82,6 +84,8 @@ public:
 
         m_service = std::make_unique<ResizeService>();
         m_ctx->services()->registerService<janus::plugin::IResizeService>(m_service.get());
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kResizeCommandId);
@@ -97,6 +101,8 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kResizeCommandId));
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IResizeService>();
+        if (m_registry) m_registry->unregisterOperation(m_op.id());
+        m_registry = nullptr;
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
         for (const auto& dialog : m_dialogs) {
@@ -169,27 +175,23 @@ private:
         const quint64 generation = ++m_jobGeneration;
         auto* watcher = new QFutureWatcher<QImage>(m_exportWorker.get());
         m_watcher = watcher;
+        const QVariantMap params = resize_engine::ResizeOperation::toParams(target, algorithm, dpi, source.size());
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, version, generation] {
+                         [this, watcher, version, generation, params] {
             QImage out;
             try { out = watcher->future().takeResult(); } catch (...) {}
             if (m_watcher == watcher) m_watcher = nullptr;
             watcher->deleteLater();
             if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit)
                 return;
-            m_edit->applyRaster(out, qtTrId("调整尺寸"),
-                                QStringLiteral("%1 × %2").arg(out.width()).arg(out.height()), version);
+            m_edit->applyOperation(m_op.id(), params, out, version);
         });
+        // B7-T4:经操作本身算图,与重开后按记录重算走同一条路。
+        const resize_engine::ResizeOperation* op = &m_op;
         watcher->setFuture(QtConcurrent::run(
-            &m_pool, [source, target, algorithm, dpi] {
+            &m_pool, [source, params, op] {
                 janus::base::HeavyWorkPermit permit;
-                QImage out = resize_engine::resize(source, target, algorithm);
-                if (!out.isNull() && dpi > 0) {
-                    const int dpm = qRound(dpi / 0.0254);   // dpi → dots/m
-                    out.setDotsPerMeterX(dpm);
-                    out.setDotsPerMeterY(dpm);
-                }
-                return out;
+                return op->apply(source, params, nullptr);
             }));
     }
 
@@ -208,6 +210,8 @@ private:
 
     janus::core::ICoreContext*       m_ctx  = nullptr;
     janus::ui::IImageEditUiService*  m_edit = nullptr;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    resize_engine::ResizeOperation   m_op;   // B7-T4 可重调的调整尺寸
     std::unique_ptr<ResizeService>   m_service;
     QPointer<ResizeDialog>           m_dialog;
     QVector<QPointer<ResizeDialog>>  m_dialogs;

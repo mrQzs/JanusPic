@@ -129,6 +129,11 @@ void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
     buttons->click();
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(32, 24), 5000);
     QCOMPARE(edit->currentImage().pixelColor(16, 12), QColor(90, 140, 60));
+    // B7-T4:调整尺寸记成可重调的一步(编辑记录里这张卡有「调整…」)。
+    auto* history = window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+    QVERIFY(history);
+    history->setChecked(true);
+    QTRY_VERIFY(window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0")));
 }
 
 // 回归（Codex review P2）：对图 A 打开缩放对话框后切换到图 B，确认不得把

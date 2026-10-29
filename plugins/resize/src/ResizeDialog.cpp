@@ -472,6 +472,21 @@ resize_engine::Algorithm ResizeDialog::algorithm() const {
 
 int ResizeDialog::dpi() const { return m_dpi->value(); }
 
+void ResizeDialog::setInitialState(QSize target, resize_engine::Algorithm algorithm, int dpi) {
+    if (!target.isEmpty()) {
+        // 上次的宽高比与原图一致才锁比例;否则先解锁,免得改宽时把高拉回原比例。
+        m_lock->setChecked(std::abs(double(target.width()) / target.height() - m_ratio) < 0.01);
+        m_syncing = true;
+        m_width->setValue(target.width());
+        m_height->setValue(target.height());
+        m_syncing = false;
+        syncScaleSlider();
+    }
+    if (const int index = m_algo->findData(int(algorithm)); index >= 0) m_algo->setCurrentIndex(index);
+    m_dpi->setValue(qMax(0, dpi));
+    updatePreview();
+}
+
 void ResizeDialog::applyPresetSize(int w, int h) {
     m_syncing = true;
     const QSize src = m_source.size();

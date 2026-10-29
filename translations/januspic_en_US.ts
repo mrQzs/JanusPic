@@ -3702,7 +3702,7 @@
     </message>
     <message id="导出失败:%1">
         <location filename="../ui/src/MainWindow.cpp" line="4416"/>
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="670"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="685"/>
         <source></source>
         <translation>Export failed: %1</translation>
     </message>
@@ -4890,7 +4890,7 @@
         <translation>Apply and Save As</translation>
     </message>
     <message id="调整尺寸(&amp;R)...">
-        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="88"/>
+        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="92"/>
         <source></source>
         <translation>&amp;Resize...</translation>
     </message>
@@ -10383,14 +10383,14 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="156"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="220"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="80"/>
-        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="149"/>
+        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="155"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="255"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1805"/>
         <source></source>
         <translation>Batch processing</translation>
     </message>
     <message id="批量处理插件不可用(未装载或已禁用)。">
-        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="150"/>
+        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="156"/>
         <source></source>
         <translation>The batch processing plug-in is not available (not loaded or disabled).</translation>
     </message>
@@ -10467,63 +10467,63 @@
         <translation>Batch processing…</translation>
     </message>
     <message id="请选择其他文件名，原图不会被覆盖。">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="665"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="680"/>
         <source></source>
         <translation>Choose a different filename. The original image will be preserved.</translation>
     </message>
     <message id="已导出:%1">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="674"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="689"/>
         <source></source>
         <translation>Exported:%1</translation>
     </message>
     <message id="等待实际导出文件准备完成。">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="688"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="703"/>
         <source></source>
         <translation>Waiting for the encoded export file to be ready.</translation>
     </message>
     <message id="实际体积：等待参数稳定…">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="692"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="707"/>
         <source></source>
         <translation>Actual size: waiting for settings to settle…</translation>
     </message>
     <message id="实际体积：正在生成导出文件…">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="704"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="719"/>
         <source></source>
         <translation>Actual size: preparing the export file…</translation>
     </message>
     <message id="无法生成导出文件：%1">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="716"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="731"/>
         <source></source>
         <translation>Could not prepare the export file: %1</translation>
     </message>
     <message id="实际体积：%1（%2 字节）">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="725"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="740"/>
         <source></source>
         <translation>Actual size: %1 (%2 bytes)</translation>
     </message>
     <message id="，较原文件 %1%">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="731"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="746"/>
         <source></source>
         <translation>, %1% compared with the original file</translation>
     </message>
     <message id="已按当前参数完成编码；保存直接写入这些字节，不会再次编码。">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="734"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="749"/>
         <source></source>
         <translation>Encoded using the current settings. Saving writes these exact bytes without encoding again.</translation>
     </message>
     <message id="粗略估算:—">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="754"/>
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="765"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="769"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="780"/>
         <source></source>
         <translation>Rough estimate:—</translation>
     </message>
     <message id="粗略估算:约 %1">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="773"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="788"/>
         <source></source>
         <translation>Rough estimate: about %1</translation>
     </message>
     <message id="按小图编码体积线性外推;PNG/WebP 等内容相关压缩实际体积可能偏差较大">
-        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="775"/>
+        <location filename="../plugins/resize/src/ResizeDialog.cpp" line="790"/>
         <source></source>
         <translation>Estimated by scaling a small-image encoding; actual sizes may vary significantly for content-dependent compression such as PNG/WebP.</translation>
     </message>
@@ -12122,8 +12122,8 @@
     </message>
     <message id="调整尺寸">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="61"/>
-        <location filename="../plugins/resize/src/ResizePlugin.cpp" line="180"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="100"/>
+        <location filename="../plugins/resize/src/ResizeOperation.cpp" line="29"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="310"/>
         <source></source>
         <translation>Resize</translation>

@@ -34,6 +34,8 @@ public:
     QSize targetSize() const;
     resize_engine::Algorithm algorithm() const;
     int dpi() const;   // <=0 表示不修改 DPI
+    // B7-T4「调整…」:带着这一步上次的目标尺寸 / 算法 / DPI 打开。
+    void setInitialState(QSize target, resize_engine::Algorithm algorithm, int dpi);
 
     // 片11a:导出组读数(设计 P12 右栏;导出流程片11b 接线)。
     QString exportFormat() const { return m_fmt; }   // jpg/png/webp/avif

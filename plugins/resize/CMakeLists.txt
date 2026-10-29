@@ -7,6 +7,8 @@ janus_add_plugin(resize
         src/ResizeEngine.h
         src/ResizeDialog.cpp
         src/ResizeDialog.h
+        src/ResizeOperation.cpp
+        src/ResizeOperation.h
         src/EncodedArtifact.cpp
         src/EncodedArtifact.h
         src/ResizeExportWorker.cpp
