@@ -75,7 +75,8 @@ QByteArray editRecordToJson(const EditRecord& r) {
         {QStringLiteral("modified"), r.modified.toString(Qt::ISODateWithMs)},
         {QStringLiteral("fingerprint"), QString::fromLatin1(r.fingerprint)},
         {QStringLiteral("updated"), r.updated.toString(Qt::ISODateWithMs)},
-        {QStringLiteral("steps"), steps}};
+        {QStringLiteral("steps"), steps},
+        {QStringLiteral("source"), QJsonObject::fromVariantMap(r.source)}};
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -93,6 +94,7 @@ bool editRecordFromJson(const QByteArray& json, EditRecord* out) {
     r.modified = QDateTime::fromString(root.value(QStringLiteral("modified")).toString(), Qt::ISODateWithMs);
     r.fingerprint = root.value(QStringLiteral("fingerprint")).toString().toLatin1();
     r.updated = QDateTime::fromString(root.value(QStringLiteral("updated")).toString(), Qt::ISODateWithMs);
+    r.source = root.value(QStringLiteral("source")).toObject().toVariantMap();
     for (const QJsonValue& v : root.value(QStringLiteral("steps")).toArray()) {
         const QJsonObject o = v.toObject();
         EditStep s;

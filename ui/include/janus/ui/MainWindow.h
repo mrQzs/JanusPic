@@ -17,7 +17,7 @@
 #include <memory>
 
 template <typename T> class QFutureWatcher;
-namespace janus::core { struct ApngResult; struct EditStep; struct EditRecord; }
+namespace janus::core { struct ApngResult; struct EditStep; struct EditRecord; struct RawDevelopParams; }
 
 class QAbstractButton;
 class QFrame;
@@ -276,7 +276,13 @@ private:
     bool applyEditorImage(const QImage& image, const janus::core::EditorVersion& expected,
                           const janus::core::EditStep* step = nullptr);
     quint64 currentEditorStateId() const;
-    void restoreEditRecord(const janus::core::EditRecord& record);   // B7-T4 重开时套用上次的编辑
+    // B7-T4 重开时套用上次的编辑;userRequested = 用户点了提示里的「恢复」(不再看自动套用开关)。
+    void restoreEditRecord(const janus::core::EditRecord& record, bool userRequested = false);
+    void onRawDevelop();   // B7-T5 RAW 显影
+    // 按参数做全尺寸显影,换成新底图后把 steps 叠回去;fromRecord = 重开时按记录套用(不再询问)。
+    void developDocument(const janus::core::RawDevelopParams& params,
+                         const QVector<janus::core::EditStep>& steps, bool fromRecord);
+    void refreshRawDevelopAction();
     void noteSavedTo(const QString& path);                           // 写回原图 → 旧编辑记录作废
     // B7-T4 编辑记录面板:显示 / 刷新 / 摆放;对第 index 步的调整、停用、删除、复原到原图。
     void showEditHistoryPanel(bool show);
@@ -491,6 +497,8 @@ private:
     bool                                      m_editToastRestores = false;   // 提示条按钮 = 恢复(超大图)/ 查看记录
     EditHistoryPanel*                         m_editPanel = nullptr;
     QAction*                                  m_editPanelAct = nullptr;
+    QAction*                                  m_rawDevelopAct = nullptr;   // B7-T5
+    std::shared_ptr<std::atomic_bool>         m_developCancel;
     EditHistory*                              m_editHistory = nullptr;       // B7-T4 每个像素状态对应的编辑步骤
     std::shared_ptr<std::atomic_bool>         m_editRestoreCancel;
     CanvasToast*                              m_editToast = nullptr;      // B6-09 一键命令反馈(贴顶)

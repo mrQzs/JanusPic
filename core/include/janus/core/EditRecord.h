@@ -43,6 +43,10 @@ struct EditRecord {
     QByteArray fingerprint;      // fileFingerprint() 的结果
     QVector<EditStep> steps;
     QDateTime updated;
+    // B7-T5:RAW 显影参数(RawDevelopParams::toMap)。非空时这张 RAW 的「原图」是按它显影的全尺寸图,
+    // steps 都叠在它上面;只有显影、没有别的编辑时记录也要留着。
+    QVariantMap source;
+    bool isEmpty() const { return steps.isEmpty() && source.isEmpty(); }
 };
 
 QByteArray JANUS_CORE_API editRecordToJson(const EditRecord& record);

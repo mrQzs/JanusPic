@@ -48,6 +48,8 @@ set(_sources
     src/UpdateDialog.h
     src/DiagnosticsDialog.cpp
     src/DiagnosticsDialog.h
+    src/RawDevelopDialog.cpp
+    src/RawDevelopDialog.h
     src/EditHistory.cpp
     src/EditHistory.h
     src/EditHistoryPanel.cpp

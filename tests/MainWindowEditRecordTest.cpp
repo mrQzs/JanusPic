@@ -9,8 +9,13 @@
 #include "janus/core/EditRecord.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "TestDng.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
+#include <QSlider>
+#include <QTimer>
 #include <QDir>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -28,7 +33,10 @@ QImage tile(Qt::GlobalColor color) {
 
 class Config final : public base::IConfigStore {
 public:
-    explicit Config(const QString& recordDir) { values.insert(QStringLiteral("edit/recordDir"), recordDir); }
+    explicit Config(const QString& recordDir) {
+        values.insert(QStringLiteral("edit/recordDir"), recordDir);
+        values.insert(QStringLiteral("perf/rawFullDecode"), true);   // 合成 DNG 没有内嵌预览:打开时就全尺寸解
+    }
     QVariant get(const QString& key, const QVariant& fallback = {}) const override { return values.value(key, fallback); }
     void set(const QString& key, const QVariant& value) override { values.insert(key, value); }
     void remove(const QString& key) override { values.remove(key); }
@@ -217,6 +225,59 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(again.shown(), QColor(Qt::blue));
         QVERIFY(core::EditRecordStore(tmp.path() + QStringLiteral("/edits")).find(a, 0));   // 记录还在
+        // 点提示里的「恢复」:这时不再看自动套用开关。
+        QAbstractButton* restore = nullptr;
+        for (auto* button : again.window.findChildren<QAbstractButton*>(QStringLiteral("canvasToastAction")))
+            if (button->isVisibleTo(&again.window) && button->text() == QStringLiteral("恢复")) restore = button;
+        QVERIFY(restore);
+        restore->click();
+        QTRY_COMPARE_WITH_TIMEOUT(again.shown(), QColor(Qt::red), 5000);
+    }
+
+    // B7-T5:RAW 显影参数进编辑记录;关掉重开后按参数重新显影。
+    void rawDevelopPersistsAndReapplies() {
+#ifndef JANUS_TEST_HAS_LIBRAW
+        QSKIP("这次构建没有 LibRaw");
+#else
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QString dng = QDir(tmp.path()).absoluteFilePath(QStringLiteral("shot.dng"));
+        QImage src(64, 48, QImage::Format_RGBA64);
+        src.fill(QColor::fromRgba64(0x1000, 0x1000, 0x1000));
+        for (int y = 0; y < 48; ++y)
+            for (int x = 32; x < 64; ++x) src.setPixelColor(x, y, QColor::fromRgba64(0xC000, 0xC000, 0xC000));
+        QVERIFY(test::writeLinearDng(dng, src));
+        int base = 0, developed = 0;
+        {
+            Env e(tmp.path());
+            const QString other = e.image(QStringLiteral("other.png"));
+            e.window.openImage(dng);
+            QVERIFY(e.ready(dng));
+            base = e.shown().green();
+            auto* act = e.window.findChild<QAction*>(QStringLiteral("actRawDevelop"));
+            QVERIFY(act && act->isEnabled());
+            bool decoded = false;
+            QTimer::singleShot(0, &e.window, [&decoded] {
+                auto* dlg = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if (!dlg) return;
+                decoded = QTest::qWaitFor([dlg] { return dlg->property("decodedPreview").toBool(); }, 5000);
+                dlg->findChild<QSlider*>(QStringLiteral("rawExposure"))->setValue(100);   // +1 EV
+                dlg->findChild<QPushButton*>(QStringLiteral("editApply"))->click();
+            });
+            act->trigger();
+            QVERIFY(decoded);
+            QTRY_VERIFY_WITH_TIMEOUT(e.shown().green() > base + 10, 5000);
+            developed = e.shown().green();
+            e.window.openImage(other);
+            QVERIFY(e.ready(other));
+        }
+        const auto record = core::EditRecordStore(tmp.path() + QStringLiteral("/edits")).find(dng, 0);
+        QVERIFY(record && record->steps.isEmpty());
+        QCOMPARE(record->source.value(QStringLiteral("exposure")).toDouble(), 1.0);
+        Env again(tmp.path());
+        again.window.openImage(dng);
+        QVERIFY(again.ready(dng));
+        QTRY_COMPARE_WITH_TIMEOUT(again.shown().green(), developed, 5000);
+#endif
     }
 
     void undoingEverythingThenLeavingDropsTheRecord() {

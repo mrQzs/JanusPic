@@ -687,6 +687,26 @@ add_executable(tEditRecord EditRecordTest.cpp)
 target_link_libraries(tEditRecord PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME EditRecord COMMAND tEditRecord)
 
+# B7-T5 RAW 显影核心(合成线性 DNG 走真实 LibRaw 解码)。
+add_executable(tRawDevelop RawDevelopTest.cpp TestDng.h)
+target_link_libraries(tRawDevelop PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
+if(JANUS_HAS_LIBRAW)
+    target_compile_definitions(tRawDevelop PRIVATE JANUS_TEST_HAS_LIBRAW=1)
+endif()
+add_test(NAME RawDevelop COMMAND tRawDevelop)
+
+add_executable(tRawDevelopDialog RawDevelopDialogTest.cpp TestDng.h
+    ${CMAKE_SOURCE_DIR}/ui/src/RawDevelopDialog.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/RawDevelopDialog.h)
+target_include_directories(tRawDevelopDialog PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tRawDevelopDialog PRIVATE janus::janus-ui janus::janus-core Qt6::Widgets Qt6::Concurrent Qt6::Test)
+if(JANUS_HAS_LIBRAW)
+    target_compile_definitions(tRawDevelopDialog PRIVATE JANUS_TEST_HAS_LIBRAW=1)
+endif()
+add_test(NAME RawDevelopDialog COMMAND tRawDevelopDialog)
+set_tests_properties(RawDevelopDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # B7-T4 宿主侧编辑记录的逐步缓存(直接编译 EditHistory)。
 add_executable(tEditHistory EditHistoryTest.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/EditHistory.cpp
@@ -698,9 +718,12 @@ target_link_libraries(tEditHistory PRIVATE janus::janus-core Qt6::Widgets Qt6::C
 add_test(NAME EditHistory COMMAND tEditHistory)
 
 # B7-T4 编辑记录接进主窗口:落盘、重开套用、撤销、原图被改写。
-add_executable(tMainWindowEditRecord MainWindowEditRecordTest.cpp)
+add_executable(tMainWindowEditRecord MainWindowEditRecordTest.cpp TestDng.h)
 target_link_libraries(tMainWindowEditRecord PRIVATE janus::janus-ui
     janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test)
+if(JANUS_HAS_LIBRAW)
+    target_compile_definitions(tMainWindowEditRecord PRIVATE JANUS_TEST_HAS_LIBRAW=1)
+endif()
 add_test(NAME MainWindowEditRecord COMMAND tMainWindowEditRecord)
 set_tests_properties(MainWindowEditRecord PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")

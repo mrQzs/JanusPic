@@ -78,6 +78,8 @@
 #include "EditHistoryPanel.h"
 #include "janus/core/EditRecord.h"
 #include "DiagnosticsDialog.h"
+#include "RawDevelopDialog.h"
+#include "janus/core/RawDevelop.h"
 #include "CompareBar.h"
 #include "StateView.h"
 #include "SlideshowWindow.h"
@@ -932,7 +934,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         const auto full = ensureFullCurrentImage();
         if (!full.fullAvailable) return;
         janus::core::EditRecordStore store(m_editHistory->renderContext().storeRoot);
-        if (const auto record = store.find(doc->currentPath(), doc->currentPage())) restoreEditRecord(*record);
+        if (const auto record = store.find(doc->currentPath(), doc->currentPage())) restoreEditRecord(*record, true);
     });
     m_captureToast = new CanvasToast(m_view->viewport());
     m_captureToast->setProperty("captureToast", true);
@@ -2293,6 +2295,10 @@ void MainWindow::buildMenus() {
     m_redoAct->setEnabled(false);
     connect(m_redoAct, &QAction::triggered, this, &MainWindow::onEditRedo);
     m_editMenu->addAction(m_editPanelAct);   // B7-T4 编辑记录
+    m_rawDevelopAct = m_editMenu->addAction(qtTrId("RAW 显影…"));   // B7-T5,只对 RAW 可用
+    m_rawDevelopAct->setObjectName(QStringLiteral("actRawDevelop"));
+    m_rawDevelopAct->setEnabled(false);
+    connect(m_rawDevelopAct, &QAction::triggered, this, &MainWindow::onRawDevelop);
 
     // 片F3(P30):剪贴板互通。复制走显示帧(含已应用编辑,与保存链路同源),
     // 粘贴支持位图(截图)与文件/目录 URL;位图落临时 PNG 走常规打开。
@@ -5336,20 +5342,28 @@ quint64 MainWindow::currentEditorStateId() const {
     return m_editorSession ? m_editorSession->storageStats().currentStateId : 0;
 }
 
-void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
+void MainWindow::restoreEditRecord(const janus::core::EditRecord& record, bool userRequested) {
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
-    if (!doc || !m_editHistory || record.steps.isEmpty()) return;
+    if (!doc || !m_editHistory || record.isEmpty()) return;
     const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
     if (!snapshot.isValid() || snapshot.animated || snapshot.image.isNull()) return;
     const int count = int(record.steps.size());
-    const bool autoRestore = !m_ctx->config()
+    const bool autoRestore = userRequested || !m_ctx->config()
         || m_ctx->config()->get(QStringLiteral("edit/autoRestore"), true).toBool();
     if (!snapshot.fullResolution || !autoRestore) {
         // 超大图打开时只解了预览(要先完整解码原图才能重算),或关了自动套用:点「恢复」再做。
         m_editToastRestores = true;
-        m_editRecordToast->popup(qtTrId("这张图有上次的 %1 步编辑").arg(count), qtTrId("恢复"));
+        m_editRecordToast->popup(count > 0 ? qtTrId("这张图有上次的 %1 步编辑").arg(count)
+                                           : qtTrId("这张 RAW 有上次的显影参数"),
+                                 qtTrId("恢复"));
         return;
     }
+    // B7-T5:RAW 显影过:先按参数显影出底图,再把步骤叠上去。
+    if (!record.source.isEmpty() && janus::core::isRawPath(doc->currentPath())) {
+        developDocument(janus::core::RawDevelopParams::fromMap(record.source), record.steps, true);
+        return;
+    }
+    if (record.steps.isEmpty()) return;
     if (m_editRestoreCancel) m_editRestoreCancel->store(true);
     m_editRestoreCancel = std::make_shared<std::atomic_bool>(false);
     const auto cancel = m_editRestoreCancel;
@@ -5381,6 +5395,116 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
         EditRenderResult r;
         r.image = context.run(steps, 0, input, cancel.get(), nullptr, &r.outputs);
         return r;
+    }));
+}
+
+void MainWindow::refreshRawDevelopAction() {
+    if (!m_rawDevelopAct) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const bool raw = doc && doc->isOpen() && janus::core::isRawPath(doc->currentPath())
+        && m_editorSession->recoverableSnapshot(doc->stateRevision()).isValid();
+    m_rawDevelopAct->setEnabled(raw && !m_developCancel);
+}
+
+void MainWindow::onRawDevelop() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_editHistory || !janus::core::isRawPath(doc->currentPath())) return;
+    const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
+    if (!snapshot.isValid() || snapshot.image.isNull()) return;
+    const auto params = janus::core::RawDevelopParams::fromMap(m_editHistory->source());
+    // 显影过的底图就是全尺寸;没显影过时只知道内嵌预览的尺寸,全尺寸在对话框解码后才确定。
+    const QImage original = editorOriginalImage();
+    RawDevelopDialog dlg(doc->currentPath(), original.isNull() ? snapshot.image : original,
+                         original.isNull() ? snapshot.image.size() : original.size(), params, this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    developDocument(dlg.params(), m_editHistory->currentSteps(), false);
+}
+
+void MainWindow::developDocument(const janus::core::RawDevelopParams& params,
+                                 const QVector<janus::core::EditStep>& steps, bool fromRecord) {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || !m_editHistory) return;
+    const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
+    if (!snapshot.isValid()) return;
+    if (m_developCancel) m_developCancel->store(true);
+    m_developCancel = std::make_shared<std::atomic_bool>(false);
+    const auto cancel = m_developCancel;
+    auto progress = std::make_shared<std::atomic_int>(0);
+    const QString path = doc->currentPath();
+    const QSize oldSize = editorOriginalImage().size();
+    // 显影过的底图都是全尺寸,在它上面做的编辑换参数后照样能叠;没显影过时的编辑叠在内嵌预览上,
+    // 只有尺寸碰巧一样才能保留。
+    const bool stepsFit = !m_editHistory->source().isEmpty();
+    const auto version = snapshot.version;
+    const auto context = m_editHistory->renderContext();
+    refreshRawDevelopAction();
+    auto* poll = new QTimer(this);
+    connect(poll, &QTimer::timeout, this, [this, progress] {
+        statusBar()->showMessage(qtTrId("正在显影 RAW… %1%").arg(progress->load() / 10), 1000);
+    });
+    poll->start(200);
+    struct Developed { QImage base; EditRenderResult rendered; };
+    auto* watcher = new QFutureWatcher<Developed>(this);
+    connect(watcher, &QFutureWatcher<Developed>::finished, this,
+            [this, watcher, poll, cancel, params, steps, fromRecord, oldSize, stepsFit, version] {
+        watcher->deleteLater();
+        poll->deleteLater();
+        if (m_developCancel == cancel) m_developCancel.reset();
+        refreshRawDevelopAction();
+        const Developed done = watcher->result();
+        auto* currentDoc = m_ctx ? m_ctx->document() : nullptr;
+        if (cancel->load() || !currentDoc || !currentDoc->isOpen()) return;
+        if (done.base.isNull()) {
+            statusBar()->showMessage(qtTrId("这张 RAW 无法按参数显影"), 5000);
+            return;
+        }
+        QVector<janus::core::EditStep> kept = steps;
+        if (!kept.isEmpty() && !stepsFit && done.base.size() != oldSize) {
+            if (!fromRecord
+                && QMessageBox::question(this, qtTrId("RAW 显影"),
+                       qtTrId("已有的 %1 步编辑是在内嵌预览上做的，显影后换成全尺寸，这些编辑会清除。").arg(kept.size()),
+                       QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Ok) != QMessageBox::Ok)
+                return;
+            kept.clear();
+        }
+        if (m_editorSourceChanging || m_editPromptActive || m_saveInProgress
+            || !m_editorSession->rebase(done.base, version, currentDoc->stateRevision())) {
+            statusBar()->showMessage(qtTrId("图片已经变了，这次显影没有套用"), 5000);
+            return;
+        }
+        const QScopedValueRollback presenting(m_editorSourceChanging, true);
+        m_editHistory->rebased(currentEditorStateId(), params.isDefault() ? QVariantMap() : params.toMap(), {});
+        QImage shown = done.base;
+        if (!kept.isEmpty() && !done.rendered.image.isNull()) {
+            const auto baseVersion = m_editorSession->version();
+            if (m_editorSession->tryApply(done.rendered.image, baseVersion, currentDoc->stateRevision())) {
+                m_editHistory->recordState(currentEditorStateId(), kept);
+                m_editHistory->storeOutputs(kept, done.rendered.from, done.rendered.outputs);
+                shown = done.rendered.image;
+            }
+        }
+        invalidateApngCandidate();
+        if (m_view) {
+            m_view->captureReplaceState();
+            m_view->setImage(shown);
+            m_view->restoreReplaceState();
+        }
+        refreshUndoActions();
+        updateStatus();
+        statusBar()->showMessage(qtTrId("RAW 显影完成"), 3000);
+        if (fromRecord) {
+            m_editToastRestores = false;
+            m_editRecordToast->popup(qtTrId("已按上次的参数显影"), qtTrId("查看编辑记录"));
+        }
+    });
+    // 步骤在同一个后台任务里叠:尺寸不变时直接得到最终图,省一次往返。
+    watcher->setFuture(QtConcurrent::run([path, params, cancel, progress, context, steps, oldSize, stepsFit] {
+        Developed out;
+        out.base = janus::core::decodeRaw(path, params, false, cancel.get(), progress.get());
+        if (!out.base.isNull()) out.base = janus::core::developDecoded(out.base, params, 1.0, cancel.get());
+        if (!out.base.isNull() && !steps.isEmpty() && (stepsFit || out.base.size() == oldSize))
+            out.rendered.image = context.run(steps, 0, out.base, cancel.get(), nullptr, &out.rendered.outputs);
+        return out;
     }));
 }
 
@@ -5569,6 +5693,7 @@ void MainWindow::refreshUndoActions() {
     if (m_undoAct) m_undoAct->setEnabled(ready && m_editorSession->canUndo());
     if (m_redoAct) m_redoAct->setEnabled(ready && m_editorSession->canRedo());
     refreshBeforeAfterAction();   // 片F5:对比可用性随编辑历史/文档态同步联动
+    refreshRawDevelopAction();
     refreshQuickEditActions();
     refreshDailyActions();
     updatePixelResidency();

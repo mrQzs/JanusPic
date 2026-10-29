@@ -71,6 +71,10 @@ public:
     void resetAfterOverwrite(quint64 stateId);
     // 原图从预览升到全分辨率时 EditorSession 换了基准状态:还没有编辑,改认新状态。
     void adoptBaseState(quint64 stateId);
+    // B7-T5:这张 RAW 的显影参数(空 = 没显影过,原图就是打开时解出来的图)。
+    QVariantMap source() const { return m_record.source; }
+    // 换了显影底图:撤销历史随会话清空,当前状态 stateId 的步骤是 steps;显影参数写进记录。
+    void rebased(quint64 stateId, const QVariantMap& source, const QVector<core::EditStep>& steps);
 
     EditRenderContext renderContext() const;
 

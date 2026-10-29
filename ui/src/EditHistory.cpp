@@ -107,7 +107,7 @@ std::optional<EditRecord> EditHistory::documentOpened(const QString& path, int p
     if (m_persistable) {
         found = m_store->find(path, page);
         m_hasStored = found.has_value();
-        if (found && !found->steps.isEmpty()) m_record = *found;
+        if (found && !found->isEmpty()) m_record = *found;
         else {
             found.reset();
             m_stale = m_store->hasStaleRecord(path, page);
@@ -213,6 +213,18 @@ void EditHistory::resetAfterOverwrite(quint64 stateId) {
     emit changed();
 }
 
+void EditHistory::rebased(quint64 stateId, const QVariantMap& source, const QVector<EditStep>& steps) {
+    m_record.source = source;
+    m_states.clear();
+    m_states.insert(stateId, steps);
+    m_current = stateId;
+    m_cache.clear();   // 逐步缓存是按旧底图算的
+    m_cacheOrder.clear();
+    m_dirty = true;
+    schedulePersist();
+    emit changed();
+}
+
 void EditHistory::adoptBaseState(quint64 stateId) {
     if (!currentSteps().isEmpty() || stateId == m_current) return;
     m_states.remove(m_current);
@@ -240,7 +252,7 @@ void EditHistory::persistNow(bool closing) {
     EditRecord record = m_record;
     record.steps = currentSteps();
     record.updated = QDateTime::currentDateTime();
-    if (record.steps.isEmpty() && !m_hasStored) return;   // 只是看过、没编辑:不建记录
+    if (record.isEmpty() && !m_hasStored) return;   // 只是看过、没编辑:不建记录
     QHash<QString, QImage> blobs;
     QList<QUuid> written;
     for (EditStep& step : record.steps) {
@@ -269,7 +281,7 @@ void EditHistory::persistNow(bool closing) {
                 if (!step.rasterBlob.isEmpty()) keep << step.rasterBlob;
     EditRecordStore* store = m_store.get();
     const QPointer<EditHistory> self(this);
-    const bool drop = closing && record.steps.isEmpty();   // 关图时已经撤回原图:整条记录删掉
+    const bool drop = closing && record.isEmpty();   // 关图时已经撤回原图、也没显影:整条记录删掉
     m_hasStored = !drop;
     const qint64 cap = closing ? m_capBytes : 0;
     auto future = QtConcurrent::run(&m_io, [store, record, blobs, keep, drop, cap] {

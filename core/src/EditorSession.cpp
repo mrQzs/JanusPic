@@ -261,6 +261,17 @@ bool EditorSession::promoteFullResolution(const QImage& image, const EditorVersi
     return true;
 }
 
+bool EditorSession::rebase(const QImage& image, const EditorVersion& expected, quint64 documentRevision) {
+    if (!d->onOwnerThread() || image.isNull() || d->animated || !isCurrent(expected, documentRevision)) return false;
+    if (!d->history.reset(image)) return false;
+    d->advance(documentRevision);
+    d->image = image;
+    d->backing.reset();
+    d->full = true;
+    d->savedStateId = d->history.currentStateId();
+    return true;
+}
+
 bool EditorSession::startAnimation(const QImage& frame, const EditorVersion& expected,
                                    quint64 documentRevision) {
     if (frame.isNull() || !isCurrent(expected, documentRevision)) return false;

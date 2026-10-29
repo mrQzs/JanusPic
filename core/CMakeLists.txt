@@ -48,6 +48,7 @@ set(_sources
     src/ImagePyramid.cpp
     src/EditorSession.cpp
     src/EditRecord.cpp
+    src/RawDevelop.cpp
     src/ExactImageBacking.cpp
     src/ExactImageBackingStore.cpp
     src/ExactImageBackingProof.cpp
@@ -135,7 +136,7 @@ janus_add_module(janus-core
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
 # F12/P37:SVG 矢量图预览。Qt6::Svg 为顶层必需组件(UI 已用),常驻无需门控。
-target_link_libraries(janus-core PRIVATE Qt6::Svg)
+target_link_libraries(janus-core PRIVATE Qt6::Svg Qt6::Concurrent)   # B7-T5 RAW 显影的行并行
 
 # R1/T6:WIC 兜底源基建。Windows 系统组件(Win7+ 恒有),零部署增量、
 # 双配置可用,不设 JANUS_HAS_* 门控(设计 T6 §3)。

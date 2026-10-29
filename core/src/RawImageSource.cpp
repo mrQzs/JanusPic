@@ -177,6 +177,8 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
         // 16c:16-bit 冲洗保 RAW 源精度(设计 D7),经 bitmapThumbToImage
         // 16-bit 分支出 RGBA64;合法样张全像素验证留人工(无 RAW fixture)。
         raw.imgdata.params.output_bps = 16;
+        raw.imgdata.params.gamm[0] = 1.0 / 2.4;   // sRGB 曲线,与 RAW 显影(RawDevelop)一致
+        raw.imgdata.params.gamm[1] = 12.92;
         if (withinBudget
             && raw.unpack() == LIBRAW_SUCCESS
             && raw.dcraw_process() == LIBRAW_SUCCESS) {

@@ -132,6 +132,9 @@ public:
                   quint64 documentRevision);
     bool promoteFullResolution(const QImage& image, const EditorVersion& expected,
                                quint64 documentRevision);
+    // B7-T5 RAW 显影:用新显影出的全尺寸图替换「原图」,清掉撤销历史;新底图算作已保存
+    // (显影参数存在编辑记录里,原文件不改,不该被当成未保存的改动)。
+    bool rebase(const QImage& image, const EditorVersion& expected, quint64 documentRevision);
     bool startAnimation(const QImage& frame, const EditorVersion& expected,
                         quint64 documentRevision);
     void animationFrame(const QImage& frame, quint64 documentRevision);
