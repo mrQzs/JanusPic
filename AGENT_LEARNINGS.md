@@ -350,3 +350,7 @@
 ### 72. 测试里写 `T obj(QString());` 被当成函数声明
 - **错误**:`ui::EditHistory history(QString());` 编译报 C2228「.registerOperation 的左边必须有类」:这是 most vexing parse,编译器把它当成返回 EditHistory、参数是函数指针的函数声明。
 - **更优**:临时对象做构造参数时用花括号 `T obj{QString()};`,或先起个具名变量。
+
+### 73. 没看依赖边界就让 ui 链接 libs/ai
+- **错误**:为 B7-T1 模型管理页把对话框放进 janus-ui 并链接 `janus::ai`,CMake configure 直接报「janus-ui: forbidden link to janus::ai」;`docs/持续集成与依赖边界.md` 早写明 ui 只能依赖 base / plugin-sdk / core,AI 只给插件用。
+- **更优**:新功能要跨模块时先查 `cmake/dependency-boundaries.json` 和那份文档,再决定放哪一层;这次改成独立插件 `ai-models`(插件可依赖 ai),界面用普通 QDialog + IThemeService 取色。
