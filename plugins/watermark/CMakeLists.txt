@@ -7,6 +7,8 @@ janus_add_plugin(watermark
         src/WatermarkEngine.h
         src/WatermarkDialog.cpp
         src/WatermarkDialog.h
+        src/WatermarkOperation.cpp
+        src/WatermarkOperation.h
     LINKS
         Qt6::Core
         Qt6::Widgets

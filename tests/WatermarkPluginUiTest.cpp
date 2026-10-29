@@ -154,6 +154,11 @@ void WatermarkPluginUiTest::serviceImageWatermarkAndDialogTextApply() {
     }(), 5000);
     // 右下角应保持深色底（未被水印覆盖）。
     QCOMPARE(edit->currentImage().pixelColor(78, 58), QColor(40, 40, 40));
+    // B7-T4:文字水印记成可重调的一步。
+    auto* history = window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+    QVERIFY(history);
+    history->setChecked(true);
+    QTRY_VERIFY(window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0")));
 }
 
 int main(int argc, char** argv) {

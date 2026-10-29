@@ -440,6 +440,27 @@ watermark::TextStyle WatermarkDialog::textStyle() const {
     return s;
 }
 
+void WatermarkDialog::setInitialState(const watermark::TextStyle& s, const watermark::Placement& p) {
+    setLogoMode(false);
+    m_text->setText(s.text);
+    m_font->setCurrentFont(s.font);
+    m_size->setValue(s.font.pointSize());
+    m_color = s.color;
+    m_swatches->setExclusive(false);
+    for (QAbstractButton* b : m_swatches->buttons())
+        b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == s.color);
+    m_swatches->setExclusive(true);
+    if (s.strokeWidth > 0) m_stroke->setValue(s.strokeWidth);
+    selectEffect(s.strokeWidth > 0 ? 2 : s.shadow ? 1 : s.backplate ? 3 : 0);
+    m_opacity->setValue(qRound(p.opacity * 100));
+    m_rotation->setValue(p.rotationDeg);
+    m_margin->setValue(p.margin);
+    selectAnchor(int(p.anchor));
+    m_tile->setChecked(p.tile);
+    m_offset = p.offset;   // 换锚点 / 切平铺都会清偏移,最后再放回去
+    updatePreview();
+}
+
 watermark::Placement WatermarkDialog::placement() const {
     watermark::Placement p;
     p.anchor = watermark::Anchor(m_anchorIndex);

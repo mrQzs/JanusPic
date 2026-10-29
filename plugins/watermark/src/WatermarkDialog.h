@@ -29,6 +29,8 @@ public:
 
     watermark::TextStyle textStyle() const;
     watermark::Placement placement() const;
+    // B7-T4「调整…」:带着这一步上次的文字水印参数打开。
+    void setInitialState(const watermark::TextStyle& style, const watermark::Placement& placement);
     QImage logoImage() const { return m_logoMode ? m_logo : QImage(); }   // 空=文字水印
     bool saveAsRequested() const { return m_saveAsRequested; }   // 底栏「应用并另存为…」
 

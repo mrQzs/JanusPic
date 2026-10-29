@@ -11247,7 +11247,7 @@
         <translation>Brush · %1 points</translation>
     </message>
     <message id="添加水印(&amp;W)...">
-        <location filename="../plugins/watermark/src/WatermarkPlugin.cpp" line="94"/>
+        <location filename="../plugins/watermark/src/WatermarkPlugin.cpp" line="98"/>
         <source></source>
         <translation>Add watermark(&amp;W)...</translation>
     </message>
@@ -11255,8 +11255,9 @@
         <location filename="../ui/include/janus/ui/UsageModes.h" line="159"/>
         <location filename="../ui/include/janus/ui/UsageModes.h" line="189"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="68"/>
-        <location filename="../plugins/watermark/src/WatermarkPlugin.cpp" line="146"/>
+        <location filename="../plugins/watermark/src/WatermarkPlugin.cpp" line="155"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="108"/>
+        <location filename="../plugins/watermark/src/WatermarkOperation.cpp" line="47"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="312"/>
         <source></source>
         <translation>Add watermark</translation>

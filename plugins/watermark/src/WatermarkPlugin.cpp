@@ -8,7 +8,9 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
+#include "WatermarkOperation.h"
 #include <QApplication>
 #include <QImage>
 #include <QMainWindow>
@@ -88,6 +90,8 @@ public:
 
         m_service = std::make_unique<WatermarkService>();
         m_ctx->services()->registerService<janus::plugin::IWatermarkService>(m_service.get());
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
@@ -103,6 +107,8 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IWatermarkService>();
+        if (m_registry) m_registry->unregisterOperation(m_op.id());
+        m_registry = nullptr;
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
         if (m_dialog) { m_dialog->hide(); delete m_dialog; }
@@ -138,12 +144,17 @@ private:
             if (!m_edit->isCurrent(version)) return;
             // 有 Logo 走图片水印(引擎已就绪,P16 补 UI 接线)。
             const QImage logo = m_dialog->logoImage();
-            const QImage out = logo.isNull()
-                ? watermark::applyTextWatermark(
-                      source, m_dialog->textStyle(), m_dialog->placement())
-                : watermark::applyImageWatermark(
-                      source, logo, m_dialog->placement());
-            if (!out.isNull() && out != source && !m_edit->applyRaster(out, qtTrId("添加水印"), QString(), version)) return;
+            if (logo.isNull()) {
+                const QVariantMap params = watermark::WatermarkOperation::toParams(m_dialog->textStyle(),
+                                                                                   m_dialog->placement());
+                const QImage out = m_op.apply(source, params, nullptr);
+                if (!out.isNull() && out != source && !m_edit->applyOperation(m_op.id(), params, out, version))
+                    return;
+            } else {
+                const QImage out = watermark::applyImageWatermark(source, logo, m_dialog->placement());
+                if (!out.isNull() && out != source && !m_edit->applyRaster(out, qtTrId("添加水印"), QString(), version))
+                    return;
+            }
             // B6-07「应用并另存为…」:图像应用成功后再进入另存为。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(
@@ -158,6 +169,8 @@ private:
     janus::core::ICoreContext*      m_ctx  = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
     std::unique_ptr<WatermarkService> m_service;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    watermark::WatermarkOperation   m_op;   // B7-T4 可重调的文字水印
     QPointer<WatermarkDialog>       m_dialog;
 };
 

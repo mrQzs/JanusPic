@@ -28,6 +28,37 @@ void sendMouse(QWidget* w, QEvent::Type type, QPoint pos,
 class WatermarkDialogTest : public QObject {
     Q_OBJECT
 private slots:
+    // B7-T4「调整…」:setInitialState 进去什么,textStyle()/placement() 就读出什么(含拖拽偏移)。
+    void initialStateRoundTrips() {
+        WatermarkDialog dlg(makeSource());
+        watermark::TextStyle s;
+        s.text = QStringLiteral("© Janus");
+        s.font = QApplication::font();
+        s.font.setPointSize(37);
+        s.color = QColor(250, 10, 10);
+        s.strokeWidth = 4;
+        watermark::Placement p;
+        p.anchor = watermark::Anchor::TopCenter;
+        p.offset = QPoint(7, -3);
+        p.opacity = 0.55;
+        p.rotationDeg = -20;
+        p.margin = 12;
+        dlg.setInitialState(s, p);
+        const auto style = dlg.textStyle();
+        const auto place = dlg.placement();
+        QCOMPARE(style.text, s.text);
+        QCOMPARE(style.font.pointSize(), 37);
+        QCOMPARE(style.color, s.color);
+        QCOMPARE(style.strokeWidth, 4);
+        QVERIFY(!style.shadow && !style.backplate);
+        QCOMPARE(place.anchor, p.anchor);
+        QCOMPARE(place.offset, p.offset);
+        QCOMPARE(place.opacity, 0.55);
+        QCOMPARE(place.rotationDeg, -20);
+        QCOMPARE(place.margin, 12);
+        QVERIFY(!place.tile);
+    }
+
     void dragOnPreviewAccumulatesOffset() {
         WatermarkDialog dlg(makeSource());
         dlg.show();
