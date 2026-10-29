@@ -342,3 +342,7 @@
 ### 70. 想按映像名批量结束进程(差点误杀用户的会话)
 - **错误**:要停掉自己后台跑的 CI 脚本时,写了 `taskkill /F /IM pwsh.exe /T` 和 `/IM MSBuild.exe`;这会把用户自己开着的 PowerShell 窗口、别的构建一起杀掉(这次命令被中断没执行,事后看到用户有 4 个 pwsh 会话、还有一个别的 python 任务在跑)。
 - **更优**:只结束自己启动的进程:启动时记下 PID(或按命令行精确匹配,如 `Get-CimInstance Win32_Process | ? CommandLine -like '*JanusPic-ci*'`),按 PID 结束;永远不要按映像名批量 kill。
+
+### 71. ThemeStyleSheet 的单个原始字符串超过 MSVC 16 KB 上限
+- **错误**:往样式表中间那段 `QStringLiteral(R"(...)")` 里加编辑记录抽屉的规则,MSVC 报 C2026「字符串太大」。
+- **更优**:样式表按段拼接,新功能的规则另起一段 `qss += QStringLiteral(R"(...)");`,不往已有的长段里塞。

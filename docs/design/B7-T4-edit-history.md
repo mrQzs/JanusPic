@@ -1,6 +1,6 @@
 # B7-T4 可重调的编辑记录(持久化非破坏编辑)设计
 
-状态:草案 v1 · 2026-10-29 · 等用户拍板「§16 决策点」后进入实现
+状态:v1 · 2026-10-29 · §16 七个决策按推荐方案拍板;第 1 期已实现(见 §17)
 对应:路线图 R26「持久化可重编辑的非破坏操作记录」(XL / P2);设计稿「待实现 · B7-T4 编辑记录面板」
 设计简报:「B7-T4 编辑记录面板：关闭重开后可重调裁剪 / 旋转 / 基础调色（R26）」
 
@@ -257,3 +257,14 @@ virtual bool applyRaster(const QImage& image, const QString& title, const QStrin
    设计稿有;AGENTS 规则 6 要求不加次要说明。推荐:保留「标注、马赛克这类像素级操作只能撤销」这半句(没有它用户不知道为什么那张卡片不能调),「记录保存在…」放进悬停提示。
 7. **第 1 期就做「停用 / 启用某一步」吗?**
    推荐:做(成本小,对比效果很常用,darktable / GIMP 都有)。
+
+## 17. 第 1 期实现记录(2026-10-29)
+
+- core:`EditRecord` / `EditStep` / `EditRecordStore`(`core/include/janus/core/EditRecord.h`),内容指纹、按路径或指纹找回、像素步骤图与清理。
+- 宿主:`EditHistory`(状态 → 步骤映射、落盘、渲染快照)、`IEditOperation` / `IEditOperationRegistry`、`applyRaster` / `applyOperation`(ABI 尾部追加)、编辑记录面板 `EditHistoryPanel`。
+- 参数化操作:`geometry.cropRotate`(快捷旋转 / 翻转、框选裁剪、工作台)、`color.basic`(调色全部字段)。其余 11 个插件按名字记成像素步骤。
+- 与本设计的差异:
+  - 第 1 期没有做代理分辨率与逐步缓存:每次调整、停用、删除都在后台线程从原图整条重算(像素步骤直接换成存下的结果)。大图上会慢一些,留到第 2 期。
+  - 超大图(打开时只解了预览)不自动套用,提示条给「恢复」。
+  - 设置页的「编辑记录」分组(上限、自动套用开关、清除)留到第 2 期;总量清理 `EditRecordStore::prune()` 已有,尚未接定时调用。
+  - 记录目录:正式程序默认 `%LOCALAPPDATA%\JanusPic\JanusPic\edits`;测试与其他进程不设 `edit/recordDir` 时只记不落盘。
