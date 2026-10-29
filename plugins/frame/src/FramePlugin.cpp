@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "FrameDialog.h"
 #include "FrameEngine.h"
+#include "FrameOperation.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ImageMetadata.h"
@@ -9,6 +10,7 @@
 #include "janus/plugin/IFrameService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/ui/IEditOperation.h"
 #include "janus/ui/IImageEditUiService.h"
 #include <QApplication>
 #include <QImage>
@@ -72,6 +74,11 @@ public:
 
         m_service = std::make_unique<FrameService>();
         m_ctx->services()->registerService<janus::plugin::IFrameService>(m_service.get());
+        m_op.setDialogFactory([this](const QImage& source, QWidget* parent) {
+            return new FrameDialog(source, exifCaption(), exifLine2(), parent);
+        });
+        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         janus::plugin::Command cmd;
         cmd.id       = QString::fromLatin1(kCommandId);
@@ -87,6 +94,8 @@ public:
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
         if (m_ctx && m_ctx->services())
             m_ctx->services()->unregisterService<janus::plugin::IFrameService>();
+        if (m_registry) m_registry->unregisterOperation(m_op.id());
+        m_registry = nullptr;
         // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
         // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
         if (m_dialog) { m_dialog->hide(); delete m_dialog; }
@@ -149,10 +158,12 @@ private:
                          [this, source, version]() {
             if (!m_dialog || !m_edit || !m_ctx) return;
             if (!m_edit->isCurrent(version)) return;
-            const QImage out = frame::apply(source, m_dialog->spec());
+            const QVariantMap params = frame::FrameOperation::toParams(m_dialog->spec(), m_dialog->widthStep(),
+                                                                       source.size());
+            const QImage out = m_op.apply(source, params, nullptr);
             // 内容比较:四边全 0 的纯圆角/投影尺寸不变但内容已变
             // (Codex review 高级项:尺寸判定会丢弃该路径)。
-            if (!out.isNull() && out != source && !m_edit->applyRaster(out, qtTrId("添加边框"), QString(), version)) return;
+            if (!out.isNull() && out != source && !m_edit->applyOperation(m_op.id(), params, out, version)) return;
             // B6-08「应用并另存为…」:图像应用成功后再进入另存为。
             if (m_dialog->saveAsRequested() && m_ctx->eventBus())
                 m_ctx->eventBus()->publish(
@@ -168,6 +179,8 @@ private:
     janus::ui::IImageEditUiService* m_edit = nullptr;
     std::unique_ptr<FrameService>   m_service;
     QPointer<FrameDialog>           m_dialog;
+    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    frame::FrameOperation           m_op;   // B7-T4 可重调的边框
 };
 
 }  // namespace

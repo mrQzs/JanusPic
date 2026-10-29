@@ -370,6 +370,45 @@ void FrameDialog::resetAll() {
     selectLook(frame::Look::Solid);
 }
 
+int FrameDialog::widthStep() const { return m_widthPct ? m_widthPct->value() : 0; }
+
+void FrameDialog::setInitialState(const frame::Spec& s, int widthStep) {
+    {
+        const QSignalBlocker b1(m_widthPct), b2(m_corner), b3(m_shadow), b4(m_embedExif);
+        m_widthPct->setValue(widthStep);
+        m_corner->setValue(s.cornerRadius);
+        m_shadow->setValue(s.shadowStrength);
+        m_embedExif->setChecked(!s.caption.isEmpty() && m_embedExif->isEnabled());
+    }
+    m_widthValue->setText(QStringLiteral("%1%").arg(QLocale().toString(widthStep / 2.0, 'g', 3)));
+    m_cornerValue->setText(QStringLiteral("%1 px").arg(s.cornerRadius));
+    m_shadowValue->setText(QStringLiteral("%1%").arg(s.shadowStrength));
+    m_exifLayout = s.exifLayout;
+    m_exifSeg->setCurrent(int(s.exifLayout));
+    m_exifLayoutRow->setVisible(m_embedExif->isChecked());
+    m_fill->setCurrent(s.fill == frame::Fill::VerticalGradient ? 1 : 0);
+    m_color = s.color;
+    m_color2 = s.color2;
+    m_swatches->setExclusive(false);
+    for (QAbstractButton* b : m_swatches->buttons())
+        b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == s.color);
+    m_swatches->setExclusive(true);
+    // 不走 selectLook:它会按宽度档位重算四边,还会把拍立得的白底换成米白。
+    m_look = s.look;
+    for (int k = 0; k < m_lookCards.size(); ++k)
+        m_lookCards[k]->setChecked(k == int(s.look));
+    m_colorRow->setEnabled(s.look != frame::Look::None && s.look != frame::Look::Shadow
+                           && s.look != frame::Look::Film);
+    {
+        const QSignalBlocker b1(m_left), b2(m_top), b3(m_right), b4(m_bottom);
+        m_left->setValue(s.left);
+        m_top->setValue(s.top);
+        m_right->setValue(s.right);
+        m_bottom->setValue(s.bottom);
+    }
+    updatePreview();
+}
+
 frame::Spec FrameDialog::spec() const {
     frame::Spec s;
     s.left = m_left->value();

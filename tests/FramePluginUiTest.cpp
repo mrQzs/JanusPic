@@ -25,6 +25,7 @@
 #include <QImage>
 #include <QMenu>
 #include <QPushButton>
+#include <QTimer>
 #include <QSpinBox>
 #include <QTemporaryDir>
 
@@ -118,6 +119,25 @@ void FramePluginUiTest::serviceAndDialogAddBorder() {
     // 显示图扩张 5px 四边 → 50x40。
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(50, 40), 5000);
     QCOMPARE(edit->currentImage().pixelColor(25, 20), QColor(50, 120, 200));  // 中心原图
+
+    // B7-T4:编辑记录里「调整…」带着 5px 打开边框对话框,改成 8px 后从原图重算。
+    auto* history = window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+    QVERIFY(history);
+    history->setChecked(true);
+    QPushButton* adjust = nullptr;
+    QTRY_VERIFY((adjust = window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0"))) != nullptr);
+    int restoredLeft = -1;
+    QTimer::singleShot(0, &window, [&restoredLeft] {
+        auto* again = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        if (!again) return;
+        restoredLeft = again->findChild<QSpinBox*>(QStringLiteral("frLeft"))->value();
+        for (const char* n : {"frLeft", "frTop", "frRight", "frBottom"})
+            again->findChild<QSpinBox*>(QString::fromLatin1(n))->setValue(8);
+        again->findChild<QPushButton*>(QStringLiteral("editApply"))->click();
+    });
+    adjust->click();
+    QCOMPARE(restoredLeft, 5);
+    QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(56, 46), 5000);
 }
 
 int main(int argc, char** argv) {

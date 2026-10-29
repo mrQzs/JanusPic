@@ -5029,32 +5029,35 @@
         <translation>Adds a line of shooting data along the bottom edge (read from the original file)</translation>
     </message>
     <message id="无边框">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="407"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="446"/>
         <source></source>
         <translation>No border</translation>
     </message>
     <message id="四边各 %1 px">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="409"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="448"/>
+        <location filename="../plugins/frame/src/FrameOperation.cpp" line="64"/>
         <source></source>
         <translation>%1 px on every edge</translation>
     </message>
     <message id="左右上各 %1 px，底边 %2 px">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="411"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="450"/>
+        <location filename="../plugins/frame/src/FrameOperation.cpp" line="65"/>
         <source></source>
         <translation>%1 px left, right and top, %2 px bottom</translation>
     </message>
     <message id="左 %1 · 上 %2 · 右 %3 · 下 %4 px">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="413"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="452"/>
+        <location filename="../plugins/frame/src/FrameOperation.cpp" line="66"/>
         <source></source>
         <translation>Left %1 · Top %2 · Right %3 · Bottom %4 px</translation>
     </message>
     <message id="%1 · 输出 %2 × %3">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="415"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="454"/>
         <source></source>
         <translation>%1 · Output %2 × %3</translation>
     </message>
     <message id="输出 %1 × %2">
-        <location filename="../plugins/frame/src/FrameDialog.cpp" line="416"/>
+        <location filename="../plugins/frame/src/FrameDialog.cpp" line="455"/>
         <location filename="../plugins/collage/src/CollageDialog.cpp" line="410"/>
         <source></source>
         <translation>Output %1 × %2</translation>
@@ -11624,7 +11627,7 @@
         <translation>Show/Hide</translation>
     </message>
     <message id="加边框(&amp;F)...">
-        <location filename="../plugins/frame/src/FramePlugin.cpp" line="78"/>
+        <location filename="../plugins/frame/src/FramePlugin.cpp" line="85"/>
         <source></source>
         <translation>Add border(&amp;F)...</translation>
     </message>
@@ -12153,7 +12156,7 @@
         <translation>Crop ratio</translation>
     </message>
     <message id="添加边框">
-        <location filename="../plugins/frame/src/FramePlugin.cpp" line="155"/>
+        <location filename="../plugins/frame/src/FrameOperation.cpp" line="56"/>
         <location filename="../plugins/batch/src/BatchEngine.cpp" line="314"/>
         <source></source>
         <translation>Add border</translation>

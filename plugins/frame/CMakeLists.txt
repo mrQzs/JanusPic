@@ -7,6 +7,8 @@ janus_add_plugin(frame
         src/FrameEngine.h
         src/FrameDialog.cpp
         src/FrameDialog.h
+        src/FrameOperation.cpp
+        src/FrameOperation.h
     LINKS
         Qt6::Core
         Qt6::Widgets

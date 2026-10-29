@@ -30,6 +30,9 @@ public:
                 const QString& exifLine2 = QString(), QWidget* parent = nullptr);
 
     frame::Spec spec() const;
+    int widthStep() const;   // 宽度滑杆档位(半个百分点一档)
+    // B7-T4「调整…」:带着这一步上次的样式 / 四边 / 颜色 / EXIF 打开。
+    void setInitialState(const frame::Spec& spec, int widthStep);
     bool saveAsRequested() const { return m_saveAsRequested; }   // 底栏「应用并另存为…」
 
 private:
