@@ -5132,7 +5132,7 @@
     </message>
     <message id="左原图 · 右结果">
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="638"/>
-        <location filename="../plugins/filters/src/FilterDialog.cpp" line="520"/>
+        <location filename="../plugins/filters/src/FilterDialog.cpp" line="543"/>
         <source></source>
         <translation>Left original · Right result</translation>
     </message>
@@ -8157,6 +8157,16 @@
         <source></source>
         <translation>Clear history</translation>
     </message>
+    <message id="颗粒 %1">
+        <location filename="../plugins/filters/src/FilterOperation.cpp" line="37"/>
+        <source></source>
+        <translation>Grain %1</translation>
+    </message>
+    <message id="暗角 %1">
+        <location filename="../plugins/filters/src/FilterOperation.cpp" line="39"/>
+        <source></source>
+        <translation>Vignette %1</translation>
+    </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
         <source></source>
@@ -8555,8 +8565,9 @@
     </message>
     <message id="滤镜">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="134"/>
-        <location filename="../plugins/filters/src/FiltersPlugin.cpp" line="163"/>
+        <location filename="../plugins/filters/src/FiltersPlugin.cpp" line="148"/>
         <location filename="../plugins/filters/src/FilterDialog.cpp" line="231"/>
+        <location filename="../plugins/filters/src/FilterOperation.cpp" line="27"/>
         <source></source>
         <translation>Filters</translation>
     </message>
@@ -11662,7 +11673,7 @@
         <translation>Border color</translation>
     </message>
     <message id="滤镜库(&amp;L)...">
-        <location filename="../plugins/filters/src/FiltersPlugin.cpp" line="87"/>
+        <location filename="../plugins/filters/src/FiltersPlugin.cpp" line="85"/>
         <source></source>
         <translation>Filter library(&amp;L)...</translation>
     </message>

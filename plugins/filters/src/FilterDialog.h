@@ -38,6 +38,10 @@ public:
                  CubeForPreset cubeForPreset, ApplyFn applyFn, QWidget* parent = nullptr);
 
     QString selectedCube() const { return m_selectedCube; }
+    // 选中的是内置预设时返回它的名字;原图 / 导入的 .cube 返回空。
+    QString selectedPreset() const;
+    // B7-T4「调整…」:带着这一步上次的预设 / 强度(百分比)/ 颗粒 / 暗角打开。
+    void setInitialState(const QString& presetName, int strengthPercent, int grain, int vignette);
     double  strength() const;
     int     grain() const;       // 0..100 颗粒
     int     vignette() const;    // 0..100 暗角

@@ -139,6 +139,11 @@ void FiltersPluginUiTest::serviceAndDialogApplyGrayscale() {
         const QColor c = edit->currentImage().pixelColor(20, 15);
         return c.red() == c.green() && c.green() == c.blue() && c.red() != 200;
     }(), 5000);
+    // B7-T4:内置滤镜记成可重调的一步,卡片上有「调整…」。
+    auto* history = window.findChild<QAction*>(QStringLiteral("actEditHistory"));
+    QVERIFY(history);
+    history->setChecked(true);
+    QTRY_VERIFY(window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0")));
 }
 
 int main(int argc, char** argv) {

@@ -9,6 +9,8 @@
 #include <QPushButton>
 #include <QSlider>
 
+#include <memory>
+
 namespace {
 QImage makeGray() {
     QImage img(48, 36, QImage::Format_ARGB32);
@@ -47,6 +49,26 @@ private slots:
         QCOMPARE(grain->value(), 0);
         QCOMPARE(vignette->value(), 0);
         delete dlg;
+    }
+
+    // B7-T4「调整…」:带着这一步的参数打开;撤回底就是这些参数,不是原图。
+    void initialStateSelectsPresetAndSeedsUndo() {
+        std::unique_ptr<FilterDialog> dlg(makeDialog());
+        auto* strength = dlg->findChild<QSlider*>(QStringLiteral("filterStrength"));
+        auto* undoBtn = dlg->findChild<QPushButton*>(QStringLiteral("filterUndo"));
+        QVERIFY(strength && undoBtn);
+        QVERIFY(dlg->selectedPreset().isEmpty());          // 原图
+        dlg->setInitialState(QStringLiteral("经典黑白"), 60, 10, 20);
+        QCOMPARE(dlg->selectedPreset(), QStringLiteral("经典黑白"));
+        QCOMPARE(dlg->strength(), 0.6);
+        QCOMPARE(dlg->grain(), 10);
+        QCOMPARE(dlg->vignette(), 20);
+        strength->setValue(90);
+        QTest::qWait(300);                                 // 越过防抖,入撤销栈
+        undoBtn->click();
+        QCOMPARE(dlg->strength(), 0.6);
+        undoBtn->click();                                  // 已到底:不回原图
+        QCOMPARE(dlg->selectedPreset(), QStringLiteral("经典黑白"));
     }
 
     void applySaveAsSetsFlagAndAccepts() {

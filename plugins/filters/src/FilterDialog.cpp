@@ -494,6 +494,29 @@ int FilterDialog::vignette() const { return m_vignette ? m_vignette->value() : 0
 
 double FilterDialog::strength() const { return m_strength->value() / 100.0; }
 
+QString FilterDialog::selectedPreset() const {
+    if (m_selectedCube.isEmpty()) return {};
+    for (const auto& imported : m_imported)
+        if (imported.second == m_selectedCube) return {};
+    const auto* cur = m_list ? m_list->currentItem() : nullptr;
+    const QString name = cur ? cur->data(Qt::UserRole + 1).toString() : QString();
+    return m_presets.contains(name) ? name : QString();
+}
+
+void FilterDialog::setInitialState(const QString& presetName, int strengthPercent, int grain, int vignette) {
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), presetName);
+    o.insert(QStringLiteral("cube"), presetName.isEmpty() || !m_cubeForPreset ? QString() : m_cubeForPreset(presetName));
+    o.insert(QStringLiteral("s"), strengthPercent);
+    o.insert(QStringLiteral("g"), grain);
+    o.insert(QStringLiteral("v"), vignette);
+    restoreState(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+    updateSelectionTitle();
+    m_undoStack.clear();   // 撤回底是这一步原来的样子,不是「原图」
+    m_undoIndex = -1;
+    pushUndoSnapshot();
+}
+
 void FilterDialog::updatePreview() {
     if (m_previewBase.isNull() || !m_preview || !m_apply) return;
     QImage after = m_apply(m_previewBase, m_selectedCube, strength());

@@ -9,6 +9,8 @@ janus_add_plugin(filters
         src/FilterPresets.h
         src/FilterDialog.cpp
         src/FilterDialog.h
+        src/FilterOperation.cpp
+        src/FilterOperation.h
     LINKS
         Qt6::Core
         Qt6::Widgets
