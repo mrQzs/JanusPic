@@ -34,6 +34,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include <windows.h>
+
 namespace {
 
 constexpr qint64 kMaxRequestBytes = 16 * 1024;
@@ -71,7 +73,15 @@ struct Request {
     QString maskPath;
     QString outputPath;
     int threads = 1;
+    // B7-T3:provider == "dml" 时在 deviceId 号显卡上用 DirectML;DirectML.dll 也要校验哈希。
+    QString provider = QStringLiteral("cpu");
+    int deviceId = 0;
+    QString providerLibraryPath;
+    QString providerLibrarySha256;
 };
+
+// ORT 失败时的原文(DirectML 的 HRESULT 在里面),作为 detail 带回宿主,只用于诊断信息。
+QByteArray g_ortDetail;
 
 bool validHash(const QString& text) {
     if (text.size() != 64) return false;
@@ -155,6 +165,21 @@ Request readRequest(const QString& path, int& responseProtocol) {
             && threadValue.toDouble() == std::floor(threadValue.toDouble()),
             "invalid_thread_count");
     request.threads = static_cast<int>(std::clamp(threadValue.toDouble(), 1.0, 4.0));
+    const QString provider = object.value(QStringLiteral("provider")).toString(QStringLiteral("cpu"));
+    require(provider == QStringLiteral("cpu") || provider == QStringLiteral("dml"), "invalid_provider");
+    request.provider = provider;
+    if (provider == QStringLiteral("dml")) {
+        const auto device = object.value(QStringLiteral("deviceId"));
+        require(device.isDouble() && device.toDouble() >= 0 && device.toDouble() < 64
+                && device.toDouble() == std::floor(device.toDouble()), "invalid_device");
+        request.deviceId = device.toInt();
+        request.providerLibraryPath = object.value(QStringLiteral("providerLibraryPath")).toString();
+        request.providerLibrarySha256 = object.value(QStringLiteral("providerLibrarySha256")).toString();
+        require(validHash(request.providerLibrarySha256) && !request.providerLibraryPath.contains(QChar(u'\0'))
+                && QFileInfo(request.providerLibraryPath).isAbsolute()
+                && QFileInfo(request.providerLibraryPath).dir() == QFileInfo(request.runtimePath).dir(),
+                "invalid_asset_path");
+    }
     return request;
 }
 
@@ -295,13 +320,17 @@ public:
         require(getApi != nullptr, "runtime_api_unavailable");
         const auto* apiBase = getApi();
         require(apiBase != nullptr, "runtime_api_unavailable");
-        api = apiBase->GetApi(ORT_API_VERSION);
+        // 显卡包(Windows ML)带的 ORT 可能比编译用的头文件旧:往下协商到它支持的版本。
+        // 这里用到的函数在 API 17 都已存在。
+        for (version = ORT_API_VERSION; version >= 17 && !api; --version) api = apiBase->GetApi(version);
+        ++version;
         require(api != nullptr, "runtime_api_incompatible");
     }
 
     void checked(OrtStatus* status, const char* code) const {
         if (!status) return;
         const QByteArray message(api->GetErrorMessage(status));
+        g_ortDetail = message.left(400);
         const QByteArray normalized = message.toLower();
         const bool allocationFailure = normalized.contains("bad_alloc")
             || (normalized.contains("allocat") && normalized.contains("memory"));
@@ -312,6 +341,12 @@ public:
     // Declared first so it outlives all API users owned by this scope.
     QLibrary library;
     const OrtApi* api = nullptr;
+    uint32_t version = 0;
+};
+
+// DirectML 执行器的 C 接口(dml_provider_factory.h 里 OrtDmlApi 的第一项);只用按显卡序号追加这一个。
+struct OrtDmlApiPrefix {
+    OrtStatusPtr(ORT_API_CALL* appendDml)(OrtSessionOptions* options, int deviceId) NO_EXCEPTION;
 };
 
 template <class T> struct OrtDeleter {
@@ -426,6 +461,15 @@ public:
         runtime.checked(api->DisableMemPattern(options.get()), "runtime_configuration_failed");
         runtime.checked(api->SetIntraOpNumThreads(options.get(), request.threads), "runtime_configuration_failed");
         runtime.checked(api->SetInterOpNumThreads(options.get(), profile.interOpThreads), "runtime_configuration_failed");
+        if (request.provider == QStringLiteral("dml")) {
+            // DirectML 要求顺序执行、不用内存模式(后者上面已关)。
+            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+            const OrtDmlApiPrefix* dml = nullptr;
+            runtime.checked(api->GetExecutionProviderApi("DML", runtime.version, reinterpret_cast<const void**>(&dml)),
+                            "gpu_unavailable");
+            require(dml != nullptr && dml->appendDml != nullptr, "gpu_unavailable");
+            runtime.checked(dml->appendDml(options.get(), request.deviceId), "gpu_unavailable");
+        }
         runtime.checked(api->AddSessionConfigEntry(options.get(), "session.intra_op.allow_spinning", "0"), "runtime_configuration_failed");
         runtime.checked(api->AddSessionConfigEntry(options.get(), "session.inter_op.allow_spinning", "0"), "runtime_configuration_failed");
 
@@ -807,6 +851,10 @@ void respond(int protocol, bool ok, const char* code = nullptr) {
     QJsonObject response{{QStringLiteral("protocol"), protocol}, {QStringLiteral("ok"), ok}};
     if (protocol >= 2) response.insert(QStringLiteral("type"), QStringLiteral("result"));
     if (code) response.insert(QStringLiteral("error"), QString::fromLatin1(code));
+    // 修补协议(3)的响应上限只有 1 KB:原文截短到能放下。
+    if (!ok && !g_ortDetail.isEmpty())
+        // FormatMessage 给的 HRESULT 说明是系统代码页(中文系统是 GBK),不是 UTF-8。
+        response.insert(QStringLiteral("detail"), QString::fromLocal8Bit(g_ortDetail.left(protocol == 3 ? 300 : 400)));
     emitJson(response);
 }
 
@@ -844,6 +892,13 @@ int main(int argc, char* argv[]) {
         const Request request = readRequest(arguments[2], responseProtocol);
         QByteArray model = readVerifiedModel(request);
         verifyAsset(request.runtimePath, request.runtimeSha256, kMaxRuntimeBytes);
+        if (request.provider == QStringLiteral("dml")) {
+            verifyAsset(request.providerLibraryPath, request.providerLibrarySha256, kMaxRuntimeBytes);
+            // onnxruntime.dll 静态导入 DirectML.dll;System32 里也有一份旧版。先按完整路径
+            // 装入校验过的这份,之后按名字解析时加载器直接复用已装入的模块。
+            require(LoadLibraryExW(reinterpret_cast<LPCWSTR>(request.providerLibraryPath.utf16()), nullptr,
+                                   LOAD_WITH_ALTERED_SEARCH_PATH) != nullptr, "gpu_unavailable");
+        }
         if (request.protocol == 3) {
             const QImage image = readRgbaInput(request);
             const QImage mask = readInpaintingMask(request);

@@ -26,6 +26,99 @@ const QByteArray upscaleSuccess = "{\"protocol\":2,\"type\":\"result\",\"ok\":tr
 class AiWorkerClientTest : public QObject {
     Q_OBJECT
 private slots:
+    // B7-T3:偏好与执行计划只看显卡包是否就绪和偏好;不需要真显卡。
+    void devicePreferenceAndPlan() {
+        const QByteArray saved = qgetenv("JANUS_AI_DEVICE");
+        QCOMPARE(devicePreferenceFromText(QStringLiteral("gpu:2")), (DevicePreference{DeviceKind::Gpu, 2}));
+        QCOMPARE(devicePreferenceFromText(QStringLiteral("cpu")).kind, DeviceKind::Cpu);
+        QCOMPARE(devicePreferenceFromText(QStringLiteral("junk")).kind, DeviceKind::Auto);
+        setDevicePreference({DeviceKind::Gpu, 0});
+        QCOMPARE(devicePreference(), (DevicePreference{DeviceKind::Gpu, 0}));
+        QTemporaryDir root; QVERIFY(root.isValid());
+        QVERIFY(!executionPlan(root.path()).gpu);   // 没装显卡包:CPU
+        const auto request = workerRequest(ModelId::PortraitMatting, root.path(), 1,
+                                           root.filePath("in.png"), root.filePath("out.png"));
+        QVERIFY(!request.contains(QStringLiteral("provider")));
+        DeviceStatus failed;
+        failed.valid = true;
+        failed.adapter = 3;
+        failed.adapterName = QStringLiteral("Test GPU");
+        failed.error = QStringLiteral("DXGI_ERROR_DEVICE_REMOVED (0x887A0005)");
+        failed.when = QDateTime::currentDateTime();
+        recordDeviceStatus(failed, root.path());
+        const DeviceStatus read = deviceStatus(root.path());
+        QVERIFY(read.valid && !read.ok);
+        QCOMPARE(read.adapter, 3);
+        QCOMPARE(read.error, failed.error);
+        clearDeviceStatus(root.path());
+        QVERIFY(!deviceStatus(root.path()).valid);
+        qputenv("JANUS_AI_DEVICE", saved);
+    }
+
+    // 本机有审过的模型 + Windows ML 包时:真在显卡上跑一遍;再故意指定一块不存在的显卡,
+    // 应该记下失败并自动用 CPU 做完。
+    void gpuInferenceAndFallback() {
+        const QString assets = qEnvironmentVariable("JANUS_AI_SMOKE_ASSETS");
+        const QString package = QDir(assets).filePath(gpuRuntimeSpec().archive.fileName);
+        if (assets.isEmpty() || !QFile::exists(package))
+            QSKIP("Set JANUS_AI_SMOKE_ASSETS (with the Windows ML package) for real GPU inference.");
+        QVector<GpuAdapter> discrete;
+        for (const auto& a : gpuAdapters()) if (!a.integrated) discrete << a;
+        if (discrete.isEmpty()) QSKIP("No discrete GPU.");
+        const QByteArray saved = qgetenv("JANUS_AI_DEVICE");
+        QTemporaryDir root; QVERIFY(root.isValid());
+        const auto id = ModelId::PortraitMatting;
+        QVERIFY(QDir().mkpath(QFileInfo(modelPath(id, root.path())).absolutePath()));
+        QVERIFY(QFile::copy(QDir(assets).filePath(modelSpec(id).asset.fileName), modelPath(id, root.path())));
+        QVERIFY(QFile::copy(QDir(assets).filePath(runtimeSpec().archive.fileName),
+                            root.filePath(QStringLiteral("runtime-download.zip"))));
+        QVERIFY(QFile::copy(package, root.filePath(QStringLiteral("gpu-runtime-download.nupkg"))));
+        QVERIFY2(install(id, nullptr, root.path()).succeeded(), "cpu install");
+        const auto gpu = installGpuRuntime(nullptr, root.path());
+        QVERIFY2(gpu.succeeded(), qPrintable(gpu.error));
+        QCOMPARE(gpuRuntimeFootprint(root.path()).state, AssetState::Ready);
+        const QImage source(QDir(assets).filePath(QStringLiteral("samples/portrait-pexels-5965592.jpg")));
+        QVERIFY(!source.isNull());
+
+        setDevicePreference({DeviceKind::Gpu, discrete.front().index});
+        QVERIFY(executionPlan(root.path()).gpu);
+        auto onGpu = std::async(std::launch::async, [&] { return inferMatte(source, id, nullptr, root.path()); }).get();
+        QVERIFY2(onGpu.succeeded(), qPrintable(onGpu.error));
+        DeviceStatus status = deviceStatus(root.path());
+        QVERIFY2(status.valid && status.ok, qPrintable(status.error));
+        QCOMPARE(status.adapter, discrete.front().index);
+        // 显卡和 CPU 算出来的蒙版应当几乎一样(都是 FP32)。
+        setDevicePreference({DeviceKind::Cpu, -1});
+        auto onCpu = std::async(std::launch::async, [&] { return inferMatte(source, id, nullptr, root.path()); }).get();
+        QVERIFY2(onCpu.succeeded(), qPrintable(onCpu.error));
+        QCOMPARE(onCpu.matte.size(), onGpu.matte.size());
+        double diff = 0;
+        for (int y = 0; y < onCpu.matte.height(); ++y) {
+            const auto* a = reinterpret_cast<const quint16*>(onCpu.matte.constScanLine(y));
+            const auto* b = reinterpret_cast<const quint16*>(onGpu.matte.constScanLine(y));
+            for (int x = 0; x < onCpu.matte.width(); ++x) diff += qAbs(int(a[x]) - int(b[x]));
+        }
+        diff /= double(onCpu.matte.width()) * onCpu.matte.height() * 65535.0;
+        QVERIFY2(diff < 0.01, qPrintable(QString::number(diff)));
+        setDevicePreference({DeviceKind::Gpu, discrete.front().index});
+
+        // 不存在的显卡号:DirectML 建不起来 → 记失败 → CPU 重做成功。
+        QTemporaryDir job; QVERIFY(job.isValid());
+        source.scaled(256, 256).convertToFormat(QImage::Format_RGB888).save(job.filePath("input.png"));
+        QJsonObject request = workerRequest(id, root.path(), 1, job.filePath("input.png"), job.filePath("matte.png"));
+        QCOMPARE(request.value("provider").toString(), QStringLiteral("dml"));
+        request.insert(QStringLiteral("deviceId"), 63);
+        const WorkerRunOptions options{id, WorkerProtocol::Matting, 240000, QStringLiteral("timeout")};
+        const auto fallback = std::async(std::launch::async, [&] { return runWorker(request, job.path(), options, nullptr); }).get();
+        QVERIFY2(fallback.succeeded(), qPrintable(fallback.error));
+        QVERIFY(QFile::exists(job.filePath("matte.png")));
+        status = deviceStatus(root.path());
+        QVERIFY(status.valid && !status.ok);
+        QVERIFY(!status.error.isEmpty());
+        qInfo("fallback reason: %s", qPrintable(status.error));
+        qputenv("JANUS_AI_DEVICE", saved);
+    }
+
     void diagnosticSidecarsAcceptEitherTimelineEncoding_data() {
         QTest::addColumn<QString>("timelineName");
         QTest::newRow("json") << QStringLiteral("trace.json");

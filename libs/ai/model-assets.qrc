@@ -1,1 +1,1 @@
-<RCC><qresource prefix="/janus-ai"><file>model-assets.json</file></qresource></RCC>
+<RCC><qresource prefix="/janus-ai"><file>model-assets.json</file><file>licenses/WindowsML-Runtime-License.txt</file></qresource></RCC>

@@ -30,7 +30,26 @@
 | 下载(用 HTTP 分段请求只取需要的文件) | 约 17.5 MB(onnxruntime 7.6 + DirectML 9.5 + WinML 0.4),落盘约 43 MB | 显卡包约 15.3 MB(onnxruntime 6.0 + DirectML 9.3),落盘约 36 MB;CPU 版不变 |
 
 两条路都能用分段请求直接从 nuget.org 取单个文件,不用下载整包,也不用我们托管。
-Windows ML 那条要承担赔偿义务、要在下载前让用户接受微软条款,这是发布方的法律决定,先停下来等决定。(2026-10-30):
+
+**用户决定(2026-10-30)**:走 Windows ML 运行库,哪个新用哪个。所以:
+- CPU 仍用 ORT 1.31,比 Windows ML 带的 1.28.3 新。
+- 显卡用 Windows ML 2.5.96(ORT 1.28.3 + DirectML),比冻结的 DirectML 包 1.24.4 新。
+
+**已实现**:
+- 清单 `gpuRuntime`:整包下载(52 MB)后只解出 `onnxruntime.dll` 和 `DirectML.dll`,按大小和 SHA-256 校验。下载前弹出微软许可条款,用户同意才下。
+  - 分段请求只取单个文件可以省下约 35 MB,但要给下载器加整套 ZIP 中央目录解析;先没做。
+- worker:
+  - `provider = "dml"` 时校验 `DirectML.dll`,并按完整路径先装入它(`onnxruntime.dll` 静态导入它,System32 里还有一份旧版)。
+  - ORT API 版本往下协商,用 `GetExecutionProviderApi("DML")` 按显卡序号追加 DirectML。
+  - 失败时把 ORT 原文(系统代码页)作为 `detail` 带回。
+- 宿主:
+  - `executionPlan` 按偏好(`ai/device` → 环境变量 `JANUS_AI_DEVICE`)选显卡。「自动」挑专用显存最多的独立显卡;它上次出过错,就先用 CPU。
+  - 显卡那次失败:记进 `device-status.json`,用 CPU 运行库重做一次。
+- 显卡列表(DXGI):跳过软件渲染器,并去掉远程桌面 / 串流软件虚拟显示器造成的同卡重复项。
+- 界面:插件 ▸ 工具 ▸ AI 推理设备…(自动 / 每块显卡 / 只用 CPU,出错提示与「重试」,复制诊断信息);AI 模型页多一行「显卡加速运行库」。
+- 本机实测(RTX 4090 + UHD 770):
+  - MODNet 在 DirectML 上跑通,蒙版与 CPU 的平均差 < 1%。
+  - 指定不存在的显卡号时记下 `887A0002`,自动用 CPU 做完。(2026-10-30):
 - 核心 `janus/core/RawDevelop.h`:`decodeRaw` 走 LibRaw 16 位 sRGB,有进度,可取消,半尺寸供预览;`developDecoded` 是 16 位图像层。
   - 解码层只管两样:白平衡来源(拍摄时 / 自动)和高光模式(高光恢复 0 = 裁切,1–39 = 混合,40+ = 重建),变了才重新解码。
   - 图像层管:自定义色温 / 色调(相对拍摄时白平衡的增益)、曝光、高光压缩、亮度降噪(自引导滤波)、锐化(USM)。曝光、色温、高光压缩在线性光里算;降噪、锐化只动亮度,差值加回三个通道。

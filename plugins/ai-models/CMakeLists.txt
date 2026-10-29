@@ -5,6 +5,10 @@ janus_add_plugin(ai-models
         src/AiModelsPlugin.cpp
         src/AiModelsDialog.cpp
         src/AiModelsDialog.h
+        src/AiDeviceDialog.cpp
+        src/AiDeviceDialog.h
+        src/AiDialogParts.cpp
+        src/AiDialogParts.h
     LINKS
         Qt6::Core
         Qt6::Concurrent

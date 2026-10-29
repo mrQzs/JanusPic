@@ -60,20 +60,41 @@ Result InferenceAccess::acquire(ModelId model, const std::atomic_bool* cancel,
     return result;
 }
 
+namespace {
+QString hashOf(const RuntimeSpec& spec, const QString& fileName) {
+    for (const auto& file : spec.files)
+        if (file.fileName == fileName) return file.sha256;
+    return {};
+}
+}  // namespace
+
 QJsonObject workerRequest(ModelId model, const QString& root, int protocol,
                           const QString& inputPath, const QString& outputPath) {
     const auto& spec = modelSpec(model);
-    QString runtimeHash;
-    for (const auto& file : runtimeSpec().files)
-        if (file.fileName == QStringLiteral("onnxruntime.dll")) runtimeHash = file.sha256;
-    return {
+    QJsonObject request{
         {QStringLiteral("protocol"), protocol}, {QStringLiteral("modelId"), spec.id},
         {QStringLiteral("modelPath"), modelPath(model, root)},
         {QStringLiteral("runtimePath"), runtimePath(root)},
         {QStringLiteral("modelSha256"), spec.asset.sha256},
-        {QStringLiteral("runtimeSha256"), runtimeHash},
+        {QStringLiteral("runtimeSha256"), hashOf(runtimeSpec(), QStringLiteral("onnxruntime.dll"))},
         {QStringLiteral("inputPath"), inputPath}, {QStringLiteral("outputPath"), outputPath},
         {QStringLiteral("threads"), qBound(1, janus::base::nestedWorkerLimit(), 4)}};
+    // B7-T3:显卡包就绪且偏好允许时换成 Windows ML 的 ORT + DirectML;原来的 CPU 运行库留在
+    // cpu* 字段里(worker 不读),显卡出错时宿主据此用 CPU 重做一次。
+    const ExecutionPlan plan = executionPlan(root);
+    if (plan.gpu) {
+        const QString gpuDir = gpuRuntimeDirectory(root);
+        request.insert(QStringLiteral("cpuRuntimePath"), request.value(QStringLiteral("runtimePath")));
+        request.insert(QStringLiteral("cpuRuntimeSha256"), request.value(QStringLiteral("runtimeSha256")));
+        request.insert(QStringLiteral("runtimePath"), gpuDir + QStringLiteral("/onnxruntime.dll"));
+        request.insert(QStringLiteral("runtimeSha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("onnxruntime.dll")));
+        request.insert(QStringLiteral("provider"), QStringLiteral("dml"));
+        request.insert(QStringLiteral("deviceId"), plan.adapter.index);
+        request.insert(QStringLiteral("deviceName"), plan.adapter.name);
+        request.insert(QStringLiteral("providerLibraryPath"), gpuDir + QStringLiteral("/DirectML.dll"));
+        request.insert(QStringLiteral("providerLibrarySha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("DirectML.dll")));
+    }
+    return request;
 }
 
 Result readRgbaOutput(const QString& path, const QSize& size, QImage::Format format,

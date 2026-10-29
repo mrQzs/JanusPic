@@ -64,8 +64,12 @@ QString defaultRoot() {
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/models");
 }
 
+// 行号:0 共享运行库,1..N 模型,N+1 显卡加速运行库(B7-T3)。
+int gpuRow() { return int(janus::ai::allModels().size()) + 1; }
+
 QString rowName(int index) {
     if (index == 0) return qtTrId("共享运行库");
+    if (index == gpuRow()) return qtTrId("显卡加速运行库");
     switch (janus::ai::allModels().at(index - 1)) {
     case ModelId::GeneralMatting:  return qtTrId("通用复杂背景");
     case ModelId::PortraitMatting: return qtTrId("人像发丝");
@@ -77,6 +81,7 @@ QString rowName(int index) {
 
 QString rowPurpose(int index) {
     if (index == 0) return qtTrId("所有 AI 工具共用，只装一次");
+    if (index == gpuRow()) return qtTrId("用显卡跑 AI 工具，可选");
     switch (janus::ai::allModels().at(index - 1)) {
     case ModelId::GeneralMatting:  return qtTrId("抠图 · 复杂背景");
     case ModelId::PortraitMatting: return qtTrId("抠图 · 人像");
@@ -87,20 +92,17 @@ QString rowPurpose(int index) {
 }
 
 qint64 expectedBytes(int index) {
-    if (index > 0) return janus::ai::modelSpec(janus::ai::allModels().at(index - 1)).asset.size;
+    if (index > 0 && index < gpuRow()) return janus::ai::modelSpec(janus::ai::allModels().at(index - 1)).asset.size;
     qint64 total = 0;
-    for (const auto& asset : janus::ai::runtimeSpec().files) total += asset.size;
+    for (const auto& asset : (index == 0 ? janus::ai::runtimeSpec() : janus::ai::gpuRuntimeSpec()).files)
+        total += asset.size;
     return total;
 }
 
 janus::ai::Footprint footprint(int index) {
-    return index == 0 ? janus::ai::runtimeFootprint()
-                      : janus::ai::modelFootprint(janus::ai::allModels().at(index - 1));
-}
-
-QColor soft(QColor c, bool dark) {
-    c.setAlpha(dark ? 46 : 30);
-    return c;
+    if (index == 0) return janus::ai::runtimeFootprint();
+    if (index == gpuRow()) return janus::ai::gpuRuntimeFootprint();
+    return janus::ai::modelFootprint(janus::ai::allModels().at(index - 1));
 }
 
 QLabel* monoLabel(QWidget* parent) {
@@ -159,7 +161,7 @@ AiModelsDialog::AiModelsDialog(RootChanged rootChanged, ThemeColor themeColor, Q
     auto* rows = new QVBoxLayout(list);
     rows->setContentsMargins(1, 1, 1, 1);
     rows->setSpacing(0);
-    for (int i = 0; i <= int(janus::ai::allModels().size()); ++i) {
+    for (int i = 0; i <= gpuRow(); ++i) {
         m_rows.push_back(addRow(i));
         rows->addWidget(m_rows.back().widget);
     }
@@ -209,25 +211,9 @@ void AiModelsDialog::reject() {
     QDialog::reject();
 }
 
-QColor AiModelsDialog::color(ThemeToken token) const {
-    if (m_themeColor) return m_themeColor(token);
-    const QPalette pal = palette();
-    switch (token) {
-    case ThemeToken::Hairline:      return pal.color(QPalette::Mid);
-    case ThemeToken::SurfaceSunken: return pal.color(QPalette::AlternateBase);
-    case ThemeToken::TextMuted:
-    case ThemeToken::TextFaint:     return pal.color(QPalette::PlaceholderText);
-    case ThemeToken::AccentCyan:    return pal.color(QPalette::Highlight);
-    case ThemeToken::Success:       return QColor(0x2E, 0x9E, 0x6B);
-    case ThemeToken::Warning:       return QColor(0xC7, 0x8A, 0x12);
-    case ThemeToken::Danger:        return QColor(0xD1, 0x43, 0x43);
-    default:                        return pal.color(QPalette::WindowText);
-    }
-}
+QColor AiModelsDialog::color(ThemeToken token) const { return tokenColor(m_themeColor, this, token); }
 
-int AiModelsDialog::px(qreal design) const {
-    return qMax(1, qRound(design * QFontInfo(font()).pixelSize() / 13.0));
-}
+int AiModelsDialog::px(qreal design) const { return designPx(this, design); }
 
 AiModelsDialog::Row AiModelsDialog::addRow(int index) {
     const int fh = fontMetrics().height();
@@ -249,6 +235,7 @@ AiModelsDialog::Row AiModelsDialog::addRow(int index) {
     nf.setWeight(QFont::DemiBold);
     row.name->setFont(nf);
     row.model = new QLabel(index == 0 ? QStringLiteral("ONNX Runtime ") + janus::ai::runtimeSpec().version
+                           : index == gpuRow() ? QStringLiteral("Windows ML ") + janus::ai::gpuRuntimeSpec().version
                                       : janus::ai::modelSpec(janus::ai::allModels().at(index - 1)).name,
                            row.widget);
     row.model->setStyleSheet(QStringLiteral("color:%1;font-size:%2px;font-family:'JetBrains Mono','Cascadia Mono',Consolas;")
@@ -349,6 +336,12 @@ void AiModelsDialog::fillRow(int index) {
         setChip(row, qtTrId("未安装"), ThemeToken::TextMuted);
         if (index == 0) {
             sub = qtTrId("下载任一模型时一起下载");
+        } else if (index == gpuRow()) {
+            auto* get = rowButton(row, qtTrId("下载…"), QString(), QStringLiteral("aiModelDownload%1").arg(index));
+            get->setEnabled(!busy);
+            connect(get, &QPushButton::clicked, this, [this, index] {
+                if (acceptGpuRuntimeLicense(this)) startInstall(index);   // 微软条款要用户先同意
+            });
         } else {
             sub = qtTrId("未下载 · 用到时才下载");
             auto* get = rowButton(row, qtTrId("下载"), QString(), QStringLiteral("aiModelDownload%1").arg(index));
@@ -361,13 +354,7 @@ void AiModelsDialog::fillRow(int index) {
 }
 
 void AiModelsDialog::setChip(const Row& row, const QString& text, ThemeToken tone) {
-    const QColor fg = color(tone);
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    const QColor bg = tone == ThemeToken::TextMuted ? color(ThemeToken::SurfaceSunken) : soft(fg, dark);
-    row.chip->setText(text);
-    row.chip->setStyleSheet(QStringLiteral("QLabel{background:%1;color:%2;border-radius:%3px;padding:1px %4px;font-size:%5px;font-weight:600;}")
-                                .arg(bg.name(QColor::HexArgb), fg.name())
-                                .arg(px(10)).arg(px(8)).arg(px(11)));
+    styleChip(row.chip, text, tone, m_themeColor, this);
 }
 
 QPushButton* AiModelsDialog::rowButton(const Row& row, const QString& text, const QString& kind,
@@ -383,8 +370,8 @@ QPushButton* AiModelsDialog::rowButton(const Row& row, const QString& text, cons
 
 void AiModelsDialog::refreshUsage() {
     qint64 runtime = 0, models = 0, leftover = janus::ai::leftoverBytes(), full = expectedBytes(0);
-    const janus::ai::Footprint rt = janus::ai::runtimeFootprint();
-    (rt.state == AssetState::Ready ? runtime : leftover) += rt.bytes;
+    for (const janus::ai::Footprint& rt : {janus::ai::runtimeFootprint(), janus::ai::gpuRuntimeFootprint()})
+        (rt.state == AssetState::Ready ? runtime : leftover) += rt.bytes;
     for (const ModelId id : janus::ai::allModels()) {
         const janus::ai::Footprint fp = janus::ai::modelFootprint(id);
         (fp.state == AssetState::Ready ? models : leftover) += fp.bytes;
@@ -422,6 +409,10 @@ void AiModelsDialog::startInstall(int index) {
         m_watcher.setFuture(QtConcurrent::run([cancel, progress] {
             return janus::ai::installRuntime(cancel.get(), {}, progress.get());
         }));
+    } else if (index == gpuRow()) {
+        m_watcher.setFuture(QtConcurrent::run([cancel, progress] {
+            return janus::ai::installGpuRuntime(cancel.get(), {}, progress.get());
+        }));
     } else {
         const ModelId id = janus::ai::allModels().at(index - 1);
         m_watcher.setFuture(QtConcurrent::run([id, cancel, progress] {
@@ -443,11 +434,13 @@ void AiModelsDialog::installFinished() {
 void AiModelsDialog::confirmRemove(int index) {
     const QString question = index == 0
         ? qtTrId("删除共享运行库？所有 AI 工具都要重新下载它（约 %1）才能用。").arg(megabytes(janus::ai::runtimeSpec().archive.size))
+        : index == gpuRow() ? qtTrId("删除显卡加速运行库？AI 工具会改用 CPU。")
         : qtTrId("删除「%1」？用到时会重新提示下载（约 %2）。").arg(rowName(index), megabytes(expectedBytes(index)));
     if (QMessageBox::question(this, qtTrId("删除模型"), question, QMessageBox::Ok | QMessageBox::Cancel,
                               QMessageBox::Cancel) != QMessageBox::Ok)
         return;
     if (index == 0) janus::ai::removeRuntime();
+    else if (index == gpuRow()) janus::ai::removeGpuRuntime();
     else janus::ai::removeModel(janus::ai::allModels().at(index - 1));
     m_failures.remove(index);
     refresh();
@@ -457,7 +450,7 @@ void AiModelsDialog::changeLocation() {
     const QString current = janus::ai::modelRoot();
     const QString picked = QFileDialog::getExistingDirectory(this, qtTrId("选择模型位置"), current);
     if (picked.isEmpty() || QDir(picked) == QDir(current)) return;
-    qint64 installed = janus::ai::runtimeFootprint().bytes;
+    qint64 installed = janus::ai::runtimeFootprint().bytes + janus::ai::gpuRuntimeFootprint().bytes;
     for (const ModelId id : janus::ai::allModels()) installed += janus::ai::modelFootprint(id).bytes;
     if (installed > 0) {
         QMessageBox box(QMessageBox::Question, qtTrId("更改模型位置"),

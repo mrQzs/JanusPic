@@ -11,9 +11,13 @@ QString protocolMismatch() { return qtTrId("模型处理协议不匹配。"); }
 Result outcome(const QJsonObject& response, int exitCode) {
     if (exitCode == 0 && response.value(QStringLiteral("ok")).toBool()) return {};
     const QString code = response.value(QStringLiteral("error")).toString();
+    Result result;
     if (code == QStringLiteral("memory_limit_exceeded") || code == QStringLiteral("allocation_failed"))
-        return {qtTrId("模型处理时内存不足。")};
-    return {qtTrId("模型处理失败：%1").arg(code.left(512))};
+        result.error = qtTrId("模型处理时内存不足。");
+    else
+        result.error = qtTrId("模型处理失败：%1").arg(code.left(512));
+    result.detail = response.value(QStringLiteral("detail")).toString().left(400);
+    return result;
 }
 } // namespace
 

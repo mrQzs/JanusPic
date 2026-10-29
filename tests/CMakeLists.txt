@@ -3619,7 +3619,10 @@ set_tests_properties(AiModelStore PROPERTIES
 # B7-T1 AI 模型管理页(直接编译对话框,不联网)。
 add_executable(tAiModelsDialog AiModelsDialogTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiModelsDialog.cpp
-    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiModelsDialog.h)
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiModelsDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiDeviceDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiDeviceDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/ai-models/src/AiDialogParts.cpp)
 target_include_directories(tAiModelsDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ai-models/src)
 target_link_libraries(tAiModelsDialog PRIVATE janus::ai janus::janus-plugin-sdk Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME AiModelsDialog COMMAND tAiModelsDialog)

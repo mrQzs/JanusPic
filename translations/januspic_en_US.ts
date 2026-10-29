@@ -123,7 +123,8 @@
         <location filename="../ui/src/UrlOpenDialog.cpp" line="256"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="318"/>
         <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="88"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="320"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="307"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="208"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="656"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="612"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="957"/>
@@ -1634,7 +1635,7 @@
     <message id="就绪">
         <location filename="../ui/src/EditToolKit.cpp" line="1024"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="872"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="334"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="321"/>
         <source></source>
         <translation>Ready</translation>
     </message>
@@ -1745,7 +1746,8 @@
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="555"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="453"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="479"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="189"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="191"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="111"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="531"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="966"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1244"/>
@@ -2949,8 +2951,10 @@
         <location filename="../ui/src/StateView.cpp" line="798"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="229"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="329"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="330"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="342"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="317"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="329"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="213"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="248"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="371"/>
         <source></source>
         <translation>Try again</translation>
@@ -5462,35 +5466,36 @@
     </message>
     <message id="下载中">
         <location filename="../ui/src/EditToolKit.cpp" line="1022"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="318"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="305"/>
         <source></source>
         <translation>Downloading</translation>
     </message>
     <message id="校验中">
         <location filename="../ui/src/EditToolKit.cpp" line="1023"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="318"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="305"/>
         <source></source>
         <translation>Verifying</translation>
     </message>
     <message id="空间不足">
         <location filename="../ui/src/EditToolKit.cpp" line="1026"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="313"/>
         <source></source>
         <translation>Low disk space</translation>
     </message>
     <message id="离线">
         <location filename="../ui/src/EditToolKit.cpp" line="1026"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="313"/>
         <source></source>
         <translation>Offline</translation>
     </message>
     <message id="现在没有网络。模型需要联网下载一次。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="176"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="188"/>
         <source></source>
         <translation>No network connection. The model must be downloaded once.</translation>
     </message>
     <message id="需要 %1 MB，模型所在的 %2 只剩 %3 MB。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="472"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="481"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="668"/>
         <source></source>
         <translation>Needs %1 MB, but %2 (where models are stored) has only %3 MB free.</translation>
     </message>
@@ -7462,6 +7467,7 @@
     </message>
     <message id="出错">
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="1066"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="243"/>
         <source></source>
         <translation>reports an error</translation>
     </message>
@@ -7639,6 +7645,7 @@
     </message>
     <message id="复制诊断信息">
         <location filename="../ui/src/DiagnosticsDialog.cpp" line="145"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="106"/>
         <source></source>
         <translation>Copy diagnostics</translation>
     </message>
@@ -8190,157 +8197,159 @@
     </message>
     <message id="%1 MB">
         <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="60"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="29"/>
         <source></source>
         <translation>%1 MB</translation>
     </message>
     <message id="共享运行库">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="68"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="71"/>
         <source></source>
         <translation>Shared runtime</translation>
     </message>
     <message id="所有 AI 工具共用，只装一次">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="79"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="83"/>
         <source></source>
         <translation>Shared by every AI tool; installed once</translation>
     </message>
     <message id="抠图 · 复杂背景">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="81"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="86"/>
         <source></source>
         <translation>Cutout · complex backgrounds</translation>
     </message>
     <message id="抠图 · 人像">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="82"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="87"/>
         <source></source>
         <translation>Cutout · portraits</translation>
     </message>
     <message id="用于 2× / 4×">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="83"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="88"/>
         <source></source>
         <translation>For 2× / 4×</translation>
     </message>
     <message id="AI 模型">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="117"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="119"/>
         <source></source>
         <translation>AI Models</translation>
     </message>
     <message id="模型和共享运行库都放在本机；删除后用到时会重新提示下载。">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="118"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="120"/>
         <source></source>
         <translation>Models and the shared runtime are stored on this PC. After deletion you will be prompted to download again when needed.</translation>
     </message>
     <message id="本机 AI 模型">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="125"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="127"/>
         <source></source>
         <translation>AI models on this PC</translation>
     </message>
     <message id="更改位置…">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="187"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="189"/>
         <source></source>
         <translation>Change Location…</translation>
     </message>
     <message id="位置：%1">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="295"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="282"/>
         <source></source>
         <translation>Location: %1</translation>
     </message>
     <message id="清理 %1">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="298"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="285"/>
         <source></source>
         <translation>Clean Up %1</translation>
     </message>
     <message id="%1 / %2">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="319"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="306"/>
         <source></source>
         <translation>%1 / %2</translation>
     </message>
     <message id="正在准备…">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="319"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="306"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="207"/>
         <source></source>
         <translation>Preparing…</translation>
     </message>
     <message id="已损坏">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="339"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
         <source></source>
         <translation>Damaged</translation>
     </message>
     <message id="文件不完整，用到时会提示重新下载">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="340"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="327"/>
         <source></source>
         <translation>Incomplete file; you will be prompted to download again when needed</translation>
     </message>
     <message id="下载任一模型时一起下载">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="351"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="338"/>
         <source></source>
         <translation>Downloaded together with any model</translation>
     </message>
     <message id="未下载 · 用到时才下载">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="353"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="346"/>
         <source></source>
         <translation>Not downloaded · downloaded when needed</translation>
     </message>
     <message id="运行库 %1">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="399"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="386"/>
         <source></source>
         <translation>Runtime %1</translation>
     </message>
     <message id="模型 %1">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="399"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="386"/>
         <source></source>
         <translation>Models %1</translation>
     </message>
     <message id="待清理 %1">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="400"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="387"/>
         <source></source>
         <translation>To clean up %1</translation>
     </message>
     <message id="共 %1 · %2 剩余 %3">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="408"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="395"/>
         <source></source>
         <translation>%1 total · %3 free on %2</translation>
     </message>
     <message id="删除共享运行库？所有 AI 工具都要重新下载它（约 %1）才能用。">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="445"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="436"/>
         <source></source>
         <translation>Delete the shared runtime? Every AI tool will need to download it again (about %1) before it works.</translation>
     </message>
     <message id="删除「%1」？用到时会重新提示下载（约 %2）。">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="446"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="438"/>
         <source></source>
         <translation>Delete “%1”? You will be prompted to download it again when needed (about %2).</translation>
     </message>
     <message id="删除模型">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="447"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="439"/>
         <source></source>
         <translation>Delete Model</translation>
     </message>
     <message id="选择模型位置">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="458"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="451"/>
         <source></source>
         <translation>Choose Model Location</translation>
     </message>
     <message id="更改模型位置">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="463"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="484"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="456"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="477"/>
         <source></source>
         <translation>Change Model Location</translation>
     </message>
     <message id="把已下载的 %1 一起移到新位置？">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="464"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="457"/>
         <source></source>
         <translation>Move the downloaded %1 to the new location as well?</translation>
     </message>
     <message id="不移动">
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="467"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="460"/>
         <source></source>
         <translation>Don&apos;t Move</translation>
     </message>
     <message id="AI 模型…">
-        <location filename="../plugins/ai-models/src/AiModelsPlugin.cpp" line="58"/>
+        <location filename="../plugins/ai-models/src/AiModelsPlugin.cpp" line="69"/>
         <source></source>
         <translation>AI Models…</translation>
     </message>
     <message id="无法把模型复制到新位置，请检查磁盘空间。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="432"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="628"/>
         <source></source>
         <translation>Could not copy the models to the new location. Check the free disk space.</translation>
     </message>
@@ -8371,6 +8380,7 @@
     </message>
     <message id="推荐">
         <location filename="../plugins/ai-upscale/src/UpscalePrecheckDialog.cpp" line="65"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="227"/>
         <source></source>
         <translation>Recommended</translation>
     </message>
@@ -8611,6 +8621,7 @@
     <message id="使用中">
         <location filename="../ui/src/RawDevelopDialog.cpp" line="292"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="294"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="228"/>
         <source></source>
         <translation>In use</translation>
     </message>
@@ -8663,6 +8674,195 @@
         <location filename="../ui/src/MainWindow.cpp" line="5497"/>
         <source></source>
         <translation>Developed with last time&apos;s settings</translation>
+    </message>
+    <message id="AI 推理设备">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="38"/>
+        <source></source>
+        <translation>AI Inference Device</translation>
+    </message>
+    <message id="用哪块硬件跑 AI">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="45"/>
+        <source></source>
+        <translation>Which hardware runs AI</translation>
+    </message>
+    <message id="自动时优先显卡，出错会回退到 CPU；结果相同，只是速度不同。">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="51"/>
+        <source></source>
+        <translation>Auto prefers the graphics card and falls back to the CPU on errors; results are the same, only the speed differs.</translation>
+    </message>
+    <message id="显卡出错提示">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="71"/>
+        <source></source>
+        <translation>Graphics card error notice</translation>
+    </message>
+    <message id="下载…">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="340"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="73"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="213"/>
+        <source></source>
+        <translation>Download…</translation>
+    </message>
+    <message id="诊断信息只包含设备型号、驱动版本和错误码，不含图片。">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="109"/>
+        <source></source>
+        <translation>Diagnostics include only device models, driver versions and error codes, no images.</translation>
+    </message>
+    <message id="上次在「%1」上推理时出错（%2），已自动回退到 CPU。AI 工具仍可用，只是更慢。">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="201"/>
+        <source></source>
+        <translation>The last run on “%1” failed (%2), so JanusPic fell back to the CPU. AI tools still work, only slower.</translation>
+    </message>
+    <message id="正在下载显卡加速包… %1 / %2">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="206"/>
+        <source></source>
+        <translation>Downloading the GPU acceleration pack… %1 / %2</translation>
+    </message>
+    <message id="显卡加速要先下载 Windows ML 运行库（约 %1）。">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="211"/>
+        <source></source>
+        <translation>GPU acceleration needs the Windows ML runtime first (about %1).</translation>
+    </message>
+    <message id="当前：%1 · DirectML">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="219"/>
+        <source></source>
+        <translation>Now: %1 · DirectML</translation>
+    </message>
+    <message id="当前：CPU（已回退）">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="221"/>
+        <source></source>
+        <translation>Now: CPU (fell back)</translation>
+    </message>
+    <message id="当前：CPU">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="224"/>
+        <source></source>
+        <translation>Now: CPU</translation>
+    </message>
+    <message id="当前：CPU（未装显卡加速包）">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="224"/>
+        <source></source>
+        <translation>Now: CPU (GPU pack not installed)</translation>
+    </message>
+    <message id="已回退">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="228"/>
+        <source></source>
+        <translation>Fell back</translation>
+    </message>
+    <message id="需要显卡加速包">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="235"/>
+        <source></source>
+        <translation>Needs the GPU acceleration pack</translation>
+    </message>
+    <message id="上次出错 · %1">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="237"/>
+        <source></source>
+        <translation>Last error · %1</translation>
+    </message>
+    <message id="可用，但大图可能比 CPU 慢">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="239"/>
+        <source></source>
+        <translation>Available, but may be slower than the CPU on large images</translation>
+    </message>
+    <message id="可用">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="239"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="243"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="259"/>
+        <source></source>
+        <translation>Available</translation>
+    </message>
+    <message id="共享内存">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="240"/>
+        <source></source>
+        <translation>shared memory</translation>
+    </message>
+    <message id="%1 显存">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="240"/>
+        <source></source>
+        <translation>%1 VRAM</translation>
+    </message>
+    <message id="集成显卡">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="241"/>
+        <source></source>
+        <translation>Integrated graphics</translation>
+    </message>
+    <message id="独立显卡">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="241"/>
+        <source></source>
+        <translation>Discrete graphics</translation>
+    </message>
+    <message id="只用 CPU">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="258"/>
+        <source></source>
+        <translation>CPU only</translation>
+    </message>
+    <message id="%1 线程">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="258"/>
+        <source></source>
+        <translation>%1 threads</translation>
+    </message>
+    <message id="最稳；速度取决于处理器">
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="258"/>
+        <source></source>
+        <translation>Most reliable; speed depends on the processor</translation>
+    </message>
+    <message id="Windows ML 运行库许可条款">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="52"/>
+        <source></source>
+        <translation>Windows ML Runtime License Terms</translation>
+    </message>
+    <message id="显卡加速用微软的 Windows ML 运行库（含 DirectML），下载前需要同意它的许可条款。">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="56"/>
+        <source></source>
+        <translation>GPU acceleration uses Microsoft&apos;s Windows ML runtime (with DirectML). You need to accept its license terms before downloading.</translation>
+    </message>
+    <message id="同意并下载">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="64"/>
+        <source></source>
+        <translation>Accept and Download</translation>
+    </message>
+    <message id="设备已移除">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="80"/>
+        <source></source>
+        <translation>Device removed</translation>
+    </message>
+    <message id="设备无响应">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="81"/>
+        <source></source>
+        <translation>Device hung</translation>
+    </message>
+    <message id="设备被重置">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="82"/>
+        <source></source>
+        <translation>Device reset</translation>
+    </message>
+    <message id="找不到设备">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="83"/>
+        <source></source>
+        <translation>Device not found</translation>
+    </message>
+    <message id="显存不足">
+        <location filename="../plugins/ai-models/src/AiDialogParts.cpp" line="84"/>
+        <source></source>
+        <translation>Out of video memory</translation>
+    </message>
+    <message id="显卡加速运行库">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="72"/>
+        <source></source>
+        <translation>GPU acceleration runtime</translation>
+    </message>
+    <message id="用显卡跑 AI 工具，可选">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="84"/>
+        <source></source>
+        <translation>Runs AI tools on the graphics card; optional</translation>
+    </message>
+    <message id="删除显卡加速运行库？AI 工具会改用 CPU。">
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="437"/>
+        <source></source>
+        <translation>Delete the GPU acceleration runtime? AI tools will use the CPU.</translation>
+    </message>
+    <message id="AI 推理设备…">
+        <location filename="../plugins/ai-models/src/AiModelsPlugin.cpp" line="63"/>
+        <source></source>
+        <translation>AI Inference Device…</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
@@ -9328,7 +9528,7 @@
     </message>
     <message id="移动">
         <location filename="../ui/src/FileOpDialogs.cpp" line="443"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="466"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="459"/>
         <source></source>
         <translation>Move</translation>
     </message>
@@ -10079,7 +10279,7 @@
         <location filename="../ui/src/FolderTreePanel.cpp" line="192"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="449"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="712"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="354"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="347"/>
         <source></source>
         <translation>Download</translation>
     </message>
@@ -11048,6 +11248,7 @@
         <location filename="../plugins/color-adjust/src/ColorAdjustEngine.cpp" line="582"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustEngine.cpp" line="610"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="902"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="227"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="294"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="606"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="309"/>
@@ -11521,7 +11722,7 @@
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="419"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="709"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="1170"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="70"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="74"/>
         <source></source>
         <translation>General (complex backgrounds)</translation>
     </message>
@@ -11529,7 +11730,7 @@
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="422"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="709"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="1170"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="71"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="75"/>
         <source></source>
         <translation>Portraits and hair</translation>
     </message>
@@ -12814,8 +13015,8 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1326"/>
         <location filename="../ui/src/ConfirmDialog.cpp" line="151"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="123"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="335"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="345"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="322"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="332"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1166"/>
         <source></source>
         <translation>Delete</translation>
@@ -12972,7 +13173,7 @@
     <message id="失败">
         <location filename="../ui/src/EditToolKit.cpp" line="1025"/>
         <location filename="../ui/src/CompareWindow.cpp" line="746"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="326"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="313"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="897"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1095"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1458"/>
@@ -13779,118 +13980,120 @@
         <translation>Cutout / Remove Background…</translation>
     </message>
     <message id="模型下载清单无效。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="118"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="130"/>
         <source></source>
         <translation>The model download manifest is invalid.</translation>
     </message>
     <message id="无法写入模型目录。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="120"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="132"/>
         <location filename="../libs/ai/src/WorkerClient.cpp" line="47"/>
         <source></source>
         <translation>Could not write to the model folder.</translation>
     </message>
     <message id="模型下载大小与清单不符。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="140"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="152"/>
         <source></source>
         <translation>The model download size does not match the manifest.</translation>
     </message>
     <message id="模型写入失败，请检查磁盘空间。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="145"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="157"/>
         <source></source>
         <translation>Could not save the model. Check the available disk space.</translation>
     </message>
     <message id="模型下载超时，请稍后重试。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="160"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="172"/>
         <source></source>
         <translation>The model download timed out. Please try again later.</translation>
     </message>
     <message id="模型下载失败：%1">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="178"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="190"/>
         <source></source>
         <translation>Model download failed: %1</translation>
     </message>
     <message id="模型校验失败，下载内容未被安装。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="182"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="194"/>
         <source></source>
         <translation>Model verification failed. The download has not been installed.</translation>
     </message>
     <message id="模型安装写入失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="183"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="195"/>
         <source></source>
         <translation>Could not save the model installation.</translation>
     </message>
     <message id="无法读取模型运行库。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="190"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="202"/>
         <source></source>
         <translation>Could not read the model runtime.</translation>
     </message>
     <message id="模型运行库压缩包无效。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="194"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="206"/>
         <source></source>
         <translation>The model runtime archive is invalid.</translation>
     </message>
     <message id="模型运行库内容与清单不符。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="205"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="217"/>
         <source></source>
         <translation>The model runtime contents do not match the manifest.</translation>
     </message>
     <message id="模型运行库校验失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="210"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="222"/>
         <source></source>
         <translation>Model runtime verification failed.</translation>
     </message>
     <message id="模型运行库安装失败。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="214"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="226"/>
         <source></source>
         <translation>Model runtime installation failed.</translation>
     </message>
     <message id="首次安装需下载约 %1 MB 模型和 %2 MB 共享运行库。图片仅在本机处理。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="265"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="277"/>
         <source></source>
         <translation>First-time setup downloads about %1 MB for the model and %2 MB for the shared runtime. Images are processed only on this device.</translation>
     </message>
     <message id="模型处理程序缺失，请重新安装 JanusPic。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="271"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="283"/>
         <source></source>
         <translation>The model processing helper is missing. Reinstall JanusPic.</translation>
     </message>
     <message id="此模型尚未安装，或文件不完整。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="273"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="285"/>
         <source></source>
         <translation>This model is not installed, or its files are incomplete.</translation>
     </message>
     <message id="模型运行库尚未安装，或文件不完整。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="276"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="288"/>
         <source></source>
         <translation>The model runtime is not installed, or its files are incomplete.</translation>
     </message>
     <message id="模型已安装，处理将在本机完成。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="277"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="289"/>
         <source></source>
         <translation>Model installed. Images will be processed on this device.</translation>
     </message>
     <message id="模型校验失败，请重新安装模型。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="281"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="293"/>
         <source></source>
         <translation>Model verification failed. Reinstall the model.</translation>
     </message>
     <message id="模型运行库校验失败，请重新安装模型。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="284"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="296"/>
         <source></source>
         <translation>Model runtime verification failed. Reinstall the model.</translation>
     </message>
     <message id="无法创建模型目录。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="405"/>
-        <location filename="../libs/ai/src/ModelStore.cpp" line="426"/>
-        <location filename="../libs/ai/src/ModelStore.cpp" line="442"/>
-        <location filename="../libs/ai/src/ModelStore.cpp" line="449"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="430"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="472"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="622"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="638"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="645"/>
         <location filename="../libs/ai/src/WorkerClient.cpp" line="39"/>
         <source></source>
         <translation>Could not create the model folder.</translation>
     </message>
     <message id="另一个模型正在安装，请稍后重试。">
-        <location filename="../libs/ai/src/ModelStore.cpp" line="408"/>
-        <location filename="../libs/ai/src/ModelStore.cpp" line="445"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="433"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="475"/>
+        <location filename="../libs/ai/src/ModelStore.cpp" line="641"/>
         <source></source>
         <translation>Another model is being installed. Please try again later.</translation>
     </message>
@@ -13921,22 +14124,22 @@
         <translation>Could not prepare the input image for the model.</translation>
     </message>
     <message id="无法准备模型处理请求。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="128"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="165"/>
         <source></source>
         <translation>Could not prepare the model processing request.</translation>
     </message>
     <message id="无法启动本地模型处理程序。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="161"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="198"/>
         <source></source>
         <translation>Could not start the local model processing helper.</translation>
     </message>
     <message id="无法为模型处理设置资源限制。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="173"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="210"/>
         <source></source>
         <translation>Could not set resource limits for model processing.</translation>
     </message>
     <message id="模型处理通信失败。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="176"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="213"/>
         <source></source>
         <translation>Communication with the model processing helper failed.</translation>
     </message>
@@ -13974,13 +14177,13 @@
         <translation>Model processing timed out. Try again with a smaller image.</translation>
     </message>
     <message id="模型处理返回了无效数据。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="189"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="226"/>
         <location filename="../libs/ai/src/WorkerProtocol.cpp" line="9"/>
         <source></source>
         <translation>Model processing returned invalid data.</translation>
     </message>
     <message id="模型处理程序意外退出，图片未被修改。">
-        <location filename="../libs/ai/src/WorkerProcess.cpp" line="209"/>
+        <location filename="../libs/ai/src/WorkerProcess.cpp" line="246"/>
         <source></source>
         <translation>The model processing helper exited unexpectedly. The image has not been changed.</translation>
     </message>
@@ -13990,7 +14193,7 @@
         <translation>The model processing protocol does not match.</translation>
     </message>
     <message id="模型处理失败：%1">
-        <location filename="../libs/ai/src/WorkerProtocol.cpp" line="16"/>
+        <location filename="../libs/ai/src/WorkerProtocol.cpp" line="18"/>
         <source></source>
         <translation>Model processing failed: %1</translation>
     </message>
@@ -14023,8 +14226,8 @@
         <translation>Could not generate the full-resolution background removal result.</translation>
     </message>
     <message id="模型处理时内存不足。">
-        <location filename="../libs/ai/src/WorkerClient.cpp" line="101"/>
-        <location filename="../libs/ai/src/WorkerProtocol.cpp" line="15"/>
+        <location filename="../libs/ai/src/WorkerClient.cpp" line="122"/>
+        <location filename="../libs/ai/src/WorkerProtocol.cpp" line="16"/>
         <location filename="../plugins/matting/src/MattingModelEngine.cpp" line="205"/>
         <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="109"/>
         <location filename="../plugins/ai-upscale/src/UpscaleEngine.cpp" line="125"/>
@@ -14051,7 +14254,7 @@
         <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="113"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="218"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="254"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="72"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="76"/>
         <source></source>
         <translation>AI Super Resolution</translation>
     </message>
@@ -14158,13 +14361,13 @@
         <location filename="../plugins/ai-inpaint/src/InpaintPlugin.cpp" line="97"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="55"/>
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="116"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="73"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="77"/>
         <source></source>
         <translation>AI Object Removal</translation>
     </message>
     <message id="消除画笔">
         <location filename="../plugins/ai-inpaint/src/InpaintDialog.cpp" line="145"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="84"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="89"/>
         <source></source>
         <translation>Removal brush</translation>
     </message>
@@ -14632,7 +14835,8 @@
         <location filename="../ui/src/EditToolKit.cpp" line="1021"/>
         <location filename="../ui/src/PluginMarketWidget.cpp" line="424"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="704"/>
-        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="349"/>
+        <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="336"/>
+        <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="243"/>
         <source></source>
         <translation>Not installed</translation>
     </message>

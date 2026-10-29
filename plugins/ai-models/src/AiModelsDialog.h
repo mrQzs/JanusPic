@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AiDialogParts.h"
 #include "janus/ai/ModelStore.h"
 #include "janus/plugin/ThemeTypes.h"
 
@@ -27,8 +28,7 @@ class AiModelsDialog final : public QDialog {
 public:
     // 位置改了以后由调用方写配置(空 = 回到默认位置)。
     using RootChanged = std::function<void(const QString& root)>;
-    // 主题色(插件从 IThemeService 取;空 = 按调色板近似)。
-    using ThemeColor = std::function<QColor(janus::plugin::ThemeToken)>;
+    using ThemeColor = ai_models::ThemeColor;   // 主题色(插件从 IThemeService 取;空 = 按调色板近似)
 
     AiModelsDialog(RootChanged rootChanged, ThemeColor themeColor, QWidget* parent = nullptr);
     ~AiModelsDialog() override;

@@ -46,6 +46,24 @@ digests before use. The catalog is recorded in the source repository at
   [BiRefNet-MIT.txt](BiRefNet-MIT.txt). The base model and conversion model cards
   declare the MIT license. JanusPic uses the conversion graph unchanged.
 
+## Windows ML Runtime (optional GPU acceleration)
+
+- Package: [Microsoft.Windows.AI.MachineLearning 2.5.96](https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96)
+  (bundles ONNX Runtime 1.28.3 with the DirectML execution provider).
+- Archive: `microsoft.windows.ai.machinelearning.2.5.96.nupkg`; 52,171,134 bytes.
+- Archive SHA-256:
+  `35d6e84feb4142e8cecaf36704fa3ab0fc8251d892850fb80e8341f7d09653a3`.
+- `runtimes/win-x64/native/onnxruntime.dll`: 23,579,512 bytes; SHA-256
+  `f4904f839c48216fa98c83847a9eb8ded25e3258105630cad98916329a0538ef`.
+- `runtimes/win-x64/native/DirectML.dll`: 18,700,648 bytes; SHA-256
+  `82c6e345cc62a9d1e06874aac4e3e1f990432a2baeae5888477933e26b2c0894`.
+- License: Microsoft Software License Terms for the Windows ML Runtime, in
+  [WindowsML-Runtime-License.txt](WindowsML-Runtime-License.txt); third-party
+  notices in [WindowsML-ThirdPartyNotices.txt](WindowsML-ThirdPartyNotices.txt).
+- JanusPic does not ship these files. The user downloads them only after
+  accepting the license terms shown in the app; the two DLLs are extracted
+  unchanged and verified by exact size and SHA-256 before every use.
+
 ## ONNX Runtime
 
 - Upstream: [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime).

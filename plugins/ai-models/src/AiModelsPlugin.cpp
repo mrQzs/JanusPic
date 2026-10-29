@@ -1,3 +1,4 @@
+#include "AiDeviceDialog.h"
 #include "AiModelsDialog.h"
 
 #include "janus/ai/ModelStore.h"
@@ -16,6 +17,7 @@
 namespace {
 
 constexpr auto kCommand = "com.janus.ai-models.manage";
+constexpr auto kDeviceCommand = "com.janus.ai-models.device";   // B7-T3
 
 QWidget* mainWindowParent() {
     if (QWidget* active = QApplication::activeWindow()) return active;
@@ -53,6 +55,15 @@ public:
             const QString root = cfg->get(QStringLiteral("ai/modelRoot"), QString()).toString();
             if (!root.isEmpty()) janus::ai::setModelRoot(root);
         }
+        if (auto* cfg = context->config(); cfg && qEnvironmentVariableIsEmpty("JANUS_AI_DEVICE"))
+            janus::ai::setDevicePreference(janus::ai::devicePreferenceFromText(
+                cfg->get(QStringLiteral("ai/device"), QStringLiteral("auto")).toString()));
+        janus::plugin::Command device;
+        device.id = QString::fromLatin1(kDeviceCommand);
+        device.title = qtTrId("AI 推理设备…");
+        device.anchor = QStringLiteral("main_menu/plugins");
+        device.trigger = [this] { openDeviceDialog(); };
+        if (!context->commands()->registerCommand(std::move(device))) return false;
         janus::plugin::Command command;
         command.id = QString::fromLatin1(kCommand);
         command.title = qtTrId("AI 模型…");
@@ -62,10 +73,14 @@ public:
     }
 
     void shutdown() override {
-        if (m_context && m_context->commands())
+        if (m_context && m_context->commands()) {
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommand));
+            m_context->commands()->unregisterCommand(QString::fromLatin1(kDeviceCommand));
+        }
         delete m_dialog;   // 同步销毁:析构里会取消并等完下载
         m_dialog = nullptr;
+        delete m_deviceDialog;
+        m_deviceDialog = nullptr;
         m_context = nullptr;
     }
 
@@ -94,8 +109,33 @@ private:
         m_dialog->show();
     }
 
+    ai_models::ThemeColor themeColor() const {
+        auto* theme = m_context ? m_context->services()->get<janus::plugin::IThemeService>() : nullptr;
+        if (!theme) return {};
+        return [theme](janus::plugin::ThemeToken token) { return theme->color(token); };
+    }
+
+    void openDeviceDialog() {
+        if (!m_context) return;
+        if (m_deviceDialog) {
+            m_deviceDialog->raise();
+            m_deviceDialog->activateWindow();
+            return;
+        }
+        m_deviceDialog = new ai_models::AiDeviceDialog(
+            [this](const janus::ai::DevicePreference& preference) {
+                if (auto* cfg = m_context ? m_context->config() : nullptr)
+                    cfg->set(QStringLiteral("ai/device"), janus::ai::devicePreferenceText(preference));
+            },
+            themeColor(), mainWindowParent());
+        m_deviceDialog->setAttribute(Qt::WA_DeleteOnClose);
+        m_deviceDialog->setWindowModality(Qt::WindowModal);
+        m_deviceDialog->show();
+    }
+
     janus::core::ICoreContext* m_context = nullptr;
     QPointer<ai_models::AiModelsDialog> m_dialog;
+    QPointer<ai_models::AiDeviceDialog> m_deviceDialog;
 };
 
 }  // namespace

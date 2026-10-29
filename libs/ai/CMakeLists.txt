@@ -23,6 +23,9 @@ target_compile_definitions(janus-ai PRIVATE
     MINIZ_NO_DEFLATE_APIS
     MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_link_libraries(janus-ai PUBLIC Qt6::Core Qt6::Gui PRIVATE Qt6::Network janus::janus-base)
+if(WIN32)
+    target_link_libraries(janus-ai PRIVATE dxgi)   # B7-T3 列出显卡
+endif()
 set_source_files_properties(third_party/miniz/miniz.c third_party/miniz/miniz_tinfl.c
     third_party/miniz/miniz_zip.c PROPERTIES LANGUAGE CXX)
 if(MSVC)

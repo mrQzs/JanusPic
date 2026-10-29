@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QImage>
 #include <QString>
 #include <QVector>
@@ -38,6 +39,7 @@ struct Result {
     QString error;
     bool cancelled = false;
     Failure failure = Failure::None;
+    QString detail;   // B7-T3:worker 带回的原始错误(如 DirectML 的 HRESULT),只给诊断信息用
     bool succeeded() const { return error.isEmpty() && !cancelled; }
 };
 // 安装进度:worker 写、界面用定时器轮询(QFutureWatcher 的进度信号会合并丢值)。
@@ -98,5 +100,57 @@ Result installRuntime(const std::atomic_bool* cancel = nullptr, const QString& r
                       InstallProgress* progress = nullptr);
 // 把清单里的文件从 from 移到 to(同盘改名,跨盘复制后删)。工作线程调用。
 Result relocate(const QString& from, const QString& to, const std::atomic_bool* cancel = nullptr);
+
+// ---- B7-T3 显卡加速(Windows ML 运行库,自带 DirectML) ----
+// 显卡包可选:CPU 运行库仍是默认;装了显卡包、偏好不是「只用 CPU」时 worker 改用它的 ORT + DirectML。
+const RuntimeSpec& gpuRuntimeSpec();
+QString gpuRuntimeLicenseText();   // 微软的许可条款,下载前给用户看并要求同意
+QString gpuRuntimeDirectory(const QString& root = {});
+Footprint gpuRuntimeFootprint(const QString& root = {});
+Result installGpuRuntime(const std::atomic_bool* cancel = nullptr, const QString& root = {},
+                         InstallProgress* progress = nullptr);
+bool removeGpuRuntime(const QString& root = {});
+
+struct GpuAdapter {
+    int index = -1;              // IDXGIFactory::EnumAdapters 的序号 = DirectML 的 device_id
+    QString name;
+    qint64 dedicatedBytes = 0;
+    qint64 sharedBytes = 0;
+    bool integrated = false;     // 专用显存不到 512 MB 视为集成显卡
+    QString driverVersion;
+};
+QVector<GpuAdapter> gpuAdapters();   // 跳过软件渲染器;非 Windows 返回空
+
+enum class DeviceKind { Auto, Gpu, Cpu };
+struct DevicePreference {
+    DeviceKind kind = DeviceKind::Auto;
+    int adapter = -1;            // kind == Gpu 时的显卡序号
+    bool operator==(const DevicePreference&) const = default;
+};
+// 存在进程环境变量 JANUS_AI_DEVICE(auto / cpu / gpu:N),各插件里的 ModelStore 副本都读得到。
+DevicePreference devicePreference();
+void setDevicePreference(const DevicePreference& preference);
+QString devicePreferenceText(const DevicePreference& preference);
+DevicePreference devicePreferenceFromText(const QString& text);
+
+// 最近一次显卡推理的结果(模型目录里的 device-status.json):出错时自动改用 CPU 重做,并记下原因。
+struct DeviceStatus {
+    bool valid = false;
+    bool ok = false;
+    int adapter = -1;
+    QString adapterName;
+    QString error;               // 失败时的原始错误
+    QDateTime when;
+};
+DeviceStatus deviceStatus(const QString& root = {});
+void recordDeviceStatus(const DeviceStatus& status, const QString& root = {});
+void clearDeviceStatus(const QString& root = {});
+
+// 这次推理用哪块硬件:偏好 + 显卡包是否就绪 + 上次是否出错。
+struct ExecutionPlan {
+    bool gpu = false;
+    GpuAdapter adapter;
+};
+ExecutionPlan executionPlan(const QString& root = {});
 
 } // namespace janus::ai

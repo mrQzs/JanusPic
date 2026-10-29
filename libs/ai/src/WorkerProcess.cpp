@@ -116,8 +116,45 @@ qint64 preserveWorkerDiagnostics(const QString& sourceDirectory, const QString& 
     return total;
 }
 
+namespace {
+Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirectory,
+                     const WorkerRunOptions& options, const std::atomic_bool* cancel);
+}  // namespace
+
 Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
                  const WorkerRunOptions& options, const std::atomic_bool* cancel) {
+    if (request.value(QStringLiteral("provider")).toString() != QLatin1String("dml"))
+        return runWorkerOnce(request, temporaryDirectory, options, cancel);
+    // B7-T3:先在显卡上跑;失败(驱动出错、设备被移除、显存不够…)就记下原因,换 CPU 运行库重做一次。
+    const QString root = QFileInfo(QFileInfo(request.value(QStringLiteral("modelPath")).toString()).absolutePath())
+                             .absolutePath();
+    DeviceStatus status;
+    status.valid = true;
+    status.adapter = request.value(QStringLiteral("deviceId")).toInt();
+    status.adapterName = request.value(QStringLiteral("deviceName")).toString();
+    status.when = QDateTime::currentDateTime();
+    const Result gpu = runWorkerOnce(request, temporaryDirectory, options, cancel);
+    if (gpu.succeeded() || gpu.cancelled || gpu.error == options.timeoutError) {
+        status.ok = gpu.succeeded();
+        if (gpu.succeeded()) recordDeviceStatus(status, root);
+        return gpu;
+    }
+    status.ok = false;
+    status.error = gpu.detail.isEmpty() ? gpu.error : gpu.detail;
+    recordDeviceStatus(status, root);
+    QJsonObject cpu = request;
+    cpu.insert(QStringLiteral("runtimePath"), request.value(QStringLiteral("cpuRuntimePath")));
+    cpu.insert(QStringLiteral("runtimeSha256"), request.value(QStringLiteral("cpuRuntimeSha256")));
+    for (const char* key : {"provider", "deviceId", "deviceName", "providerLibraryPath", "providerLibrarySha256",
+                            "cpuRuntimePath", "cpuRuntimeSha256"})
+        cpu.remove(QLatin1String(key));
+    QFile::remove(request.value(QStringLiteral("outputPath")).toString());   // 显卡那次可能留了半截输出
+    return runWorkerOnce(cpu, temporaryDirectory, options, cancel);
+}
+
+namespace {
+Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirectory,
+                     const WorkerRunOptions& options, const std::atomic_bool* cancel) {
     janus::base::PerfScope trace("ai.worker_request");
     trace.outcome("failed"); // Every early error keeps an explicit failure outcome.
     WorkerDiagnostics diagnostics;
@@ -211,5 +248,6 @@ Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
     setTraceOutcome(trace, result);
     return result;
 }
+}  // namespace
 
 } // namespace janus::ai::detail

@@ -30,6 +30,35 @@
       }
     ]
   },
+  "gpuRuntime": {
+    "id": "windows-ml-runtime-win-x64",
+    "version": "2.5.96",
+    "onnxRuntimeVersion": "1.28.3",
+    "executionProvider": "DML",
+    "license": "Microsoft Software License Terms - Microsoft Windows ML Runtime",
+    "licenseFile": "licenses/WindowsML-Runtime-License.txt",
+    "packageUrl": "https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96",
+    "archive": {
+      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.ai.machinelearning/2.5.96/microsoft.windows.ai.machinelearning.2.5.96.nupkg",
+      "fileName": "microsoft.windows.ai.machinelearning.2.5.96.nupkg",
+      "size": 52171134,
+      "sha256": "35d6e84feb4142e8cecaf36704fa3ab0fc8251d892850fb80e8341f7d09653a3"
+    },
+    "files": [
+      {
+        "archivePath": "runtimes/win-x64/native/onnxruntime.dll",
+        "fileName": "onnxruntime.dll",
+        "size": 23579512,
+        "sha256": "f4904f839c48216fa98c83847a9eb8ded25e3258105630cad98916329a0538ef"
+      },
+      {
+        "archivePath": "runtimes/win-x64/native/DirectML.dll",
+        "fileName": "DirectML.dll",
+        "size": 18700648,
+        "sha256": "82c6e345cc62a9d1e06874aac4e3e1f990432a2baeae5888477933e26b2c0894"
+      }
+    ]
+  },
   "models": [
     {
       "id": "birefnet-lite",
