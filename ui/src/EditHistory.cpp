@@ -215,8 +215,11 @@ void EditHistory::persistNow(bool closing) {
     const QPointer<EditHistory> self(this);
     const bool drop = closing && record.steps.isEmpty();   // 关图时已经撤回原图:整条记录删掉
     m_hasStored = !drop;
-    auto future = QtConcurrent::run(&m_io, [store, record, blobs, keep, drop] {
-        return drop ? store->remove(record.path, record.page) : store->save(record, blobs, keep);
+    const qint64 cap = closing ? m_capBytes : 0;
+    auto future = QtConcurrent::run(&m_io, [store, record, blobs, keep, drop, cap] {
+        const bool ok = drop ? store->remove(record.path, record.page) : store->save(record, blobs, keep);
+        if (cap > 0) store->prune(cap);   // 关图那次顺带按上限清最旧的记录
+        return ok;
     });
     // 写成功后放掉内存里的像素(之后要用就从记录目录读),EditorSession 的内存预算不被这里拖住。
     auto* watcher = new QFutureWatcher<bool>(this);

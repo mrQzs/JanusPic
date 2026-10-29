@@ -80,6 +80,12 @@ public:
 
     static QString keyFor(const QByteArray& fingerprint, int page);
 
+    // 记录目录:配置里指定了就用它;否则正式程序用 %LOCALAPPDATA%\JanusPic\JanusPic\edits,
+    // 其他进程(测试)返回空 = 不落盘,免得按内容指纹串记录。
+    static QString resolveRoot(const QString& configuredDir);
+    qint64 totalBytes() const;
+    bool clearAll();   // 「清除所有编辑记录」
+
 private:
     QString recordDir(const QString& key) const;
     QString readIndex(const QString& path, int page) const;

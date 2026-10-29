@@ -196,6 +196,29 @@ private slots:
         registry->unregisterOperation(op.id());
     }
 
+    void autoRestoreOffOpensTheOriginal() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        QString a;
+        {
+            Env e(tmp.path());
+            a = e.image(QStringLiteral("a.png"));
+            const QString b = e.image(QStringLiteral("b.png"), Qt::green);
+            e.window.openImage(a);
+            QVERIFY(e.ready(a));
+            QVERIFY(e.edit->applyRaster(tile(Qt::red), QStringLiteral("标注"), QString(),
+                                        e.edit->captureSnapshot().version));
+            e.window.openImage(b);
+            QVERIFY(e.ready(b));
+        }
+        Env again(tmp.path());
+        again.cfg.set(QStringLiteral("edit/autoRestore"), false);   // 设置里关了「打开时套用」
+        again.window.openImage(a);
+        QVERIFY(again.ready(a));
+        QTest::qWait(200);
+        QCOMPARE(again.shown(), QColor(Qt::blue));
+        QVERIFY(core::EditRecordStore(tmp.path() + QStringLiteral("/edits")).find(a, 0));   // 记录还在
+    }
+
     void undoingEverythingThenLeavingDropsTheRecord() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         Env e(tmp.path());

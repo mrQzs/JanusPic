@@ -142,6 +142,21 @@ private slots:
         QVERIFY(store.loadBlob(r, raster.rasterBlob).isNull());  // 没人引用的图删掉
     }
 
+    void totalBytesAndClearAll() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QDir dir(tmp.path());
+        const QString photo = writeFile(dir, QStringLiteral("photo.png"), QByteArray(300, 'p'));
+        EditRecordStore store(dir.absoluteFilePath(QStringLiteral("edits")));
+        QCOMPARE(store.totalBytes(), qint64(0));
+        QVERIFY(store.save(recordFor(photo)));
+        QVERIFY(store.totalBytes() > 0);
+        QVERIFY(store.clearAll());
+        QCOMPARE(store.totalBytes(), qint64(0));
+        QVERIFY(!store.find(photo, 0));
+        QCOMPARE(EditRecordStore::resolveRoot(QStringLiteral("X:/custom")), QStringLiteral("X:/custom"));
+        QVERIFY(EditRecordStore::resolveRoot(QString()).isEmpty());   // 测试进程不是 JanusPic:不落盘
+    }
+
     void pruneDropsOldestFirst() {
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         const QDir dir(tmp.path());

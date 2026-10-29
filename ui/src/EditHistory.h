@@ -65,6 +65,7 @@ public:
 
     EditRenderContext renderContext() const;
     void flush();   // 立即把当前记录写盘并等写完(关文档 / 退出前)
+    void setCapBytes(qint64 bytes) { m_capBytes = bytes; }   // 记录总量上限;关图落盘后按最近使用清理
 
 signals:
     void changed();   // 当前步骤变了(面板刷新)
@@ -82,7 +83,8 @@ private:
     bool m_persistable = false;
     bool m_stale = false;
     bool m_dirty = false;
-    bool m_hasStored = false;              // 这张图在记录目录里已有记录(打开时找到或存过)
+    bool m_hasStored = false;
+    qint64 m_capBytes = 2LL * 1024 * 1024 * 1024;              // 这张图在记录目录里已有记录(打开时找到或存过)
     QTimer m_persistTimer;
     QThreadPool m_io;                      // 一条线程:PNG 编码和写盘不卡界面、也不互相踩
 };

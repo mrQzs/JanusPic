@@ -3,6 +3,7 @@
 #include "BrandDialog.h"         // B10-10:恢复默认范围确认
 #include "ConfirmDialog.h"
 #include "FileAssociation.h"     // F34 片2:格式目录三分组 + 汇总环数据
+#include "janus/core/EditRecord.h"
 #include "GestureActions.h"      // F35 片4:动作目录(映射行呈现)
 #include "GestureMap.h"          // F35 片4:映射持久层
 #include "GestureRecordDialog.h" // F35 片4:录制对话框
@@ -1523,6 +1524,7 @@ QWidget* SettingsDialog::buildPerformancePage() {
 
     auto* lay = makePageLayout(page);
     addGroup(lay, memGroupBox);
+    addGroup(lay, buildEditRecordGroup(page));
     addGroup(lay, decodeGroup);
     addGroup(lay, renderGroup);
     lay->addStretch(1);
@@ -1604,6 +1606,62 @@ QWidget* SettingsDialog::buildPerformancePage() {
     }
     return wrapSettingsPage(page);
 }
+// B7-T4 编辑记录:打开时自动套用、占用上限、清除全部。
+SettingsGroup* SettingsDialog::buildEditRecordGroup(QWidget* page) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    auto* group = new SettingsGroup(qtTrId("编辑记录"), QStringLiteral("undo"), page);
+    group->setObjectName(QStringLiteral("settingsEditRecordGroup"));
+
+    auto* autoRestore = new JanusSwitch(page);
+    autoRestore->setObjectName(QStringLiteral("editRecordAutoRestore"));
+    autoRestore->setAccessibleName(qtTrId("打开时套用上次的编辑"));
+    autoRestore->setChecked(!cfg || cfg->get(QStringLiteral("edit/autoRestore"), true).toBool());
+    connect(autoRestore, &QCheckBox::toggled, page, [this, autoRestore](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) c->set(QStringLiteral("edit/autoRestore"), on);
+        flashSaved(autoRestore);
+    });
+    group->addRow(qtTrId("打开时套用上次的编辑"), qtTrId("关掉后,打开有记录的图先显示原图,点提示里的「恢复」再套用。"),
+                  autoRestore);
+
+    auto* cap = new QComboBox(page);
+    cap->setObjectName(QStringLiteral("editRecordCap"));
+    cap->setAccessibleName(qtTrId("编辑记录占用上限"));
+    for (int gb : {1, 2, 5, 10}) cap->addItem(QStringLiteral("%1 GB").arg(gb), gb * 1024);
+    const int capMb = cfg ? cfg->get(QStringLiteral("edit/recordCapMB"), 2048).toInt() : 2048;
+    cap->setCurrentIndex(qMax(0, cap->findData(capMb)));
+    connect(cap, &QComboBox::currentIndexChanged, page, [this, cap](int) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) c->set(QStringLiteral("edit/recordCapMB"), cap->currentData());
+        flashSaved(cap);
+    });
+    const QString root = janus::core::EditRecordStore::resolveRoot(
+        cfg ? cfg->get(QStringLiteral("edit/recordDir"), QString()).toString() : QString());
+    auto* used = new QLabel(page);
+    used->setObjectName(QStringLiteral("editRecordUsed"));
+    used->setProperty("janusRole", QStringLiteral("rowDesc"));
+    const auto refreshUsed = [used, root] {
+        const qint64 bytes = root.isEmpty() ? 0 : janus::core::EditRecordStore(root).totalBytes();
+        used->setText(qtTrId("已用 %1").arg(QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat)));
+    };
+    refreshUsed();
+    group->addRow(qtTrId("占用上限"), qtTrId("超过上限时,先清理最久没打开的图的记录。"),
+                  controlBox(page, {used, cap}));
+
+    auto* clear = new QPushButton(qtTrId("清除所有编辑记录…"), page);
+    clear->setObjectName(QStringLiteral("editRecordClear"));
+    clear->setAutoDefault(false);
+    clear->setEnabled(!root.isEmpty());
+    connect(clear, &QPushButton::clicked, page, [this, root, refreshUsed] {
+        if (QMessageBox::question(this, qtTrId("清除所有编辑记录"),
+                                  qtTrId("所有图片的编辑记录都会删除，之后不能再回头调整这些编辑。原图不受影响。"),
+                                  QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok)
+            return;
+        janus::core::EditRecordStore(root).clearAll();
+        refreshUsed();
+    });
+    group->addRow(qtTrId("清除记录"), QString(), clear);
+    return group;
+}
+
 QWidget* SettingsDialog::buildGeneralPage() {
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("generalPage"));

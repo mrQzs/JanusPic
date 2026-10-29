@@ -186,6 +186,23 @@ private slots:
                      .toStringList().size(), 6);
     }
 
+    // B7-T4 性能与缓存 ▸ 编辑记录:自动套用开关、占用上限写配置。
+    void editRecordGroupWritesConfig() {
+        m_cfg->remove(QStringLiteral("edit/autoRestore"));
+        m_cfg->remove(QStringLiteral("edit/recordCapMB"));
+        SettingsDialog dlg(m_ctx);
+        auto* autoRestore = dlg.findChild<QCheckBox*>(QStringLiteral("editRecordAutoRestore"));
+        auto* cap = dlg.findChild<QComboBox*>(QStringLiteral("editRecordCap"));
+        QVERIFY(autoRestore && cap);
+        QVERIFY(autoRestore->isChecked());                       // 默认开
+        QCOMPARE(cap->currentData().toInt(), 2048);              // 默认 2 GB
+        autoRestore->setChecked(false);
+        QCOMPARE(m_cfg->get(QStringLiteral("edit/autoRestore"), true).toBool(), false);
+        cap->setCurrentIndex(cap->findData(5 * 1024));
+        QCOMPARE(m_cfg->get(QStringLiteral("edit/recordCapMB"), 0).toInt(), 5 * 1024);
+        QVERIFY(dlg.findChild<QLabel*>(QStringLiteral("editRecordUsed")));
+    }
+
     void gestureRestoreDefaultsResetsKeysAndMappings() {
         for (const char* k : {"ui/gestures/enabled", "ui/gestures/triggerButton",
                               "ui/gestures/sensitivity", "ui/gestures/mappings",

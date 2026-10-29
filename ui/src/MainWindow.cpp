@@ -1469,12 +1469,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // B7-T4 编辑记录:默认存在 %LOCALAPPDATA%\JanusPic\JanusPic\edits;edit/recordDir 可改。
     // 不是正式程序(测试)又没指定目录时只记不落盘,免得测试之间按内容指纹串记录。
     {
-        QString recordDir = m_ctx && m_ctx->config()
-            ? m_ctx->config()->get(QStringLiteral("edit/recordDir"), QString()).toString() : QString();
-        if (recordDir.isEmpty() && QCoreApplication::applicationName() == QLatin1String("JanusPic"))
-            recordDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
-                      + QStringLiteral("/edits");
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        const QString recordDir = janus::core::EditRecordStore::resolveRoot(
+            cfg ? cfg->get(QStringLiteral("edit/recordDir"), QString()).toString() : QString());
         m_editHistory = new EditHistory(recordDir, this);
+        if (cfg) m_editHistory->setCapBytes(cfg->get(QStringLiteral("edit/recordCapMB"), 2048).toLongLong() * 1048576);
         connect(m_editHistory, &EditHistory::changed, this, &MainWindow::refreshEditHistoryPanel);
         if (m_ctx && m_ctx->services())
             m_ctx->services()->registerService<IEditOperationRegistry>(m_editHistory);
@@ -5343,8 +5342,10 @@ void MainWindow::restoreEditRecord(const janus::core::EditRecord& record) {
     const auto snapshot = m_editorSession->recoverableSnapshot(doc->stateRevision());
     if (!snapshot.isValid() || snapshot.animated || snapshot.image.isNull()) return;
     const int count = int(record.steps.size());
-    if (!snapshot.fullResolution) {
-        // 超大图打开时只解了预览:要先完整解码原图才能重算,点「恢复」再做。
+    const bool autoRestore = !m_ctx->config()
+        || m_ctx->config()->get(QStringLiteral("edit/autoRestore"), true).toBool();
+    if (!snapshot.fullResolution || !autoRestore) {
+        // 超大图打开时只解了预览(要先完整解码原图才能重算),或关了自动套用:点「恢复」再做。
         m_editToastRestores = true;
         m_editRecordToast->popup(qtTrId("这张图有上次的 %1 步编辑").arg(count), qtTrId("恢复"));
         return;

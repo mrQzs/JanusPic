@@ -8,7 +8,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QCoreApplication>
 #include <QSaveFile>
+#include <QStandardPaths>
 
 #include <algorithm>
 
@@ -215,6 +217,23 @@ bool EditRecordStore::remove(const QString& path, int page) {
     const QString key = readIndex(path, page);
     writeIndex(path, page, QString());
     return key.isEmpty() || QDir(recordDir(key)).removeRecursively();
+}
+
+QString EditRecordStore::resolveRoot(const QString& configuredDir) {
+    if (!configuredDir.isEmpty()) return configuredDir;
+    if (QCoreApplication::applicationName() != QLatin1String("JanusPic")) return {};
+    return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/edits");
+}
+
+qint64 EditRecordStore::totalBytes() const {
+    qint64 total = 0;
+    QDirIterator it(m_root, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) total += QFileInfo(it.next()).size();
+    return total;
+}
+
+bool EditRecordStore::clearAll() {
+    return m_root.isEmpty() || !QDir(m_root).exists() || QDir(m_root).removeRecursively();
 }
 
 int EditRecordStore::prune(qint64 maxBytes) {

@@ -166,6 +166,7 @@ private:
     void refreshCacheUsage();   // 片9:用量条取数(会话帧缓存+注入缩略图)
     QWidget* buildAppearancePage();
     QWidget* buildPerformancePage();
+    SettingsGroup* buildEditRecordGroup(QWidget* page);   // B7-T4 编辑记录
     QWidget* buildGeneralPage();
     QWidget* buildTrayPage();        // F14 片4:托盘与后台(5 开关 + 说明卡)
     void     refreshAutostartRow();  // 自启三态呈现(注册表现读,T6)
