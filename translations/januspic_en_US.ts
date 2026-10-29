@@ -216,7 +216,7 @@
     <message id="当前没有可用图像">
         <location filename="../ui/src/WallpaperSetter.cpp" line="50"/>
         <location filename="../ui/src/MainWindow.cpp" line="7176"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9240"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9241"/>
         <source></source>
         <translation>No images are currently available</translation>
     </message>
@@ -1230,7 +1230,7 @@
     <message id="封面">
         <location filename="../ui/src/BookInfoCard.cpp" line="133"/>
         <location filename="../ui/src/DualPageWindow.cpp" line="658"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8695"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8696"/>
         <source></source>
         <translation>Cover</translation>
     </message>
@@ -1527,6 +1527,7 @@
     </message>
     <message id="关">
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="573"/>
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="91"/>
         <source></source>
         <translation>Close</translation>
     </message>
@@ -3154,8 +3155,8 @@
     <message id="就绪 — 打开图片或文件夹 (Ctrl+O)">
         <location filename="../ui/src/MainWindow.cpp" line="1222"/>
         <location filename="../ui/src/MainWindow.cpp" line="1253"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8262"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8675"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8263"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8676"/>
         <source></source>
         <translation>Ready — Open image or folder (Ctrl+O)</translation>
     </message>
@@ -3425,14 +3426,14 @@
     </message>
     <message id="居中">
         <location filename="../ui/src/MainWindow.cpp" line="2542"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9268"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="40"/>
         <source></source>
         <translation>Center</translation>
     </message>
     <message id="平铺">
         <location filename="../ui/src/MainWindow.cpp" line="2543"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9268"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="314"/>
         <source></source>
         <translation>Tile</translation>
@@ -3840,7 +3841,7 @@
         <translation>Copied to clipboard: %1</translation>
     </message>
     <message id="筛选「%1」— 命中 %2/%3">
-        <location filename="../ui/src/MainWindow.cpp" line="8713"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8714"/>
         <source></source>
         <translation>Filter &quot;%1&quot; — %2/%3 matches</translation>
     </message>
@@ -3933,7 +3934,7 @@
         <translation>Notice</translation>
     </message>
     <message id="已复制 %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8630"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8631"/>
         <source></source>
         <translation>Copied %1</translation>
     </message>
@@ -4031,12 +4032,12 @@
         <translation>The last opened file no longer exists — kept in the recent list; remove it manually</translation>
     </message>
     <message id="正在解码 %1…">
-        <location filename="../ui/src/MainWindow.cpp" line="8216"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8217"/>
         <source></source>
         <translation>Decoding %1…</translation>
     </message>
     <message id="%1 — 0 张图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8518"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8519"/>
         <source></source>
         <translation>%1 — 0 images</translation>
     </message>
@@ -4149,6 +4150,7 @@
         <translation>%1 %2 (%3 / %4)</translation>
     </message>
     <message id="识别结果">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="67"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="202"/>
         <source></source>
         <translation>Recognized text</translation>
@@ -4866,7 +4868,7 @@
         <translation>Not available in this build</translation>
     </message>
     <message id="色彩">
-        <location filename="../ui/src/MainWindow.cpp" line="8612"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8613"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="340"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="256"/>
         <source></source>
@@ -5186,6 +5188,7 @@
         <translation>Grain</translation>
     </message>
     <message id="暗角">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="101"/>
         <location filename="../plugins/filters/src/FilterDialog.cpp" line="270"/>
         <source></source>
         <translation>Vignette</translation>
@@ -5938,7 +5941,7 @@
     </message>
     <message id="压缩包超出可读取的上限">
         <location filename="../ui/src/StateView.cpp" line="790"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8477"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8478"/>
         <source></source>
         <translation>The archive exceeds the readable limits</translation>
     </message>
@@ -7515,17 +7518,17 @@
         <translation>Found only %1 folder(s).</translation>
     </message>
     <message id="≈ %1（8 位）">
-        <location filename="../ui/src/MainWindow.cpp" line="8609"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8610"/>
         <source></source>
         <translation>≈ %1 (8-bit)</translation>
     </message>
     <message id="16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8613"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8614"/>
         <source></source>
         <translation>16-bit raw values</translation>
     </message>
     <message id="%1 · 16 位原值">
-        <location filename="../ui/src/MainWindow.cpp" line="8613"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8614"/>
         <source></source>
         <translation>%1 · 16-bit raw values</translation>
     </message>
@@ -7972,7 +7975,7 @@
         <translation>Your %1 edits from last time are back and still adjustable</translation>
     </message>
     <message id="这张图在外部被修改过，上次的编辑记录没有套用">
-        <location filename="../ui/src/MainWindow.cpp" line="8070"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8071"/>
         <source></source>
         <translation>This image was changed outside JanusPic, so the last edit history was not applied</translation>
     </message>
@@ -8411,6 +8414,107 @@
         <location filename="../plugins/ai-upscale/src/UpscalePlugin.cpp" line="113"/>
         <source></source>
         <translation>Drag a box around the area to enlarge; release to open super resolution</translation>
+    </message>
+    <message id="镜头校正">
+        <location filename="../plugins/lens-correction/src/LensOperation.cpp" line="35"/>
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="27"/>
+        <source></source>
+        <translation>Lens Correction</translation>
+    </message>
+    <message id="镜头配置">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="73"/>
+        <source></source>
+        <translation>Lens profile</translation>
+    </message>
+    <message id="自动匹配">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="76"/>
+        <source></source>
+        <translation>Auto-matched</translation>
+    </message>
+    <message id="手动选择…">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="76"/>
+        <source></source>
+        <translation>Choose Manually…</translation>
+    </message>
+    <message id="镜头配置来自内置的 lensfun 镜头库">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="81"/>
+        <source></source>
+        <translation>Lens profiles come from the built-in lensfun database</translation>
+    </message>
+    <message id="配置">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="86"/>
+        <source></source>
+        <translation>Profile</translation>
+    </message>
+    <message id="校正">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="89"/>
+        <source></source>
+        <translation>Corrections</translation>
+    </message>
+    <message id="开">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="91"/>
+        <source></source>
+        <translation>On</translation>
+    </message>
+    <message id="畸变">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="100"/>
+        <source></source>
+        <translation>Distortion</translation>
+    </message>
+    <message id="色差">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="102"/>
+        <source></source>
+        <translation>Chromatic aberration</translation>
+    </message>
+    <message id="暗角强度">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="109"/>
+        <source></source>
+        <translation>Vignetting strength</translation>
+    </message>
+    <message id="网格用于检查直线">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="119"/>
+        <source></source>
+        <translation>The grid helps check straight lines</translation>
+    </message>
+    <message id="手动选择">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="180"/>
+        <source></source>
+        <translation>Chosen manually</translation>
+    </message>
+    <message id="已匹配">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="187"/>
+        <source></source>
+        <translation>Matched</translation>
+    </message>
+    <message id="没有找到这支镜头的配置">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="189"/>
+        <source></source>
+        <translation>No profile found for this lens</translation>
+    </message>
+    <message id="：可以手动选择相近的镜头，或只校正暗角。">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="189"/>
+        <source></source>
+        <translation>: choose a similar lens manually, or correct vignetting only.</translation>
+    </message>
+    <message id="校正开">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="223"/>
+        <source></source>
+        <translation>Corrections on</translation>
+    </message>
+    <message id="校正关">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="223"/>
+        <source></source>
+        <translation>Corrections off</translation>
+    </message>
+    <message id="通用暗角 %1%">
+        <location filename="../plugins/lens-correction/src/LensOperation.cpp" line="41"/>
+        <source></source>
+        <translation>Generic vignetting %1%</translation>
+    </message>
+    <message id="镜头校正…">
+        <location filename="../plugins/lens-correction/src/LensPlugin.cpp" line="101"/>
+        <source></source>
+        <translation>Lens Correction…</translation>
     </message>
     <message id="匹配方式">
         <location filename="../ui/src/FindBar.cpp" line="94"/>
@@ -9554,158 +9658,158 @@
         <translation>Moved to: %1</translation>
     </message>
     <message id="正在加载第 %1 页…">
-        <location filename="../ui/src/MainWindow.cpp" line="8179"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8180"/>
         <source></source>
         <translation>Loading page %1…</translation>
     </message>
     <message id="第 %1 页解码失败: %2">
-        <location filename="../ui/src/MainWindow.cpp" line="8289"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8290"/>
         <source></source>
         <translation>Decoding of page %1 failed: %2</translation>
     </message>
     <message id="压缩包已加密,暂不支持">
-        <location filename="../ui/src/MainWindow.cpp" line="8472"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8473"/>
         <source></source>
         <translation>The compressed package has been encrypted and is not supported yet.</translation>
     </message>
     <message id="压缩包已损坏或不完整">
-        <location filename="../ui/src/MainWindow.cpp" line="8474"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8475"/>
         <source></source>
         <translation>The compressed package is damaged or incomplete</translation>
     </message>
     <message id="压缩包内没有可显示的图片">
-        <location filename="../ui/src/MainWindow.cpp" line="8476"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8477"/>
         <location filename="../ui/src/BrowseModel.cpp" line="360"/>
         <source></source>
         <translation>There are no images that can be displayed in the compressed package.</translation>
     </message>
     <message id="磁盘空间不足,无法解压">
-        <location filename="../ui/src/MainWindow.cpp" line="8478"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8479"/>
         <source></source>
         <translation>Insufficient disk space, unable to decompress</translation>
     </message>
     <message id="无法打开压缩包">
-        <location filename="../ui/src/MainWindow.cpp" line="8479"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8480"/>
         <source></source>
         <translation>Unable to open compressed package</translation>
     </message>
     <message id="文件夹不可访问或已被移除: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="8511"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8512"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed: %1</translation>
     </message>
     <message id="文件夹不可访问或已被移除">
-        <location filename="../ui/src/MainWindow.cpp" line="8515"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8516"/>
         <source></source>
         <translation>The folder is inaccessible or has been removed</translation>
     </message>
     <message id="第 %1/%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8690"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8691"/>
         <source></source>
         <translation>No. %1/%2</translation>
     </message>
     <message id="当前没有可复制的图像">
-        <location filename="../ui/src/MainWindow.cpp" line="8980"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8981"/>
         <source></source>
         <translation>There are currently no images available for copying</translation>
     </message>
     <message id="已复制图像 %1×%2">
-        <location filename="../ui/src/MainWindow.cpp" line="8989"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8990"/>
         <source></source>
         <translation>Copied image %1×%2</translation>
     </message>
     <message id="原文件已不存在，无法复制文件">
-        <location filename="../ui/src/MainWindow.cpp" line="8999"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9000"/>
         <source></source>
         <translation>The original file no longer exists and the file cannot be copied.</translation>
     </message>
     <message id="已复制文件：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9007"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9008"/>
         <source></source>
         <translation>File copied: %1</translation>
     </message>
     <message id="剪贴板中没有可打开的图像或文件">
-        <location filename="../ui/src/MainWindow.cpp" line="9050"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9085"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9051"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9086"/>
         <source></source>
         <translation>There is no image or file in the clipboard to open</translation>
     </message>
     <message id="粘贴失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9060"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9069"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9061"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9070"/>
         <source></source>
         <translation>Paste failed</translation>
     </message>
     <message id="无法创建临时目录: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9061"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9062"/>
         <source></source>
         <translation>Unable to create temporary directory: %1</translation>
     </message>
     <message id="无法写入临时文件: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9070"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9071"/>
         <source></source>
         <translation>Unable to write to temporary file: %1</translation>
     </message>
     <message id="已打开 · %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9133"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9134"/>
         <source></source>
         <translation>Opened · %1</translation>
     </message>
     <message id="已保留副本：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9138"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9139"/>
         <source></source>
         <translation>Copy reserved: %1</translation>
     </message>
     <message id="保留副本失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9143"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9144"/>
         <source></source>
         <translation>Failed to retain copy: %1</translation>
     </message>
     <message id="无效的图片网址：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9156"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9157"/>
         <source></source>
         <translation>Invalid image URL: %1</translation>
     </message>
     <message id="已下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9204"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9205"/>
         <source></source>
         <translation>Downloaded: %1</translation>
     </message>
     <message id="已取消下载">
         <location filename="../ui/src/SettingsDialog.cpp" line="2320"/>
         <location filename="../ui/src/MainWindow.cpp" line="1922"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9211"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9212"/>
         <source></source>
         <translation>Download canceled</translation>
     </message>
     <message id="下载图片失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9215"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9216"/>
         <source></source>
         <translation>Failed to download image: %1</translation>
     </message>
     <message id="已有图片正在下载，请稍候">
-        <location filename="../ui/src/MainWindow.cpp" line="9219"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9220"/>
         <source></source>
         <translation>There are already pictures being downloaded, please wait.</translation>
     </message>
     <message id="正在下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9223"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9224"/>
         <source></source>
         <translation>Downloading: %1</translation>
     </message>
     <message id="设为壁纸失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9246"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9262"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9247"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9263"/>
         <source></source>
         <translation>Failed to set as wallpaper</translation>
     </message>
     <message id="无法定位应用数据目录">
-        <location filename="../ui/src/MainWindow.cpp" line="9247"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9248"/>
         <source></source>
         <translation>Unable to locate application data directory</translation>
     </message>
     <message id="已设为桌面壁纸（%1）">
-        <location filename="../ui/src/MainWindow.cpp" line="9269"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9270"/>
         <source></source>
         <translation>Set as desktop wallpaper (%1)</translation>
     </message>
@@ -10236,7 +10340,7 @@
         <translation>This is not an image file</translation>
     </message>
     <message id="格式不受支持">
-        <location filename="../ui/src/MainWindow.cpp" line="8367"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8368"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="533"/>
         <source></source>
         <translation>Format not supported</translation>
@@ -11135,6 +11239,7 @@
         <translation>Frosted degree</translation>
     </message>
     <message id="强度">
+        <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="114"/>
         <location filename="../plugins/mosaic/src/MosaicDialog.cpp" line="32"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="482"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="487"/>
@@ -11783,7 +11888,7 @@
         <translation>Annotated image copied and ready to paste</translation>
     </message>
     <message id="填充">
-        <location filename="../ui/src/MainWindow.cpp" line="9267"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9268"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="400"/>
         <location filename="../plugins/frame/src/FrameDialog.cpp" line="210"/>
         <source></source>
@@ -12776,7 +12881,7 @@
     </message>
     <message id="无法解码">
         <location filename="../ui/src/MainWindow.cpp" line="486"/>
-        <location filename="../ui/src/MainWindow.cpp" line="8367"/>
+        <location filename="../ui/src/MainWindow.cpp" line="8368"/>
         <source></source>
         <translation>Unable to decode</translation>
     </message>

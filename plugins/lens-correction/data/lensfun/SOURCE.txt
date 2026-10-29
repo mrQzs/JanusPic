@@ -1,0 +1,3 @@
+lensfun database, https://github.com/lensfun/lensfun/tree/bc5615d6278cb5fb75dd53e74015367453d5591d/data/db
+License: Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0)
+Updated with scripts/update-lensfun-db.py; do not edit the XML files by hand.

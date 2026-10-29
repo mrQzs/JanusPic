@@ -1287,6 +1287,37 @@ target_link_libraries(tFramePluginUi PRIVATE
 add_dependencies(tFramePluginUi frame)
 add_test(NAME FramePluginUi COMMAND tFramePluginUi)
 
+# B7-T6 镜头校正:引擎(直接编译,读仓库里固定的 lensfun 库)与插件端到端。
+add_executable(tLensCorrection LensCorrectionTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensDatabase.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensCorrection.cpp)
+target_include_directories(tLensCorrection PRIVATE ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src)
+target_compile_definitions(tLensCorrection PRIVATE
+    JANUS_LENSFUN_DIR="${CMAKE_SOURCE_DIR}/plugins/lens-correction/data/lensfun")
+target_link_libraries(tLensCorrection PRIVATE Qt6::Gui Qt6::Concurrent Qt6::Test)
+add_test(NAME LensCorrection COMMAND tLensCorrection)
+
+add_executable(tLensDialog LensDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensDatabase.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensCorrection.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensOperation.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src/LensDialog.h)
+target_include_directories(tLensDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src)
+file(GLOB _test_lensfun_xml "${CMAKE_SOURCE_DIR}/plugins/lens-correction/data/lensfun/*.xml")
+qt_add_resources(tLensDialog "test_lensfun_db" PREFIX "/lensfun"
+    BASE "${CMAKE_SOURCE_DIR}/plugins/lens-correction/data/lensfun" FILES ${_test_lensfun_xml})
+target_link_libraries(tLensDialog PRIVATE janus::janus-ui Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME LensDialog COMMAND tLensDialog)
+
+add_executable(tLensPluginUi LensPluginUiTest.cpp)
+target_include_directories(tLensPluginUi PRIVATE ${CMAKE_SOURCE_DIR}/plugins/lens-correction/src)
+target_link_libraries(tLensPluginUi PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_dependencies(tLensPluginUi lens-correction)
+add_test(NAME LensPluginUi COMMAND tLensPluginUi)
+
 # P19 滤镜插件端到端：装载真实插件 DLL，IFilterService + 滤镜库对话框灰度化。
 add_executable(tFiltersPluginUi FiltersPluginUiTest.cpp)
 target_link_libraries(tFiltersPluginUi PRIVATE
