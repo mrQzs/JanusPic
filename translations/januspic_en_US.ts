@@ -823,7 +823,7 @@
         <location filename="../ui/src/DiagnosticsDialog.cpp" line="302"/>
         <location filename="../ui/src/InfoManagerDialog.cpp" line="649"/>
         <location filename="../ui/src/PluginHubWindow.cpp" line="407"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="173"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="195"/>
         <location filename="../ui/src/CommandPalette.cpp" line="57"/>
         <location filename="../ui/src/CommandPalette.cpp" line="748"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="153"/>
@@ -834,7 +834,7 @@
     <message id="状态">
         <location filename="../ui/src/InfoManagerDialog.cpp" line="649"/>
         <location filename="../ui/src/PluginHubWindow.cpp" line="407"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="173"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="195"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="2505"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="470"/>
         <source></source>
@@ -1187,34 +1187,34 @@
         <translation>%1 plugins scanned · %2 enabled</translation>
     </message>
     <message id="作者：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="527"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="592"/>
         <source></source>
         <translation>Author: %1</translation>
     </message>
     <message id="分类：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="529"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="594"/>
         <source></source>
         <translation>Category:%1</translation>
     </message>
     <message id="运行信任：进程内完全信任（与宿主同权）">
         <location filename="../ui/src/PluginHubWindow.cpp" line="784"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="542"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="609"/>
         <source></source>
         <translation>Runtime trust: full trust within the process (same rights as the host)</translation>
     </message>
     <message id="声明权限（仅说明，尚非沙箱强制）：">
         <location filename="../ui/src/PluginHubWindow.cpp" line="785"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="543"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="610"/>
         <source></source>
         <translation>Declare permissions (only instructions, not sandbox mandatory):</translation>
     </message>
     <message id="  · 未声明">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="545"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="612"/>
         <source></source>
         <translation>  · Not declared</translation>
     </message>
     <message id="依赖：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="538"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="605"/>
         <source></source>
         <translation>Dependency: %1</translation>
     </message>
@@ -7036,22 +7036,22 @@
         <translation>None declared</translation>
     </message>
     <message id="已验证目录 · 签名有效">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="488"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="544"/>
         <source></source>
         <translation>Verified catalog · valid signature</translation>
     </message>
     <message id="目录已过期">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="489"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="545"/>
         <source></source>
         <translation>Catalog expired</translation>
     </message>
     <message id="尚未加载插件目录">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="490"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="546"/>
         <source></source>
         <translation>No plugin catalog loaded</translation>
     </message>
     <message id="安装到用户插件目录，下次启动生效。安装前会校验签名。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="550"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="618"/>
         <source></source>
         <translation>Installs to the user plugin folder and takes effect next launch. The signature is checked first.</translation>
     </message>
@@ -7288,7 +7288,7 @@
     </message>
     <message id="立即重启">
         <location filename="../ui/src/PluginHubWindow.cpp" line="495"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="217"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="240"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1471"/>
         <location filename="../ui/src/MainWindow.cpp" line="6558"/>
         <source></source>
@@ -7316,7 +7316,7 @@
     </message>
     <message id="当前图片的未保存编辑会先提示你保存。">
         <location filename="../ui/src/PluginHubWindow.cpp" line="498"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="219"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="242"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1472"/>
         <source></source>
         <translation>You will be asked to save unsaved edits to the current image first.</translation>
@@ -10914,6 +10914,7 @@
         <translation>JSON backup (*.json)</translation>
     </message>
     <message id="全部">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="183"/>
         <location filename="../plugins/favorites/src/FavoritesDialog.cpp" line="388"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="198"/>
         <location filename="../plugins/filters/src/FilterPresets.cpp" line="251"/>
@@ -14602,12 +14603,12 @@
         <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="77"/>
         <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="89"/>
         <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="98"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="174"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="179"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="202"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="247"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="263"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="302"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="222"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="227"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="250"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="303"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="319"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="362"/>
         <location filename="../plugin-sdk/src/MarketIo.cpp" line="37"/>
         <source></source>
         <translation>The plugin storage path is unsafe or not writable.</translation>
@@ -14679,102 +14680,123 @@
         <translation>The plugin package hash does not match the saved selection.</translation>
     </message>
     <message id="插件目录格式或条目无效。">
-        <location filename="../plugin-sdk/src/MarketManifest.cpp" line="120"/>
+        <location filename="../plugin-sdk/src/MarketManifest.cpp" line="121"/>
         <source></source>
         <translation>The plugin catalog format or entries are invalid.</translation>
     </message>
     <message id="插件目录已过期或有效期不正确，请刷新官方目录。">
-        <location filename="../plugin-sdk/src/MarketManifest.cpp" line="126"/>
+        <location filename="../plugin-sdk/src/MarketManifest.cpp" line="132"/>
         <source></source>
         <translation>The plugin catalog has expired or its validity period is invalid. Refresh the official catalog.</translation>
     </message>
+    <message id="此插件版本已被撤回：%1">
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="154"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="265"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="277"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="347"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="404"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="617"/>
+        <source></source>
+        <translation>This plugin version has been revoked: %1</translation>
+    </message>
     <message id="此插件版本与当前应用、Qt 或架构不兼容。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="125"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="218"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="322"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="158"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="270"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="387"/>
         <source></source>
         <translation>This plugin version is incompatible with the current application, Qt version, or architecture.</translation>
     </message>
     <message id="需先安装并启用依赖：%1">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="138"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="171"/>
         <source></source>
         <translation>First install and enable these dependencies: %1</translation>
     </message>
     <message id="已安装此版本或更新版本。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="142"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="175"/>
         <source></source>
         <translation>This version or a newer version is already installed.</translation>
     </message>
+    <message id="已安装版本已被撤回（%1），建议升级到此安全版本或移除用户版本。">
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="182"/>
+        <source></source>
+        <translation>The installed version has been revoked (%1). Upgrade to this safe version or remove the user version.</translation>
+    </message>
     <message id="安装、更新和移除将在下次启动生效。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="146"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="185"/>
         <source></source>
         <translation>Installation, updates, and removal take effect on the next launch.</translation>
     </message>
+    <message id="已撤回（%1）">
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="205"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="383"/>
+        <source></source>
+        <translation>Revoked (%1)</translation>
+    </message>
     <message id="尚未加载插件目录，请刷新官方目录或导入已签名目录。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="173"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="221"/>
         <source></source>
         <translation>No plugin catalog is loaded. Refresh the official catalog or import a signed catalog.</translation>
     </message>
     <message id="插件目录缓存无效，请重新刷新。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="177"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="184"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="225"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="232"/>
         <source></source>
         <translation>The cached plugin catalog is invalid. Refresh it again.</translation>
     </message>
     <message id="已验证的本地目录缓存">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="186"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="234"/>
         <source></source>
         <translation>Verified local catalog cache</translation>
     </message>
     <message id="此插件已不在当前有效目录中，请刷新后重试。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="231"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="290"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="287"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="350"/>
         <source></source>
         <translation>This plugin is no longer in the current valid catalog. Refresh the catalog and try again.</translation>
     </message>
     <message id="插件包大小或 SHA-256 与目录不符。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="238"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="294"/>
         <source></source>
         <translation>The plugin package size or SHA-256 does not match the catalog.</translation>
     </message>
     <message id="插件包身份与目录条目不符。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="245"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="301"/>
         <source></source>
         <translation>The plugin package identity does not match the catalog entry.</translation>
     </message>
     <message id="用户插件数量已达上限，请先移除不再使用的插件。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="254"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="310"/>
         <source></source>
         <translation>The user plugin limit has been reached. Remove plugins you no longer use first.</translation>
     </message>
     <message id="不能用旧版本覆盖已选择的新插件版本。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="258"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="314"/>
         <source></source>
         <translation>An older version cannot replace the selected newer plugin version.</translation>
     </message>
     <message id="此版本已有不同内容的插件包，请发布新的版本号。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="265"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="321"/>
         <source></source>
         <translation>A package with different content already exists for this version. Publish it under a new version number.</translation>
     </message>
     <message id="无法创建插件安装临时目录。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="271"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="327"/>
         <source></source>
         <translation>Unable to create a temporary directory for plugin installation.</translation>
     </message>
     <message id="无法提交插件安装目录，原版本保持不变。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="281"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="337"/>
         <source></source>
         <translation>Unable to finalize the plugin installation directory. The previous version is unchanged.</translation>
     </message>
     <message id="插件 ID 无效。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="301"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="361"/>
         <source></source>
         <translation>The plugin ID is invalid.</translation>
     </message>
     <message id="插件身份与选择记录不符。">
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="328"/>
-        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="340"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="393"/>
+        <location filename="../plugin-sdk/src/PluginMarketplace.cpp" line="410"/>
         <source></source>
         <translation>The plugin identity does not match the saved selection.</translation>
     </message>
@@ -14788,278 +14810,340 @@
         <source></source>
         <translation>Import signed catalog…</translation>
     </message>
+    <message id="显示全部来源插件">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="183"/>
+        <source></source>
+        <translation>Show plugins from all sources</translation>
+    </message>
+    <message id="官方维护">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="184"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="508"/>
+        <source></source>
+        <translation>Official</translation>
+    </message>
+    <message id="仅显示官方维护插件">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="184"/>
+        <source></source>
+        <translation>Show only official plugins</translation>
+    </message>
+    <message id="第三方来源">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="185"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="508"/>
+        <source></source>
+        <translation>Third-party</translation>
+    </message>
+    <message id="仅显示第三方来源插件">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="185"/>
+        <source></source>
+        <translation>Show only third-party plugins</translation>
+    </message>
     <message id="可用版本">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="173"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="195"/>
         <source></source>
         <translation>Available version</translation>
     </message>
     <message id="安装">
         <location filename="../ui/src/EditToolKit.cpp" line="974"/>
         <location filename="../ui/src/UpdateDialog.cpp" line="74"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="213"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="568"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="236"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="639"/>
         <source></source>
         <translation>Install</translation>
     </message>
     <message id="从本地安装包安装…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="215"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="238"/>
         <source></source>
         <translation>Install from local package…</translation>
     </message>
     <message id="移除用户版本">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="216"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="239"/>
         <source></source>
         <translation>Remove user version</translation>
     </message>
     <message id="安装、升级和移除均在下次启动生效，当前运行的插件不会立即改变。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="229"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="252"/>
         <source></source>
         <translation>Installation, upgrades, and removal take effect on the next launch. Currently running plugins remain unchanged.</translation>
     </message>
     <message id="取消操作">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="238"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="261"/>
         <source></source>
         <translation>Cancel operation</translation>
     </message>
     <message id="导入已签名插件目录">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="243"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="266"/>
         <source></source>
         <translation>Import signed plugin catalog</translation>
     </message>
     <message id="插件目录 (*.json)">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="244"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="267"/>
         <source></source>
         <translation>Plugin catalog (*.json)</translation>
     </message>
     <message id="选择目录 JSON 文件，旁边须有同名 .p7s 签名文件。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="247"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="270"/>
         <source></source>
         <translation>Select the catalog JSON file. Its matching .p7s signature must be beside it.</translation>
     </message>
     <message id="选择已签名插件安装包">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="250"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="273"/>
         <source></source>
         <translation>Select signed plugin package</translation>
     </message>
     <message id="插件安装包 (*.jplug)">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="251"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="274"/>
         <source></source>
         <translation>Plugin package (*.jplug)</translation>
     </message>
     <message id="本地安装包与在线安装使用相同签名验证，旁边须有同名 .p7s 文件。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="254"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="277"/>
         <source></source>
         <translation>Local packages use the same signature verification as online installation. The matching .p7s file must be beside the package.</translation>
     </message>
     <message id="正在读取本地插件目录…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="332"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="362"/>
         <source></source>
         <translation>Reading the local plugin catalog…</translation>
     </message>
     <message id="正在加载并验证插件目录…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="333"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="363"/>
         <source></source>
         <translation>Loading and verifying the plugin catalog…</translation>
     </message>
     <message id="正在下载或读取安装包并验证签名…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="334"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="364"/>
         <source></source>
         <translation>Downloading or reading the package and verifying its signature…</translation>
     </message>
     <message id="正在移除用户插件版本…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="335"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="365"/>
         <source></source>
         <translation>Removing the user plugin version…</translation>
     </message>
     <message id="插件市场操作失败，请重试并检查可用磁盘空间。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="362"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="392"/>
         <source></source>
         <translation>The plugin marketplace operation failed. Try again and check available disk space.</translation>
     </message>
     <message id="插件状态暂时无法读取，请刷新目录后重试。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="365"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="395"/>
         <source></source>
         <translation>Plugin status is temporarily unavailable. Refresh the catalog and try again.</translation>
     </message>
     <message id="%1 的用户版本已移除，下次启动生效；若有随应用提供的版本，将恢复使用。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="393"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="423"/>
         <source></source>
         <translation>The user version of %1 has been removed, effective on the next launch. The bundled version will be restored if available.</translation>
     </message>
     <message id="%1 已安装，下次启动生效。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="394"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="424"/>
         <source></source>
         <translation>%1 is installed and will take effect on the next launch.</translation>
     </message>
     <message id="操作已取消。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="399"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="429"/>
         <source></source>
         <translation>Operation cancelled.</translation>
     </message>
     <message id="已读取 %1 个目录条目。安装前请查看权限与兼容性。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="405"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="435"/>
         <source></source>
         <translation>Loaded %1 catalog entries. Review permissions and compatibility before installing.</translation>
     </message>
     <message id="操作已完成。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="407"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="437"/>
         <source></source>
         <translation>Operation complete.</translation>
     </message>
     <message id="用户版本 %1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="418"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="450"/>
         <source></source>
         <translation>User version %1</translation>
     </message>
     <message id="下次启动：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="419"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="460"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="574"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="451"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="516"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="645"/>
         <source></source>
         <translation>Next launch: %1</translation>
     </message>
     <message id="当前版本 %1">
         <location filename="../ui/src/UpdateDialog.cpp" line="240"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="423"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="456"/>
         <source></source>
         <translation>Current version %1</translation>
     </message>
     <message id="未安装">
         <location filename="../ui/src/EditToolKit.cpp" line="1021"/>
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="424"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="457"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="704"/>
         <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="336"/>
         <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="243"/>
         <source></source>
         <translation>Not installed</translation>
     </message>
+    <message id="来源">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="195"/>
+        <source></source>
+        <translation>Source</translation>
+    </message>
+    <message id="已撤回 %1">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="445"/>
+        <source></source>
+        <translation>Revoked %1</translation>
+    </message>
+    <message id="已撤回">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="453"/>
+        <source></source>
+        <translation>Revoked</translation>
+    </message>
     <message id="没有匹配的插件。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="472"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="528"/>
         <source></source>
         <translation>No matching plugins.</translation>
     </message>
     <message id="已验证的目录中暂无插件。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="473"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="529"/>
         <source></source>
         <translation>The verified catalog currently has no plugins.</translation>
     </message>
     <message id="尚未加载插件目录。可刷新官方目录或导入已签名目录。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="474"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="530"/>
         <source></source>
         <translation>No plugin catalog is loaded. You can refresh the official catalog or import a signed catalog.</translation>
     </message>
     <message id="显示 %1 / %2 个插件">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="475"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="531"/>
         <source></source>
         <translation>Showing %1 / %2 plugins</translation>
     </message>
     <message id="已验证目录：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="480"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="536"/>
         <source></source>
         <translation>Verified catalog: %1</translation>
     </message>
     <message id="官方目录：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="481"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="537"/>
         <source></source>
         <translation>Official catalog: %1</translation>
     </message>
     <message id="目录日期：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="483"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="539"/>
         <source></source>
         <translation>Catalog date: %1</translation>
     </message>
     <message id="有效期至：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="485"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="541"/>
         <source></source>
         <translation>Valid until: %1</translation>
     </message>
     <message id="本次目录刷新失败，仍显示上次验证的目录：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="500"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="556"/>
         <source></source>
         <translation>The catalog refresh failed. The last verified catalog is still shown: %1</translation>
     </message>
     <message id="目录已过期，请刷新或导入有效的已签名目录后安装。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="502"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="558"/>
         <source></source>
         <translation>The catalog has expired. Refresh it or import a valid signed catalog before installing.</translation>
     </message>
     <message id="选择插件查看详情、权限和兼容性。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="510"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="566"/>
         <source></source>
         <translation>Select a plugin to view its details, permissions, and compatibility.</translation>
     </message>
+    <message id="来源：第三方来源（经发布签名分发，由外部作者维护）">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="579"/>
+        <source></source>
+        <translation>Source: Third-party (signed for distribution, maintained by external author)</translation>
+    </message>
+    <message id="来源：官方维护">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="580"/>
+        <source></source>
+        <translation>Source: Officially maintained</translation>
+    </message>
     <message id="可用版本：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="521"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="581"/>
         <source></source>
         <translation>Available version: %1</translation>
     </message>
     <message id="此用户插件不在当前目录中，仍可移除用户版本。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="522"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="583"/>
         <source></source>
         <translation>This user plugin is not in the current catalog. You can still remove its user version.</translation>
     </message>
+    <message id="撤回原因：%1">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="588"/>
+        <source></source>
+        <translation>Revocation reason: %1</translation>
+    </message>
     <message id="以下说明与权限来自当前运行版本，可能与下次启动的用户版本不同。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="525"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="590"/>
         <source></source>
         <translation>The following details and permissions describe the currently running version. They may differ from the user version selected for the next launch.</translation>
     </message>
     <message id="许可：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="528"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="593"/>
         <source></source>
         <translation>License: %1</translation>
     </message>
     <message id="安装包大小：%1 MB">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="531"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="596"/>
         <source></source>
         <translation>Package size: %1 MB</translation>
     </message>
     <message id="与当前应用兼容">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="532"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="597"/>
         <source></source>
         <translation>Compatible with the current application</translation>
     </message>
     <message id="与当前应用不兼容">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="532"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="597"/>
         <source></source>
         <translation>Incompatible with the current application</translation>
     </message>
+    <message id="版本兼容说明：%1">
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="599"/>
+        <source></source>
+        <translation>Compatibility note: %1</translation>
+    </message>
     <message id="适用平台：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="533"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="600"/>
         <source></source>
         <translation>Target platform: %1</translation>
     </message>
     <message id="应用版本：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="534"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="601"/>
         <source></source>
         <translation>Application version: %1</translation>
     </message>
     <message id="插件接口：%1">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="535"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="602"/>
         <source></source>
         <translation>Plugin interface: %1</translation>
     </message>
     <message id="依赖已满足。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="539"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="606"/>
         <source></source>
         <translation>Dependencies are satisfied.</translation>
     </message>
     <message id="当前目录没有此插件的权限信息。">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="544"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="611"/>
         <source></source>
         <translation>The current catalog has no permission information for this plugin.</translation>
     </message>
     <message id="升级">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="568"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="639"/>
         <source></source>
         <translation>Upgrade</translation>
     </message>
     <message id="正在取消操作…">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="588"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="659"/>
         <source></source>
         <translation>Cancelling operation…</translation>
     </message>
     <message id="用户版本 %1 不可用">
-        <location filename="../ui/src/PluginMarketWidget.cpp" line="414"/>
+        <location filename="../ui/src/PluginMarketWidget.cpp" line="446"/>
         <source></source>
         <translation>User version %1 is unavailable</translation>
     </message>

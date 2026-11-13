@@ -10,8 +10,9 @@
 
 | 文件 | schema 1 的字段 |
 | --- | --- |
-| `plugins-catalog.json` | `schema`、`generatedAt`、`expiresAt`、`entries` |
-| 目录条目 | `metadata`、`description`、`host`、`package` |
+| `plugins-catalog.json` | `schema`、`generatedAt`、`expiresAt`、`entries`、可选 `revoked` |
+| 目录条目 | `metadata`、`description`、`host`、`package`、可选 `maintainer`、可选 `compatibilityNote`、可选 `revoked`/`revocationReason` |
+| `revoked` 条目 | 插件 `id`、可选 `version`（省略或空串表示该插件全部版本）、非空 `reason`（≤ 1024 字符） |
 | `package` 描述 | HTTPS `url`、小写十六进制 SHA-256 `sha256`、原始包字节数 `size` |
 | `.jplug` | `schema`、`metadata`、`description`、`host`、`files` |
 | `files` 条目 | 相对 `path`、解码后字节数 `size`、解码后 SHA-256 `sha256`、规范 Base64 `data` |
@@ -36,7 +37,9 @@ Base64 必须严格解码，并能逐字节重新编码成原字符串；目录�
 
 路径使用 `/` 分段；段首为字母、数字或下划线，后续只允许字母、数字、下划线、点、连字符。拒绝绝对路径、回退路径、Windows 保留设备名、尾点、大小写冲突、文件/目录前缀冲突和链接/junction。安装内容中出现清单外文件同样拒绝加载。
 
-目录时间由发布工具写 UTC。客户端拒绝过期、生成时间超过当前时间五分钟、到期早于生成时间或有效期超过 90 天的目录；工具默认有效期 30 天。安装提交前在存储锁内再次验证当前目录及其条目，避免使用下载期间已被替换的授权。已安装包的启动验证不依赖目录仍未到期。
+目录时间由发布工具写 UTC。客户端拒绝过期、生成时间超过当前时间五分钟、到期早于生成时间或有效期超过 90 天的目录；工具默认有效期 30 天。安装提交前在存储锁内再次验证当前目录及其条目，避免使用下载期间已被替换的授权。已安装包的启动验证不依赖目录仍未到期，但一旦已签名缓存目录记录了该插件版本的撤回项（`revoked`），离线状态下即使目录稍后到期，客户端仍拒绝将其作为启动候选加载，并在市场界面保留「移除用户版本」或升级到新安全版本的恢复入口。
+
+`maintainer` 取值为 `official`（默认）或 `third-party`，市场界面据此提供来源筛选芯片与行内来源列，并在详情中明确区分「官方维护」与「经发布签名分发、由外部作者维护」。`compatibilityNote`（最长 1024 字符）用于补充特定系统环境、硬件或宿主功能说明，以纯文本呈现。
 
 ## 信任与加载
 
@@ -75,7 +78,7 @@ $releaseCertificate = '<正式代码签名证书的 40 位指纹>'
 ./scripts/make-plugin-market.ps1 -CertificateThumbprint $releaseCertificate
 ```
 
-工具默认读取 `build/vs-x64/bin/Release`、输出到 `dist`，从 CMake 获取应用版本、从 `Qt6Core.dll` 获取 Qt 版本，并核对已签应用的版本。可用 `-BuildDir`、`-OutputDir`、`-Version`、`-QtVersion`、`-Repository`、`-ExpectedPublisher`、`-CatalogLifetimeDays` 和 `-PluginIds` 显式选择发布内容；筛选插件会生成仅包含这些插件的新目录，不与旧目录合并。
+工具默认读取 `build/vs-x64/bin/Release`、输出到 `dist`，从 CMake 获取应用版本、从 `Qt6Core.dll` 获取 Qt 版本，并核对已签应用的版本。可用 `-BuildDir`、`-OutputDir`、`-Version`、`-QtVersion`、`-Repository`、`-ExpectedPublisher`、`-CatalogLifetimeDays`、`-PluginIds`、`-Maintainer`、`-CatalogNotesPath` 和 `-RevocationsPath` 显式配置发布内容、兼容说明与撤回清单；筛选插件会生成仅包含这些插件的新目录，不与旧目录合并。
 
 工具保留同证书已有的有效 DLL 签名；必要时调用 `sign-windows.ps1` 签名并复验。它生成包、对包和目录做 CMS 签名，拒绝同输出目录中同名但不同内容的包。脚本只生成本地资产，不创建 Release 或上传文件。
 

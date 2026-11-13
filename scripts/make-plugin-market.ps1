@@ -7,7 +7,10 @@ param(
     [string]$ExpectedPublisher = 'JanusPic',
     [Parameter(Mandatory = $true)][string]$CertificateThumbprint,
     [ValidateRange(1, 90)][int]$CatalogLifetimeDays = 30,
-    [string[]]$PluginIds = @()
+    [string[]]$PluginIds = @(),
+    [ValidateSet('official', 'third-party')][string]$Maintainer = 'official',
+    [string]$CatalogNotesPath = '',
+    [string]$RevocationsPath = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -120,6 +123,33 @@ $matchedRequested = [Collections.Generic.HashSet[string]]::new([StringComparer]:
 $utf8 = [Text.UTF8Encoding]::new($false)
 $hostInfo = [ordered]@{version=$Version; qtVersion=$QtVersion; abi='janus-plugin-2.3'; platform='windows-x64'; buildType='Release'}
 $baseUrl = "https://github.com/$Repository/releases/download/v$Version"
+$notesByPlugin = @{}
+if ($CatalogNotesPath) {
+    $notesRaw = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $CatalogNotesPath).Path, [Text.Encoding]::UTF8) | ConvertFrom-Json
+    foreach ($prop in $notesRaw.PSObject.Properties) {
+        $notesByPlugin[$prop.Name] = $prop.Value
+    }
+}
+$revokedList = [Collections.Generic.List[object]]::new()
+if ($RevocationsPath) {
+    $revRaw = @([IO.File]::ReadAllText((Resolve-Path -LiteralPath $RevocationsPath).Path, [Text.Encoding]::UTF8) | ConvertFrom-Json)
+    if ($revRaw.Count -gt 256) { throw 'Revocations list exceeds 256 entries.' }
+    $seenRevoked = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($rev in $revRaw) {
+        $revId = [string]$rev.id
+        $revVer = if ($null -ne $rev.version) { [string]$rev.version } else { '' }
+        $revReason = if ($null -ne $rev.reason) { ([string]$rev.reason).Trim() } else { '' }
+        if ($revId.Length -gt 128 -or $revId -cnotmatch '^[a-z][a-z0-9]*(?:\.[a-z0-9][a-z0-9-]*)+$' -or
+            ($revVer -and -not (Test-MarketVersion $revVer)) -or
+            [string]::IsNullOrWhiteSpace($revReason) -or ([string]$rev.reason).Length -gt 1024 -or
+            -not $seenRevoked.Add("$revId@$revVer")) {
+            throw "Invalid revocation entry for plugin: $revId"
+        }
+        $revObj = [ordered]@{id=$revId; reason=$revReason}
+        if ($revVer) { $revObj['version'] = $revVer }
+        $revokedList.Add($revObj)
+    }
+}
 try {
     foreach ($directory in Get-ChildItem -LiteralPath $pluginRoot -Directory | Sort-Object Name) {
         if ($PluginIds.Count -gt 0 -and $directory.Name -cnotin $PluginIds) { continue }
@@ -198,13 +228,56 @@ try {
             }
         }
         Write-SignedBytes (Join-Path $staging $name) $bytes
-        $entries.Add([ordered]@{metadata=$metadata;description=$description;host=$hostInfo;package=[ordered]@{url="$baseUrl/$name";sha256=(Hash-Bytes $bytes);size=$bytes.LongLength}})
+        $entryMaintainer = $Maintainer
+        $compatNote = ''
+        $entryRevoked = $false
+        $entryRevokeReason = ''
+        if ($notesByPlugin.ContainsKey($metadata.id)) {
+            $noteInfo = $notesByPlugin[$metadata.id]
+            if ($null -ne $noteInfo.maintainer) {
+                if ([string]$noteInfo.maintainer -cnotin @('official', 'third-party')) { throw "Invalid maintainer for $($metadata.id)" }
+                $entryMaintainer = [string]$noteInfo.maintainer
+            }
+            if ($null -ne $noteInfo.compatibilityNote) {
+                if ($noteInfo.compatibilityNote -isnot [string] -or $noteInfo.compatibilityNote.Length -gt 1024) {
+                    throw "Invalid compatibilityNote for $($metadata.id)"
+                }
+                $compatNote = $noteInfo.compatibilityNote.Trim()
+            }
+            if ($null -ne $noteInfo.revoked) {
+                if ($noteInfo.revoked -isnot [bool]) { throw "Invalid revoked flag for $($metadata.id)" }
+                $entryRevoked = [bool]$noteInfo.revoked
+            }
+            if ($null -ne $noteInfo.revocationReason) {
+                if ($noteInfo.revocationReason -isnot [string] -or $noteInfo.revocationReason.Length -gt 1024) {
+                    throw "Invalid revocationReason for $($metadata.id)"
+                }
+                $entryRevokeReason = $noteInfo.revocationReason.Trim()
+            }
+            if (($entryRevoked -and -not $entryRevokeReason) -or (-not $entryRevoked -and $entryRevokeReason)) {
+                throw "Revoked flag and revocationReason mismatch for $($metadata.id)"
+            }
+        }
+        $catalogEntry = [ordered]@{
+            metadata=$metadata
+            description=$description
+            maintainer=$entryMaintainer
+            host=$hostInfo
+            package=[ordered]@{url="$baseUrl/$name";sha256=(Hash-Bytes $bytes);size=$bytes.LongLength}
+        }
+        if ($compatNote) { $catalogEntry['compatibilityNote'] = $compatNote }
+        if ($entryRevoked) {
+            $catalogEntry['revoked'] = $true
+            $catalogEntry['revocationReason'] = $entryRevokeReason
+        }
+        $entries.Add($catalogEntry)
         if ($entries.Count -gt 256) { throw 'Plugin catalog exceeds 256 entries.' }
     }
     foreach ($id in $PluginIds) { if (-not $matchedRequested.Contains($id)) { throw "Requested plugin was not found: $id" } }
-    if ($entries.Count -eq 0) { throw 'No plugins were available to package.' }
+    if ($entries.Count -eq 0 -and $revokedList.Count -eq 0) { throw 'No plugins or revocations were available to publish.' }
     $generated = [DateTime]::UtcNow
     $catalog = [ordered]@{schema=1;generatedAt=$generated.ToString('yyyy-MM-ddTHH:mm:ssZ');expiresAt=$generated.AddDays($CatalogLifetimeDays).ToString('yyyy-MM-ddTHH:mm:ssZ');entries=$entries.ToArray()}
+    if ($revokedList.Count -gt 0) { $catalog['revoked'] = $revokedList.ToArray() }
     $catalogBytes = $utf8.GetBytes(($catalog | ConvertTo-Json -Depth 16 -Compress -WarningAction Stop))
     if ($catalogBytes.LongLength -gt 1MB) { throw 'Plugin catalog exceeds 1 MiB.' }
     Write-SignedBytes (Join-Path $staging 'plugins-catalog.json') $catalogBytes

@@ -167,17 +167,40 @@ void PluginMarketWidget::buildUi() {
     root->addWidget(m_trust);
     auto* body = new QHBoxLayout;
     auto* listColumn = new QVBoxLayout;
+    auto* filterBar = new QHBoxLayout;
+    filterBar->setContentsMargins(0, 0, 0, 2);
+    filterBar->setSpacing(6);
+    auto makeChip = [this](const QString& text, const QString& accessible, const char* name, SourceFilter filter) {
+        auto* chip = new QPushButton(text, this);
+        chip->setObjectName(QString::fromLatin1(name));
+        chip->setCheckable(true);
+        chip->setAutoDefault(false);
+        chip->setProperty("janusChip", true);
+        chip->setAccessibleName(accessible);
+        connect(chip, &QPushButton::clicked, this, [this, filter] { setSourceFilter(filter); });
+        return chip;
+    };
+    m_filterAll = makeChip(qtTrId("全部"), qtTrId("显示全部来源插件"), "marketFilterAll", SourceFilter::All);
+    m_filterOfficial = makeChip(qtTrId("官方维护"), qtTrId("仅显示官方维护插件"), "marketFilterOfficial", SourceFilter::Official);
+    m_filterThirdParty = makeChip(qtTrId("第三方来源"), qtTrId("仅显示第三方来源插件"), "marketFilterThirdParty", SourceFilter::ThirdParty);
+    m_filterAll->setChecked(true);
+    filterBar->addWidget(m_filterAll);
+    filterBar->addWidget(m_filterOfficial);
+    filterBar->addWidget(m_filterThirdParty);
+    filterBar->addStretch(1);
+    listColumn->addLayout(filterBar);
     m_list = new QTreeWidget(this);
     m_list->setObjectName(QStringLiteral("marketList"));
-    m_list->setColumnCount(3);
-    m_list->setHeaderLabels({qtTrId("插件"), qtTrId("可用版本"), qtTrId("状态")});
+    m_list->setColumnCount(4);
+    m_list->setHeaderLabels({qtTrId("插件"), qtTrId("来源"), qtTrId("可用版本"), qtTrId("状态")});
     m_list->setRootIsDecorated(false);
-    m_list->setItemDelegateForColumn(2, new MarketStatusDelegate(m_list));
+    m_list->setItemDelegateForColumn(3, new MarketStatusDelegate(m_list));
     m_list->setProperty("janusHubList", true);
     m_list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     m_list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    m_list->setMinimumWidth(280);
+    m_list->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    m_list->setMinimumWidth(300);
     m_empty = plainLabel(this, "marketEmpty");
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setProperty("janusRole", QStringLiteral("marketEmpty"));
@@ -273,6 +296,13 @@ void PluginMarketWidget::ensureInitialized() {
 }
 
 void PluginMarketWidget::setSearch(const QString& query) { m_query = query; rebuildRows(); }
+void PluginMarketWidget::setSourceFilter(SourceFilter filter) {
+    m_sourceFilter = filter;
+    m_filterAll->setChecked(filter == SourceFilter::All);
+    m_filterOfficial->setChecked(filter == SourceFilter::Official);
+    m_filterThirdParty->setChecked(filter == SourceFilter::ThirdParty);
+    rebuildRows();
+}
 void PluginMarketWidget::refreshCatalog() { startJob(Job::Catalog); }
 void PluginMarketWidget::importCatalog(const QString& path) { if (!path.isEmpty()) startJob(Job::Catalog, path); }
 
@@ -306,7 +336,7 @@ bool PluginMarketWidget::catalogUsable() const {
 void PluginMarketWidget::installSelected(const QString& localPackage) {
     const auto* row = selectedRow();
     const auto action = selectedPlan();
-    if (!row || !row->inCatalog || !catalogUsable() || !m_snapshot.trustError.isEmpty()
+    if (!row || !row->inCatalog || row->entry.revoked || !catalogUsable() || !m_snapshot.trustError.isEmpty()
         || !m_snapshot.error.isEmpty() || (!action.canInstall && !action.canUpgrade)) return;
     startJob(Job::Install, localPackage);
 }
@@ -411,6 +441,8 @@ void PluginMarketWidget::finishJob() {
 QString PluginMarketWidget::rowStatus(const Row& row) const {
     for (const auto& installed : m_snapshot.installed) {
         if (installed.id != row.entry.metadata.id) continue;
+        if (installed.revoked || (!row.inCatalog && row.entry.revoked))
+            return qtTrId("已撤回 %1").arg(installed.version);
         if (!installed.usable) return qtTrId("用户版本 %1 不可用").arg(installed.version);
         for (const auto& running : m_runningEntries)
             if (running.metadata.id == installed.id && running.metadata.version == installed.version
@@ -418,6 +450,7 @@ QString PluginMarketWidget::rowStatus(const Row& row) const {
                 return qtTrId("用户版本 %1").arg(installed.version);
         return qtTrId("下次启动：%1").arg(installed.version);
     }
+    if (row.inCatalog && row.entry.revoked) return qtTrId("已撤回");
     for (const auto& running : m_runningEntries)
         if (running.metadata.id == row.entry.metadata.id)
             return qtTrId("当前版本 %1").arg(running.metadata.version);
@@ -426,7 +459,17 @@ QString PluginMarketWidget::rowStatus(const Row& row) const {
 
 void PluginMarketWidget::rebuildRows() {
     m_rows.clear();
-    if (m_catalogValid) for (const auto& entry : m_catalog.entries) m_rows.push_back({entry, true});
+    if (m_catalogValid) {
+        for (auto entry : m_catalog.entries) {
+            if (!entry.revoked) {
+                if (const QString why = market::revocationReason(m_catalog, entry.metadata.id, entry.metadata.version); !why.isEmpty()) {
+                    entry.revoked = true;
+                    entry.revocationReason = why;
+                }
+            }
+            m_rows.push_back({std::move(entry), true});
+        }
+    }
     for (const auto& installed : m_snapshot.installed) {
         const bool found = std::any_of(m_rows.cbegin(), m_rows.cend(), [&](const Row& row) {
             return row.entry.metadata.id == installed.id;
@@ -437,32 +480,45 @@ void PluginMarketWidget::rebuildRows() {
         entry.metadata.version = installed.version;
         for (const auto& running : m_runningEntries) if (running.metadata.id == installed.id) {
             entry.metadata = running.metadata;
+            entry.metadata.version = installed.version;
             break;
         }
-        m_rows.push_back({entry, false});
+        const QString revokeWhy = installed.revoked ? installed.revocationReason
+            : (m_catalogValid ? market::revocationReason(m_catalog, installed.id, installed.version) : QString{});
+        if (!revokeWhy.isEmpty()) {
+            entry.revoked = true;
+            entry.revocationReason = revokeWhy;
+        }
+        m_rows.push_back({std::move(entry), false});
     }
     QSignalBlocker blocker(m_list);
     m_list->clear();
     QTreeWidgetItem* selected = nullptr;
     for (const auto& row : m_rows) {
         if (!matches(row.entry, m_query)) continue;
+        if (m_sourceFilter == SourceFilter::Official
+            && (!row.inCatalog || row.entry.maintainer != market::Maintainer::Official)) continue;
+        if (m_sourceFilter == SourceFilter::ThirdParty
+            && (!row.inCatalog || row.entry.maintainer != market::Maintainer::ThirdParty)) continue;
         auto* item = new QTreeWidgetItem(m_list);
         item->setData(0, kIdRole, row.entry.metadata.id);
         item->setText(0, displayName(row.entry));
         item->setToolTip(0, row.entry.metadata.id);
-        item->setText(1, row.inCatalog ? row.entry.metadata.version : QStringLiteral("—"));
-        item->setText(2, rowStatus(row));
-        // 胶囊色调:用户版本可用 / 正在运行 = 成功;下次启动才生效 = 警示;不可用 = 危险;未安装 = 强调。
-        QString tone = QStringLiteral("avail");
+        item->setText(1, !row.inCatalog ? QStringLiteral("—")
+            : row.entry.maintainer == market::Maintainer::ThirdParty ? qtTrId("第三方来源") : qtTrId("官方维护"));
+        item->setText(2, row.inCatalog ? row.entry.metadata.version : QStringLiteral("—"));
+        item->setText(3, rowStatus(row));
+        // 胶囊色调:用户版本可用 / 正在运行 = 成功;下次启动才生效 = 警示;已撤回 / 不可用 = 危险;未安装 = 强调。
+        QString tone = row.entry.revoked ? QStringLiteral("fail") : QStringLiteral("avail");
         for (const auto& installed : m_snapshot.installed)
             if (installed.id == row.entry.metadata.id)
-                tone = !installed.usable ? QStringLiteral("fail")
-                     : item->text(2).startsWith(qtTrId("下次启动：%1").arg(QString())) ? QStringLiteral("pending")
+                tone = (installed.revoked || !installed.usable || (!row.inCatalog && row.entry.revoked)) ? QStringLiteral("fail")
+                     : item->text(3).startsWith(qtTrId("下次启动：%1").arg(QString())) ? QStringLiteral("pending")
                      : QStringLiteral("on");
         if (tone == QLatin1String("avail"))
             for (const auto& running : m_runningEntries)
                 if (running.metadata.id == row.entry.metadata.id) tone = QStringLiteral("on");
-        item->setData(2, kToneRole, tone);
+        item->setData(3, kToneRole, tone);
         if (row.entry.metadata.id == m_selectedId) selected = item;
     }
     m_list->setCurrentItem(selected);
@@ -518,9 +574,18 @@ void PluginMarketWidget::updateDetail() {
         [&](const plugin::PluginEntry& running) { return running.metadata.id == entry.metadata.id; });
     QStringList lines;
     lines << displayName(entry) << entry.metadata.id;
-    if (row->inCatalog) lines << qtTrId("可用版本：%1").arg(entry.metadata.version);
-    else lines << qtTrId("此用户插件不在当前目录中，仍可移除用户版本。");
+    if (row->inCatalog) {
+        lines << (entry.maintainer == market::Maintainer::ThirdParty
+            ? qtTrId("来源：第三方来源（经发布签名分发，由外部作者维护）")
+            : qtTrId("来源：官方维护"));
+        lines << qtTrId("可用版本：%1").arg(entry.metadata.version);
+    } else {
+        lines << qtTrId("此用户插件不在当前目录中，仍可移除用户版本。");
+    }
     lines << rowStatus(*row);
+    const QString revReason = !action.revocationReason.isEmpty() ? action.revocationReason : entry.revocationReason;
+    if ((action.revoked || entry.revoked) && !revReason.isEmpty())
+        lines << qtTrId("撤回原因：%1").arg(revReason);
     if (!row->inCatalog && knownMetadata)
         lines << qtTrId("以下说明与权限来自当前运行版本，可能与下次启动的用户版本不同。");
     if (!entry.description.isEmpty()) lines << QString() << entry.description;
@@ -530,6 +595,8 @@ void PluginMarketWidget::updateDetail() {
     if (row->inCatalog) {
         lines << qtTrId("安装包大小：%1 MB").arg(entry.packageBytes / 1000000., 0, 'f', 2);
         lines << (action.compatible ? qtTrId("与当前应用兼容") : qtTrId("与当前应用不兼容"));
+        if (!entry.compatibilityNote.isEmpty())
+            lines << qtTrId("版本兼容说明：%1").arg(entry.compatibilityNote);
         lines << qtTrId("适用平台：%1").arg(entry.host.platform);
         lines << qtTrId("应用版本：%1").arg(entry.host.version);
         lines << qtTrId("插件接口：%1").arg(entry.host.abi);
@@ -546,11 +613,15 @@ void PluginMarketWidget::updateDetail() {
     else for (const auto& permission : entry.metadata.permissions) lines << QStringLiteral("  · %1").arg(permission);
     m_detail->setText(lines.join(QLatin1Char('\n')));
     // 没有阻止原因时写清楚安装的去向与生效时机(与底部说明同一句的短版)。
-    m_actionReason->setText(!action.reason.isEmpty() ? action.reason
+    const QString effectiveReason = !action.reason.isEmpty() ? action.reason
+        : entry.revoked ? qtTrId("此插件版本已被撤回：%1").arg(entry.revocationReason)
         : (action.canInstall || action.canUpgrade) ? qtTrId("安装到用户插件目录，下次启动生效。安装前会校验签名。")
-        : QString());
-    const bool blocked = !action.reason.isEmpty() && !action.canInstall && !action.canUpgrade;
-    m_actionBox->setProperty("janusHubMsg", blocked ? QStringLiteral("restart") : QStringLiteral("off"));
+        : QString();
+    m_actionReason->setText(effectiveReason);
+    const bool revokedState = action.revoked || entry.revoked;
+    const bool blocked = !effectiveReason.isEmpty() && !action.canInstall && !action.canUpgrade;
+    m_actionBox->setProperty("janusHubMsg",
+        revokedState ? QStringLiteral("fail") : blocked ? QStringLiteral("restart") : QStringLiteral("off"));
     m_actionBox->style()->unpolish(m_actionBox);
     m_actionBox->style()->polish(m_actionBox);
     updateControls();
@@ -560,7 +631,7 @@ void PluginMarketWidget::updateControls() {
     const bool idle = !m_running && !m_closing;
     const auto* row = selectedRow();
     const auto action = selectedPlan();
-    const bool installable = idle && row && row->inCatalog && catalogUsable()
+    const bool installable = idle && row && row->inCatalog && !row->entry.revoked && catalogUsable()
         && m_snapshot.error.isEmpty() && m_snapshot.trustError.isEmpty()
         && (action.canInstall || action.canUpgrade);
     m_refresh->setEnabled(idle);

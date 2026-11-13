@@ -114,26 +114,87 @@ Package parsePackage(const QByteArray& bytes, const Host& host, const std::atomi
     if (!manifestFound || !libraryFound) return bad();
     return result;
 }
-Catalog parseCatalog(const QByteArray& bytes, const QDateTime& now) {
+Catalog parseCatalog(const QByteArray& bytes, const QDateTime& now, bool enforceExpiry) {
     Catalog result;
     const auto object = QJsonDocument::fromJson(bytes).object();
-    auto bad = [&]() -> Catalog { result.error = qtTrId("插件目录格式或条目无效。"); result.entries.clear(); return result; };
+    auto bad = [&]() -> Catalog {
+        result.error = qtTrId("插件目录格式或条目无效。");
+        result.entries.clear();
+        result.revocations.clear();
+        return result;
+    };
     if (!integer(object.value("schema"), 1, 1) || !object.value("entries").isArray() || object.value("entries").toArray().size() > 256) return bad();
     result.generatedAt = QDateTime::fromString(object.value("generatedAt").toString(), Qt::ISODate);
     result.expiresAt = QDateTime::fromString(object.value("expiresAt").toString(), Qt::ISODate);
-    if (!result.generatedAt.isValid() || !result.expiresAt.isValid() || result.generatedAt > now.addSecs(300)
-        || result.expiresAt <= now || result.expiresAt <= result.generatedAt || result.generatedAt.secsTo(result.expiresAt) > 90 * 86400) {
+    if (!result.generatedAt.isValid() || !result.expiresAt.isValid() || result.expiresAt <= result.generatedAt
+        || result.generatedAt.secsTo(result.expiresAt) > 90 * 86400
+        || (enforceExpiry && (result.generatedAt > now.addSecs(300) || result.expiresAt <= now))) {
         result.error = qtTrId("插件目录已过期或有效期不正确，请刷新官方目录。"); return result;
+    }
+    if (object.contains("revoked")) {
+        if (!object.value("revoked").isArray() || object.value("revoked").toArray().size() > 256) return bad();
+        QSet<QString> seenRevoked;
+        for (const auto& value : object.value("revoked").toArray()) {
+            if (!value.isObject()) return bad();
+            const auto rev = value.toObject();
+            const QString id = rev.value("id").toString();
+            const auto versionVal = rev.value("version");
+            if (!versionVal.isUndefined() && !versionVal.isNull() && !versionVal.isString()) return bad();
+            const QString version = versionVal.toString();
+            if (!idValid(id) || (!version.isEmpty() && !versionValid(version))) return bad();
+            if (!rev.value("reason").isString()) return bad();
+            const QString reason = rev.value("reason").toString().trimmed();
+            if (reason.isEmpty() || rev.value("reason").toString().size() > 1024) return bad();
+            const QString key = id + QLatin1Char('@') + version;
+            if (seenRevoked.contains(key)) return bad();
+            seenRevoked.insert(key);
+            result.revocations.append({id, version, reason});
+        }
     }
     QSet<QString> ids;
     for (const auto& value : object.value("entries").toArray()) {
+        if (!value.isObject()) return bad();
         const auto entry = value.toObject(), metadata = entry.value("metadata").toObject(), package = entry.value("package").toObject();
         if (!validMetadata(metadata) || ids.contains(metadata.value("id").toString()) || entry.value("description").toString().size() > 4096
             || !integer(package.value("size"), 1, 64 * MiB) || !sha(package.value("sha256").toString())) return bad();
+        Maintainer maintainer = Maintainer::Official;
+        if (entry.contains("maintainer")) {
+            if (!entry.value("maintainer").isString()) return bad();
+            const QString rawMaintainer = entry.value("maintainer").toString();
+            if (rawMaintainer == QStringLiteral("official")) maintainer = Maintainer::Official;
+            else if (rawMaintainer == QStringLiteral("third-party")) maintainer = Maintainer::ThirdParty;
+            else return bad();
+        }
+        QString compatibilityNote;
+        if (entry.contains("compatibilityNote")) {
+            if (!entry.value("compatibilityNote").isString()) return bad();
+            compatibilityNote = entry.value("compatibilityNote").toString().trimmed();
+            if (entry.value("compatibilityNote").toString().size() > 1024) return bad();
+        }
+        bool entryRevoked = false;
+        if (entry.contains("revoked")) {
+            if (!entry.value("revoked").isBool()) return bad();
+            entryRevoked = entry.value("revoked").toBool();
+        }
+        QString entryRevokeReason;
+        if (entry.contains("revocationReason")) {
+            if (!entry.value("revocationReason").isString() || entry.value("revocationReason").toString().size() > 1024) return bad();
+            entryRevokeReason = entry.value("revocationReason").toString().trimmed();
+        }
+        if (entryRevoked ? entryRevokeReason.isEmpty() : !entryRevokeReason.isEmpty()) return bad();
         Entry item{PluginMetadata::fromJson(metadata), entry.value("description").toString(), parseHost(entry.value("host").toObject()),
-            QUrl(package.value("url").toString()), package.value("sha256").toString(), package.value("size").toInteger()};
+            QUrl(package.value("url").toString()), package.value("sha256").toString(), package.value("size").toInteger(),
+            maintainer, compatibilityNote, entryRevoked, entryRevokeReason};
         if (!versionValid(item.host.version) || item.host.qtVersion.isEmpty() || item.host.abi != item.metadata.abi
             || item.host.platform.isEmpty() || item.host.buildType.isEmpty() || !validDownloadUrl(item.packageUrl)) return bad();
+        if (!item.revoked) {
+            for (const auto& rev : result.revocations)
+                if (rev.id == item.metadata.id && (rev.version.isEmpty() || rev.version == item.metadata.version)) {
+                    item.revoked = true;
+                    item.revocationReason = rev.reason;
+                    break;
+                }
+        }
         ids.insert(item.metadata.id); result.entries.append(item);
     }
     return result;

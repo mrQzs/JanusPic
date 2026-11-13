@@ -1,5 +1,6 @@
 #include "PluginMarketWidget.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QApplication>
 #include <QDir>
@@ -154,6 +155,7 @@ private slots:
     void cancellationAfterCommitReportsActualState();
     void cancellationBeforeCommitAndShutdownDrain();
     void selectionCanChangeDuringInstall();
+    void sourceFilterCompatibilityNotesAndRevokedRecovery();
 };
 
 void PluginMarketWidgetTest::initTestCase() {
@@ -452,6 +454,96 @@ void PluginMarketWidgetTest::selectionCanChangeDuringInstall() {
     QVERIFY(widget.statusText().contains(QStringLiteral("Alpha Paint")));
     QVERIFY(widget.detailText().contains(QStringLiteral("Beta Viewer")));
     QVERIFY(button(widget, "marketInstall")->isEnabled());
+}
+
+void PluginMarketWidgetTest::sourceFilterCompatibilityNotesAndRevokedRecovery() {
+    auto store = std::make_shared<FakeStore>();
+    auto makeHostEntry = [](const QString& id, const QString& name, market::Maintainer maintainer) {
+        market::Entry value = entry(id);
+        value.metadata.name = name;
+        value.host = market::currentHost();
+        value.metadata.abi = value.host.abi;
+        value.maintainer = maintainer;
+        return value;
+    };
+
+    auto officialItem = makeHostEntry(QStringLiteral("com.janus.official-tool"), QStringLiteral("Official Tool"),
+                                      market::Maintainer::Official);
+    officialItem.compatibilityNote = QStringLiteral("<script>Requires AVX2 CPU</script>");
+
+    auto thirdItem = makeHostEntry(QStringLiteral("org.vendor.third-tool"), QStringLiteral("Third-Party Filter"),
+                                   market::Maintainer::ThirdParty);
+    thirdItem.compatibilityNote = QStringLiteral("Windows 11 22H2 or later");
+
+    auto withdrawnItem = makeHostEntry(QStringLiteral("org.vendor.withdrawn"), QStringLiteral("Withdrawn Codec"),
+                                       market::Maintainer::ThirdParty);
+    withdrawnItem.revoked = true;
+    withdrawnItem.revocationReason = QStringLiteral("Out-of-bounds read in header parser");
+
+    store->cached = catalog({officialItem, thirdItem, withdrawnItem});
+    store->cached.revocations = {{QStringLiteral("com.janus.pulled"), QStringLiteral("1.0.0"),
+                                  QStringLiteral("Pulled due to regression")}};
+
+    market::Installed revokedInstalled;
+    revokedInstalled.id = QStringLiteral("com.janus.pulled");
+    revokedInstalled.version = QStringLiteral("1.0.0");
+    revokedInstalled.usable = false;
+    revokedInstalled.revoked = true;
+    revokedInstalled.revocationReason = QStringLiteral("Pulled due to regression");
+    store->snapshot.installed = {revokedInstalled};
+    store->snapshot.warnings = {QStringLiteral("com.janus.pulled: Pulled due to regression")};
+
+    auto realPlanBackend = backend(store);
+    realPlanBackend.plan = [](const market::Entry& item, const market::Snapshot& snapshot,
+                              const QList<janus::plugin::PluginEntry>& running) {
+        return market::plan(item, snapshot, running);
+    };
+
+    PluginMarketWidget widget(realPlanBackend);
+    widget.ensureInitialized();
+    QTRY_VERIFY(!widget.busy());
+    QCOMPARE(widget.visibleRowCount(), 4);
+    QCOMPARE(widget.sourceFilter(), PluginMarketWidget::SourceFilter::All);
+
+    // Filter chips isolate Official vs Third-Party catalog entries cleanly.
+    button(widget, "marketFilterOfficial")->click();
+    QCOMPARE(widget.sourceFilter(), PluginMarketWidget::SourceFilter::Official);
+    QCOMPARE(widget.visibleRowCount(), 1);
+    widget.selectEntry(QStringLiteral("com.janus.official-tool"));
+    QVERIFY(widget.detailText().contains(qtTrId("来源：官方维护")));
+    QVERIFY(widget.detailText().contains(QStringLiteral("<script>Requires AVX2 CPU</script>")));
+    QVERIFY(button(widget, "marketInstall")->isEnabled());
+
+    button(widget, "marketFilterThirdParty")->click();
+    QCOMPARE(widget.sourceFilter(), PluginMarketWidget::SourceFilter::ThirdParty);
+    QCOMPARE(widget.visibleRowCount(), 2);
+    widget.selectEntry(QStringLiteral("org.vendor.third-tool"));
+    QVERIFY(widget.detailText().contains(qtTrId("来源：第三方来源（经发布签名分发，由外部作者维护）")));
+    QVERIFY(widget.detailText().contains(QStringLiteral("Windows 11 22H2 or later")));
+
+    // Revoked catalog entry blocks install and renders danger action box.
+    widget.selectEntry(QStringLiteral("org.vendor.withdrawn"));
+    QVERIFY(widget.detailText().contains(qtTrId("已撤回")));
+    QVERIFY(widget.detailText().contains(QStringLiteral("Out-of-bounds read in header parser")));
+    QCOMPARE(widget.findChild<QFrame*>(QStringLiteral("marketActionBox"))->property("janusHubMsg").toString(),
+             QStringLiteral("fail"));
+    QVERIFY(!button(widget, "marketInstall")->isEnabled());
+    QVERIFY(!button(widget, "marketLocalInstall")->isEnabled());
+    widget.installSelected(QStringLiteral("withdrawn.jplug"));
+    QCOMPARE(store->installs.load(), 0);
+
+    // Return to All filter: installed revoked orphan offers 1-click user version removal.
+    button(widget, "marketFilterAll")->click();
+    QCOMPARE(widget.visibleRowCount(), 4);
+    widget.selectEntry(QStringLiteral("com.janus.pulled"));
+    QVERIFY(widget.detailText().contains(qtTrId("已撤回 %1").arg(QStringLiteral("1.0.0"))));
+    QVERIFY(widget.detailText().contains(QStringLiteral("Pulled due to regression")));
+    QVERIFY(!button(widget, "marketInstall")->isEnabled());
+    QVERIFY(button(widget, "marketRemove")->isEnabled());
+    widget.removeSelected();
+    QTRY_VERIFY(!widget.busy());
+    QCOMPARE(store->removes.load(), 1);
+    QCOMPARE(widget.visibleRowCount(), 3);
 }
 
 QTEST_MAIN(PluginMarketWidgetTest)

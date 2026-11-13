@@ -18,6 +18,15 @@ struct Result {
 struct Host {
     QString version, qtVersion, abi, platform, buildType;
 };
+enum class Maintainer {
+    Official,
+    ThirdParty,
+};
+struct Revocation {
+    QString id;
+    QString version; // Empty revokes all versions of id.
+    QString reason;
+};
 struct Entry {
     PluginMetadata metadata;
     QString description;
@@ -25,16 +34,23 @@ struct Entry {
     QUrl packageUrl;
     QString packageSha256;
     qint64 packageBytes = 0;
+    Maintainer maintainer = Maintainer::Official;
+    QString compatibilityNote;
+    bool revoked = false;
+    QString revocationReason;
 };
 struct Catalog : Result {
     QList<Entry> entries;
     QString source;
     QDateTime generatedAt, expiresAt;
+    QList<Revocation> revocations;
 };
 struct Installed {
     QString id, version, packageSha256;
     QString hostFingerprint;
     bool usable = true;
+    bool revoked = false;
+    QString revocationReason;
 };
 struct Snapshot : Result {
     QList<Installed> installed; // Selected versions, effective on next startup.
@@ -49,11 +65,14 @@ struct ActionPlan {
     QString selectedVersion;
     QString reason;
     QStringList dependencyDiagnostics;
+    bool revoked = false;
+    QString revocationReason;
 };
 
 JANUS_PLUGIN_API Host currentHost();
 JANUS_PLUGIN_API QString defaultRoot();
 JANUS_PLUGIN_API QUrl officialCatalogUrl();
+JANUS_PLUGIN_API QString revocationReason(const Catalog& catalog, const QString& id, const QString& version);
 JANUS_PLUGIN_API ActionPlan plan(const Entry& entry, const Snapshot& snapshot,
                                  const QList<PluginEntry>& runningEntries, const Host& host = currentHost());
 

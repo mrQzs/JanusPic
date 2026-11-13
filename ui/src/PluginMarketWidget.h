@@ -20,6 +20,8 @@ namespace janus::ui {
 class PluginMarketWidget final : public QWidget {
     Q_OBJECT
 public:
+    enum class SourceFilter { All, Official, ThirdParty };
+
     // Test seam only. Production construction below always uses the signed Store
     // policy; neither settings nor imported catalogs can replace this backend.
     struct Backend {
@@ -38,6 +40,8 @@ public:
     void ensureInitialized();
     void setSearch(const QString& query);
     QString searchText() const { return m_query; }
+    void setSourceFilter(SourceFilter filter);
+    SourceFilter sourceFilter() const { return m_sourceFilter; }
     void selectEntry(const QString& id);
     void refreshCatalog();
     void importCatalog(const QString& path);
@@ -91,8 +95,12 @@ private:
     plugin::market::Snapshot m_snapshot;
     QList<Row> m_rows;
     QString m_query;
+    SourceFilter m_sourceFilter = SourceFilter::All;
     QString m_selectedId;
     QString m_catalogError;
+    QPushButton* m_filterAll = nullptr;
+    QPushButton* m_filterOfficial = nullptr;
+    QPushButton* m_filterThirdParty = nullptr;
     QTreeWidget* m_list = nullptr;
     QFrame* m_sourceBanner = nullptr;   // B11-02:目录来源横幅(已验证 = 成功色)
     QLabel* m_sourceTitle = nullptr;

@@ -28,6 +28,6 @@ struct PayloadFile { QString path, sha256; qint64 size = 0; QByteArray bytes; };
 struct Package { PluginMetadata metadata; Host host; QList<PayloadFile> files; QString error; };
 
 Package parsePackage(const QByteArray& bytes, const Host& host, const std::atomic_bool* cancel);
-Catalog parseCatalog(const QByteArray& bytes, const QDateTime& now);
+Catalog parseCatalog(const QByteArray& bytes, const QDateTime& now, bool enforceExpiry = true);
 
 } // namespace janus::plugin::market::detail

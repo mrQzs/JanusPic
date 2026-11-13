@@ -135,6 +135,7 @@ private slots:
     void invalidSelection_data();
     void invalidSelection();
     void actionPlanChecksDependenciesAndRunningVersions();
+    void maintainerCompatibilityNotesAndRevocationRecovery();
 };
 
 void PluginMarketplaceTest::validCatalogPersistsAndRevalidatesOffline() {
@@ -164,7 +165,11 @@ void PluginMarketplaceTest::validCatalogPersistsAndRevalidatesOffline() {
 void PluginMarketplaceTest::invalidCatalog_data() {
     QTest::addColumn<QString>("problem");
     for (const char* name : {"signature", "expired", "future", "too-long", "duplicate-id", "schema", "version",
-                             "http", "credentials", "query", "fragment", "port", "digest", "size", "metadata", "too-many"})
+                             "http", "credentials", "query", "fragment", "port", "digest", "size", "metadata", "too-many",
+                             "maintainer-unknown", "maintainer-type", "compat-note-type", "compat-note-oversized",
+                             "entry-revoked-no-reason", "entry-revoked-orphan-reason", "revoked-list-type",
+                             "revoked-list-bad-id", "revoked-list-bad-version", "revoked-list-empty-reason",
+                             "revoked-list-duplicate"})
         QTest::newRow(name) << QString::fromLatin1(name);
 }
 void PluginMarketplaceTest::invalidCatalog() {
@@ -185,7 +190,23 @@ void PluginMarketplaceTest::invalidCatalog() {
         entry["metadata"] = meta;
     } else if (problem == "digest") package["sha256"] = QStringLiteral("deadbeef");
     else if (problem == "size") package["size"] = 64 * MiB + 1;
-    else {
+    else if (problem == "maintainer-unknown") entry["maintainer"] = QStringLiteral("community");
+    else if (problem == "maintainer-type") entry["maintainer"] = 1;
+    else if (problem == "compat-note-type") entry["compatibilityNote"] = true;
+    else if (problem == "compat-note-oversized") entry["compatibilityNote"] = QString(1025, QLatin1Char('x'));
+    else if (problem == "entry-revoked-no-reason") entry["revoked"] = true;
+    else if (problem == "entry-revoked-orphan-reason") entry["revocationReason"] = QStringLiteral("Missing revoked bool");
+    else if (problem == "revoked-list-type") object["revoked"] = QStringLiteral("not-an-array");
+    else if (problem == "revoked-list-bad-id")
+        object["revoked"] = QJsonArray{QJsonObject{{"id", "../bad"}, {"reason", "Invalid ID"}}};
+    else if (problem == "revoked-list-bad-version")
+        object["revoked"] = QJsonArray{QJsonObject{{"id", "com.janus.market-test"}, {"version", "01.0.0"}, {"reason", "Bad version"}}};
+    else if (problem == "revoked-list-empty-reason")
+        object["revoked"] = QJsonArray{QJsonObject{{"id", "com.janus.market-test"}, {"reason", "   "}}};
+    else if (problem == "revoked-list-duplicate") {
+        const QJsonObject rev{{"id", "com.janus.market-test"}, {"version", "1.0.0"}, {"reason", "Dup"}};
+        object["revoked"] = QJsonArray{rev, rev};
+    } else {
         const QMap<QString, QString> urls{{"http", "http://example.test/a"}, {"credentials", "https://user@example.test/a"},
             {"query", "https://example.test/a?q=1"}, {"fragment", "https://example.test/a#b"}, {"port", "https://example.test:444/a"}};
         if (urls.contains(problem)) package["url"] = urls.value(problem);
@@ -565,6 +586,124 @@ void PluginMarketplaceTest::actionPlanChecksDependenciesAndRunningVersions() {
     snapshot.trustError = QStringLiteral("Untrusted publisher");
     action = plan(artifact.entry, snapshot, {});
     QCOMPARE(action.reason, snapshot.trustError); QVERIFY(!action.canInstall);
+}
+
+void PluginMarketplaceTest::maintainerCompatibilityNotesAndRevocationRecovery() {
+    Fixture fixture;
+    Artifact v100(QStringLiteral("1.0.0"), QStringLiteral("org.vendor.third-party"));
+    Artifact v101(QStringLiteral("1.0.1"), QStringLiteral("org.vendor.third-party"));
+    Artifact official(QStringLiteral("1.0.0"), QStringLiteral("com.janus.official-pack"));
+
+    auto entry100 = v100.catalogEntry();
+    entry100["maintainer"] = QStringLiteral("third-party");
+    entry100["compatibilityNote"] = QStringLiteral("Requires DirectX 12 feature level 11_0");
+    auto entryOfficial = official.catalogEntry();
+    entryOfficial["maintainer"] = QStringLiteral("official");
+
+    QJsonObject initialCatalog = catalogJson({});
+    initialCatalog["entries"] = QJsonArray{entry100, entryOfficial};
+    const QString initialPath = signedFile(fixture.temporary.filePath(QStringLiteral("initial-b11t3.json")), jsonBytes(initialCatalog));
+    const auto loaded = fixture.store.loadCatalog(initialPath);
+    QVERIFY2(loaded.succeeded(), qPrintable(loaded.error));
+    QCOMPARE(loaded.entries.size(), 2);
+    QCOMPARE(loaded.entries[0].maintainer, Maintainer::ThirdParty);
+    QCOMPARE(loaded.entries[0].compatibilityNote, QStringLiteral("Requires DirectX 12 feature level 11_0"));
+    QVERIFY(!loaded.entries[0].revoked);
+    QCOMPARE(loaded.entries[1].maintainer, Maintainer::Official);
+
+    // Install v1.0.0 cleanly and confirm it is an active load candidate.
+    const QString pkg100 = fixture.package(v100);
+    QVERIFY(fixture.store.install(loaded.entries[0], pkg100).succeeded());
+    QStringList warnings;
+    const auto beforeRevoke = fixture.store.candidates(&warnings);
+    QCOMPARE(beforeRevoke.size(), 1);
+    QVERIFY(warnings.isEmpty());
+    QString revalidateError;
+    QVERIFY(beforeRevoke.first().revalidate(&revalidateError));
+
+    // Publish a signed catalog revoking v1.0.0 and offering safe v1.0.1.
+    auto entry101 = v101.catalogEntry();
+    entry101["maintainer"] = QStringLiteral("third-party");
+    entry101["compatibilityNote"] = QStringLiteral("Fixes crash on malformed ICC tags");
+    auto entryWithdrawn = official.catalogEntry();
+    entryWithdrawn["revoked"] = true;
+    entryWithdrawn["revocationReason"] = QStringLiteral("Withdrawn due to broken resource bundle");
+
+    QJsonObject revokingCatalog = catalogJson({});
+    revokingCatalog["entries"] = QJsonArray{entry101, entryWithdrawn};
+    revokingCatalog["revoked"] = QJsonArray{
+        QJsonObject{{"id", QStringLiteral("org.vendor.third-party")},
+                    {"version", QStringLiteral("1.0.0")},
+                    {"reason", QStringLiteral("Heap buffer overflow in 1.0.0")}}};
+    const QString revokingPath = signedFile(fixture.temporary.filePath(QStringLiteral("revoking-b11t3.json")), jsonBytes(revokingCatalog));
+    const auto updatedCatalog = fixture.store.loadCatalog(revokingPath);
+    QVERIFY2(updatedCatalog.succeeded(), qPrintable(updatedCatalog.error));
+    QCOMPARE(updatedCatalog.revocations.size(), 1);
+    QVERIFY(updatedCatalog.entries[1].revoked);
+    QCOMPARE(revocationReason(updatedCatalog, QStringLiteral("org.vendor.third-party"), QStringLiteral("1.0.0")),
+             QStringLiteral("Heap buffer overflow in 1.0.0"));
+
+    // Existing pre-discovered candidate fails revalidation immediately once catalog revokes 1.0.0.
+    QVERIFY(!beforeRevoke.first().revalidate(&revalidateError));
+    QVERIFY(revalidateError.contains(QStringLiteral("Heap buffer overflow in 1.0.0")));
+
+    // Candidate discovery refuses to load revoked 1.0.0 and surfaces revocation warning.
+    warnings.clear();
+    QVERIFY(fixture.store.candidates(&warnings).isEmpty());
+    QCOMPARE(warnings.size(), 1);
+    QVERIFY(warnings.first().contains(QStringLiteral("Heap buffer overflow in 1.0.0")));
+
+    // Snapshot marks 1.0.0 revoked and unusable; entry-revoked plugin cannot be installed.
+    const auto revokedSnap = fixture.store.snapshot();
+    QCOMPARE(revokedSnap.installed.size(), 1);
+    QVERIFY(revokedSnap.installed.first().revoked);
+    QVERIFY(!revokedSnap.installed.first().usable);
+    QCOMPARE(revokedSnap.installed.first().revocationReason, QStringLiteral("Heap buffer overflow in 1.0.0"));
+
+    const auto withdrawnPlan = plan(updatedCatalog.entries[1], revokedSnap, {});
+    QVERIFY(withdrawnPlan.revoked);
+    QVERIFY(!withdrawnPlan.canInstall);
+    QVERIFY(!withdrawnPlan.canUpgrade);
+    QVERIFY(!fixture.store.install(updatedCatalog.entries[1], fixture.package(official)).succeeded());
+
+    // Offline persistence: even if the cached signed catalog later expires, revocation stays enforced.
+    QJsonObject expiredRevoking = revokingCatalog;
+    expiredRevoking["generatedAt"] = QDateTime::currentDateTimeUtc().addDays(-10).toString(Qt::ISODate);
+    expiredRevoking["expiresAt"] = QDateTime::currentDateTimeUtc().addSecs(-60).toString(Qt::ISODate);
+    const QByteArray expiredBytes = jsonBytes(expiredRevoking);
+    const QString expDigest = digest(expiredBytes);
+    const QString expCachePath = QDir(fixture.root).filePath(QStringLiteral("catalogs/%1/catalog.json").arg(expDigest));
+    QVERIFY(!signedFile(expCachePath, expiredBytes).isEmpty());
+    QVERIFY(write(QDir(fixture.root).filePath(QStringLiteral("catalog-current")), expDigest.toLatin1()));
+    QVERIFY(!fixture.store.cachedCatalog().succeeded()); // Expired for installs.
+    QVERIFY(fixture.store.candidates().isEmpty());       // Still blocked from loading!
+    QVERIFY(fixture.store.snapshot().installed.first().revoked);
+
+    // Reload active revoking catalog: user can upgrade away from revoked 1.0.0 to safe 1.0.1.
+    QVERIFY(fixture.store.loadCatalog(revokingPath).succeeded());
+    const auto upgradePlan = plan(updatedCatalog.entries[0], fixture.store.snapshot(), {});
+    QVERIFY(upgradePlan.revoked);
+    QVERIFY(upgradePlan.canUpgrade);
+    QVERIFY(upgradePlan.canRemove);
+    QVERIFY2(fixture.store.install(updatedCatalog.entries[0], fixture.package(v101)).succeeded(), "Upgrade to safe 1.0.1 should succeed");
+    const auto safeSnap = fixture.store.snapshot();
+    QVERIFY(!safeSnap.installed.first().revoked);
+    QVERIFY(safeSnap.installed.first().usable);
+    QCOMPARE(fixture.store.candidates().size(), 1);
+    QCOMPARE(fixture.store.candidates().first().entry.metadata.version, QStringLiteral("1.0.1"));
+
+    // Wildcard revocation (empty version) revokes all versions of the plugin; removal recovers cleanly.
+    QJsonObject wildcardRevoke = catalogJson({});
+    wildcardRevoke["revoked"] = QJsonArray{
+        QJsonObject{{"id", QStringLiteral("org.vendor.third-party")},
+                    {"reason", QStringLiteral("Publisher key compromised")}}};
+    const QString wildcardPath = signedFile(fixture.temporary.filePath(QStringLiteral("wildcard-b11t3.json")), jsonBytes(wildcardRevoke));
+    QVERIFY(fixture.store.loadCatalog(wildcardPath).succeeded());
+    QVERIFY(fixture.store.candidates().isEmpty());
+    QVERIFY(fixture.store.snapshot().installed.first().revoked);
+    const auto removed = fixture.store.remove(QStringLiteral("org.vendor.third-party"));
+    QVERIFY(removed.succeeded());
+    QVERIFY(fixture.store.snapshot().installed.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(PluginMarketplaceTest)

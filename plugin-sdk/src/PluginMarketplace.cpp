@@ -106,6 +106,22 @@ Package installedPackage(const QString& directory, const QString& digest, const 
     if (result.error.isEmpty() && !stopped(cancel)) result.error = verifyFiles(directory, result, cancel);
     return result;
 }
+Catalog verifiedCatalogForRevocation(const QString& root, const SignatureVerifier& verifier,
+                                     const std::atomic_bool* cancel = nullptr) {
+    if (stopped(cancel)) return {};
+    const QString pointer = QDir(root).filePath(QStringLiteral("catalog-current"));
+    if (!QFileInfo::exists(pointer) || !noLinks(pointer)) return {};
+    QString error;
+    const QString digest = QString::fromLatin1(readFile(pointer, 64, error));
+    if (!error.isEmpty() || !sha(digest)) return {};
+    const QString path = QDir(root).filePath(QStringLiteral("catalogs/%1/catalog.json").arg(digest));
+    if (!noLinks(path)) return {};
+    const auto bytes = readFile(path, MiB, error);
+    if (!error.isEmpty()) return {};
+    const auto signature = readFile(path + QStringLiteral(".p7s"), MiB, error);
+    if (!error.isEmpty() || hash(bytes) != digest || !verifier(bytes, signature).isEmpty()) return {};
+    return parseCatalog(bytes, QDateTime::currentDateTimeUtc(), /*enforceExpiry=*/false);
+}
 } // namespace
 
 Host currentHost() { return {QStringLiteral(JANUS_MARKET_HOST_VERSION), QString::fromLatin1(qVersion()),
@@ -113,14 +129,31 @@ Host currentHost() { return {QStringLiteral(JANUS_MARKET_HOST_VERSION), QString:
 QString defaultRoot() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/plugin-market"); }
 QUrl officialCatalogUrl() { return QUrl(QStringLiteral("https://github.com/mrQzs/JanusPic/releases/latest/download/plugins-catalog.json")); }
 
+QString revocationReason(const Catalog& catalog, const QString& id, const QString& version) {
+    for (const auto& rev : catalog.revocations)
+        if (rev.id == id && (rev.version.isEmpty() || rev.version == version)) return rev.reason;
+    for (const auto& entry : catalog.entries)
+        if (entry.metadata.id == id && entry.metadata.version == version && entry.revoked) return entry.revocationReason;
+    return {};
+}
+
 ActionPlan plan(const Entry& entry, const Snapshot& snapshot, const QList<PluginEntry>& runningEntries, const Host& host) {
     ActionPlan result;
     QString usableSelected;
+    QString installedRevokeReason;
     for (const auto& value : snapshot.installed) if (value.id == entry.metadata.id) {
         result.canRemove = true; result.selectedVersion = value.version;
-        if (value.usable) usableSelected = value.version;
+        if (value.revoked) installedRevokeReason = value.revocationReason;
+        else if (value.usable) usableSelected = value.version;
     }
     if (!snapshot.error.isEmpty()) { result.reason = snapshot.error; return result; }
+    if (entry.revoked) {
+        result.revoked = true;
+        result.revocationReason = entry.revocationReason;
+        result.compatible = sameHost(entry.host, host) && entry.metadata.abi == host.abi && versionValid(entry.metadata.version);
+        result.reason = qtTrId("此插件版本已被撤回：%1").arg(entry.revocationReason);
+        return result;
+    }
     if (!sameHost(entry.host, host) || entry.metadata.abi != host.abi || !versionValid(entry.metadata.version)) {
         result.reason = qtTrId("此插件版本与当前应用、Qt 或架构不兼容。"); return result;
     }
@@ -143,6 +176,12 @@ ActionPlan plan(const Entry& entry, const Snapshot& snapshot, const QList<Plugin
     }
     result.canInstall = selected.isEmpty() && !result.canRemove;
     result.canUpgrade = !selected.isEmpty() || result.canRemove;
+    if (!installedRevokeReason.isEmpty() && result.canUpgrade) {
+        result.revoked = true;
+        result.revocationReason = installedRevokeReason;
+        result.reason = qtTrId("已安装版本已被撤回（%1），建议升级到此安全版本或移除用户版本。").arg(installedRevokeReason);
+        return result;
+    }
     result.reason = qtTrId("安装、更新和移除将在下次启动生效。"); return result;
 }
 
@@ -155,8 +194,17 @@ Snapshot Store::snapshot(const std::atomic_bool* cancel) const {
     if (stopped(cancel)) { result.cancelled = true; return result; }
     result.installed = selections(m_root, result.error);
     if (!m_customVerifier) result.trustError = officialMarketTrustError();
+    const auto revCatalog = verifiedCatalogForRevocation(m_root, m_verifier, cancel);
     for (auto& installed : result.installed) {
         if (stopped(cancel)) { result.cancelled = true; return result; }
+        const QString revokeWhy = revocationReason(revCatalog, installed.id, installed.version);
+        if (!revokeWhy.isEmpty()) {
+            installed.revoked = true;
+            installed.revocationReason = revokeWhy;
+            installed.usable = false;
+            result.warnings.append(installed.id + QStringLiteral(": ") + qtTrId("已撤回（%1）").arg(revokeWhy));
+            continue;
+        }
         const auto package = installedPackage(packageDirectory(m_root, installed), installed.packageSha256, m_verifier, cancel);
         installed.usable = package.error.isEmpty() && installed.hostFingerprint == hostFingerprint(currentHost())
             && package.metadata.id == installed.id && package.metadata.version == installed.version;
@@ -213,6 +261,10 @@ Catalog Store::loadCatalog(const QString& localCatalogPath, const std::atomic_bo
 Result Store::install(const Entry& entry, const QString& localPackagePath, const std::atomic_bool* cancel) const {
     Result result;
     if (stopped(cancel)) { result.cancelled = true; return result; }
+    if (entry.revoked) {
+        result.error = qtTrId("此插件版本已被撤回：%1").arg(entry.revocationReason);
+        return result;
+    }
     if (!idValid(entry.metadata.id) || !versionValid(entry.metadata.version) || !sha(entry.packageSha256)
         || entry.packageBytes <= 0 || entry.packageBytes > 64 * MiB || !sameHost(entry.host, currentHost())) {
         result.error = qtTrId("此插件版本与当前应用、Qt 或架构不兼容。"); return result;
@@ -221,9 +273,13 @@ Result Store::install(const Entry& entry, const QString& localPackagePath, const
     // A dialog left open cannot install from an expired or replaced catalog.
     const auto catalog = cachedCatalog(cancel);
     if (!catalog.succeeded()) { result.error = catalog.error; result.cancelled = catalog.cancelled; return result; }
+    if (const QString why = revocationReason(catalog, entry.metadata.id, entry.metadata.version); !why.isEmpty()) {
+        result.error = qtTrId("此插件版本已被撤回：%1").arg(why);
+        return result;
+    }
     const auto authorized = [&entry](const Catalog& value) {
         for (const auto& current : value.entries)
-            if (sameMetadata(current.metadata, entry.metadata) && sameHost(current.host, entry.host)
+            if (!current.revoked && sameMetadata(current.metadata, entry.metadata) && sameHost(current.host, entry.host)
                 && current.packageSha256 == entry.packageSha256 && current.packageBytes == entry.packageBytes
                 && current.packageUrl == entry.packageUrl) return true;
         return false;
@@ -287,6 +343,10 @@ Result Store::install(const Entry& entry, const QString& localPackagePath, const
     // downloading. Recheck it under the same lock as the selection commit.
     const auto currentCatalog = cachedCatalog(cancel);
     if (!currentCatalog.succeeded()) { result.error = currentCatalog.error; result.cancelled = currentCatalog.cancelled; return result; }
+    if (const QString why = revocationReason(currentCatalog, entry.metadata.id, entry.metadata.version); !why.isEmpty()) {
+        result.error = qtTrId("此插件版本已被撤回：%1").arg(why);
+        return result;
+    }
     if (!authorized(currentCatalog)) { result.error = qtTrId("此插件已不在当前有效目录中，请刷新后重试。"); return result; }
     for (qsizetype i = selected.size(); i-- > 0;) if (selected[i].id == installed.id) selected.removeAt(i);
     selected.append(installed);
@@ -317,7 +377,12 @@ QList<VerifiedPluginCandidate> Store::candidates(QStringList* warnings) const {
     QList<VerifiedPluginCandidate> result;
     QString error; const auto selected = selections(m_root, error);
     if (!error.isEmpty()) { if (warnings) warnings->append(error); return result; }
+    const auto revCatalog = verifiedCatalogForRevocation(m_root, m_verifier);
     for (const auto& installed : selected) {
+        if (const QString revokeWhy = revocationReason(revCatalog, installed.id, installed.version); !revokeWhy.isEmpty()) {
+            if (warnings) warnings->append(installed.id + QStringLiteral(": ") + qtTrId("已撤回（%1）").arg(revokeWhy));
+            continue;
+        }
         if (installed.hostFingerprint != hostFingerprint(currentHost())) {
             if (warnings) warnings->append(installed.id + QStringLiteral(": ") + qtTrId("此插件版本与当前应用、Qt 或架构不兼容。"));
             continue;
@@ -332,8 +397,13 @@ QList<VerifiedPluginCandidate> Store::candidates(QStringList* warnings) const {
         entry.metadata = package.metadata;
         entry.manifestPath = QDir(directory).filePath(QStringLiteral("content/plugin.json"));
         entry.libraryPath = QDir(directory).filePath(QStringLiteral("content/") + installed.id.section('.', -1) + QStringLiteral(".dll"));
+        const QString root = m_root;
         const auto verifier = m_verifier;
-        result.append({entry, [directory, installed, verifier](QString* error) {
+        result.append({entry, [root, directory, installed, verifier](QString* error) {
+            if (const QString revokeWhy = revocationReason(verifiedCatalogForRevocation(root, verifier), installed.id, installed.version); !revokeWhy.isEmpty()) {
+                if (error) *error = qtTrId("此插件版本已被撤回：%1").arg(revokeWhy);
+                return false;
+            }
             const auto checked = installedPackage(directory, installed.packageSha256, verifier);
             QString reason = checked.error;
             if (reason.isEmpty() && (checked.metadata.id != installed.id || checked.metadata.version != installed.version))
