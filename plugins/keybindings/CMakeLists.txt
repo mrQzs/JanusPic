@@ -5,6 +5,8 @@ janus_add_plugin(keybindings
         src/KeybindingsPlugin.cpp
         src/KeybindingsStore.cpp
         src/KeybindingsStore.h
+        src/ShortcutUpdateDialog.cpp
+        src/ShortcutUpdateDialog.h
         src/ShortcutBinding.cpp
         src/ShortcutBinding.h
         src/KeybindingsDialog.cpp

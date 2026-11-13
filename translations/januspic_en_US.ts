@@ -10924,7 +10924,7 @@
         <translation>All</translation>
     </message>
     <message id="快捷键管理器(&amp;K)...">
-        <location filename="../plugins/keybindings/src/KeybindingsPlugin.cpp" line="50"/>
+        <location filename="../plugins/keybindings/src/KeybindingsPlugin.cpp" line="54"/>
         <source></source>
         <translation>Shortcut Key Manager(&amp;K)...</translation>
     </message>
@@ -15164,6 +15164,51 @@
         <location filename="../plugins/resize/src/ResizeExportWorker.cpp" line="121"/>
         <source></source>
         <translation>Could not prepare the export. There may not be enough memory or temporary disk space.</translation>
+    </message>
+    <message id="快捷键更新">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="37"/>
+        <source></source>
+        <translation>Updated Shortcuts</translation>
+    </message>
+    <message id="同一作用域：主窗口 · %1 把它给了「%2」">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="59"/>
+        <source></source>
+        <translation>Same scope: Main window · %1 assigned it to &quot;%2&quot;</translation>
+    </message>
+    <message id="保留我的设置">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="85"/>
+        <source></source>
+        <translation>Keep my setting</translation>
+    </message>
+    <message id="仍然是「%1」；「%2」改为无快捷键">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="85"/>
+        <source></source>
+        <translation>Stays assigned to &quot;%1&quot;; &quot;%2&quot; will have no shortcut</translation>
+    </message>
+    <message id="使用新默认">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="86"/>
+        <source></source>
+        <translation>Use new default</translation>
+    </message>
+    <message id="改为「%1」；「%2」改为无快捷键">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="86"/>
+        <source></source>
+        <translation>Assigns to &quot;%1&quot;; &quot;%2&quot; will have no shortcut</translation>
+    </message>
+    <message id="选择会写入你的快捷键配置；之前的配置备份为 %1">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="94"/>
+        <source></source>
+        <translation>Your choices will be saved to your shortcut settings; previous settings backed up as %1</translation>
+    </message>
+    <message id="全部用新默认">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="99"/>
+        <source></source>
+        <translation>Use All New Defaults</translation>
+    </message>
+    <message id="保存这些选择">
+        <location filename="../plugins/keybindings/src/ShortcutUpdateDialog.cpp" line="102"/>
+        <source></source>
+        <translation>Save Choices</translation>
     </message>
 </context>
 <context>

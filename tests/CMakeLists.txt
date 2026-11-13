@@ -1740,6 +1740,20 @@ add_test(NAME KeybindingsStore COMMAND tKeybindingsStore)
 set_tests_properties(KeybindingsStore PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin")
 
+# B11-T2 升级后的快捷键冲突对话框。
+add_executable(tShortcutUpdateDialog
+    ShortcutUpdateDialogTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutUpdateDialog.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutUpdateDialog.h
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsStore.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutBinding.cpp)
+target_include_directories(tShortcutUpdateDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/keybindings/src)
+target_link_libraries(tShortcutUpdateDialog PRIVATE
+    janus::janus-plugin-sdk janus::janus-base Qt6::Widgets Qt6::Test)
+add_test(NAME ShortcutUpdateDialog COMMAND tShortcutUpdateDialog)
+set_tests_properties(ShortcutUpdateDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins")
+
 # 命令注册表:注销通知契约(UI 层据此清理菜单项,插件卸载不残留)。
 add_executable(tCommandRegistry CommandRegistryTest.cpp)
 target_link_libraries(tCommandRegistry PRIVATE

@@ -13,6 +13,8 @@
 namespace {
 
 constexpr auto kOverridePrefix = "keybindings/overrides/";
+constexpr auto kDefaultsSnapshot = "keybindings/defaultsSnapshot";
+constexpr auto kDefaultsVersion = "keybindings/defaultsVersion";
 constexpr auto kChangedTopic   = "keybindings.changed";
 
 // IConfigStore 没有 contains()：用极不可能出现的哨兵默认值区分"无覆盖"。
@@ -139,6 +141,53 @@ bool KeybindingsStore::importJson(const QString& inPath) {
     for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it)
         setOverride(it.key(), it.value().toString());
     return true;
+}
+
+bool KeybindingsStore::hasDefaultsSnapshot() const {
+    return m_config && !m_config->get(QString::fromLatin1(kDefaultsSnapshot)).toMap().isEmpty();
+}
+
+QString KeybindingsStore::defaultsSnapshotVersion() const {
+    return m_config ? m_config->get(QString::fromLatin1(kDefaultsVersion)).toString() : QString();
+}
+
+QVector<KeybindingsStore::DefaultsConflict> KeybindingsStore::defaultsConflicts() const {
+    QVector<DefaultsConflict> conflicts;
+    if (!m_config || !m_registry || !hasDefaultsSnapshot()) return conflicts;
+    const QVariantMap previous = m_config->get(QString::fromLatin1(kDefaultsSnapshot)).toMap();
+    const auto commands = m_registry->all();
+    for (const auto& cmd : commands) {
+        const QString key = canonicalShortcut(cmd.shortcut);
+        if (key.isEmpty() || hasOverride(cmd.id)) continue;   // 用户已为它自己定过键:不动
+        if (previous.contains(cmd.id) && canonicalShortcut(previous.value(cmd.id).toString()) == key) continue;
+        for (const auto& other : commands) {
+            if (other.id == cmd.id || !hasOverride(other.id)) continue;
+            if (effectiveShortcut(other.id) == key) {
+                conflicts.push_back({cmd.id, key, other.id});
+                break;
+            }
+        }
+    }
+    return conflicts;
+}
+
+void KeybindingsStore::storeDefaultsSnapshot(const QString& version) {
+    if (!m_config || !m_registry) return;
+    QVariantMap snapshot = m_config->get(QString::fromLatin1(kDefaultsSnapshot)).toMap();
+    const auto commands = m_registry->all();
+    for (const auto& cmd : commands) snapshot.insert(cmd.id, canonicalShortcut(cmd.shortcut));
+    m_config->set(QString::fromLatin1(kDefaultsSnapshot), snapshot);
+    m_config->set(QString::fromLatin1(kDefaultsVersion), version);
+    m_config->sync();
+}
+
+void KeybindingsStore::resolveConflict(const DefaultsConflict& conflict, bool useNewDefault) {
+    if (useNewDefault) {
+        setOverride(conflict.userCommandId, QString());
+        if (hasOverride(conflict.commandId)) clearOverride(conflict.commandId);
+    } else {
+        setOverride(conflict.commandId, QString());
+    }
 }
 
 QStringList KeybindingsStore::presetNames() {

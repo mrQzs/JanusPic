@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace janus::base   { class IConfigStore; }
 namespace janus::plugin { class ICommandRegistry; class IEventBus; }
@@ -37,6 +38,22 @@ public:
     // 注册表中存在的命令。
     static QStringList presetNames();
     void applyPreset(const QString& name);
+
+    // ---- B11-T2 升级后的快捷键冲突 ----
+    // 上次运行时各命令的默认键存成快照;这次某命令的默认键变了(或是新命令),而这个键已被用户
+    // 自定给了另一条命令,就是一处冲突。第一次运行(没有快照)不算冲突。
+    struct DefaultsConflict {
+        QString commandId;       // 新版把键给了它
+        QString shortcut;
+        QString userCommandId;   // 用户之前自己把这个键给了它
+    };
+    QVector<DefaultsConflict> defaultsConflicts() const;
+    bool hasDefaultsSnapshot() const;
+    QString defaultsSnapshotVersion() const;
+    // 把当前注册表里的默认键并进快照(插件这次没装载的命令保留旧值,免得下次误判成新命令)。
+    void storeDefaultsSnapshot(const QString& version);
+    // 选「使用新默认」:用户那条解绑,新命令用默认键;「保留我的设置」:新命令解绑。
+    void resolveConflict(const DefaultsConflict& conflict, bool useNewDefault);
 
 private:
     janus::base::IConfigStore*       m_config   = nullptr;

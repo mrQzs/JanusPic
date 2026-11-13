@@ -54,7 +54,38 @@ private slots:
     void canonicalizesCrossPlatformShortcutText();
     void rejectsMultiChordAndModifierOnlyBindings();
     void conflictDetectionUsesCanonicalText();
+    void updateConflictsComeFromNewDefaultsTakenByUser();
 };
+
+// B11-T2:新版把键给了某命令,而用户之前把同一个键自定给了别的命令 → 冲突;两种选法各自生效。
+void KeybindingsStoreTest::updateConflictsComeFromNewDefaultsTakenByUser() {
+    Fixture f;
+    KeybindingsStore store(&f.cfg, &f.registry, &f.bus);
+    QVERIFY(store.defaultsConflicts().isEmpty());   // 第一次运行:没有快照
+    store.storeDefaultsSnapshot(QStringLiteral("2.0.0"));
+    QCOMPARE(store.defaultsSnapshotVersion(), QStringLiteral("2.0.0"));
+    store.setOverride(QStringLiteral("cmd.beta"), QStringLiteral("Ctrl+K"));
+    QVERIFY(store.defaultsConflicts().isEmpty());   // 默认键没变:用户的改动不算冲突
+
+    // 升级:新命令默认用了 Ctrl+K;alpha 的默认从 A 改成 Ctrl+K 也一样算。
+    f.registry.registerCommand(makeCommand(QStringLiteral("cmd.gamma"), QStringLiteral("Ctrl+K")));
+    auto conflicts = store.defaultsConflicts();
+    QCOMPARE(conflicts.size(), 1);
+    QCOMPARE(conflicts.front().commandId, QStringLiteral("cmd.gamma"));
+    QCOMPARE(conflicts.front().userCommandId, QStringLiteral("cmd.beta"));
+    QCOMPARE(conflicts.front().shortcut, QStringLiteral("Ctrl+K"));
+
+    store.resolveConflict(conflicts.front(), false);   // 保留我的:gamma 没有快捷键
+    QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.gamma")), QString());
+    QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.beta")), QStringLiteral("Ctrl+K"));
+    store.clearOverride(QStringLiteral("cmd.gamma"));
+    store.resolveConflict(conflicts.front(), true);    // 用新默认:beta 解绑,gamma 用 Ctrl+K
+    QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.beta")), QString());
+    QCOMPARE(store.effectiveShortcut(QStringLiteral("cmd.gamma")), QStringLiteral("Ctrl+K"));
+
+    store.storeDefaultsSnapshot(QStringLiteral("2.1.0"));
+    QVERIFY(store.defaultsConflicts().isEmpty());   // 记进快照后不再提示
+}
 
 void KeybindingsStoreTest::effectivePrefersOverrideThenDeclared() {
     Fixture f;
