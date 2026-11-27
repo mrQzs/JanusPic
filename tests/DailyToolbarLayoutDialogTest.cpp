@@ -6,12 +6,15 @@
 #include <QDialogButtonBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QListWidget>
 #include <QMimeData>
 #include <QPushButton>
+#include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -112,6 +115,8 @@ private slots:
     void syntheticMimeRejectsForeignAndMalformedPayloads();
     void syntheticDropsCoverCenterEdgesAndHiddenList();
     void modeSpecUsesItsCatalogFixedRowsAndNotes();
+    void jsonExportImportRoundTripAndCustomDailyCatalog();
+    void jsonImportRejectsInvalidPayloadsAndPreservesDraft();
 };
 
 void DailyToolbarLayoutDialogTest::keyboardGroupsAndSplitsSelectedMember() {
@@ -330,7 +335,8 @@ void DailyToolbarLayoutDialogTest::controlsHaveAccessibleNamesAndTabReachability
     QList<QWidget*> controls{visibleList(dialog), hiddenList(dialog)};
     for (const char* name : {"dailyToolbarUpButton", "dailyToolbarDownButton", "dailyToolbarGroupButton",
                              "dailyToolbarUngroupButton", "dailyToolbarHideButton", "dailyToolbarShowButton",
-                             "dailyToolbarResetButton", "dailyToolbarSaveButton",
+                             "dailyToolbarResetButton", "dailyToolbarImportButton",
+                             "dailyToolbarExportButton", "dailyToolbarSaveButton",
                              "dailyToolbarCancelButton"}) {
         controls.append(dialog.findChild<QPushButton*>(QLatin1String(name)));
     }
@@ -506,6 +512,109 @@ void DailyToolbarLayoutDialogTest::modeSpecUsesItsCatalogFixedRowsAndNotes() {
     QVERIFY(keyboardClick(dialog, "dailyToolbarResetButton"));
     QCOMPARE(dialog.result().positions, Positions({{"adjust"}, {"filters"}, {"rating"}}));
     QCOMPARE(dialog.result().hidden, QStringList({"redeye"}));
+}
+
+void DailyToolbarLayoutDialogTest::jsonExportImportRoundTripAndCustomDailyCatalog() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const DailyToolbarLayout customized = Model::normalize(
+        {{{"open", "browse"}, {"fullscreen"}, {"zoomOut", "zoomIn"}},
+         {"prev", "next", "fit", "actual", "properties"}});
+    DailyToolbarLayoutDialog exporter(customized);
+    const QString filePath = temp.filePath(QStringLiteral("daily-layout.json"));
+    QString err;
+    QVERIFY2(exporter.exportToFile(filePath, &err), qPrintable(err));
+    QVERIFY(err.isEmpty());
+
+    QFile exported(filePath);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const QJsonObject root = QJsonDocument::fromJson(exported.readAll()).object();
+    QCOMPARE(root.value(QStringLiteral("format")).toString(),
+             QStringLiteral("janus-toolbar-layout"));
+    QCOMPARE(root.value(QStringLiteral("schemaVersion")).toInt(), 2);
+    QCOMPARE(root.value(QStringLiteral("mode")).toString(), QStringLiteral("daily"));
+
+    DailyToolbarLayoutDialog importer(Model::defaults());
+    QVERIFY2(importer.importFromFile(filePath, &err), qPrintable(err));
+    QCOMPARE(importer.result().positions, customized.positions);
+    QCOMPARE(importer.result().hidden, customized.hidden);
+    auto* ioNotice = importer.findChild<QLabel*>(QStringLiteral("dailyToolbarIoNotice"));
+    QVERIFY(ioNotice && !ioNotice->isVisible());
+
+    // Required fixed entries injected in JSON must be stripped so mode/edit/more stay fixed.
+    const QByteArray withFixed = R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":[["mode","open"],["edit","browse"],["more"]],"hidden":["prev"]})";
+    QVERIFY2(importer.importJsonBytes(withFixed, &err), qPrintable(err));
+    QVERIFY(!Model::visibleIds(importer.result()).contains(QStringLiteral("mode")));
+    QVERIFY(!Model::visibleIds(importer.result()).contains(QStringLiteral("edit")));
+    QVERIFY(!Model::visibleIds(importer.result()).contains(QStringLiteral("more")));
+    QCOMPARE(importer.result().positions.first(), QStringList({QStringLiteral("open")}));
+
+    // Custom Daily catalog exposes extra daily actions in hidden by default and round-trips them.
+    const auto customSpec = janus::ui::ToolbarEditorSpec::customDaily(
+        QStringLiteral("看图精选"), QStringLiteral("custom.1"));
+    DailyToolbarLayoutDialog customDlg(customSpec, Model::defaults(customSpec.catalog));
+    customDlg.show();
+    customDlg.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&customDlg));
+    QCOMPARE(customDlg.windowTitle(), QStringLiteral("自定义工具栏 · 看图精选"));
+    QVERIFY(customDlg.result().hidden.contains(QStringLiteral("rotateLeft")));
+    QVERIFY(customDlg.result().hidden.contains(QStringLiteral("saveCopy")));
+    QVERIFY(selectHidden(customDlg, QStringLiteral("rotateLeft")));
+    QVERIFY(keyboardClick(customDlg, "dailyToolbarShowButton"));
+    QVERIFY(Model::visibleIds(customDlg.result()).contains(QStringLiteral("rotateLeft")));
+    const QString customPath = temp.filePath(QStringLiteral("custom-daily.json"));
+    QVERIFY2(customDlg.exportToFile(customPath, &err), qPrintable(err));
+    DailyToolbarLayoutDialog customImporter(customSpec, Model::defaults(customSpec.catalog));
+    QVERIFY2(customImporter.importFromFile(customPath, &err), qPrintable(err));
+    QCOMPARE(customImporter.result().positions, customDlg.result().positions);
+    QCOMPARE(customImporter.result().hidden, customDlg.result().hidden);
+}
+
+void DailyToolbarLayoutDialogTest::jsonImportRejectsInvalidPayloadsAndPreservesDraft() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const DailyToolbarLayout initial = onlyPositions({{"open", "browse"}, {"fullscreen"}});
+    DailyToolbarLayoutDialog dialog(initial);
+    auto* ioNotice = dialog.findChild<QLabel*>(QStringLiteral("dailyToolbarIoNotice"));
+    QVERIFY(ioNotice);
+
+    const QList<QByteArray> badPayloads = {
+        QByteArray(),
+        QByteArray("   \n\t  "),
+        QByteArray(Model::kMaxJsonBytes + 16, 'x'),
+        QByteArray("{not-json"),
+        QByteArray("[1, 2, 3]"),
+        QByteArray(R"({"format":"other-app","schemaVersion":2,"positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":99,"positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":true,"positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":1.5,"positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"script":"calc.exe","positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"fileAssociations":[".png"],"positions":[["open"]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":"open"})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":["open"]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":[[123]]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"hidden":[123]})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2})"),
+        QByteArray(R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":[["foreignToolA"]],"hidden":["foreignToolB"]})"),
+    };
+    for (const QByteArray& payload : badPayloads) {
+        QString err;
+        QVERIFY(!dialog.importJsonBytes(payload, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(!ioNotice->isHidden());
+        QCOMPARE(ioNotice->text(), err);
+        QCOMPARE(dialog.result().positions, initial.positions);
+        QCOMPARE(dialog.result().hidden, initial.hidden);
+    }
+
+    QString ioErr;
+    QVERIFY(!dialog.importFromFile(temp.filePath(QStringLiteral("missing.json")), &ioErr));
+    QVERIFY(!ioErr.isEmpty());
+    QCOMPARE(dialog.result().positions, initial.positions);
+
+    QVERIFY(!dialog.exportToFile(temp.filePath(QStringLiteral("no-such-dir/sub/out.json")), &ioErr));
+    QVERIFY(!ioErr.isEmpty());
+    QVERIFY(!ioNotice->isHidden());
 }
 
 QTEST_MAIN(DailyToolbarLayoutDialogTest)

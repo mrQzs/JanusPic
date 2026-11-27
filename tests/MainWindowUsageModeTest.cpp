@@ -29,6 +29,7 @@
 #include <QDialog>
 #include <QFrame>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QTimer>
@@ -123,6 +124,8 @@ private slots:
     void groupPrimaryCanBeCheckableOrDropdown();
     void modeEditorSavesOnlyThatModesLayout();
     void groupFoldsIntoMoreAsOneSubmenu();
+    void customModeCopyEditPersistRenameDeleteAndUndo();
+    void customModeRejectsInvalidInputsAndCorruptConfig();
     void snapshotEachModeToolbar();
     void snapshotEditorWithPlugins();
 };
@@ -774,6 +777,207 @@ void MainWindowUsageModeTest::groupFoldsIntoMoreAsOneSubmenu() {
     QTRY_VERIFY_WITH_TIMEOUT(group->isVisible(), 2000);
     for (QAction* action : more->menu()->actions())
         QVERIFY(!action->menu() || action->menu() != group->menu());
+}
+
+void MainWindowUsageModeTest::customModeCopyEditPersistRenameDeleteAndUndo() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("office"));
+    const auto oldPalette = qApp->palette();
+    const auto oldStyle = qApp->styleSheet();
+    const auto restore = qScopeGuard([&] {
+        qApp->setStyleSheet(oldStyle);
+        qApp->setPalette(oldPalette);
+    });
+    QString officeCustomId;
+    QString dailyCustomId;
+    {
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ui::ThemeService theme(&cfg, ctx.eventBus());
+        ctx.services()->registerService<plugin::IThemeService>(&theme);
+        const auto unreg = qScopeGuard([&] {
+            ctx.services()->unregisterService<plugin::IThemeService>();
+        });
+        ui::MainWindow window(&ctx);
+        window.resize(1600, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Office);
+        QCOMPARE(theme.mode(), plugin::ThemeMode::Dark);
+
+        // 复制「截图与办公」为个人模式：切到个人模式，沿用深色主题，内置模式取消勾选。
+        officeCustomId = window.createCustomUsageMode(QStringLiteral("办公精简"));
+        QVERIFY(ui::CustomUsageModeStore::isValidId(officeCustomId));
+        QCOMPARE(window.customUsageModeIdForTest(), officeCustomId);
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Office);
+        QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), officeCustomId);
+        QCOMPARE(theme.mode(), plugin::ThemeMode::Dark);
+        QCOMPARE(tool(window, QStringLiteral("qbMode"))->text(), QStringLiteral("办公精简"));
+        QVERIFY(!modeAction(window, "office")->isChecked());
+        auto* customAct = window.findChild<QAction*>(QStringLiteral("usageMode.") + officeCustomId);
+        QVERIFY(customAct && customAct->isChecked());
+        QVERIFY(customAct->toolTip().contains(QStringLiteral("截图与办公")));
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("actRenameCustomMode")));
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("actDeleteCustomMode")));
+
+        // 切换提示条点「撤销」静默回到内置「截图与办公」。
+        QFrame* toast = nullptr;
+        for (auto* t : window.findChildren<QFrame*>(QStringLiteral("canvasToast")))
+            if (t->isVisible()) toast = t;
+        QVERIFY(toast);
+        auto* undoBtn = toast->findChild<QToolButton*>(QStringLiteral("canvasToastAction"));
+        QVERIFY(undoBtn);
+        undoBtn->click();
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Office);
+        QVERIFY(window.customUsageModeIdForTest().isEmpty());
+
+        // 从菜单切回个人模式，在工具栏编辑器中添加跨模式工具「对比选片」。
+        customAct = window.findChild<QAction*>(QStringLiteral("usageMode.") + officeCustomId);
+        QVERIFY(customAct);
+        customAct->trigger();
+        QCOMPARE(window.customUsageModeIdForTest(), officeCustomId);
+
+        window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+        auto* dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+        QVERIFY(dialog);
+        QVERIFY(dialog->windowTitle().contains(QStringLiteral("办公精简")));
+        auto* hidden = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
+        QVERIFY(hidden);
+        int compareRow = -1;
+        for (int row = 0; row < hidden->count(); ++row) {
+            if (hidden->item(row)->data(Qt::UserRole).toString() == QStringLiteral("compare")) {
+                compareRow = row;
+                break;
+            }
+        }
+        QVERIFY2(compareRow >= 0, "Custom Office mode must expose cross-mode tools like compare");
+        hidden->setCurrentRow(compareRow);
+        dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarShowButton"))->click();
+        dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarSaveButton"))->click();
+        QTRY_VERIFY(!window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog")));
+        QVERIFY(tool(window, QStringLiteral("qbTool_compare")));
+        QVERIFY(!cfg.values.contains(QStringLiteral("ui/modeToolbarLayout/office")));
+
+        // 切回内置日常看图，通过菜单对话框「复制当前模式…」创建日常个人模式，并添加「向左旋转 90°」。
+        modeAction(window, "daily")->trigger();
+        QVERIFY(window.customUsageModeIdForTest().isEmpty());
+        QCOMPARE(theme.mode(), plugin::ThemeMode::Light);
+        window.findChild<QAction*>(QStringLiteral("actCopyCurrentMode"))->trigger();
+        auto* nameDlg = window.findChild<QDialog*>(QStringLiteral("customModeNameDialog"));
+        QVERIFY(nameDlg);
+        auto* nameEdit = nameDlg->findChild<QLineEdit*>(QStringLiteral("customModeNameEdit"));
+        auto* okBtn = nameDlg->findChild<QPushButton*>(QStringLiteral("customModeNameConfirm"));
+        QVERIFY(nameEdit && okBtn);
+        nameEdit->setText(QStringLiteral("   "));
+        QVERIFY(!okBtn->isEnabled());
+        nameEdit->setText(QStringLiteral("快捷看图"));
+        QVERIFY(okBtn->isEnabled());
+        okBtn->click();
+        QTRY_VERIFY(!window.findChild<QDialog*>(QStringLiteral("customModeNameDialog")));
+        dailyCustomId = window.customUsageModeIdForTest();
+        QVERIFY(ui::CustomUsageModeStore::isValidId(dailyCustomId));
+        QVERIFY(dailyCustomId != officeCustomId);
+        QCOMPARE(tool(window, QStringLiteral("qbMode"))->text(), QStringLiteral("快捷看图"));
+
+        window.findChild<QAction*>(QStringLiteral("actCustomizeDailyToolbar"))->trigger();
+        dialog = window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog"));
+        QVERIFY(dialog);
+        hidden = dialog->findChild<QListWidget*>(QStringLiteral("dailyToolbarHiddenList"));
+        QVERIFY(hidden);
+        int rotRow = -1;
+        for (int row = 0; row < hidden->count(); ++row) {
+            if (hidden->item(row)->data(Qt::UserRole).toString() == QStringLiteral("rotateLeft")) {
+                rotRow = row;
+                break;
+            }
+        }
+        QVERIFY2(rotRow >= 0, "Custom Daily mode must expose extra daily tools like rotateLeft");
+        hidden->setCurrentRow(rotRow);
+        dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarShowButton"))->click();
+        dialog->findChild<QPushButton*>(QStringLiteral("dailyToolbarSaveButton"))->click();
+        QTRY_VERIFY(!window.findChild<QDialog*>(QStringLiteral("dailyToolbarLayoutDialog")));
+        QVERIFY(tool(window, QStringLiteral("qbRotateLeft")));
+        QVERIFY(!cfg.values.contains(QStringLiteral("ui/dailyToolbarLayout")));
+    }
+
+    // 重启窗口：恢复「快捷看图」与自定义工具，支持重命名和删除回退到基底模式。
+    {
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        ui::MainWindow window(&ctx);
+        window.resize(1600, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.customUsageModeIdForTest(), dailyCustomId);
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Daily);
+        QCOMPARE(tool(window, QStringLiteral("qbMode"))->text(), QStringLiteral("快捷看图"));
+        QVERIFY(tool(window, QStringLiteral("qbRotateLeft")));
+
+        QVERIFY(window.renameCustomUsageMode(dailyCustomId, QStringLiteral("极简看图")));
+        QCOMPARE(tool(window, QStringLiteral("qbMode"))->text(), QStringLiteral("极简看图"));
+
+        auto* delAct = window.findChild<QAction*>(QStringLiteral("actDeleteCustomMode"));
+        QVERIFY(delAct);
+        delAct->trigger();
+        QVERIFY(window.customUsageModeIdForTest().isEmpty());
+        QCOMPARE(window.usageModeForTest(), ui::UsageMode::Daily);
+        QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("daily"));
+        QVERIFY(!tool(window, QStringLiteral("qbRotateLeft")));
+        QVERIFY(!window.findChild<QAction*>(QStringLiteral("usageMode.") + dailyCustomId));
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("usageMode.") + officeCustomId));
+    }
+}
+
+void MainWindowUsageModeTest::customModeRejectsInvalidInputsAndCorruptConfig() {
+    // 1. Corrupt config entries are ignored while valid ones survive.
+    QVariantList mixed;
+    mixed.append(QStringLiteral("not-a-map"));
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("daily")},
+                             {QStringLiteral("name"), QStringLiteral("bad-prefix")},
+                             {QStringLiteral("baseMode"), QStringLiteral("daily")}});
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("custom.bad id")},
+                             {QStringLiteral("name"), QStringLiteral("bad-chars")},
+                             {QStringLiteral("baseMode"), QStringLiteral("daily")}});
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("custom.1")},
+                             {QStringLiteral("name"), QStringLiteral("   ")},
+                             {QStringLiteral("baseMode"), QStringLiteral("daily")}});
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("custom.2")},
+                             {QStringLiteral("name"), QStringLiteral("unknown-base")},
+                             {QStringLiteral("baseMode"), QStringLiteral("future")}});
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("custom.ok")},
+                             {QStringLiteral("name"), QStringLiteral("保留项")},
+                             {QStringLiteral("baseMode"), QStringLiteral("create")}});
+    mixed.append(QVariantMap{{QStringLiteral("id"), QStringLiteral("custom.ok")},
+                             {QStringLiteral("name"), QStringLiteral("重复项")},
+                             {QStringLiteral("baseMode"), QStringLiteral("office")}});
+    const auto parsed = ui::CustomUsageModeStore::fromVariant(mixed);
+    QCOMPARE(parsed.size(), 1);
+    QCOMPARE(parsed.first().id, QStringLiteral("custom.ok"));
+    QCOMPARE(parsed.first().name, QStringLiteral("保留项"));
+    QCOMPARE(parsed.first().baseMode, ui::UsageMode::Create);
+
+    // 2. Startup with a removed custom mode id displays Daily without clobbering config.
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("custom.deleted"));
+    cfg.set(QStringLiteral("ui/customUsageModes"), mixed);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    QCOMPARE(window.usageModeForTest(), ui::UsageMode::Daily);
+    QVERIFY(window.customUsageModeIdForTest().isEmpty());
+    QCOMPARE(cfg.get(QStringLiteral("ui/usageMode")).toString(), QStringLiteral("custom.deleted"));
+
+    // 3. Invalid create/rename/delete inputs return failure cleanly.
+    QVERIFY(window.createCustomUsageMode(QStringLiteral("   ")).isEmpty());
+    QVERIFY(!window.renameCustomUsageMode(QStringLiteral("custom.ok"), QStringLiteral("  ")));
+    QVERIFY(!window.renameCustomUsageMode(QStringLiteral("custom.nope"), QStringLiteral("新名字")));
+    QVERIFY(!window.renameCustomUsageMode(QStringLiteral("daily"), QStringLiteral("新名字")));
+    QVERIFY(!window.deleteCustomUsageMode(QStringLiteral("custom.nope")));
+    QVERIFY(!window.deleteCustomUsageMode(QStringLiteral("daily")));
+
+    // 4. Cap at kMaxModes (32) disables further creation.
+    for (int i = 1; i < ui::CustomUsageModeStore::kMaxModes; ++i)
+        QVERIFY(!window.createCustomUsageMode(QStringLiteral("模式 %1").arg(i)).isEmpty());
+    QVERIFY(window.createCustomUsageMode(QStringLiteral("超出上限")).isEmpty());
+    auto* copyAct = window.findChild<QAction*>(QStringLiteral("actCopyCurrentMode"));
+    QVERIFY(copyAct && !copyAct->isEnabled());
 }
 
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。

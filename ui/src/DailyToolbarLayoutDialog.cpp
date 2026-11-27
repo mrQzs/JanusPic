@@ -7,6 +7,9 @@
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -19,6 +22,7 @@
 #include <QPainterPath>
 #include <QPointer>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QScreen>
 #include <QStyledItemDelegate>
 #include <QTimer>
@@ -55,6 +59,19 @@ QString toolLabel(const QString& id) {
     if (id == QLatin1String("zoomIn")) return qtTrId("放大");
     if (id == QLatin1String("properties")) return qtTrId("属性");
     if (id == QLatin1String("fullscreen")) return qtTrId("全屏");
+    if (id == QLatin1String("rotateLeft")) return qtTrId("向左旋转 90°");
+    if (id == QLatin1String("rotateRight")) return qtTrId("向右旋转 90°");
+    if (id == QLatin1String("slideshow")) return qtTrId("幻灯片放映");
+    if (id == QLatin1String("compare")) return qtTrId("对比选片");
+    if (id == QLatin1String("find")) return qtTrId("查找文件名");
+    if (id == QLatin1String("history")) return qtTrId("浏览历史");
+    if (id == QLatin1String("saveCopy")) return qtTrId("安全另存");
+    if (id == QLatin1String("copyImage")) return qtTrId("复制图像");
+    if (id == QLatin1String("paste")) return qtTrId("粘贴");
+    if (id == QLatin1String("print")) return qtTrId("打印");
+    if (id == QLatin1String("undo")) return qtTrId("撤销");
+    if (id == QLatin1String("redo")) return qtTrId("重做");
+    if (id == QLatin1String("beforeAfter")) return qtTrId("前后对比");
     return id;
 }
 
@@ -64,7 +81,16 @@ QString dailyIcon(const QString& id) {
     if (id == QLatin1String("zoomOut")) return QStringLiteral("zoom-out");
     if (id == QLatin1String("zoomIn")) return QStringLiteral("zoom-in");
     if (id == QLatin1String("properties")) return QStringLiteral("info");
-    return id;   // prev / next / fit / actual / fullscreen 同名
+    if (id == QLatin1String("rotateLeft")) return QStringLiteral("rotate-ccw");
+    if (id == QLatin1String("rotateRight")) return QStringLiteral("rotate-cw");
+    if (id == QLatin1String("slideshow")) return QStringLiteral("play");
+    if (id == QLatin1String("compare") || id == QLatin1String("beforeAfter"))
+        return QStringLiteral("compare");
+    if (id == QLatin1String("find")) return QStringLiteral("search");
+    if (id == QLatin1String("history")) return QStringLiteral("clock");
+    if (id == QLatin1String("saveCopy")) return QStringLiteral("save");
+    if (id == QLatin1String("copyImage")) return QStringLiteral("copy");
+    return id;   // prev / next / fit / actual / fullscreen / paste / print / undo / redo 同名
 }
 
 struct RowColors {
@@ -422,7 +448,23 @@ QString accessibleText(const QString& label, const QString& tag, const QString& 
 ToolbarEditorSpec ToolbarEditorSpec::daily(ThemeMode theme) {
     ToolbarEditorSpec spec;
     spec.title = qtTrId("自定义工具栏 · %1").arg(qtTrId("日常看图"));
+    spec.modeId = QStringLiteral("daily");
     spec.catalog = DailyToolbarLayoutModel::dailyCatalog();
+    for (const QString& id : spec.catalog.known)
+        spec.tools.append({id, toolLabel(id), dailyIcon(id), {}, {}});
+    spec.leading = {{QStringLiteral("mode"), qtTrId("模式切换器"), QStringLiteral("adjust"), {}, {}}};
+    spec.trailing = {{QStringLiteral("edit"), qtTrId("编辑"), QStringLiteral("annotate"), {}, {}},
+                     {QStringLiteral("more"), qtTrId("更多"), QStringLiteral("menu"), {}, {}}};
+    spec.theme = theme;
+    return spec;
+}
+
+ToolbarEditorSpec ToolbarEditorSpec::customDaily(const QString& modeName, const QString& modeId,
+                                                 ThemeMode theme) {
+    ToolbarEditorSpec spec;
+    spec.title = qtTrId("自定义工具栏 · %1").arg(modeName);
+    spec.modeId = modeId;
+    spec.catalog = DailyToolbarLayoutModel::customDailyCatalog();
     for (const QString& id : spec.catalog.known)
         spec.tools.append({id, toolLabel(id), dailyIcon(id), {}, {}});
     spec.leading = {{QStringLiteral("mode"), qtTrId("模式切换器"), QStringLiteral("adjust"), {}, {}}};
@@ -453,6 +495,11 @@ DailyToolbarLayoutDialog::DailyToolbarLayoutDialog(const ToolbarEditorSpec& spec
         warning->setWordWrap(true);
         column->addWidget(warning);
     }
+    m_ioNotice = new QLabel(this);
+    m_ioNotice->setObjectName(QStringLiteral("dailyToolbarIoNotice"));
+    m_ioNotice->setWordWrap(true);
+    m_ioNotice->hide();
+    column->addWidget(m_ioNotice);
 
     const auto heading = [this](const QString& text) {
         auto* label = new QLabel(text, this);
@@ -555,6 +602,14 @@ DailyToolbarLayoutDialog::DailyToolbarLayoutDialog(const ToolbarEditorSpec& spec
     auto* reset = addButton(qtTrId("恢复默认"), ButtonKind::Secondary,
                             QStringLiteral("dailyToolbarResetButton"));
     reset->setToolTip(qtTrId("「模式切换器」「编辑」「更多」固定保留"));
+    auto* importBtn = addButton(qtTrId("导入布局…"), ButtonKind::Secondary,
+                                QStringLiteral("dailyToolbarImportButton"));
+    importBtn->setAccessibleName(qtTrId("导入布局"));
+    importBtn->setToolTip(qtTrId("从 JSON 文件导入工具栏布局与命令引用"));
+    auto* exportBtn = addButton(qtTrId("导出布局…"), ButtonKind::Secondary,
+                                QStringLiteral("dailyToolbarExportButton"));
+    exportBtn->setAccessibleName(qtTrId("导出布局"));
+    exportBtn->setToolTip(qtTrId("将当前工具栏布局导出为 JSON 文件"));
     addButtonStretch();
     auto* cancel = addButton(qtTrId("取消"), ButtonKind::Secondary,
                              QStringLiteral("dailyToolbarCancelButton"));
@@ -563,8 +618,23 @@ DailyToolbarLayoutDialog::DailyToolbarLayoutDialog(const ToolbarEditorSpec& spec
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(save, &QPushButton::clicked, this, &QDialog::accept);
     connect(reset, &QPushButton::clicked, this, [this] {
+        setIoNotice({});
         m_layout = DailyToolbarLayoutModel::defaults(m_spec.catalog);
         populate();
+    });
+    connect(importBtn, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, qtTrId("导入工具栏布局"), {},
+            qtTrId("布局文件 (*.json);;所有文件 (*)"));
+        if (!path.isEmpty()) importFromFile(path);
+    });
+    connect(exportBtn, &QPushButton::clicked, this, [this] {
+        const QString defaultName = QStringLiteral("janus-layout-%1.json")
+            .arg(m_spec.modeId.isEmpty() ? QStringLiteral("daily") : m_spec.modeId);
+        const QString path = QFileDialog::getSaveFileName(
+            this, qtTrId("导出工具栏布局"), defaultName,
+            qtTrId("布局文件 (*.json)"));
+        if (!path.isEmpty()) exportToFile(path);
     });
 
     const auto css = [](const QColor& color) { return color.name(QColor::HexArgb); };
@@ -580,7 +650,8 @@ DailyToolbarLayoutDialog::DailyToolbarLayoutDialog(const ToolbarEditorSpec& spec
         "QWidget#toolbarEditorActions { background: transparent; }"
         "QWidget#toolbarEditorActions QPushButton { text-align: left; padding: 0px 10px;"
         " min-height: 30px; font-size: %3px; }"
-        "QLabel#dailyToolbarSchemaNotice { background: %4; border: 1px solid %5;"
+        "QLabel#dailyToolbarSchemaNotice, QLabel#dailyToolbarIoNotice {"
+        " background: %4; border: 1px solid %5;"
         " border-radius: 10px; padding: 10px 14px; }")
         .arg(css(color(ThemeToken::Surface)), css(colors.strong))
         .arg(px(12))
@@ -841,5 +912,69 @@ void DailyToolbarLayoutDialog::dropHidden(const QStringList& ids, int targetRow)
         targetRow = m_layout.hidden.indexOf(id) + 1;
     }
     populate(ids.value(0));
+}
+
+void DailyToolbarLayoutDialog::setIoNotice(const QString& text) {
+    if (!m_ioNotice) return;
+    m_ioNotice->setText(text);
+    m_ioNotice->setVisible(!text.isEmpty());
+}
+
+bool DailyToolbarLayoutDialog::importJsonBytes(const QByteArray& bytes, QString* errorOut) {
+    const auto parsed = DailyToolbarLayoutModel::fromJsonBytes(bytes, m_spec.catalog);
+    if (!parsed.ok()) {
+        if (errorOut) *errorOut = parsed.error;
+        setIoNotice(parsed.error);
+        return false;
+    }
+    if (errorOut) errorOut->clear();
+    setIoNotice({});
+    m_layout = parsed.layout;
+    populate();
+    return true;
+}
+
+bool DailyToolbarLayoutDialog::importFromFile(const QString& path, QString* errorOut) {
+    QFile file(path);
+    if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
+        const QString err = qtTrId("无法读取布局文件：%1").arg(file.errorString());
+        if (errorOut) *errorOut = err;
+        setIoNotice(err);
+        return false;
+    }
+    if (file.size() > DailyToolbarLayoutModel::kMaxJsonBytes) {
+        const QString err = qtTrId("布局文件过大，无法导入。");
+        if (errorOut) *errorOut = err;
+        setIoNotice(err);
+        return false;
+    }
+    return importJsonBytes(file.readAll(), errorOut);
+}
+
+bool DailyToolbarLayoutDialog::exportToFile(const QString& path, QString* errorOut) {
+    if (path.trimmed().isEmpty()) {
+        const QString err = qtTrId("未指定导出文件路径。");
+        if (errorOut) *errorOut = err;
+        setIoNotice(err);
+        return false;
+    }
+    QSaveFile save(path);
+    if (!save.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        const QString err = qtTrId("无法写入布局文件：%1").arg(save.errorString());
+        if (errorOut) *errorOut = err;
+        setIoNotice(err);
+        return false;
+    }
+    const QByteArray payload = DailyToolbarLayoutModel::toJsonBytes(
+        m_layout, m_spec.catalog, m_spec.modeId);
+    if (save.write(payload) != payload.size() || !save.commit()) {
+        const QString err = qtTrId("无法写入布局文件：%1").arg(save.errorString());
+        if (errorOut) *errorOut = err;
+        setIoNotice(err);
+        return false;
+    }
+    if (errorOut) errorOut->clear();
+    setIoNotice({});
+    return true;
 }
 } // namespace janus::ui

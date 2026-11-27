@@ -2074,13 +2074,19 @@ QWidget* SettingsDialog::buildGeneralPage() {
     m_usageMode->setObjectName(QStringLiteral("usageModeCombo"));
     for (const auto& info : usageModes())
         m_usageMode->addItem(qtTrId(info.title), QLatin1String(info.configId));
+    const auto customModes = cfg
+        ? CustomUsageModeStore::fromVariant(cfg->get(QStringLiteral("ui/customUsageModes")))
+        : QList<CustomUsageMode>{};
+    for (const auto& custom : customModes)
+        m_usageMode->addItem(custom.name, custom.id);
     {
         QSignalBlocker b(m_usageMode);
-        const auto mode = usageModeFromConfigId(
-            cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString())
-                              .value_or(UsageMode::Daily);
-        m_usageMode->setCurrentIndex(
-            qMax(0, m_usageMode->findData(QLatin1String(usageModeInfo(mode).configId))));
+        const QString storedId =
+            cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString();
+        int idx = m_usageMode->findData(storedId);
+        if (idx < 0)
+            idx = m_usageMode->findData(QLatin1String(usageModeInfo(UsageMode::Daily).configId));
+        m_usageMode->setCurrentIndex(qMax(0, idx));
     }
     connect(m_usageMode, &QComboBox::currentIndexChanged, page, [this](int) {
         const QString id = m_usageMode->currentData().toString();
@@ -3629,11 +3635,14 @@ void SettingsDialog::applyThemeByMode() {
         cfg->set(QStringLiteral("ui/theme/followMode"), true);
         cfg->set(QStringLiteral("ui/theme/followSystem"), false);
     }
-    const auto mode = usageModeFromConfigId(
-        cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString());
+    const QString storedId =
+        cfg ? cfg->get(QStringLiteral("ui/usageMode")).toString() : QString();
+    const auto customModes = cfg
+        ? CustomUsageModeStore::fromVariant(cfg->get(QStringLiteral("ui/customUsageModes")))
+        : QList<CustomUsageMode>{};
     if (auto* ts = (m_ctx && m_ctx->services())
             ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
-        ts->setMode(themeForUsageMode(mode.value_or(UsageMode::Daily)));
+        ts->setMode(themeForStoredUsageMode(storedId, customModes));
 }
 
 void SettingsDialog::restoreDefaults(const QString& pageObjectName) {

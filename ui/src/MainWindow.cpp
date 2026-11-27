@@ -553,6 +553,43 @@ QString modeToolbarKey(UsageMode mode) {
     return QStringLiteral("ui/modeToolbarLayout/") + QLatin1String(usageModeInfo(mode).configId);
 }
 
+class CustomModeNameDialog final : public BrandDialog {
+public:
+    CustomModeNameDialog(const QString& title, const QString& initialText,
+                         const QString& confirmText, janus::plugin::ThemeMode theme,
+                         QWidget* parent)
+        : BrandDialog({title, {}, {}, {}, Tone::Accent, 420, QStringLiteral("customModeName")},
+                      theme, parent) {
+        setObjectName(QStringLiteral("customModeNameDialog"));
+        m_edit = new QLineEdit(initialText, this);
+        m_edit->setObjectName(QStringLiteral("customModeNameEdit"));
+        m_edit->setMaxLength(CustomUsageModeStore::kMaxNameLength);
+        m_edit->setAccessibleName(qtTrId("模式名称"));
+        m_edit->selectAll();
+        content()->addWidget(m_edit);
+        addButtonStretch();
+        auto* cancel = addButton(qtTrId("取消"), ButtonKind::Secondary,
+                                 QStringLiteral("customModeNameCancel"));
+        auto* ok = addButton(confirmText, ButtonKind::Primary,
+                             QStringLiteral("customModeNameConfirm"));
+        setPreferredButton(ok);
+        const auto syncOk = [this, ok] {
+            ok->setEnabled(!CustomUsageModeStore::sanitizeName(m_edit->text()).isEmpty());
+        };
+        connect(m_edit, &QLineEdit::textChanged, this, syncOk);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+        syncOk();
+    }
+
+    [[nodiscard]] QString modeName() const {
+        return CustomUsageModeStore::sanitizeName(m_edit->text());
+    }
+
+private:
+    QLineEdit* m_edit = nullptr;
+};
+
 // 工具组按钮(设计稿 B2-07):单击 = 主按钮(组内最下方的可用工具);按住、右键或
 // Alt+↓ 展开组内其他工具。右下角的小三角(QSS ::menu-indicator)标出这是一组。
 void setupToolGroupButton(QToolButton* button, QMenu* menu) {
@@ -910,8 +947,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     // B2-10:模式切换后画布底部「已切换到…  撤销」;撤销静默切回,不再提示。
     m_modeToast = new CanvasToast(m_view->viewport());
-    connect(m_modeToast, &CanvasToast::actionTriggered, this,
-            [this] { setUsageMode(m_modeBeforeSwitch); });
+    connect(m_modeToast, &CanvasToast::actionTriggered, this, [this] {
+        if (!m_customModeBeforeSwitch.isEmpty())
+            setCustomUsageMode(m_customModeBeforeSwitch);
+        else
+            setUsageMode(m_modeBeforeSwitch);
+    });
     // 后台任务在跑时一并弹出的任务卡;「查看任务」= 再触发任务自己的命令(把它的窗口提到前面)。
     m_taskCard = new TaskCard(m_view->viewport());
     connect(m_taskCard, &TaskCard::viewRequested, this, [this] {
@@ -3026,12 +3067,29 @@ QWidget* MainWindow::buildQuickBar() {
     };
     // 使用模式(设计稿 B2-01):看图组 M1 / M3 / M5、动手组 M2 / M4 / M6,组间分隔线;
     // 模式说明只进提示与读屏(AGENTS.md 规则 6)。勾选态由互斥动作组维持。
+    const QList<CustomUsageMode> customModes = m_ctx && m_ctx->config()
+        ? CustomUsageModeStore::fromVariant(
+              m_ctx->config()->get(QStringLiteral("ui/customUsageModes")))
+        : QList<CustomUsageMode>{};
     if (!m_usageModeResolved) {
         m_usageModeResolved = true;
         const QString stored = m_ctx && m_ctx->config()
             ? m_ctx->config()->get(QStringLiteral("ui/usageMode")).toString() : QString();
-        m_usageMode = usageModeFromConfigId(stored).value_or(UsageMode::Daily);
+        if (const auto builtin = usageModeFromConfigId(stored)) {
+            m_usageMode = *builtin;
+            m_customModeId.clear();
+        } else if (const auto* custom = CustomUsageModeStore::findById(customModes, stored)) {
+            m_usageMode = custom->baseMode;
+            m_customModeId = custom->id;
+        } else {
+            m_usageMode = UsageMode::Daily;
+            m_customModeId.clear();
+        }
     }
+    const CustomUsageMode* activeCustom = m_customModeId.isEmpty()
+        ? nullptr : CustomUsageModeStore::findById(customModes, m_customModeId);
+    if (!m_customModeId.isEmpty() && !activeCustom)
+        m_customModeId.clear();
     const UsageModeInfo& current = usageModeInfo(m_usageMode);
     auto* modeMenu = new QMenu(bar);
     modeMenu->setObjectName(QStringLiteral("dailyModeMenu"));
@@ -3045,7 +3103,7 @@ QWidget* MainWindow::buildQuickBar() {
             auto* act = modeMenu->addAction(qtTrId(info.title));
             act->setObjectName(QStringLiteral("usageMode.") + QLatin1String(info.configId));
             act->setCheckable(true);
-            act->setChecked(info.mode == m_usageMode);
+            act->setChecked(!activeCustom && info.mode == m_usageMode);
             act->setToolTip(qtTrId(info.summary));
             act->setStatusTip(act->toolTip());
             act->setProperty("dailyToolbarIcon", QLatin1String(info.iconId));
@@ -3054,7 +3112,38 @@ QWidget* MainWindow::buildQuickBar() {
             connect(act, &QAction::triggered, this, [this, mode] { switchUsageMode(mode); });
         }
     }
+    if (!customModes.isEmpty()) {
+        modeMenu->addSeparator();
+        for (const CustomUsageMode& custom : customModes) {
+            const UsageModeInfo& baseInfo = usageModeInfo(custom.baseMode);
+            auto* act = modeMenu->addAction(custom.name);
+            act->setObjectName(QStringLiteral("usageMode.") + custom.id);
+            act->setCheckable(true);
+            act->setChecked(activeCustom && activeCustom->id == custom.id);
+            act->setToolTip(qtTrId("个人模式 · 基于「%1」").arg(qtTrId(baseInfo.title)));
+            act->setStatusTip(act->toolTip());
+            act->setProperty("dailyToolbarIcon", QLatin1String(baseInfo.iconId));
+            modeGroup->addAction(act);
+            const QString customId = custom.id;
+            connect(act, &QAction::triggered, this,
+                    [this, customId] { switchCustomUsageMode(customId); });
+        }
+    }
     modeMenu->addSeparator();
+    auto* copyMode = modeMenu->addAction(qtTrId("复制当前模式…"));
+    copyMode->setObjectName(QStringLiteral("actCopyCurrentMode"));
+    copyMode->setEnabled(customModes.size() < CustomUsageModeStore::kMaxModes);
+    connect(copyMode, &QAction::triggered, this, &MainWindow::promptCreateCustomUsageMode);
+    if (activeCustom) {
+        auto* renameMode = modeMenu->addAction(qtTrId("重命名当前模式…"));
+        renameMode->setObjectName(QStringLiteral("actRenameCustomMode"));
+        connect(renameMode, &QAction::triggered, this, &MainWindow::promptRenameCustomUsageMode);
+        auto* deleteMode = modeMenu->addAction(qtTrId("删除当前模式"));
+        deleteMode->setObjectName(QStringLiteral("actDeleteCustomMode"));
+        const QString activeId = activeCustom->id;
+        connect(deleteMode, &QAction::triggered, this,
+                [this, activeId] { deleteCustomUsageMode(activeId); });
+    }
     modeMenu->addAction(m_dailyActions.value(QStringLiteral("restoreDaily")));
     // 自定义的是当前模式的工具栏(设计稿 B2-06:每个模式一份布局)。
     auto* customize = modeMenu->addAction(qtTrId("自定义工具栏…"));
@@ -3062,10 +3151,11 @@ QWidget* MainWindow::buildQuickBar() {
     connect(customize, &QAction::triggered,
             this, &MainWindow::openDailyToolbarLayoutEditor);
     // 缩略图栏 / 图像信息开关只在「视图」菜单(设计稿模式菜单只放模式与布局)。
-    auto* modeButton = menuButton(QStringLiteral("qbMode"), qtTrId(current.title), modeMenu);
+    const QString activeModeTitle = activeCustom ? activeCustom->name : qtTrId(current.title);
+    auto* modeButton = menuButton(QStringLiteral("qbMode"), activeModeTitle, modeMenu);
     modeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     modeButton->setIconSize(QSize(16, 16));
-    modeButton->setAccessibleName(qtTrId("使用模式：%1").arg(qtTrId(current.title)));
+    modeButton->setAccessibleName(qtTrId("使用模式：%1").arg(activeModeTitle));
     m_quickBtnIcons.insert(modeButton, QLatin1String(current.iconId));
     bar->addSeparator();
 
@@ -3088,6 +3178,19 @@ QWidget* MainWindow::buildQuickBar() {
         {"zoomOut", "qbZoomOut", "zoom-out", false}, {"zoomIn", "qbZoomIn", "zoom-in", false},
         {"properties", "qbProperties", "info", true},
         {"fullscreen", "qbFull", "fullscreen", false},
+        {"rotateLeft", "qbRotateLeft", "rotate-ccw", false},
+        {"rotateRight", "qbRotateRight", "rotate-cw", false},
+        {"slideshow", "qbSlideshow", "play", true},
+        {"compare", "qbCompare", "compare", true},
+        {"find", "qbFind", "search", false},
+        {"history", "qbHistory", "clock", false},
+        {"saveCopy", "qbSaveCopy", "save", true},
+        {"copyImage", "qbCopyImage", "copy", false},
+        {"paste", "qbPaste", "paste", true},
+        {"print", "qbPrint", "print", false},
+        {"undo", "qbUndo", "undo", false},
+        {"redo", "qbRedo", "redo", false},
+        {"beforeAfter", "qbBeforeAfter", "compare", true},
     };
     for (const auto& item : items)
         if (auto* action = m_dailyActions.value(QLatin1String(item.key)))
@@ -3096,12 +3199,17 @@ QWidget* MainWindow::buildQuickBar() {
     // (设计稿 B2-01:打开 | 上一张 下一张 | 适应 实际 缩小 放大),专属工具段在
     // 「编辑」之后,全屏与「更多」靠右。
     const bool dailyLayout = m_usageMode == UsageMode::Daily;
+    if (activeCustom) {
+        m_modeToolbarLayout = activeCustom->layout;
+    }
     if (!dailyLayout) {
-        // 本模式的专属工具布局(B2-06);没存过就是模式默认。只读不回写。
-        const QVariantMap stored = m_ctx && m_ctx->config()
-            ? m_ctx->config()->get(modeToolbarKey(m_usageMode)).toMap() : QVariantMap{};
-        m_modeToolbarLayout = DailyToolbarLayoutModel::fromVariant(
-            stored, modeToolbarCatalog(m_usageMode));
+        if (!activeCustom) {
+            // 本模式的专属工具布局(B2-06);没存过就是模式默认。只读不回写。
+            const QVariantMap stored = m_ctx && m_ctx->config()
+                ? m_ctx->config()->get(modeToolbarKey(m_usageMode)).toMap() : QVariantMap{};
+            m_modeToolbarLayout = DailyToolbarLayoutModel::fromVariant(
+                stored, modeToolbarCatalog(m_usageMode));
+        }
         add("open", "qbOpen", "open", true);
         bar->addSeparator();
         add("prev", "qbPrev", "prev");
@@ -3112,9 +3220,11 @@ QWidget* MainWindow::buildQuickBar() {
         add("zoomOut", "qbZoomOut", "zoom-out");
         add("zoomIn", "qbZoomIn", "zoom-in");
     }
-    const int layoutPositions = dailyLayout ? int(m_dailyToolbarLayout.positions.size()) : 0;
+    const DailyToolbarLayout& activeDailyLayout =
+        activeCustom ? m_modeToolbarLayout : m_dailyToolbarLayout;
+    const int layoutPositions = dailyLayout ? int(activeDailyLayout.positions.size()) : 0;
     for (int position = 0; position < layoutPositions; ++position) {
-        const auto ids = m_dailyToolbarLayout.positions[position];
+        const auto ids = activeDailyLayout.positions[position];
         if (ids.size() == 1) {
             for (const auto& item : items) {
                 if (ids.first() != QLatin1String(item.key)) continue;
@@ -3294,6 +3404,28 @@ void MainWindow::openDailyToolbarLayoutEditor() {
         m_dailyToolbarDialog->activateWindow();
         return;
     }
+    if (!m_customModeId.isEmpty()) {
+        const QList<CustomUsageMode> customModes = m_ctx && m_ctx->config()
+            ? CustomUsageModeStore::fromVariant(
+                  m_ctx->config()->get(QStringLiteral("ui/customUsageModes")))
+            : QList<CustomUsageMode>{};
+        if (const auto* custom = CustomUsageModeStore::findById(customModes, m_customModeId)) {
+            const QString customId = custom->id;
+            const ToolbarEditorSpec spec = custom->baseMode == UsageMode::Daily
+                ? ToolbarEditorSpec::customDaily(custom->name, custom->id, chromeThemeMode())
+                : customModeToolbarEditorSpec(*custom);
+            auto* dialog = new DailyToolbarLayoutDialog(spec, custom->layout, this, false);
+            m_dailyToolbarDialog = dialog;
+            connect(dialog, &QDialog::finished, this, [this, dialog, customId](int result) {
+                if (result == QDialog::Accepted)
+                    applyCustomModeToolbarLayout(customId, dialog->result());
+                if (m_dailyToolbarDialog == dialog) m_dailyToolbarDialog = nullptr;
+                dialog->deleteLater();
+            });
+            dialog->open();
+            return;
+        }
+    }
     const UsageMode mode = m_usageMode;
     const bool daily = mode == UsageMode::Daily;
     const auto stored = m_ctx && m_ctx->config()
@@ -3321,6 +3453,7 @@ void MainWindow::openDailyToolbarLayoutEditor() {
 ToolbarEditorSpec MainWindow::modeToolbarEditorSpec(UsageMode mode) const {
     ToolbarEditorSpec spec;
     spec.title = qtTrId("自定义工具栏 · %1").arg(qtTrId(usageModeInfo(mode).title));
+    spec.modeId = QLatin1String(usageModeInfo(mode).configId);
     spec.catalog = modeToolbarCatalog(mode);
     spec.theme = chromeThemeMode();
     const auto loaded = [this](const char* command) {
@@ -3355,6 +3488,32 @@ ToolbarEditorSpec MainWindow::modeToolbarEditorSpec(UsageMode mode) const {
     return spec;
 }
 
+ToolbarEditorSpec MainWindow::customModeToolbarEditorSpec(const CustomUsageMode& custom) const {
+    ToolbarEditorSpec spec = modeToolbarEditorSpec(custom.baseMode);
+    spec.title = qtTrId("自定义工具栏 · %1").arg(custom.name);
+    spec.modeId = custom.id;
+    spec.catalog = customModeToolbarCatalog(custom.baseMode);
+    spec.tools.clear();
+    spec.ungroupable.clear();
+    const auto loaded = [this](const char* command) {
+        return !command || m_commandActions.contains(QLatin1String(command));
+    };
+    for (const ModeTool& tool : customModeTools(custom.baseMode)) {
+        bool available = loaded(tool.command);
+        if (!tool.menu.empty()) {
+            available = false;
+            for (const ModeToolItem& item : tool.menu) available = available || loaded(item.command);
+        }
+        ToolbarEditorTool info{QLatin1String(tool.id), qtTrId(tool.title),
+                               QLatin1String(tool.iconId), {}, {}};
+        if (!tool.menu.empty() && !tool.rating) info.tag = qtTrId("下拉");
+        if (!available) info.note = qtTrId("插件未加载");
+        spec.tools.append(info);
+        if (tool.rating) spec.ungroupable.append(info.id);
+    }
+    return spec;
+}
+
 void MainWindow::applyDailyToolbarLayout(const DailyToolbarLayout& layout) {
     m_dailyToolbarLayout = DailyToolbarLayoutModel::normalize(layout);
     if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
@@ -3367,11 +3526,32 @@ void MainWindow::applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout
     const ToolbarCatalog catalog = modeToolbarCatalog(mode);
     if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
         cfg->set(modeToolbarKey(mode), DailyToolbarLayoutModel::toVariant(layout, catalog));
-    if (mode == m_usageMode) rebuildQuickBar();
+    if (mode == m_usageMode && m_customModeId.isEmpty()) rebuildQuickBar();
+}
+
+void MainWindow::applyCustomModeToolbarLayout(const QString& customId,
+                                              const DailyToolbarLayout& layout) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg) return;
+    QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    bool updated = false;
+    for (CustomUsageMode& m : modes) {
+        if (m.id != customId) continue;
+        m.layout = DailyToolbarLayoutModel::normalize(
+            layout, customModeToolbarCatalog(m.baseMode));
+        updated = true;
+        break;
+    }
+    if (!updated) return;
+    cfg->set(QStringLiteral("ui/customUsageModes"), CustomUsageModeStore::toVariant(modes));
+    if (m_customModeId == customId) rebuildQuickBar();
 }
 
 void MainWindow::restoreDailyLayout() {
     m_usageMode = UsageMode::Daily;   // 「恢复日常看图布局」也回到日常看图模式
+    m_customModeId.clear();
+    m_customModeBeforeSwitch.clear();
     if (m_modeToast) m_modeToast->dismiss();   // 旧提示的「撤销」已不对
     applyUsageModeTheme();
     applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
@@ -3475,9 +3655,10 @@ void MainWindow::setUsageMode(UsageMode mode) {
     }
     if (m_stateView) m_stateView->setDailyModePromptVisible(false);
     if (m_launchHint) m_launchHint->hide();   // B12 / U02:选过模式,启动提示收起
-    if (mode == m_usageMode) return;
+    if (mode == m_usageMode && m_customModeId.isEmpty()) return;
     if (m_modeToast) m_modeToast->dismiss();   // 别的途径切换过,旧提示的「撤销」已不对
     if (m_taskCard) m_taskCard->dismiss();
+    m_customModeId.clear();
     m_usageMode = mode;
     applyUsageModeTheme();   // 先换主题,新工具栏直接按新调色板建
     rebuildQuickBar();
@@ -3485,10 +3666,12 @@ void MainWindow::setUsageMode(UsageMode mode) {
 
 void MainWindow::switchUsageMode(UsageMode mode) {
     const UsageMode previous = m_usageMode;
+    const QString prevCustom = m_customModeId;
     setUsageMode(mode);
-    if (mode == previous || !m_modeToast) return;
+    if ((mode == previous && prevCustom.isEmpty()) || !m_modeToast) return;
     // 设计稿还有一句「当前图片和编辑已保留」:画布上图片本来就在,不写(规则 6)。
     m_modeBeforeSwitch = previous;
+    m_customModeBeforeSwitch = prevCustom;
     const QString modeTitle = qtTrId(usageModeInfo(mode).title);
     const QString task = m_backgroundTask.value(QStringLiteral("title")).toString();
     if (task.isEmpty()) {
@@ -3499,6 +3682,159 @@ void MainWindow::switchUsageMode(UsageMode mode) {
     m_modeToast->popup(qtTrId("已切换到「%1」· %2在后台继续，未被中断").arg(modeTitle, task),
                        qtTrId("撤销"));
     if (m_taskCard) m_taskCard->popup(6000);
+}
+
+void MainWindow::setCustomUsageMode(const QString& id) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg || !CustomUsageModeStore::isValidId(id)) return;
+    const QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    const auto* custom = CustomUsageModeStore::findById(modes, id);
+    if (!custom) return;
+    cfg->set(QStringLiteral("ui/usageMode"), custom->id);
+    cfg->set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+    if (m_stateView) m_stateView->setDailyModePromptVisible(false);
+    if (m_launchHint) m_launchHint->hide();
+    if (m_customModeId == custom->id) return;
+    if (m_modeToast) m_modeToast->dismiss();
+    if (m_taskCard) m_taskCard->dismiss();
+    m_customModeId = custom->id;
+    m_usageMode = custom->baseMode;
+    applyUsageModeTheme();
+    rebuildQuickBar();
+}
+
+void MainWindow::switchCustomUsageMode(const QString& id) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg) return;
+    const QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    const auto* custom = CustomUsageModeStore::findById(modes, id);
+    if (!custom) return;
+    const UsageMode previous = m_usageMode;
+    const QString prevCustom = m_customModeId;
+    const QString modeTitle = custom->name;
+    setCustomUsageMode(id);
+    if (m_customModeId != id || m_customModeId == prevCustom || !m_modeToast) return;
+    m_modeBeforeSwitch = previous;
+    m_customModeBeforeSwitch = prevCustom;
+    const QString task = m_backgroundTask.value(QStringLiteral("title")).toString();
+    if (task.isEmpty()) {
+        m_modeToast->popup(qtTrId("已切换到「%1」").arg(modeTitle), qtTrId("撤销"));
+        return;
+    }
+    m_modeToast->popup(qtTrId("已切换到「%1」· %2在后台继续，未被中断").arg(modeTitle, task),
+                       qtTrId("撤销"));
+    if (m_taskCard) m_taskCard->popup(6000);
+}
+
+QString MainWindow::createCustomUsageMode(const QString& name) {
+    const QString cleaned = CustomUsageModeStore::sanitizeName(name);
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (cleaned.isEmpty() || !cfg) return {};
+    QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    if (modes.size() >= CustomUsageModeStore::kMaxModes) return {};
+    const auto* activeCustom = m_customModeId.isEmpty()
+        ? nullptr : CustomUsageModeStore::findById(modes, m_customModeId);
+    CustomUsageMode created;
+    created.id = CustomUsageModeStore::nextId(modes);
+    if (created.id.isEmpty()) return {};
+    created.name = cleaned;
+    created.baseMode = m_usageMode;
+    created.viewing = activeCustom ? activeCustom->viewing
+                                   : usageModeInfo(m_usageMode).viewing;
+    const DailyToolbarLayout& sourceLayout = activeCustom
+        ? activeCustom->layout
+        : (m_usageMode == UsageMode::Daily ? m_dailyToolbarLayout : m_modeToolbarLayout);
+    created.layout = DailyToolbarLayoutModel::normalize(
+        sourceLayout, customModeToolbarCatalog(created.baseMode));
+    const QString newId = created.id;
+    modes.append(std::move(created));
+    cfg->set(QStringLiteral("ui/customUsageModes"), CustomUsageModeStore::toVariant(modes));
+    switchCustomUsageMode(newId);
+    return newId;
+}
+
+bool MainWindow::renameCustomUsageMode(const QString& id, const QString& newName) {
+    const QString cleaned = CustomUsageModeStore::sanitizeName(newName);
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (cleaned.isEmpty() || !cfg || !CustomUsageModeStore::isValidId(id)) return false;
+    QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    bool found = false;
+    for (CustomUsageMode& m : modes) {
+        if (m.id != id) continue;
+        m.name = cleaned;
+        found = true;
+        break;
+    }
+    if (!found) return false;
+    cfg->set(QStringLiteral("ui/customUsageModes"), CustomUsageModeStore::toVariant(modes));
+    if (m_customModeId == id) rebuildQuickBar();
+    return true;
+}
+
+bool MainWindow::deleteCustomUsageMode(const QString& id) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    if (!cfg || !CustomUsageModeStore::isValidId(id)) return false;
+    QList<CustomUsageMode> modes = CustomUsageModeStore::fromVariant(
+        cfg->get(QStringLiteral("ui/customUsageModes")));
+    UsageMode fallback = UsageMode::Daily;
+    bool removed = false;
+    for (qsizetype i = 0; i < modes.size(); ++i) {
+        if (modes[i].id != id) continue;
+        fallback = modes[i].baseMode;
+        modes.removeAt(i);
+        removed = true;
+        break;
+    }
+    if (!removed) return false;
+    if (modes.isEmpty()) cfg->remove(QStringLiteral("ui/customUsageModes"));
+    else cfg->set(QStringLiteral("ui/customUsageModes"), CustomUsageModeStore::toVariant(modes));
+    if (m_customModeBeforeSwitch == id) {
+        m_customModeBeforeSwitch.clear();
+        if (m_modeToast) m_modeToast->dismiss();
+    }
+    if (m_customModeId == id) setUsageMode(fallback);
+    else rebuildQuickBar();
+    return true;
+}
+
+void MainWindow::promptCreateCustomUsageMode() {
+    QString baseTitle = qtTrId(usageModeInfo(m_usageMode).title);
+    if (!m_customModeId.isEmpty() && m_ctx && m_ctx->config()) {
+        const auto modes = CustomUsageModeStore::fromVariant(
+            m_ctx->config()->get(QStringLiteral("ui/customUsageModes")));
+        if (const auto* custom = CustomUsageModeStore::findById(modes, m_customModeId))
+            baseTitle = custom->name;
+    }
+    const QString suggested = qtTrId("%1（个人）").arg(baseTitle);
+    auto* dlg = new CustomModeNameDialog(
+        qtTrId("复制当前模式"), suggested, qtTrId("创建模式"), chromeThemeMode(), this);
+    connect(dlg, &QDialog::finished, this, [this, dlg](int result) {
+        if (result == QDialog::Accepted)
+            createCustomUsageMode(dlg->modeName());
+        dlg->deleteLater();
+    });
+    dlg->open();
+}
+
+void MainWindow::promptRenameCustomUsageMode() {
+    if (m_customModeId.isEmpty() || !m_ctx || !m_ctx->config()) return;
+    const auto modes = CustomUsageModeStore::fromVariant(
+        m_ctx->config()->get(QStringLiteral("ui/customUsageModes")));
+    const auto* custom = CustomUsageModeStore::findById(modes, m_customModeId);
+    if (!custom) return;
+    const QString targetId = custom->id;
+    auto* dlg = new CustomModeNameDialog(
+        qtTrId("重命名模式"), custom->name, qtTrId("保存名称"), chromeThemeMode(), this);
+    connect(dlg, &QDialog::finished, this, [this, dlg, targetId](int result) {
+        if (result == QDialog::Accepted)
+            renameCustomUsageMode(targetId, dlg->modeName());
+        dlg->deleteLater();
+    });
+    dlg->open();
 }
 
 void MainWindow::onTaskProgress(const QVariantMap& payload) {
@@ -3769,7 +4105,8 @@ void MainWindow::buildModeTools(QToolBar* bar) {
         entry.holder = bar->addWidget(button);
         m_modeTools.append(entry);
     };
-    const std::vector<ModeTool> tools = allModeTools(m_usageMode);
+    const std::vector<ModeTool> tools = m_customModeId.isEmpty()
+        ? allModeTools(m_usageMode) : customModeTools(m_usageMode);
     const auto find = [&tools](const QString& id) -> const ModeTool* {
         for (const ModeTool& tool : tools)
             if (id == QLatin1String(tool.id)) return &tool;
@@ -4061,7 +4398,9 @@ void MainWindow::retintQuickBar() {
     const QColor hover = palette().color(QPalette::Link);
     // Group members need icons even when they have no standalone button.
     // Updating the shared action also refreshes an available group primary.
-    for (const auto& position : m_dailyToolbarLayout.positions) {
+    const DailyToolbarLayout& activeDaily = m_customModeId.isEmpty()
+        ? m_dailyToolbarLayout : m_modeToolbarLayout;
+    for (const auto& position : activeDaily.positions) {
         if (position.size() < 2) continue;
         for (const auto& id : position) {
             auto* action = m_dailyActions.value(id);
@@ -4863,9 +5202,16 @@ bool MainWindow::themeFollowsUsageMode() const {
 
 void MainWindow::applyUsageModeTheme() {
     if (!themeFollowsUsageMode()) return;
-    if (auto* ts = (m_ctx && m_ctx->services())
-            ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr)
-        ts->setMode(themeForUsageMode(m_usageMode));
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    if (!ts) return;
+    if (!m_customModeId.isEmpty() && m_ctx && m_ctx->config()) {
+        const auto customs = CustomUsageModeStore::fromVariant(
+            m_ctx->config()->get(QStringLiteral("ui/customUsageModes")));
+        ts->setMode(themeForStoredUsageMode(m_customModeId, customs));
+        return;
+    }
+    ts->setMode(themeForUsageMode(m_usageMode));
 }
 
 void MainWindow::buildFindBar() {
@@ -6354,9 +6700,11 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     // B10-02 使用模式:换模式走同一入口(工具栏重建);各模式布局回出厂由这里重读。
     connect(&dlg, &SettingsDialog::usageModeChangeRequested, this, [this](const QString& id) {
         if (const auto mode = usageModeFromConfigId(id)) setUsageMode(*mode);
+        else setCustomUsageMode(id);
     });
     connect(&dlg, &SettingsDialog::modeLayoutsResetRequested, this, [this] {
-        applyDailyToolbarLayout(DailyToolbarLayoutModel::defaults());
+        m_dailyToolbarLayout = DailyToolbarLayoutModel::defaults();
+        if (m_customModeId.isEmpty()) rebuildQuickBar();
     });
     // B10-08:快捷键页「常用快捷键」读当前真实绑定(只读;改在管理器里)。
     {

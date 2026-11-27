@@ -8,6 +8,12 @@
 
 #pragma once
 
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QList>
 #include <QSet>
 #include <QStringList>
@@ -53,7 +59,31 @@ public:
         return {QStringLiteral("mode"), QStringLiteral("edit"), QStringLiteral("more")};
     }
 
+    static QStringList extraDailyIds() {
+        return {QStringLiteral("rotateLeft"), QStringLiteral("rotateRight"),
+                QStringLiteral("slideshow"), QStringLiteral("compare"),
+                QStringLiteral("find"), QStringLiteral("history"),
+                QStringLiteral("saveCopy"), QStringLiteral("copyImage"),
+                QStringLiteral("paste"), QStringLiteral("print"),
+                QStringLiteral("undo"), QStringLiteral("redo"),
+                QStringLiteral("beforeAfter")};
+    }
+
     static ToolbarCatalog dailyCatalog() { return {knownIds(), {}}; }
+
+    static ToolbarCatalog customDailyCatalog() {
+        return {knownIds() + extraDailyIds(), extraDailyIds()};
+    }
+
+    static constexpr qsizetype kMaxJsonBytes = 256 * 1024;
+
+    struct JsonImportResult {
+        DailyToolbarLayout layout;
+        QString modeId;
+        QString error;
+
+        [[nodiscard]] bool ok() const { return error.isEmpty(); }
+    };
 
     static bool isKnown(const QString& id) {
         return knownIds().contains(id) || requiredIds().contains(id);
@@ -261,6 +291,157 @@ public:
             }
         }
         return normalize(input, catalog);
+    }
+
+    static QByteArray toJsonBytes(const DailyToolbarLayout& input,
+                                  const ToolbarCatalog& catalog = dailyCatalog(),
+                                  const QString& modeId = {}) {
+        const DailyToolbarLayout value = normalize(input, catalog);
+        QJsonArray positions;
+        for (const QStringList& pos : value.positions) {
+            QJsonArray group;
+            for (const QString& id : pos) group.append(id);
+            positions.append(group);
+        }
+        QJsonArray hidden;
+        for (const QString& id : value.hidden) hidden.append(id);
+        QJsonObject root;
+        root.insert(QStringLiteral("format"), QStringLiteral("janus-toolbar-layout"));
+        root.insert(QStringLiteral("schemaVersion"), 2);
+        if (!modeId.isEmpty()) root.insert(QStringLiteral("mode"), modeId);
+        root.insert(QStringLiteral("positions"), positions);
+        root.insert(QStringLiteral("hidden"), hidden);
+        return QJsonDocument(root).toJson(QJsonDocument::Indented);
+    }
+
+    static JsonImportResult fromJsonBytes(const QByteArray& bytes,
+                                          const ToolbarCatalog& catalog = dailyCatalog()) {
+        JsonImportResult out;
+        if (bytes.trimmed().isEmpty()) {
+            out.error = qtTrId("布局文件为空。");
+            return out;
+        }
+        if (bytes.size() > kMaxJsonBytes) {
+            out.error = qtTrId("布局文件过大，无法导入。");
+            return out;
+        }
+        QJsonParseError parseErr{};
+        const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseErr);
+        if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+            out.error = qtTrId("布局文件不是有效的 JSON 对象。");
+            return out;
+        }
+        const QJsonObject root = doc.object();
+        if (root.contains(QStringLiteral("format"))) {
+            const QJsonValue fmt = root.value(QStringLiteral("format"));
+            if (!fmt.isString() || fmt.toString() != QStringLiteral("janus-toolbar-layout")) {
+                out.error = qtTrId("不支持的布局文件格式。");
+                return out;
+            }
+        }
+        // Reject unsafe payload keys per R31 boundary rules.
+        for (const QLatin1StringView forbidden : {
+                 QLatin1StringView("script"), QLatin1StringView("commandLine"),
+                 QLatin1StringView("fileAssociations"), QLatin1StringView("autoDownload")}) {
+            if (root.contains(forbidden)) {
+                out.error = qtTrId("布局文件包含不受支持的配置字段。");
+                return out;
+            }
+        }
+        const int version = schemaVersion(root.toVariantMap());
+        if (version < 0) {
+            out.error = qtTrId("布局文件版本不受支持。");
+            return out;
+        }
+        if (root.contains(QStringLiteral("mode"))) {
+            const QJsonValue modeVal = root.value(QStringLiteral("mode"));
+            if (!modeVal.isString() || modeVal.toString().size() > 64) {
+                out.error = qtTrId("布局文件字段类型无效。");
+                return out;
+            }
+            out.modeId = modeVal.toString();
+        }
+        DailyToolbarLayout raw;
+        int suppliedIds = 0;
+        int matchedIds = 0;
+        const auto noteId = [&](const QString& id) {
+            if (isRequired(id)) return;
+            ++suppliedIds;
+            if (catalog.known.contains(id)) ++matchedIds;
+        };
+        const bool hasHidden = root.contains(QStringLiteral("hidden"));
+        if (hasHidden) {
+            const QJsonValue hiddenVal = root.value(QStringLiteral("hidden"));
+            if (!hiddenVal.isArray()) {
+                out.error = qtTrId("布局文件字段类型无效。");
+                return out;
+            }
+            for (const QJsonValue& item : hiddenVal.toArray()) {
+                if (!item.isString() || item.toString().isEmpty()) {
+                    out.error = qtTrId("布局文件字段类型无效。");
+                    return out;
+                }
+                raw.hidden.append(item.toString());
+                noteId(item.toString());
+            }
+        }
+        if (version < 2) {
+            const bool hasVisible = root.contains(QStringLiteral("visible"));
+            if (!hasVisible && !hasHidden) {
+                out.error = qtTrId("布局文件缺少工具列表。");
+                return out;
+            }
+            if (hasVisible) {
+                const QJsonValue visVal = root.value(QStringLiteral("visible"));
+                if (!visVal.isArray()) {
+                    out.error = qtTrId("布局文件字段类型无效。");
+                    return out;
+                }
+                for (const QJsonValue& item : visVal.toArray()) {
+                    if (!item.isString() || item.toString().isEmpty()) {
+                        out.error = qtTrId("布局文件字段类型无效。");
+                        return out;
+                    }
+                    raw.positions.append(QStringList{item.toString()});
+                    noteId(item.toString());
+                }
+            }
+        } else {
+            const bool hasPositions = root.contains(QStringLiteral("positions"));
+            if (!hasPositions && !hasHidden) {
+                out.error = qtTrId("布局文件缺少工具列表。");
+                return out;
+            }
+            if (hasPositions) {
+                const QJsonValue posVal = root.value(QStringLiteral("positions"));
+                if (!posVal.isArray()) {
+                    out.error = qtTrId("布局文件字段类型无效。");
+                    return out;
+                }
+                for (const QJsonValue& posEntry : posVal.toArray()) {
+                    if (!posEntry.isArray()) {
+                        out.error = qtTrId("布局文件字段类型无效。");
+                        return out;
+                    }
+                    QStringList stack;
+                    for (const QJsonValue& item : posEntry.toArray()) {
+                        if (!item.isString() || item.toString().isEmpty()) {
+                            out.error = qtTrId("布局文件字段类型无效。");
+                            return out;
+                        }
+                        stack.append(item.toString());
+                        noteId(item.toString());
+                    }
+                    if (!stack.isEmpty()) raw.positions.append(stack);
+                }
+            }
+        }
+        if (suppliedIds > 0 && matchedIds == 0 && !catalog.known.isEmpty()) {
+            out.error = qtTrId("该布局文件不包含当前模式可用的工具。");
+            return out;
+        }
+        out.layout = normalize(raw, catalog);
+        return out;
     }
 
 private:

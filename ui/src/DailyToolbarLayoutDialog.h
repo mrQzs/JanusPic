@@ -4,6 +4,7 @@
 
 #include <janus/ui/DailyToolbarLayout.h>
 
+class QLabel;
 class QListWidget;
 class QPushButton;
 class QTreeWidget;
@@ -23,6 +24,7 @@ struct ToolbarEditorTool {
 // 一份工具栏布局的编辑范围:日常看图整条工具栏,或某个使用模式的专属工具段。
 struct ToolbarEditorSpec {
     QString title;                       // 标题栏
+    QString modeId = QStringLiteral("daily");
     ToolbarCatalog catalog;
     QList<ToolbarEditorTool> tools;      // catalog 里每个工具的显示信息
     QList<ToolbarEditorTool> leading;    // 布局之前的固定行(模式切换器 …)
@@ -31,6 +33,9 @@ struct ToolbarEditorSpec {
     janus::plugin::ThemeMode theme = janus::plugin::ThemeMode::Light;
 
     static ToolbarEditorSpec daily(janus::plugin::ThemeMode theme = janus::plugin::ThemeMode::Light);
+    static ToolbarEditorSpec customDaily(
+        const QString& modeName, const QString& modeId,
+        janus::plugin::ThemeMode theme = janus::plugin::ThemeMode::Light);
 };
 
 // A draft editor: only the caller's Accepted handler persists result().
@@ -42,7 +47,12 @@ public:
                              QWidget* parent = nullptr, bool unsupportedStoredSchema = false);
     [[nodiscard]] DailyToolbarLayout result() const { return m_layout; }
 
+    bool importJsonBytes(const QByteArray& bytes, QString* errorOut = nullptr);
+    bool importFromFile(const QString& path, QString* errorOut = nullptr);
+    bool exportToFile(const QString& path, QString* errorOut = nullptr);
+
 private:
+    void setIoNotice(const QString& text);
     void populate(const QString& selectedId = {});
     void refreshActions();
     void moveSelected(int delta);
@@ -67,6 +77,7 @@ private:
     QPushButton* m_ungroup = nullptr;
     QPushButton* m_hide = nullptr;
     QPushButton* m_show = nullptr;
+    QLabel* m_ioNotice = nullptr;
 };
 
 } // namespace janus::ui

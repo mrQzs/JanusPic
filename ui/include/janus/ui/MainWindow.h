@@ -185,6 +185,10 @@ public:
     static void setApngDecodeDelayForTest(int ms);
     QString shownPathForTest() const { return m_editorSession->path(); }
     UsageMode usageModeForTest() const { return m_usageMode; }
+    QString customUsageModeIdForTest() const { return m_customModeId; }
+    Q_INVOKABLE QString createCustomUsageMode(const QString& name);
+    Q_INVOKABLE bool renameCustomUsageMode(const QString& id, const QString& newName);
+    Q_INVOKABLE bool deleteCustomUsageMode(const QString& id);
     QList<QAction*> modeContextActionsForTest() const { return modeContextActions(); }
     int     shownPageForTest() const { return m_editorSession->page(); }
     bool    pagePendingForTest() const { return m_editorSession->pagePending(); }
@@ -342,6 +346,10 @@ private:
     void setUsageMode(UsageMode mode);
     // 用户从模式菜单 / 命令面板主动切换(B2-10):切完在画布底部提示「已切换到…  撤销」。
     void switchUsageMode(UsageMode mode);
+    void setCustomUsageMode(const QString& id);
+    void switchCustomUsageMode(const QString& id);
+    void promptCreateCustomUsageMode();
+    void promptRenameCustomUsageMode();
     void retintCanvasToast();
     void retintThumbDelegate();   // B3-09 缩略格配色
     QString currentFileName() const;   // 当前文档文件名(进度窗副行)
@@ -364,7 +372,9 @@ private:
     void openDailyToolbarLayoutEditor();
     void applyDailyToolbarLayout(const DailyToolbarLayout& layout);
     void applyModeToolbarLayout(UsageMode mode, const DailyToolbarLayout& layout);
+    void applyCustomModeToolbarLayout(const QString& customId, const DailyToolbarLayout& layout);
     ToolbarEditorSpec modeToolbarEditorSpec(UsageMode mode) const;   // B2-06 模式工具栏的编辑范围
+    ToolbarEditorSpec customModeToolbarEditorSpec(const CustomUsageMode& custom) const;
     void toggleThemeMode();           // 切换深/浅主题（qbar 主题键）
     enum class ThemeChoice { Mode, Light, Dark, System };
     void setThemeChoice(ThemeChoice choice);   // 视图 ▸ 主题;手选颜色即退出跟随模式 / 系统
@@ -486,6 +496,8 @@ private:
     QToolButton*                              m_quickEditButton = nullptr;
     UsageMode                                 m_usageMode = UsageMode::Daily;
     UsageMode                                 m_modeBeforeSwitch = UsageMode::Daily;   // 「撤销」切回的模式
+    QString                                   m_customModeId;                          // B11-T4 当前个人模式 id(空 = 内置模式)
+    QString                                   m_customModeBeforeSwitch;                // 「撤销」切回的个人模式 id
     CanvasToast*                              m_modeToast = nullptr;   // B2-10 切换后的画布底部提示
     TaskCard*                                 m_taskCard = nullptr;    // B2-10 运行中切换模式时的后台任务卡
     QVariantMap                               m_backgroundTask;        // 正在跑的后台任务(topics::kTaskProgress;空 = 没有)

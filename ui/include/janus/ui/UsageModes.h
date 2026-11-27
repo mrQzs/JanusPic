@@ -1,8 +1,10 @@
 #pragma once
 
 #include "janus/plugin/ThemeTypes.h"
+#include "janus/ui/DailyToolbarLayout.h"
 
 #include <QString>
+#include <QVariantList>
 #include <QtGlobal>
 
 #include <array>
@@ -224,6 +226,165 @@ inline std::vector<ModeToolItem> modeContextActions(UsageMode mode) {
         break;
     }
     return {};
+}
+
+// B11-T4 / R31: 复制内置模式生成个人模式时,保留原模式默认工具在前,并把跨模式常用工具
+// 放进默认隐藏池供用户自由增删,内置模式自身的工具目录保持不变。
+inline std::vector<ModeTool> customModeTools(UsageMode baseMode) {
+    if (baseMode == UsageMode::Daily) return {};
+    std::vector<ModeTool> result = modeTools(baseMode);
+    QSet<QString> seen;
+    for (const ModeTool& t : result) seen.insert(QLatin1String(t.id));
+    for (ModeTool& extra : modeExtraTools(baseMode)) {
+        const QString id = QLatin1String(extra.id);
+        if (seen.contains(id)) continue;
+        seen.insert(id);
+        result.push_back(std::move(extra));
+    }
+    for (const UsageMode other : {UsageMode::Office, UsageMode::Organize, UsageMode::Create,
+                                  UsageMode::Reader, UsageMode::Batch}) {
+        if (other == baseMode) continue;
+        for (ModeTool& tool : modeTools(other)) {
+            const QString id = QLatin1String(tool.id);
+            if (seen.contains(id)) continue;
+            seen.insert(id);
+            result.push_back(std::move(tool));
+        }
+        for (ModeTool& extra : modeExtraTools(other)) {
+            const QString id = QLatin1String(extra.id);
+            if (seen.contains(id)) continue;
+            seen.insert(id);
+            result.push_back(std::move(extra));
+        }
+    }
+    return result;
+}
+
+inline ToolbarCatalog customModeToolbarCatalog(UsageMode baseMode) {
+    if (baseMode == UsageMode::Daily) return DailyToolbarLayoutModel::customDailyCatalog();
+    QSet<QString> defaultVisible;
+    for (const ModeTool& t : modeTools(baseMode)) defaultVisible.insert(QLatin1String(t.id));
+    ToolbarCatalog catalog;
+    for (const ModeTool& t : customModeTools(baseMode)) {
+        const QString id = QLatin1String(t.id);
+        catalog.known.append(id);
+        if (!defaultVisible.contains(id)) catalog.defaultHidden.append(id);
+    }
+    return catalog;
+}
+
+struct CustomUsageMode {
+    QString id;
+    QString name;
+    UsageMode baseMode = UsageMode::Daily;
+    bool viewing = true;
+    DailyToolbarLayout layout;
+};
+
+class CustomUsageModeStore final {
+public:
+    static constexpr int kMaxModes = 32;
+    static constexpr int kMaxNameLength = 48;
+
+    static bool isValidId(const QString& id) {
+        if (!id.startsWith(QLatin1String("custom."))) return false;
+        const QStringView suffix = QStringView{id}.mid(7);
+        if (suffix.isEmpty() || suffix.size() > 40) return false;
+        for (const QChar ch : suffix) {
+            const ushort u = ch.unicode();
+            const bool ok = (u >= 'a' && u <= 'z') || (u >= '0' && u <= '9')
+                         || u == '_' || u == '-';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static QString sanitizeName(const QString& raw) {
+        QString cleaned = raw.simplified();
+        if (cleaned.size() > kMaxNameLength) cleaned.truncate(kMaxNameLength);
+        return cleaned.trimmed();
+    }
+
+    static QString nextId(const QList<CustomUsageMode>& existing) {
+        QSet<QString> taken;
+        for (const auto& item : existing) taken.insert(item.id);
+        for (int n = 1; n <= 9999; ++n) {
+            const QString candidate = QStringLiteral("custom.%1").arg(n);
+            if (!taken.contains(candidate)) return candidate;
+        }
+        return {};
+    }
+
+    static const CustomUsageMode* findById(const QList<CustomUsageMode>& modes, const QString& id) {
+        for (const auto& m : modes)
+            if (m.id == id) return &m;
+        return nullptr;
+    }
+
+    static QList<CustomUsageMode> fromVariant(const QVariant& raw) {
+        QList<CustomUsageMode> result;
+        if (raw.metaType().id() != QMetaType::QVariantList) return result;
+        QSet<QString> seenIds;
+        for (const QVariant& item : raw.toList()) {
+            if (result.size() >= kMaxModes) break;
+            if (item.metaType().id() != QMetaType::QVariantMap) continue;
+            const QVariantMap map = item.toMap();
+            const QString id = map.value(QStringLiteral("id")).toString();
+            if (!isValidId(id) || seenIds.contains(id)) continue;
+            const QString name = sanitizeName(map.value(QStringLiteral("name")).toString());
+            if (name.isEmpty()) continue;
+            const auto base = usageModeFromConfigId(
+                map.value(QStringLiteral("baseMode")).toString());
+            if (!base.has_value()) continue;
+            CustomUsageMode mode;
+            mode.id = id;
+            mode.name = name;
+            mode.baseMode = *base;
+            const QVariant viewingVar = map.value(QStringLiteral("viewing"));
+            mode.viewing = viewingVar.metaType().id() == QMetaType::Bool
+                ? viewingVar.toBool() : usageModeInfo(*base).viewing;
+            mode.layout = DailyToolbarLayoutModel::fromVariant(
+                map.value(QStringLiteral("layout")).toMap(),
+                customModeToolbarCatalog(*base));
+            seenIds.insert(id);
+            result.append(std::move(mode));
+        }
+        return result;
+    }
+
+    static QVariantList toVariant(const QList<CustomUsageMode>& modes) {
+        QVariantList out;
+        QSet<QString> seenIds;
+        for (const auto& mode : modes) {
+            if (out.size() >= kMaxModes) break;
+            if (!isValidId(mode.id) || seenIds.contains(mode.id)) continue;
+            const QString name = sanitizeName(mode.name);
+            if (name.isEmpty()) continue;
+            seenIds.insert(mode.id);
+            QVariantMap entry;
+            entry.insert(QStringLiteral("schemaVersion"), 1);
+            entry.insert(QStringLiteral("id"), mode.id);
+            entry.insert(QStringLiteral("name"), name);
+            entry.insert(QStringLiteral("baseMode"),
+                         QLatin1String(usageModeInfo(mode.baseMode).configId));
+            entry.insert(QStringLiteral("viewing"), mode.viewing);
+            entry.insert(QStringLiteral("layout"),
+                         DailyToolbarLayoutModel::toVariant(
+                             mode.layout, customModeToolbarCatalog(mode.baseMode)));
+            out.append(entry);
+        }
+        return out;
+    }
+};
+
+inline janus::plugin::ThemeMode themeForStoredUsageMode(const QString& storedId,
+                                                        const QList<CustomUsageMode>& customs) {
+    if (const auto builtin = usageModeFromConfigId(storedId))
+        return themeForUsageMode(*builtin);
+    if (const auto* custom = CustomUsageModeStore::findById(customs, storedId))
+        return custom->viewing ? janus::plugin::ThemeMode::Light
+                               : janus::plugin::ThemeMode::Dark;
+    return themeForUsageMode(UsageMode::Daily);
 }
 
 }  // namespace janus::ui
