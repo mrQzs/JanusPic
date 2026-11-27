@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QImage>
 #include <QTemporaryDir>
 
@@ -39,8 +40,20 @@ void openInWindow(core::CoreContext& ctx, ui::MainWindow& window, const QString&
     QVERIFY(ctx.navigator()->setCurrent(path));
     QVERIFY(ctx.document()->open(path));
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), path, 5000);
-    QTest::qWait(50);   // 让 onDocumentEvent 排队的 watchCurrentDir 跑完
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.navigator()->isScanning(), 5000);
+    auto* watcher = window.findChild<QFileSystemWatcher*>();
+    QVERIFY(watcher);
+    const QString expectedDir = QFileInfo(path).absolutePath();
+    QTRY_VERIFY_WITH_TIMEOUT(watcher->directories().contains(expectedDir), 5000);
     Q_UNUSED(window);
+}
+// 后台邻图预加载/缩略图读取通过 QFile 打开文件（Windows 下不含 FILE_SHARE_DELETE），
+// 高负载 CI 上可能短暂占用即将删除的测试文件；重试至瞬时读句柄释放，若真泄漏仍超时报错。
+bool removeEventually(const QString& path, int timeoutMs = 3000) {
+    return QTest::qWaitFor([&] {
+        if (QFileInfo::exists(path)) QFile::remove(path);
+        return !QFileInfo::exists(path);
+    }, timeoutMs);
 }
 }  // namespace
 
@@ -102,7 +115,7 @@ void FileWatcherE2ETest::deletingNonCurrentRemovesFromNavigator() {
 
     // 删 b.png（非当前）→ 当前应保持 a，count 收到 2
     const QString removedPath = dir.absoluteFilePath(QStringLiteral("b.png"));
-    QVERIFY(QFile::remove(removedPath));
+    QVERIFY(removeEventually(removedPath));
     // Windows directory notifications can arrive before the provider's
     // directory enumeration reflects the completed delete. Wait for the
     // filesystem truth before asserting the debounced watcher refresh.
@@ -130,7 +143,7 @@ void FileWatcherE2ETest::deletingCurrentJumpsToNeighbor() {
     openInWindow(ctx, window, bPath);
 
     // 删当前 b → refresh false → openCurrent(c) → currentPath 落到 c
-    QVERIFY(QFile::remove(bPath));
+    QVERIFY(removeEventually(bPath));
     QTRY_VERIFY_WITH_TIMEOUT(
         QFileInfo(ctx.navigator()->currentPath()).fileName() == QStringLiteral("c.png"), 5000);
     QCOMPARE(ctx.navigator()->count(), 2);
@@ -150,7 +163,7 @@ void FileWatcherE2ETest::deletingAllShowsEmptyState() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     openInWindow(ctx, window, dir.absoluteFilePath(QStringLiteral("only.png")));
-    QVERIFY(QFile::remove(dir.absoluteFilePath(QStringLiteral("only.png"))));
+    QVERIFY(removeEventually(dir.absoluteFilePath(QStringLiteral("only.png"))));
 
     // 全删 → onDirectoryChanged 应 close document、清画布、count 归零
     QTRY_COMPARE_WITH_TIMEOUT(ctx.navigator()->count(), 0, 5000);
