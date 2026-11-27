@@ -61,6 +61,8 @@ void BrowseModel::setDirectory(const QString& dir) {
     bumpSourceEpoch();                    // 片3:任一源切换入口统一推进
                                           // (F27:旁表清+sourceChanged 同点)
     if (m_mode == SourceMode::Archive) exitArchiveToDisk();   // 隐式退出归档
+    m_filteredMode = false;
+    m_filterLabel.clear();
     m_dir = dir;
     const quint64 gen = ++m_generation;   // 作废上一次扫描
     setState(State::Loading, {});
@@ -366,9 +368,52 @@ QString BrowseModel::archiveErrorText(janus::core::ArchiveBrowseStatus st) {
     }
 }
 
+void BrowseModel::setFilteredEntries(
+    const QString& label,
+    const QVector<janus::core::IndexedFileRecord>& records) {
+    bumpSourceEpoch();
+    ++m_generation;   // invalidate any in-flight disk scan
+    if (m_mode == SourceMode::Archive) exitArchiveToDisk();
+    m_filteredMode = true;
+    m_filterLabel = label;
+    m_folders.clear();
+    m_images.clear();
+    m_images.reserve(records.size());
+    for (const auto& rec : records) {
+        Entry e;
+        e.path = rec.absPath;
+        e.name = rec.fileName;
+        e.isFolder = false;
+        e.ext = rec.ext.toUpper();
+        e.kind = kindForExt(e.ext);
+        e.bytes = rec.fileSize;
+        if (rec.mtimeMs > 0) e.mtime = QDateTime::fromMSecsSinceEpoch(rec.mtimeMs);
+        m_images.push_back(e);
+    }
+    rebuildGroups();
+    setState(m_groups.isEmpty() ? State::Empty : State::Ready, {});
+    emit reset();
+}
+
+void BrowseModel::clearFilteredEntries() {
+    if (!m_filteredMode) return;
+    m_filteredMode = false;
+    m_filterLabel.clear();
+    if (!m_dir.isEmpty()) setDirectory(m_dir);
+    else {
+        m_folders.clear();
+        m_images.clear();
+        m_groups.clear();
+        setState(State::Empty, {});
+        emit reset();
+    }
+}
+
 void BrowseModel::enterArchive(const QString& archivePath) {
     bumpSourceEpoch();
     ++m_generation;                        // 作废在途磁盘扫描(旧回投双闸)
+    m_filteredMode = false;
+    m_filterLabel.clear();
     if (m_mode == SourceMode::Disk) {
         // 二审中2:Disk→Archive 才快照;Archive→Archive 换档保留原磁盘快照。
         // F27(二审 M5):kindFilter 随快照——requested 保留,归档期 effective

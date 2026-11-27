@@ -104,6 +104,35 @@ struct LibraryScanResult {
     QString error;
 };
 
+struct KeywordNode {
+    qint64  id = 0;
+    qint64  parentId = 0;   // 0 = root keyword
+    QString name;
+    QString fullPath;       // "Parent|Child"
+    int     directFileCount = 0;
+};
+
+struct JANUS_CORE_API LibraryFilter {
+    int             minRating = 0;     // 0 = any, 1..5
+    int             verdict = -1;      // -1 = any, 0 = none, 1 = adopt, 2 = reject
+    QVector<qint64> keywordIds;        // AND semantics; each matches keyword + descendants
+    QString         extUpper;          // "", "RAW", or specific upper ext e.g. "PNG"
+    QString         queryText;         // matches file_name / title / description
+    qint64          rootId = 0;        // 0 = all roots
+
+    bool isEmpty() const;
+    QByteArray toJson() const;
+    static std::optional<LibraryFilter> fromJson(const QByteArray& json,
+                                                 QString* errorOut = nullptr);
+};
+
+struct SavedView {
+    qint64        id = 0;
+    QString       name;
+    LibraryFilter filter;
+    qint64        createdAt = 0;
+};
+
 // SQLite-backed library catalog (WAL mode).
 // Each instance owns a unique QSqlDatabase connection name; background threads
 // should instantiate their own LibraryIndexStore against the same databasePath().
@@ -152,9 +181,50 @@ public:
         LibraryScanControl* control = nullptr,
         const std::function<void(const LibraryScanProgress&)>& onProgress = nullptr);
 
+    // ---- B5-T2: Hierarchical keywords, batch tagging, combined filter & saved views ----
+    qint64 createKeyword(const QString& name, qint64 parentId = 0,
+                         QString* errorOut = nullptr);
+    qint64 ensureKeywordPath(const QString& hierarchicalPath,
+                             QString* errorOut = nullptr);
+    bool   renameKeyword(qint64 keywordId, const QString& newName,
+                         QString* errorOut = nullptr);
+    bool   mergeKeyword(qint64 sourceId, qint64 targetId,
+                        QString* errorOut = nullptr);
+    bool   deleteKeyword(qint64 keywordId, QString* errorOut = nullptr);
+    QVector<KeywordNode> keywords() const;
+    QVector<qint64>      descendantKeywordIds(qint64 keywordId) const;
+
+    qint64 ensureFileIndexed(const QString& absPath, QString* errorOut = nullptr);
+    int    addKeywordsToFiles(const QStringList& absPaths,
+                              const QVector<qint64>& keywordIds,
+                              QString* errorOut = nullptr);
+    int    removeKeywordsFromFiles(const QStringList& absPaths,
+                                   const QVector<qint64>& keywordIds,
+                                   QString* errorOut = nullptr);
+    QVector<KeywordNode> keywordsForFile(const QString& absPath) const;
+
+    bool setFileMetadata(const QString& absPath,
+                         int rating,
+                         int verdict,
+                         const QString& title,
+                         const QString& description,
+                         QString* errorOut = nullptr);
+    bool setFileRating(const QString& absPath, int rating, QString* errorOut = nullptr);
+    bool setFileVerdict(const QString& absPath, int verdict, QString* errorOut = nullptr);
+
+    QVector<IndexedFileRecord> queryFiles(const LibraryFilter& filter,
+                                          QString* errorOut = nullptr) const;
+
+    qint64             saveView(const QString& name, const LibraryFilter& filter,
+                                QString* errorOut = nullptr);
+    QVector<SavedView> savedViews(QString* errorOut = nullptr) const;
+    bool               deleteSavedView(qint64 viewId, QString* errorOut = nullptr);
+
 private:
     bool ensureSchema(QString* errorOut);
     bool pathsOverlap(const QString& normA, const QString& normB) const;
+    bool isKeywordDescendant(qint64 candidateId, qint64 ancestorId) const;
+    bool mergeKeywordInTx(qint64 sourceId, qint64 targetId, QString* errorOut);
 
     QString m_dbPath;
     QString m_connection;

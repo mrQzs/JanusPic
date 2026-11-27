@@ -19,6 +19,8 @@
 #include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
+#include "LibraryFilterBar.h"
+#include "LibraryKeywordsPanel.h"
 #include "LibraryLocationsPanel.h"
 #include "ThumbnailGridView.h"
 #include "ThumbnailLoader.h"
@@ -113,6 +115,8 @@ struct FileBrowserWindow::Impl {
     BreadcrumbBar*     crumbs  = nullptr;
     FolderTreePanel*   tree    = nullptr;
     LibraryLocationsPanel* libPanel = nullptr;
+    LibraryKeywordsPanel*  kwPanel  = nullptr;
+    LibraryFilterBar*      filterBar = nullptr;
     QWidget*           diskSidebar = nullptr;
     // F21 浏览器片4:归档模式件套与护栏动作。
     ArchiveModeBar*    arcBar      = nullptr;
@@ -134,6 +138,7 @@ struct FileBrowserWindow::Impl {
     BrowseStatePage*   statePage = nullptr;   // B5-03/05 空文件夹 / 读取失败 / 压缩包打不开
     int                lastViewIndex = 0;     // 状态页收起后回到的视图(0 网格 / 1 详情)
     QWidget*           selBar = nullptr;      // B5-04 多选操作条
+    QPushButton*       selTagBtn = nullptr;   // B5-T2 多选批量打标
     QPushButton*       selBatch = nullptr;    // B9-09 选中集合 → 批量处理
     QLabel*            selText = nullptr;
 
@@ -197,7 +202,11 @@ struct FileBrowserWindow::Impl {
     bool libraryScanRunning = false;
     QVector<qint64> pendingLibraryScans;
     QAction* libPauseAct = nullptr;
+    QAction* filterToggleAct = nullptr;
+    janus::core::LibraryFilter activeLibraryFilter;
     std::function<void()> refreshLibraryPanel;
+    std::function<void()> refreshKeywordsAndViews;
+    std::function<void(const janus::core::LibraryFilter&)> applyLibraryFilter;
     std::function<void(qint64)> enqueueLibraryScan;
     std::function<void()> cancelLibraryScans;
 
@@ -339,6 +348,15 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "#fbLibPanel QListWidget::item:selected { background:%9; color:%8; font-weight:500; }"
         "#fbLibPanel QToolButton { border:none; border-radius:5px; padding:2px 6px; color:%5; }"
         "#fbLibPanel QToolButton:hover { background:%3; color:%7; }"
+        // B5-T2: 关键词侧栏区与组合筛选条。
+        "#fbKwPanel { background:%10; border:1px solid %2; border-top:0; border-bottom:0; }"
+        "#fbKwPanel QTreeWidget { background:%10; border:0; }"
+        "#fbKwPanel QTreeWidget::item { border-radius:6px; padding:2px 6px; color:%5; }"
+        "#fbKwPanel QTreeWidget::item:hover { background:%3; color:%7; }"
+        "#fbKwPanel QTreeWidget::item:selected { background:%9; color:%8; font-weight:500; }"
+        "#fbKwPanel QToolButton { border:none; border-radius:5px; padding:2px 6px; color:%5; }"
+        "#fbKwPanel QToolButton:hover { background:%3; color:%7; }"
+        "#fbLibraryFilterBar { background:%1; border-bottom:1px solid %2; }"
         // F21 片4(设计 #arcbar/.crumb 归档段/虚拟目录树):归档模式件套。
         "#fbArcBar { background:%1; border-bottom:1px solid %2; }"
         "#fbArcBar QLabel[janusArcBadge=\"true\"] {"
@@ -551,6 +569,9 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->crumbs = new BreadcrumbBar;
     d->tree   = new FolderTreePanel;
     d->libPanel = new LibraryLocationsPanel;
+    d->kwPanel  = new LibraryKeywordsPanel;
+    d->filterBar = new LibraryFilterBar;
+    d->filterBar->hide();
     d->info   = new FileInfoPanel;
     // B1b:信息面板评分星写 CullStore(compareCull 键,与对比选片互通)。
     d->cull = std::make_unique<CullStore>(ctx ? ctx->config() : nullptr);
@@ -1217,6 +1238,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     search->setMaximumWidth(230);   // B5-01 设计 230
     nav->addWidget(search);
     nav->addWidget(newFolderBtn);
+    d->filterToggleAct = nav->addAction(tr("筛选"));
+    d->filterToggleAct->setObjectName(QStringLiteral("fbFilterToggle"));
+    d->filterToggleAct->setCheckable(true);
+    d->filterToggleAct->setToolTip(tr("展开或收起图库组合筛选条"));
+    connect(d->filterToggleAct, &QAction::toggled, this, [this](bool on) {
+        if (d->filterBar) d->filterBar->setVisible(on);
+    });
     connect(search, &QLineEdit::textChanged, this,
             [this](const QString& t) { d->model->setSearch(t); });
 
@@ -1289,6 +1317,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         sideLay->setContentsMargins(0, 0, 0, 0);
         sideLay->setSpacing(0);
         sideLay->addWidget(d->libPanel, 0);
+        sideLay->addWidget(d->kwPanel, 0);
         sideLay->addWidget(d->tree, 1);
     }
     d->archiveTree = new ArchiveTreePanel;
@@ -1302,6 +1331,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     centerLay->setContentsMargins(0, 0, 0, 0);
     centerLay->setSpacing(0);
     centerLay->addWidget(d->arcBar);
+    centerLay->addWidget(d->filterBar);
     // B5-04 多选操作条:「已选 N 项 · 大小」+ 复制到… / 移动到… / 删除 / 放映选中 / 取消选择。
     d->selBar = new QWidget;
     d->selBar->setObjectName(QStringLiteral("fbSelectionBar"));
@@ -1331,6 +1361,44 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         del->setProperty("janusDangerBtn", true);
         sl->addWidget(del);
         sl->addWidget(actionButton(tr("放映选中"), d->slideshowAct, QStringLiteral("fbSelSlideshow")));
+        // B5-T2: 多选批量打标。
+        d->selTagBtn = new QPushButton(tr("打标…"), d->selBar);
+        d->selTagBtn->setObjectName(QStringLiteral("fbSelTag"));
+        d->selTagBtn->setAutoDefault(false);
+        connect(d->selTagBtn, &QPushButton::clicked, this, [this] {
+            if (!d->libraryStore || !d->libraryStore->isOpen()) {
+                QMessageBox::warning(this, tr("批量打标"), tr("图库索引当前不可用。"));
+                return;
+            }
+            QStringList filePaths;
+            for (const auto& entry : entriesByPaths(d->model, d->selectedPaths))
+                if (!entry.isFolder) filePaths.push_back(entry.path);
+            if (filePaths.isEmpty()) return;
+
+            const auto kws = d->libraryStore->keywords();
+            QStringList items;
+            for (const auto& k : kws) items.push_back(k.fullPath);
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(
+                this, tr("批量打标"), tr("输入或选择层级关键词（用 | 分隔层级）："),
+                items, 0, true, &ok).trimmed();
+            if (!ok || chosen.isEmpty()) return;
+
+            QString err;
+            const qint64 kid = d->libraryStore->ensureKeywordPath(chosen, &err);
+            if (kid <= 0) {
+                QMessageBox::warning(this, tr("批量打标"), err);
+                return;
+            }
+            const int tagged = d->libraryStore->addKeywordsToFiles(filePaths, {kid}, &err);
+            if (tagged <= 0) {
+                QMessageBox::warning(this, tr("批量打标"), err);
+                return;
+            }
+            if (d->refreshKeywordsAndViews) d->refreshKeywordsAndViews();
+            statusBar()->showMessage(tr("已为 %1 张图片添加关键词「%2」").arg(tagged).arg(chosen), 4000);
+        });
+        sl->addWidget(d->selTagBtn);
         // B9-09:选中的图带进批量处理(批处理插件订阅;同文件夹全部图一并带上,可在那边切回)。
         d->selBatch = new QPushButton(tr("批量处理…"), d->selBar);
         d->selBatch->setObjectName(QStringLiteral("fbSelBatch"));
@@ -1414,6 +1482,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (d->moveAct) d->moveAct->setEnabled(idle && !archive && files > 0);
         if (d->deleteAct) d->deleteAct->setEnabled(idle && !archive && files > 0);
         if (d->slideshowAct) d->slideshowAct->setEnabled(idle && !archive && images > 0);
+        if (d->selTagBtn) d->selTagBtn->setEnabled(idle && !archive && files > 0);
+        if (d->kwPanel) d->kwPanel->setHasSelection(!archive && files > 0);
         if (d->selBatch) {
             // 批处理插件停用时没有订阅者,按钮就是死的:查命令表决定显隐。
             bool batchAvailable = false;
@@ -1673,6 +1743,207 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     d->refreshLibraryPanel();
 
+    // ── B5-T2: 层级关键词、批量打标、组合筛选与保存视图 ──
+    d->refreshKeywordsAndViews = [this] {
+        if (!d->libraryStore || !d->libraryStore->isOpen()) {
+            if (d->kwPanel) d->kwPanel->setKeywords({});
+            if (d->filterBar) {
+                d->filterBar->setKeywords({});
+                d->filterBar->setSavedViews({});
+            }
+            return;
+        }
+        const auto kws = d->libraryStore->keywords();
+        const auto views = d->libraryStore->savedViews();
+        if (d->kwPanel) d->kwPanel->setKeywords(kws);
+        if (d->filterBar) {
+            d->filterBar->setKeywords(kws);
+            d->filterBar->setSavedViews(views);
+        }
+    };
+
+    d->applyLibraryFilter = [this](const janus::core::LibraryFilter& filter) {
+        d->activeLibraryFilter = filter;
+        const qint64 kwId = filter.keywordIds.isEmpty() ? 0 : filter.keywordIds.first();
+        if (d->kwPanel) d->kwPanel->setActiveFilterKeywordId(kwId);
+        if (filter.isEmpty()) {
+            if (d->model && d->model->isFilteredMode())
+                d->model->clearFilteredEntries();
+            return;
+        }
+        if (!d->libraryStore || !d->libraryStore->isOpen()) {
+            QMessageBox::warning(this, tr("图库筛选"), tr("图库索引当前不可用。"));
+            return;
+        }
+        QString err;
+        const auto matches = d->libraryStore->queryFiles(filter, &err);
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("图库筛选"), err);
+            return;
+        }
+        d->model->setFilteredEntries(tr("图库筛选"), matches);
+    };
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::createKeywordRequested, this, [this](qint64 parentId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen()) {
+            QMessageBox::warning(this, tr("关键词"), tr("图库索引当前不可用，请先重建索引。"));
+            return;
+        }
+        bool ok = false;
+        const QString name = QInputDialog::getText(
+            this, parentId > 0 ? tr("新建子关键词") : tr("新建关键词"),
+            tr("关键词名称："), QLineEdit::Normal, QString(), &ok).trimmed();
+        if (!ok || name.isEmpty()) return;
+        QString err;
+        if (d->libraryStore->createKeyword(name, parentId, &err) <= 0) {
+            QMessageBox::warning(this, tr("新建关键词"), err);
+            return;
+        }
+        d->refreshKeywordsAndViews();
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::renameKeywordRequested, this, [this](qint64 kwId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || kwId <= 0) return;
+        QString currentName;
+        for (const auto& k : d->libraryStore->keywords())
+            if (k.id == kwId) { currentName = k.name; break; }
+        bool ok = false;
+        const QString next = QInputDialog::getText(
+            this, tr("重命名关键词"), tr("新名称："), QLineEdit::Normal, currentName, &ok).trimmed();
+        if (!ok || next.isEmpty() || next == currentName) return;
+        QString err;
+        if (!d->libraryStore->renameKeyword(kwId, next, &err)) {
+            QMessageBox::warning(this, tr("重命名关键词"), err);
+            return;
+        }
+        d->refreshKeywordsAndViews();
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::mergeKeywordRequested, this, [this](qint64 sourceId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || sourceId <= 0) return;
+        const auto excluded = d->libraryStore->descendantKeywordIds(sourceId);
+        const auto all = d->libraryStore->keywords();
+        QStringList labels;
+        QVector<qint64> ids;
+        for (const auto& k : all) {
+            if (excluded.contains(k.id)) continue;
+            labels.push_back(k.fullPath);
+            ids.push_back(k.id);
+        }
+        if (ids.isEmpty()) {
+            QMessageBox::information(this, tr("合并关键词"), tr("没有可用的合并目标关键词。"));
+            return;
+        }
+        bool ok = false;
+        const QString picked = QInputDialog::getItem(
+            this, tr("合并关键词"), tr("选择要合并到的目标关键词："), labels, 0, false, &ok);
+        if (!ok) return;
+        const int idx = labels.indexOf(picked);
+        if (idx < 0) return;
+        QString err;
+        if (!d->libraryStore->mergeKeyword(sourceId, ids.at(idx), &err)) {
+            QMessageBox::warning(this, tr("合并关键词"), err);
+            return;
+        }
+        d->refreshKeywordsAndViews();
+        if (!d->activeLibraryFilter.isEmpty()) d->applyLibraryFilter(d->activeLibraryFilter);
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::deleteKeywordRequested, this, [this](qint64 kwId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || kwId <= 0) return;
+        QString err;
+        if (!d->libraryStore->deleteKeyword(kwId, &err)) {
+            QMessageBox::warning(this, tr("删除关键词"), err);
+            return;
+        }
+        d->activeLibraryFilter.keywordIds.removeAll(kwId);
+        d->refreshKeywordsAndViews();
+        if (d->filterBar) d->filterBar->setFilter(d->activeLibraryFilter);
+        if (d->model && d->model->isFilteredMode()) d->applyLibraryFilter(d->activeLibraryFilter);
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::tagSelectionRequested, this, [this](qint64 kwId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || kwId <= 0) return;
+        QStringList paths;
+        for (const auto& entry : entriesByPaths(d->model, d->selectedPaths))
+            if (!entry.isFolder) paths.push_back(entry.path);
+        if (paths.isEmpty()) return;
+        QString err;
+        const int count = d->libraryStore->addKeywordsToFiles(paths, {kwId}, &err);
+        if (count <= 0) {
+            QMessageBox::warning(this, tr("打标"), err);
+            return;
+        }
+        d->refreshKeywordsAndViews();
+        statusBar()->showMessage(tr("已为 %1 张图片打标").arg(count), 4000);
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::untagSelectionRequested, this, [this](qint64 kwId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || kwId <= 0) return;
+        QStringList paths;
+        for (const auto& entry : entriesByPaths(d->model, d->selectedPaths))
+            if (!entry.isFolder) paths.push_back(entry.path);
+        if (paths.isEmpty()) return;
+        QString err;
+        const int count = d->libraryStore->removeKeywordsFromFiles(paths, {kwId}, &err);
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, tr("移除标签"), err);
+            return;
+        }
+        d->refreshKeywordsAndViews();
+        if (d->model && d->model->isFilteredMode()) d->applyLibraryFilter(d->activeLibraryFilter);
+        statusBar()->showMessage(tr("已从 %1 张图片移除关键词").arg(count), 4000);
+    });
+
+    connect(d->kwPanel, &LibraryKeywordsPanel::filterByKeywordRequested, this, [this](qint64 kwId) {
+        janus::core::LibraryFilter next = d->filterBar ? d->filterBar->currentFilter() : d->activeLibraryFilter;
+        next.keywordIds.clear();
+        if (kwId > 0) next.keywordIds.push_back(kwId);
+        if (d->filterBar) {
+            d->filterBar->setFilter(next);
+            if (!next.isEmpty() && !d->filterBar->isVisible()) {
+                if (d->filterToggleAct) d->filterToggleAct->setChecked(true);
+                else d->filterBar->show();
+            }
+        }
+        d->applyLibraryFilter(next);
+    });
+
+    connect(d->filterBar, &LibraryFilterBar::filterChanged,
+            this, [this](const janus::core::LibraryFilter& f) { d->applyLibraryFilter(f); });
+    connect(d->filterBar, &LibraryFilterBar::saveViewRequested,
+            this, [this](const janus::core::LibraryFilter& f) {
+                if (!d->libraryStore || !d->libraryStore->isOpen()) {
+                    QMessageBox::warning(this, tr("保存视图"), tr("图库索引当前不可用。"));
+                    return;
+                }
+                bool ok = false;
+                const QString name = QInputDialog::getText(
+                    this, tr("保存筛选视图"), tr("视图名称："), QLineEdit::Normal, QString(), &ok).trimmed();
+                if (!ok || name.isEmpty()) return;
+                QString err;
+                if (d->libraryStore->saveView(name, f, &err) <= 0) {
+                    QMessageBox::warning(this, tr("保存视图"), err);
+                    return;
+                }
+                d->refreshKeywordsAndViews();
+                statusBar()->showMessage(tr("已保存筛选视图「%1」").arg(name), 4000);
+            });
+    connect(d->filterBar, &LibraryFilterBar::deleteSavedViewRequested,
+            this, [this](qint64 viewId) {
+                if (!d->libraryStore || !d->libraryStore->isOpen() || viewId <= 0) return;
+                QString err;
+                if (!d->libraryStore->deleteSavedView(viewId, &err)) {
+                    QMessageBox::warning(this, tr("删除视图"), err);
+                    return;
+                }
+                d->refreshKeywordsAndViews();
+            });
+    connect(d->filterBar, &LibraryFilterBar::resetRequested,
+            this, [this] { d->applyLibraryFilter({}); });
+
+    d->refreshKeywordsAndViews();
+
     // ── F21 片4:归档模式接线 ──
     connect(d->crumbs, &BreadcrumbBar::archiveNavigate, this,
             [this](const QString& rel) { d->model->setArchiveInnerDir(rel); });
@@ -1695,6 +1966,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         // 护栏(设计 G7):磁盘文件操作/放映/评分归档态一律禁。
         if (d->refreshSelectionUi) d->refreshSelectionUi();
         if (d->newFolderBtn) d->newFolderBtn->setEnabled(!arc);
+        if (d->filterToggleAct) {
+            d->filterToggleAct->setEnabled(!arc);
+            if (arc && d->filterToggleAct->isChecked()) d->filterToggleAct->setChecked(false);
+        }
         d->info->setReadOnly(arc);
         d->info->setArchiveName(arc ? d->model->archiveDisplayName() : QString());
         // 工具栏读回(设计 §4.2):归档默认与磁盘快照恢复**两个方向**都同步
@@ -1763,7 +2038,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 // B5-03/05 整页状态:空文件夹 / 读取失败 / 压缩包打不开;其余回到网格 / 详情。
                 const bool arc = d->model->isArchiveMode();
                 const bool filtered = !d->model->search().isEmpty()
-                    || d->model->kindFilter() != BrowseModel::KindFilter::All;
+                    || d->model->kindFilter() != BrowseModel::KindFilter::All
+                    || d->model->isFilteredMode();
                 const QString dirShown = QDir::toNativeSeparators(d->model->currentDir());
                 if (state == BrowseModel::State::Empty && !arc && !filtered) {
                     d->statePage->setProperty("fbState", QStringLiteral("empty"));
@@ -1834,6 +2110,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                     .arg(QLocale().formattedDataSize(
                         qint64(d->model->archiveTotalBytes())))
                 + tr(" · 只读"));
+            return;
+        }
+        if (d->model->isFilteredMode()) {
+            d->statusLeft->setText(
+                tr("筛选结果：%1 张图片 · %2")
+                    .arg(d->model->totalImages())
+                    .arg(QLocale().formattedDataSize(d->model->totalBytes())));
             return;
         }
         // B5-05:只看视频时状态栏写「筛选：视频 — N 段 · 共 M 张图片中」。
@@ -2026,6 +2309,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             [this](const QString& path, int rating) {
                 // 增量单点:面板点星不触发全目录 O(N) 建表(Codex 片4高级项)。
                 if (d->grid) d->grid->setRating(path, rating);
+                if (d->libraryStore && d->libraryStore->isOpen())
+                    d->libraryStore->setFileRating(path, rating);
             });
     connect(d->model, &BrowseModel::reset, this, [this] {
         d->refreshStars();
@@ -2142,6 +2427,9 @@ void FileBrowserWindow::setDirectory(const QString& dir) {
         d->refreshLibraryPanel();
     if (d->libPanel)
         d->libPanel->setCurrentDir(dir);
+    d->activeLibraryFilter = {};
+    if (d->filterBar) d->filterBar->setFilter({});
+    if (d->kwPanel) d->kwPanel->setActiveFilterKeywordId(0);
     // 设计:搜索占位「在「X」中搜索…」/状态栏磁盘剩余,随目录联动。
     if (d->searchBox)
         d->searchBox->setPlaceholderText(

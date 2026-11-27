@@ -4,25 +4,33 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QImage>
+#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtConcurrent>
 #include <QtTest/QtTest>
 
+using janus::core::KeywordNode;
+using janus::core::LibraryFilter;
 using janus::core::LibraryIndexStore;
 using janus::core::LibraryRoot;
 using janus::core::LibraryScanControl;
 using janus::core::LibraryScanProgress;
 using janus::core::LibraryScanResult;
+using janus::core::SavedView;
 
 namespace {
 
@@ -358,6 +366,240 @@ private slots:
                 && list->item(0)->data(Qt::UserRole + 2).toBool()
                 && list->item(0)->text().contains(QStringLiteral("2")),
             5000);
+    }
+
+    // 7. B5-T2: Hierarchical keywords CRUD, rename preserves links, merge reparents + resolves collisions,
+    //           negative paths reject blank/invalid/duplicate/cycle merges.
+    void hierarchicalKeywordsRenameMergeAndNegativePaths() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("kw.sqlite"));
+        const QString rootDir = tmp.filePath(QStringLiteral("album"));
+        const QString p1 = rootDir + QStringLiteral("/kyoto.png");
+        const QString p2 = rootDir + QStringLiteral("/osaka.png");
+        const QString outside = tmp.filePath(QStringLiteral("outside.png"));
+        writeTinyPng(p1);
+        writeTinyPng(p2);
+        writeTinyPng(outside);
+
+        LibraryIndexStore store(dbPath);
+        QVERIFY(store.open());
+        const qint64 rootId = store.addRoot(rootDir);
+        QVERIFY(rootId > 0);
+        QCOMPARE(store.scanRoot(rootId, {QStringLiteral("PNG")}).added, 2);
+
+        // Negative: invalid keyword names & bad parent
+        QString err;
+        QCOMPARE(store.createKeyword(QStringLiteral("   "), 0, &err), qint64(0));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(store.createKeyword(QStringLiteral("bad|pipe"), 0, &err), qint64(0));
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(store.createKeyword(QStringLiteral("orphan"), 9999, &err), qint64(0));
+        QVERIFY(!err.isEmpty());
+
+        const qint64 placeId = store.createKeyword(QStringLiteral("地点"), 0, &err);
+        QVERIFY2(placeId > 0, qPrintable(err));
+        // Duplicate sibling rejected (case-insensitive)
+        QCOMPARE(store.createKeyword(QStringLiteral("地点"), 0, &err), qint64(0));
+        QVERIFY(!err.isEmpty());
+
+        const qint64 jpId = store.createKeyword(QStringLiteral("日本"), placeId, &err);
+        const qint64 kyotoId = store.createKeyword(QStringLiteral("京都"), jpId, &err);
+        QVERIFY(jpId > 0 && kyotoId > 0);
+
+        const qint64 travelId = store.createKeyword(QStringLiteral("旅行"), 0, &err);
+        const qint64 travelJpId = store.createKeyword(QStringLiteral("日本"), travelId, &err);
+        const qint64 osakaId = store.createKeyword(QStringLiteral("大阪"), travelJpId, &err);
+        QVERIFY(travelId > 0 && travelJpId > 0 && osakaId > 0);
+
+        // Tag files + verify unindexed/outside file rejected cleanly
+        QCOMPARE(store.addKeywordsToFiles({p1}, {kyotoId}, &err), 1);
+        QCOMPARE(store.addKeywordsToFiles({p2}, {osakaId}, &err), 1);
+        QCOMPARE(store.addKeywordsToFiles({outside}, {kyotoId}, &err), 0);
+        QVERIFY(!err.isEmpty());
+        QCOMPARE(store.addKeywordsToFiles({rootDir + QStringLiteral("/ghost.png")}, {kyotoId}, &err), 0);
+        QVERIFY(!err.isEmpty());
+
+        // Rename preserves file associations
+        QVERIFY2(store.renameKeyword(kyotoId, QStringLiteral("京都市"), &err), qPrintable(err));
+        const auto p1Kws = store.keywordsForFile(p1);
+        QCOMPARE(p1Kws.size(), 1);
+        QCOMPARE(p1Kws.first().fullPath, QStringLiteral("地点|日本|京都市"));
+
+        // Negative: merge into self or descendant rejected!
+        QVERIFY(!store.mergeKeyword(placeId, placeId, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(!store.mergeKeyword(placeId, kyotoId, &err));
+        QVERIFY(!err.isEmpty());
+
+        // Merge "旅行" into "地点": colliding child "日本" merges recursively so both 京都市 & 大阪 live under 地点|日本!
+        QVERIFY2(store.mergeKeyword(travelId, placeId, &err), qPrintable(err));
+        const auto p2Kws = store.keywordsForFile(p2);
+        QCOMPARE(p2Kws.size(), 1);
+        QCOMPARE(p2Kws.first().fullPath, QStringLiteral("地点|日本|大阪"));
+
+        // Filtering by top-level ancestor "地点" matches BOTH p1 and p2 via recursive CTE!
+        LibraryFilter ancFilter;
+        ancFilter.keywordIds = {placeId};
+        const auto ancMatches = store.queryFiles(ancFilter);
+        QCOMPARE(ancMatches.size(), 2);
+
+        // Deleting a keyword removes it cleanly
+        QVERIFY(store.deleteKeyword(osakaId, &err));
+        QVERIFY(!store.deleteKeyword(osakaId, &err));
+        QCOMPARE(store.queryFiles(ancFilter).size(), 1);
+    }
+
+    // 8. B5-T2: Combined filter (rating + verdict + format + keyword + text) + saved views + corrupt JSON resilience
+    void combinedFilterSavedViewsAndCorruptJsonResilience() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("filter.sqlite"));
+        const QString dir = tmp.filePath(QStringLiteral("shoot"));
+        const QString p1 = dir + QStringLiteral("/sunset.png");
+        const QString p2 = dir + QStringLiteral("/sunset.jpg");
+        const QString p3 = dir + QStringLiteral("/portrait.png");
+        writeTinyPng(p1);
+        QImage img(16, 16, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        QVERIFY(img.save(p2, "JPG"));
+        writeTinyPng(p3);
+
+        LibraryIndexStore store(dbPath);
+        QVERIFY(store.open());
+        const qint64 rootId = store.addRoot(dir);
+        QCOMPARE(store.scanRoot(rootId, {QStringLiteral("PNG"), QStringLiteral("JPG")}).added, 3);
+
+        const qint64 natureId = store.ensureKeywordPath(QStringLiteral("风景|日落"));
+        QVERIFY(natureId > 0);
+        QCOMPARE(store.addKeywordsToFiles({p1, p2}, {natureId}), 2);
+        QVERIFY(store.setFileMetadata(p1, 5, 1, QStringLiteral("海边日落"), QStringLiteral("黄金时刻")));
+        QVERIFY(store.setFileMetadata(p2, 3, 2, QStringLiteral("草稿日落"), QString()));
+        QVERIFY(store.setFileMetadata(p3, 5, 1, QStringLiteral("人像"), QString()));
+
+        LibraryFilter f;
+        f.minRating = 4;
+        f.verdict = 1;
+        f.extUpper = QStringLiteral("PNG");
+        f.keywordIds = {natureId};
+        f.queryText = QStringLiteral("黄金");
+        const auto res = store.queryFiles(f);
+        QCOMPARE(res.size(), 1);
+        QCOMPARE(res.first().fileName, QStringLiteral("sunset.png"));
+
+        // Empty result filter works cleanly
+        LibraryFilter none = f;
+        none.extUpper = QStringLiteral("EXR");
+        QCOMPARE(store.queryFiles(none).size(), 0);
+
+        // Save view + reject blank name
+        QString err;
+        QCOMPARE(store.saveView(QStringLiteral("  "), f, &err), qint64(0));
+        QVERIFY(!err.isEmpty());
+        const qint64 vid = store.saveView(QStringLiteral("精选风景"), f, &err);
+        QVERIFY2(vid > 0, qPrintable(err));
+
+        // Negative: LibraryFilter::fromJson rejects malformed / out-of-range / wrong-type JSON
+        QVERIFY(!LibraryFilter::fromJson(QByteArray(), &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson("{bad json", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":99})", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":1,"minRating":9})", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":1,"verdict":5})", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":1,"keywordIds":["bad"]})", &err).has_value());
+
+        // Inject a corrupt saved_views row directly in SQLite -> savedViews() skips it safely and reports warning.
+        {
+            const QString conn = QStringLiteral("corrupt_view_probe");
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+                db.setDatabaseName(dbPath);
+                QVERIFY(db.open());
+                QSqlQuery ins(db);
+                QVERIFY(ins.exec(QStringLiteral(
+                    "INSERT INTO saved_views(name, filter_json, created_at) VALUES('broken', '{corrupt', 1)")));
+                db.close();
+            }
+            QSqlDatabase::removeDatabase(conn);
+        }
+
+        QString warn;
+        const auto views = store.savedViews(&warn);
+        QCOMPARE(views.size(), 1);
+        QCOMPARE(views.first().name, QStringLiteral("精选风景"));
+        QCOMPARE(views.first().filter.minRating, 4);
+        QVERIFY(!warn.isEmpty());
+
+        QVERIFY(store.deleteSavedView(vid, &err));
+        QVERIFY(!store.deleteSavedView(vid, &err));
+    }
+
+    // 9. B5-T2 UI E2E: filter bar + keyword click + saved view round-trip in FileBrowserWindow
+    void fileBrowserWindowKeywordFilterAndSavedViewUiFlow() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("ui_kw.sqlite"));
+        const QString dir = tmp.filePath(QStringLiteral("gallery"));
+        const QString p1 = dir + QStringLiteral("/hero.png");
+        const QString p2 = dir + QStringLiteral("/extra.png");
+        writeTinyPng(p1);
+        writeTinyPng(p2);
+
+        {
+            LibraryIndexStore seed(dbPath);
+            QVERIFY(seed.open());
+            const qint64 rid = seed.addRoot(dir);
+            QCOMPARE(seed.scanRoot(rid, {QStringLiteral("PNG")}).added, 2);
+            const qint64 kid = seed.ensureKeywordPath(QStringLiteral("作品|精选"));
+            QCOMPARE(seed.addKeywordsToFiles({p1}, {kid}), 1);
+            QVERIFY(seed.setFileRating(p1, 5));
+        }
+
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("LibraryKwUiTest"));
+        cfg.set(QStringLiteral("library/dbPath"), dbPath);
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        ctx.registerBuiltinImageSources();
+
+        janus::ui::FileBrowserWindow win(&ctx);
+        win.resize(1100, 720);
+        win.setDirectory(dir);
+        win.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+        auto* kwTree = win.findChild<QTreeWidget*>(QStringLiteral("fbKwTree"));
+        auto* statusLeft = win.findChild<QLabel*>(QStringLiteral("fbStatusLeft"));
+        auto* filterBar = win.findChild<QWidget*>(QStringLiteral("fbLibraryFilterBar"));
+        auto* ratingCombo = win.findChild<QComboBox*>(QStringLiteral("fbFilterRating"));
+        auto* saveViewBtn = win.findChild<QPushButton*>(QStringLiteral("fbSaveViewBtn"));
+        auto* savedViewsCombo = win.findChild<QComboBox*>(QStringLiteral("fbSavedViews"));
+        auto* resetBtn = win.findChild<QPushButton*>(QStringLiteral("fbFilterResetBtn"));
+        QVERIFY(kwTree && statusLeft && filterBar && ratingCombo && saveViewBtn && savedViewsCombo && resetBtn);
+        QCOMPARE(kwTree->topLevelItemCount(), 1);
+
+        // Click top-level keyword "作品" -> recursive CTE filters to 1 matching image (hero.png)
+        emit kwTree->itemClicked(kwTree->topLevelItem(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(statusLeft->text().contains(QStringLiteral("筛选结果：1")), 3000);
+        QVERIFY(filterBar->isVisibleTo(&win));
+
+        // Combine with 5-star rating and save view
+        ratingCombo->setCurrentIndex(ratingCombo->findData(5));
+        QTRY_VERIFY_WITH_TIMEOUT(statusLeft->text().contains(QStringLiteral("筛选结果：1")), 2000);
+
+        QTimer::singleShot(0, [] {
+            auto* dlg = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if (!dlg) qFatal("expected QInputDialog for save view");
+            dlg->setTextValue(QStringLiteral("五星作品"));
+            dlg->accept();
+        });
+        saveViewBtn->click();
+        QTRY_VERIFY_WITH_TIMEOUT(savedViewsCombo->count() >= 2, 2000);
+
+        // Reset restores normal folder view (2 images)
+        resetBtn->click();
+        QTRY_VERIFY_WITH_TIMEOUT(statusLeft->text().contains(QStringLiteral("2 张图片")), 3000);
+
+        // Pick saved view restores 1-image filtered view
+        savedViewsCombo->setCurrentIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(statusLeft->text().contains(QStringLiteral("筛选结果：1")), 3000);
     }
 };
 

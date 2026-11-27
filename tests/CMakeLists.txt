@@ -2598,6 +2598,10 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/LibraryLocationsPanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/LibraryLocationsPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryKeywordsPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryKeywordsPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryFilterBar.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryFilterBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
@@ -2655,7 +2659,7 @@ target_include_directories(tLibraryIndex PRIVATE
     ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tLibraryIndex PRIVATE
     janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
-    Qt6::Widgets Qt6::Concurrent Qt6::Test)
+    Qt6::Widgets Qt6::Concurrent Qt6::Sql Qt6::Test)
 add_test(NAME LibraryIndex COMMAND tLibraryIndex)
 set_tests_properties(LibraryIndex PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")

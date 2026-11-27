@@ -3,6 +3,7 @@
 #include "ArchiveTreeNode.h"
 
 #include "janus/core/ArchiveBrowseSession.h"
+#include "janus/core/LibraryIndexStore.h"
 #include "janus/core/VideoThumbnailer.h"   // F27:VideoMeta(旁表值类型)
 
 #include <QDateTime>
@@ -108,6 +109,12 @@ public:
     void leaveArchive();                             // 释放会话,回 m_dir 重扫磁盘
     void setArchiveInnerDir(const QString& rel);     // 虚拟子目录("" = 根;仅 Ready/Empty 生效)
     bool     isArchiveMode() const { return m_mode == SourceMode::Archive; }
+    // ---- B5-T2 · 图库组合筛选结果视图 ----
+    void setFilteredEntries(const QString& label,
+                            const QVector<janus::core::IndexedFileRecord>& records);
+    void clearFilteredEntries();
+    bool isFilteredMode() const { return m_filteredMode; }
+    QString filterLabel() const { return m_filterLabel; }
     QString  archivePath() const;
     QString  archiveInnerDir() const { return m_archiveInner; }
     QString  archiveDisplayName() const;
@@ -197,6 +204,8 @@ private:
     QVector<janus::core::ArchiveBrowseEntry> m_archiveEntries;   // 全包自然序
     ArchiveTreeNode m_archiveTree;
     std::optional<ViewSnapshot> m_diskSnapshot;
+    bool    m_filteredMode = false;
+    QString m_filterLabel;
 };
 
 }  // namespace janus::ui

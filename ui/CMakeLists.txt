@@ -218,6 +218,10 @@ set(_sources
     src/FolderTreePanel.h
     src/LibraryLocationsPanel.cpp
     src/LibraryLocationsPanel.h
+    src/LibraryKeywordsPanel.cpp
+    src/LibraryKeywordsPanel.h
+    src/LibraryFilterBar.cpp
+    src/LibraryFilterBar.h
     src/FileInfoPanel.cpp
     src/FileInfoPanel.h
     src/FileBrowserWindow.cpp

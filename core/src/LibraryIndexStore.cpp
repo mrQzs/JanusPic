@@ -7,12 +7,17 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QUuid>
 #include <QVariant>
+
+#include <algorithm>
 
 namespace janus::core {
 
@@ -142,33 +147,34 @@ bool LibraryIndexStore::open(QString* errorOut) {
         return false;
     }
 
-    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
-    db.setDatabaseName(m_dbPath);
-    if (!db.open()) {
-        m_corrupt = isSqlCorruptionError(db.lastError());
-        setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法打开图库索引数据库。")));
+    bool openedOk = false;
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
+        db.setDatabaseName(m_dbPath);
+        if (!db.open()) {
+            m_corrupt = isSqlCorruptionError(db.lastError());
+            setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法打开图库索引数据库。")));
+        } else {
+            QSqlQuery q(db);
+            q.exec(QStringLiteral("PRAGMA busy_timeout=5000"));
+            q.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
+            if (!q.exec(QStringLiteral("PRAGMA quick_check"))) {
+                m_corrupt = true;
+                setErr(errorOut, qtTrId("图库索引数据库已损坏，需要重建。"));
+            } else if (!q.next()
+                       || q.value(0).toString().compare(QLatin1String("ok"), Qt::CaseInsensitive) != 0) {
+                m_corrupt = true;
+                setErr(errorOut, qtTrId("图库索引完整性校验失败，需要重建。"));
+            } else {
+                // Enable WAL after integrity check so opening a non-SQLite garbage file fails cleanly above.
+                q.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+                openedOk = true;
+            }
+        }
+    }
+    if (!openedOk) {
         close();
         return false;
-    }
-
-    {
-        QSqlQuery q(db);
-        q.exec(QStringLiteral("PRAGMA busy_timeout=5000"));
-        q.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
-        if (!q.exec(QStringLiteral("PRAGMA quick_check"))) {
-            m_corrupt = true;
-            setErr(errorOut, qtTrId("图库索引数据库已损坏，需要重建。"));
-            close();
-            return false;
-        }
-        if (!q.next() || q.value(0).toString().compare(QLatin1String("ok"), Qt::CaseInsensitive) != 0) {
-            m_corrupt = true;
-            setErr(errorOut, qtTrId("图库索引完整性校验失败，需要重建。"));
-            close();
-            return false;
-        }
-        // Enable WAL after integrity check so opening a non-SQLite garbage file fails cleanly above.
-        q.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
     }
 
     if (!ensureSchema(errorOut)) {
@@ -831,6 +837,953 @@ LibraryScanResult LibraryIndexStore::scanRoot(
     emitProgress(false);
     res.status = LibraryScanResult::Status::Ok;
     return res;
+}
+
+// ---- B5-T2: LibraryFilter JSON serialization & strict validation ----
+
+bool LibraryFilter::isEmpty() const {
+    return minRating <= 0 && verdict < 0 && keywordIds.isEmpty()
+           && extUpper.trimmed().isEmpty() && queryText.trimmed().isEmpty()
+           && rootId <= 0;
+}
+
+QByteArray LibraryFilter::toJson() const {
+    QJsonObject obj;
+    obj.insert(QStringLiteral("schema"), 1);
+    obj.insert(QStringLiteral("minRating"), std::clamp(minRating, 0, 5));
+    obj.insert(QStringLiteral("verdict"), std::clamp(verdict, -1, 2));
+    QJsonArray kws;
+    for (qint64 id : keywordIds) {
+        if (id > 0) kws.append(id);
+    }
+    obj.insert(QStringLiteral("keywordIds"), kws);
+    obj.insert(QStringLiteral("ext"), extUpper.trimmed().toUpper());
+    obj.insert(QStringLiteral("query"), queryText.trimmed());
+    obj.insert(QStringLiteral("rootId"), rootId > 0 ? rootId : 0);
+    return QJsonDocument(obj).toJson(QJsonDocument::Compact);
+}
+
+std::optional<LibraryFilter> LibraryFilter::fromJson(const QByteArray& json,
+                                                     QString* errorOut) {
+    if (json.isEmpty() || json.size() > 32 * 1024) {
+        setErr(errorOut, qtTrId("筛选视图数据为空或超出大小限制。"));
+        return std::nullopt;
+    }
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        setErr(errorOut, qtTrId("筛选视图 JSON 格式无效。"));
+        return std::nullopt;
+    }
+    const QJsonObject obj = doc.object();
+    const int schema = obj.value(QStringLiteral("schema")).toInt(1);
+    if (schema != 1) {
+        setErr(errorOut, qtTrId("不支持的筛选视图版本。"));
+        return std::nullopt;
+    }
+
+    LibraryFilter f;
+    if (obj.contains(QStringLiteral("minRating"))) {
+        if (!obj.value(QStringLiteral("minRating")).isDouble()) {
+            setErr(errorOut, qtTrId("筛选评分条件类型无效。"));
+            return std::nullopt;
+        }
+        const int r = obj.value(QStringLiteral("minRating")).toInt(-1);
+        if (r < 0 || r > 5) {
+            setErr(errorOut, qtTrId("筛选评分范围必须在 0 到 5 之间。"));
+            return std::nullopt;
+        }
+        f.minRating = r;
+    }
+    if (obj.contains(QStringLiteral("verdict"))) {
+        if (!obj.value(QStringLiteral("verdict")).isDouble()) {
+            setErr(errorOut, qtTrId("筛选裁决条件类型无效。"));
+            return std::nullopt;
+        }
+        const int v = obj.value(QStringLiteral("verdict")).toInt(-99);
+        if (v < -1 || v > 2) {
+            setErr(errorOut, qtTrId("筛选裁决值无效。"));
+            return std::nullopt;
+        }
+        f.verdict = v;
+    }
+    if (obj.contains(QStringLiteral("keywordIds"))) {
+        if (!obj.value(QStringLiteral("keywordIds")).isArray()) {
+            setErr(errorOut, qtTrId("筛选关键词列表格式无效。"));
+            return std::nullopt;
+        }
+        const QJsonArray arr = obj.value(QStringLiteral("keywordIds")).toArray();
+        for (const QJsonValue& val : arr) {
+            if (!val.isDouble()) {
+                setErr(errorOut, qtTrId("筛选关键词编号无效。"));
+                return std::nullopt;
+            }
+            const qint64 id = val.toInteger(0);
+            if (id <= 0) {
+                setErr(errorOut, qtTrId("筛选关键词编号必须为正整数。"));
+                return std::nullopt;
+            }
+            if (!f.keywordIds.contains(id)) f.keywordIds.push_back(id);
+        }
+    }
+    if (obj.contains(QStringLiteral("ext"))) {
+        if (!obj.value(QStringLiteral("ext")).isString()) {
+            setErr(errorOut, qtTrId("筛选格式条件类型无效。"));
+            return std::nullopt;
+        }
+        f.extUpper = obj.value(QStringLiteral("ext")).toString().trimmed().toUpper();
+    }
+    if (obj.contains(QStringLiteral("query"))) {
+        if (!obj.value(QStringLiteral("query")).isString()) {
+            setErr(errorOut, qtTrId("筛选搜索词类型无效。"));
+            return std::nullopt;
+        }
+        f.queryText = obj.value(QStringLiteral("query")).toString().trimmed();
+    }
+    if (obj.contains(QStringLiteral("rootId"))) {
+        if (!obj.value(QStringLiteral("rootId")).isDouble()) {
+            setErr(errorOut, qtTrId("筛选图库位置编号无效。"));
+            return std::nullopt;
+        }
+        const qint64 rid = obj.value(QStringLiteral("rootId")).toInteger(-1);
+        if (rid < 0) {
+            setErr(errorOut, qtTrId("筛选图库位置编号无效。"));
+            return std::nullopt;
+        }
+        f.rootId = rid;
+    }
+    return f;
+}
+
+// ---- B5-T2: Hierarchical keywords, batch tagging, combined filter & saved views ----
+
+namespace {
+
+bool validateKeywordName(const QString& raw, QString& cleaned, QString* errorOut) {
+    cleaned = raw.trimmed();
+    if (cleaned.isEmpty()) {
+        setErr(errorOut, qtTrId("关键词名称不能为空。"));
+        return false;
+    }
+    if (cleaned.size() > 64) {
+        setErr(errorOut, qtTrId("关键词名称不能超过 64 个字符。"));
+        return false;
+    }
+    for (QChar ch : cleaned) {
+        if (ch == QLatin1Char('|') || ch.isNull() || ch == QLatin1Char('\r') || ch == QLatin1Char('\n')) {
+            setErr(errorOut, qtTrId("关键词名称不能包含“|”或换行符。"));
+            return false;
+        }
+    }
+    return true;
+}
+
+QString escapeLike(QString s) {
+    s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    s.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    s.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return s;
+}
+
+}  // namespace
+
+qint64 LibraryIndexStore::createKeyword(const QString& name, qint64 parentId,
+                                        QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    QString cleaned;
+    if (!validateKeywordName(name, cleaned, errorOut)) return 0;
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    if (parentId > 0) {
+        QSqlQuery chk(db);
+        chk.prepare(QStringLiteral("SELECT 1 FROM keywords WHERE id = ?"));
+        chk.addBindValue(parentId);
+        if (!chk.exec() || !chk.next()) {
+            setErr(errorOut, qtTrId("指定的父级关键词不存在。"));
+            return 0;
+        }
+    } else if (parentId < 0) {
+        setErr(errorOut, qtTrId("父级关键词编号无效。"));
+        return 0;
+    }
+
+    QSqlQuery dup(db);
+    if (parentId > 0) {
+        dup.prepare(QStringLiteral(
+            "SELECT 1 FROM keywords WHERE parent_id = ? AND name = ? COLLATE NOCASE"));
+        dup.addBindValue(parentId);
+        dup.addBindValue(cleaned);
+    } else {
+        dup.prepare(QStringLiteral(
+            "SELECT 1 FROM keywords WHERE parent_id IS NULL AND name = ? COLLATE NOCASE"));
+        dup.addBindValue(cleaned);
+    }
+    if (dup.exec() && dup.next()) {
+        setErr(errorOut, qtTrId("同级已存在名为「%1」的关键词。").arg(cleaned));
+        return 0;
+    }
+
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral("INSERT INTO keywords(parent_id, name) VALUES(?, ?)"));
+    ins.addBindValue(parentId > 0 ? QVariant(parentId) : QVariant(QMetaType(QMetaType::LongLong)));
+    ins.addBindValue(cleaned);
+    if (!ins.exec()) {
+        setErr(errorOut, sqlErr(ins.lastError(), qtTrId("创建关键词失败。")));
+        return 0;
+    }
+    return ins.lastInsertId().toLongLong();
+}
+
+qint64 LibraryIndexStore::ensureKeywordPath(const QString& hierarchicalPath,
+                                            QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    const QStringList rawParts = hierarchicalPath.split(QLatin1Char('|'), Qt::KeepEmptyParts);
+    QStringList parts;
+    for (const QString& p : rawParts) {
+        const QString t = p.trimmed();
+        if (!t.isEmpty()) parts.push_back(t);
+    }
+    if (parts.isEmpty()) {
+        setErr(errorOut, qtTrId("关键词路径不能为空。"));
+        return 0;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    qint64 parentId = 0;
+    for (const QString& seg : parts) {
+        QString cleaned;
+        if (!validateKeywordName(seg, cleaned, errorOut)) return 0;
+
+        QSqlQuery sel(db);
+        if (parentId > 0) {
+            sel.prepare(QStringLiteral(
+                "SELECT id FROM keywords WHERE parent_id = ? AND name = ? COLLATE NOCASE LIMIT 1"));
+            sel.addBindValue(parentId);
+            sel.addBindValue(cleaned);
+        } else {
+            sel.prepare(QStringLiteral(
+                "SELECT id FROM keywords WHERE parent_id IS NULL AND name = ? COLLATE NOCASE LIMIT 1"));
+            sel.addBindValue(cleaned);
+        }
+        if (sel.exec() && sel.next()) {
+            parentId = sel.value(0).toLongLong();
+            continue;
+        }
+        const qint64 created = createKeyword(cleaned, parentId, errorOut);
+        if (created <= 0) return 0;
+        parentId = created;
+    }
+    return parentId;
+}
+
+bool LibraryIndexStore::renameKeyword(qint64 keywordId, const QString& newName,
+                                      QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return false;
+    }
+    if (keywordId <= 0) {
+        setErr(errorOut, qtTrId("关键词编号无效。"));
+        return false;
+    }
+    QString cleaned;
+    if (!validateKeywordName(newName, cleaned, errorOut)) return false;
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery sel(db);
+    sel.prepare(QStringLiteral("SELECT parent_id, name FROM keywords WHERE id = ?"));
+    sel.addBindValue(keywordId);
+    if (!sel.exec() || !sel.next()) {
+        setErr(errorOut, qtTrId("未找到指定的关键词。"));
+        return false;
+    }
+    const qint64 parentId = sel.value(0).isNull() ? 0 : sel.value(0).toLongLong();
+
+    QSqlQuery dup(db);
+    if (parentId > 0) {
+        dup.prepare(QStringLiteral(
+            "SELECT 1 FROM keywords WHERE parent_id = ? AND name = ? COLLATE NOCASE AND id != ?"));
+        dup.addBindValue(parentId);
+        dup.addBindValue(cleaned);
+        dup.addBindValue(keywordId);
+    } else {
+        dup.prepare(QStringLiteral(
+            "SELECT 1 FROM keywords WHERE parent_id IS NULL AND name = ? COLLATE NOCASE AND id != ?"));
+        dup.addBindValue(cleaned);
+        dup.addBindValue(keywordId);
+    }
+    if (dup.exec() && dup.next()) {
+        setErr(errorOut, qtTrId("同级已存在名为「%1」的关键词。").arg(cleaned));
+        return false;
+    }
+
+    QSqlQuery upd(db);
+    upd.prepare(QStringLiteral("UPDATE keywords SET name = ? WHERE id = ?"));
+    upd.addBindValue(cleaned);
+    upd.addBindValue(keywordId);
+    if (!upd.exec()) {
+        setErr(errorOut, sqlErr(upd.lastError(), qtTrId("重命名关键词失败。")));
+        return false;
+    }
+    return true;
+}
+
+bool LibraryIndexStore::isKeywordDescendant(qint64 candidateId, qint64 ancestorId) const {
+    if (candidateId <= 0 || ancestorId <= 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "WITH RECURSIVE tree(id) AS ("
+        " SELECT id FROM keywords WHERE parent_id = ?"
+        " UNION ALL"
+        " SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
+        ") SELECT 1 FROM tree WHERE id = ? LIMIT 1"));
+    q.addBindValue(ancestorId);
+    q.addBindValue(candidateId);
+    return q.exec() && q.next();
+}
+
+bool LibraryIndexStore::mergeKeywordInTx(qint64 sourceId, qint64 targetId, QString* errorOut) {
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+
+    // 1. Move all file associations from sourceId to targetId without PK collisions.
+    QSqlQuery relink(db);
+    relink.prepare(QStringLiteral(
+        "INSERT OR IGNORE INTO file_keywords(file_id, keyword_id)"
+        " SELECT file_id, ? FROM file_keywords WHERE keyword_id = ?"));
+    relink.addBindValue(targetId);
+    relink.addBindValue(sourceId);
+    if (!relink.exec()) {
+        setErr(errorOut, sqlErr(relink.lastError(), qtTrId("迁移关键词文件关联失败。")));
+        return false;
+    }
+
+    // 2. Reparent children of sourceId to targetId, recursively merging sibling name collisions.
+    QSqlQuery children(db);
+    children.prepare(QStringLiteral("SELECT id, name FROM keywords WHERE parent_id = ?"));
+    children.addBindValue(sourceId);
+    if (!children.exec()) {
+        setErr(errorOut, sqlErr(children.lastError(), qtTrId("读取子关键词失败。")));
+        return false;
+    }
+    QVector<QPair<qint64, QString>> childRows;
+    while (children.next())
+        childRows.push_back({children.value(0).toLongLong(), children.value(1).toString()});
+
+    for (const auto& ch : childRows) {
+        QSqlQuery existing(db);
+        existing.prepare(QStringLiteral(
+            "SELECT id FROM keywords WHERE parent_id = ? AND name = ? COLLATE NOCASE LIMIT 1"));
+        existing.addBindValue(targetId);
+        existing.addBindValue(ch.second);
+        if (existing.exec() && existing.next()) {
+            const qint64 collidingTargetId = existing.value(0).toLongLong();
+            if (!mergeKeywordInTx(ch.first, collidingTargetId, errorOut)) return false;
+        } else {
+            QSqlQuery move(db);
+            move.prepare(QStringLiteral("UPDATE keywords SET parent_id = ? WHERE id = ?"));
+            move.addBindValue(targetId);
+            move.addBindValue(ch.first);
+            if (!move.exec()) {
+                setErr(errorOut, sqlErr(move.lastError(), qtTrId("迁移子关键词失败。")));
+                return false;
+            }
+        }
+    }
+
+    // 3. Delete source keyword (CASCADE cleans up its old file_keywords rows).
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM keywords WHERE id = ?"));
+    del.addBindValue(sourceId);
+    if (!del.exec()) {
+        setErr(errorOut, sqlErr(del.lastError(), qtTrId("删除源关键词失败。")));
+        return false;
+    }
+    return true;
+}
+
+bool LibraryIndexStore::mergeKeyword(qint64 sourceId, qint64 targetId, QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return false;
+    }
+    if (sourceId <= 0 || targetId <= 0 || sourceId == targetId) {
+        setErr(errorOut, qtTrId("不能将关键词合并到自身或无效目标。"));
+        return false;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    auto exists = [&](qint64 id) {
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("SELECT 1 FROM keywords WHERE id = ?"));
+        q.addBindValue(id);
+        return q.exec() && q.next();
+    };
+    if (!exists(sourceId) || !exists(targetId)) {
+        setErr(errorOut, qtTrId("源关键词或目标关键词不存在。"));
+        return false;
+    }
+    if (isKeywordDescendant(targetId, sourceId)) {
+        setErr(errorOut, qtTrId("不能将父关键词合并到其子关键词下。"));
+        return false;
+    }
+
+    if (!db.transaction()) {
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法开启合并关键词事务。")));
+        return false;
+    }
+    if (!mergeKeywordInTx(sourceId, targetId, errorOut)) {
+        db.rollback();
+        return false;
+    }
+    if (!db.commit()) {
+        db.rollback();
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("提交关键词合并失败。")));
+        return false;
+    }
+    return true;
+}
+
+bool LibraryIndexStore::deleteKeyword(qint64 keywordId, QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return false;
+    }
+    if (keywordId <= 0) {
+        setErr(errorOut, qtTrId("关键词编号无效。"));
+        return false;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM keywords WHERE id = ?"));
+    del.addBindValue(keywordId);
+    if (!del.exec()) {
+        setErr(errorOut, sqlErr(del.lastError(), qtTrId("删除关键词失败。")));
+        return false;
+    }
+    if (del.numRowsAffected() == 0) {
+        setErr(errorOut, qtTrId("未找到指定的关键词。"));
+        return false;
+    }
+    return true;
+}
+
+QVector<KeywordNode> LibraryIndexStore::keywords() const {
+    QVector<KeywordNode> out;
+    if (!m_open) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    if (!q.exec(QStringLiteral(
+            "SELECT k.id, COALESCE(k.parent_id, 0), k.name,"
+            " (SELECT COUNT(*) FROM file_keywords fk WHERE fk.keyword_id = k.id)"
+            " FROM keywords k ORDER BY k.name COLLATE NOCASE ASC, k.id ASC"))) {
+        return out;
+    }
+    QHash<qint64, KeywordNode> byId;
+    while (q.next()) {
+        KeywordNode n;
+        n.id = q.value(0).toLongLong();
+        n.parentId = q.value(1).toLongLong();
+        n.name = q.value(2).toString();
+        n.directFileCount = q.value(3).toInt();
+        byId.insert(n.id, n);
+        out.push_back(n);
+    }
+
+    for (KeywordNode& n : out) {
+        QStringList chain;
+        qint64 cur = n.id;
+        int guard = 0;
+        while (cur > 0 && guard++ < 64) {
+            auto it = byId.constFind(cur);
+            if (it == byId.constEnd()) break;
+            chain.prepend(it->name);
+            cur = it->parentId;
+        }
+        n.fullPath = chain.join(QLatin1Char('|'));
+    }
+    std::sort(out.begin(), out.end(), [](const KeywordNode& a, const KeywordNode& b) {
+        const int cmp = QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.id < b.id;
+    });
+    return out;
+}
+
+QVector<qint64> LibraryIndexStore::descendantKeywordIds(qint64 keywordId) const {
+    QVector<qint64> out;
+    if (!m_open || keywordId <= 0) return out;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "WITH RECURSIVE tree(id) AS ("
+        " SELECT id FROM keywords WHERE id = ?"
+        " UNION ALL"
+        " SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
+        ") SELECT id FROM tree"));
+    q.addBindValue(keywordId);
+    if (!q.exec()) return out;
+    while (q.next()) out.push_back(q.value(0).toLongLong());
+    return out;
+}
+
+qint64 LibraryIndexStore::ensureFileIndexed(const QString& absPath, QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    const QString norm = normalizeFilePath(absPath);
+    if (norm.isEmpty()) {
+        setErr(errorOut, qtTrId("文件路径无效。"));
+        return 0;
+    }
+    if (const auto existing = fileByPath(norm)) return existing->id;
+
+    const QFileInfo fi(norm);
+    if (!fi.exists() || !fi.isFile()) {
+        setErr(errorOut, qtTrId("文件不存在或处于离线位置，无法建立索引记录。"));
+        return 0;
+    }
+
+    qint64 matchedRootId = 0;
+    QString matchedRootPath;
+    for (const LibraryRoot& r : roots()) {
+        const QString pref = r.path.endsWith(QLatin1Char('/')) ? r.path : r.path + QLatin1Char('/');
+        if (norm.startsWith(pref, kPathSensitivity)) {
+            matchedRootId = r.id;
+            matchedRootPath = r.path;
+            break;
+        }
+    }
+    if (matchedRootId <= 0) {
+        setErr(errorOut, qtTrId("文件不在已添加的图库位置中，请先将该目录添加到「图库位置」。"));
+        return 0;
+    }
+
+    const QString rel = QDir::cleanPath(QDir(matchedRootPath).relativeFilePath(norm));
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral(
+        "INSERT INTO indexed_files(root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms)"
+        " VALUES(?, ?, ?, ?, ?, ?, ?)"));
+    ins.addBindValue(matchedRootId);
+    ins.addBindValue(rel);
+    ins.addBindValue(norm);
+    ins.addBindValue(fi.fileName());
+    ins.addBindValue(fi.suffix().toUpper());
+    ins.addBindValue(fi.size());
+    ins.addBindValue(fi.lastModified().toMSecsSinceEpoch());
+    if (!ins.exec()) {
+        setErr(errorOut, sqlErr(ins.lastError(), qtTrId("登记索引文件失败。")));
+        return 0;
+    }
+    return ins.lastInsertId().toLongLong();
+}
+
+int LibraryIndexStore::addKeywordsToFiles(const QStringList& absPaths,
+                                          const QVector<qint64>& keywordIds,
+                                          QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    if (absPaths.isEmpty() || keywordIds.isEmpty()) {
+        setErr(errorOut, qtTrId("未指定要打标的文件或关键词。"));
+        return 0;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QVector<qint64> validKwIds;
+    for (qint64 kid : keywordIds) {
+        if (kid <= 0) continue;
+        QSqlQuery chk(db);
+        chk.prepare(QStringLiteral("SELECT 1 FROM keywords WHERE id = ?"));
+        chk.addBindValue(kid);
+        if (chk.exec() && chk.next() && !validKwIds.contains(kid))
+            validKwIds.push_back(kid);
+    }
+    if (validKwIds.isEmpty()) {
+        setErr(errorOut, qtTrId("所选关键词不存在。"));
+        return 0;
+    }
+
+    QVector<qint64> fileIds;
+    QString firstFileErr;
+    for (const QString& p : absPaths) {
+        QString fErr;
+        const qint64 fid = ensureFileIndexed(p, &fErr);
+        if (fid > 0) {
+            if (!fileIds.contains(fid)) fileIds.push_back(fid);
+        } else if (firstFileErr.isEmpty()) {
+            firstFileErr = fErr;
+        }
+    }
+    if (fileIds.isEmpty()) {
+        setErr(errorOut, firstFileErr.isEmpty() ? qtTrId("没有可打标的已索引文件。") : firstFileErr);
+        return 0;
+    }
+
+    if (!db.transaction()) {
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法开启打标事务。")));
+        return 0;
+    }
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral(
+        "INSERT OR IGNORE INTO file_keywords(file_id, keyword_id) VALUES(?, ?)"));
+    for (qint64 fid : fileIds) {
+        for (qint64 kid : validKwIds) {
+            ins.addBindValue(fid);
+            ins.addBindValue(kid);
+            if (!ins.exec()) {
+                db.rollback();
+                setErr(errorOut, sqlErr(ins.lastError(), qtTrId("写入文件关键词关联失败。")));
+                return 0;
+            }
+        }
+    }
+    if (!db.commit()) {
+        db.rollback();
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("提交文件关键词打标失败。")));
+        return 0;
+    }
+    if (!firstFileErr.isEmpty()) setErr(errorOut, firstFileErr);
+    return fileIds.size();
+}
+
+int LibraryIndexStore::removeKeywordsFromFiles(const QStringList& absPaths,
+                                               const QVector<qint64>& keywordIds,
+                                               QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    if (absPaths.isEmpty() || keywordIds.isEmpty()) return 0;
+
+    QVector<qint64> fileIds;
+    for (const QString& p : absPaths) {
+        if (const auto rec = fileByPath(p)) {
+            if (!fileIds.contains(rec->id)) fileIds.push_back(rec->id);
+        }
+    }
+    if (fileIds.isEmpty()) return 0;
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    if (!db.transaction()) {
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法开启移除关键词事务。")));
+        return 0;
+    }
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral(
+        "DELETE FROM file_keywords WHERE file_id = ? AND keyword_id = ?"));
+    int affectedFiles = 0;
+    for (qint64 fid : fileIds) {
+        bool touched = false;
+        for (qint64 kid : keywordIds) {
+            del.addBindValue(fid);
+            del.addBindValue(kid);
+            if (!del.exec()) {
+                db.rollback();
+                setErr(errorOut, sqlErr(del.lastError(), qtTrId("移除文件关键词关联失败。")));
+                return 0;
+            }
+            if (del.numRowsAffected() > 0) touched = true;
+        }
+        if (touched) ++affectedFiles;
+    }
+    if (!db.commit()) {
+        db.rollback();
+        setErr(errorOut, sqlErr(db.lastError(), qtTrId("提交移除关键词失败。")));
+        return 0;
+    }
+    return affectedFiles;
+}
+
+QVector<KeywordNode> LibraryIndexStore::keywordsForFile(const QString& absPath) const {
+    QVector<KeywordNode> out;
+    if (!m_open) return out;
+    const auto fileOpt = fileByPath(absPath);
+    if (!fileOpt) return out;
+
+    const QVector<KeywordNode> all = keywords();
+    QHash<qint64, KeywordNode> byId;
+    for (const KeywordNode& n : all) byId.insert(n.id, n);
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT keyword_id FROM file_keywords WHERE file_id = ?"));
+    q.addBindValue(fileOpt->id);
+    if (!q.exec()) return out;
+    while (q.next()) {
+        const qint64 kid = q.value(0).toLongLong();
+        auto it = byId.constFind(kid);
+        if (it != byId.constEnd()) out.push_back(it.value());
+    }
+    std::sort(out.begin(), out.end(), [](const KeywordNode& a, const KeywordNode& b) {
+        return QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive) < 0;
+    });
+    return out;
+}
+
+bool LibraryIndexStore::setFileMetadata(const QString& absPath,
+                                        int rating,
+                                        int verdict,
+                                        const QString& title,
+                                        const QString& description,
+                                        QString* errorOut) {
+    const qint64 fid = ensureFileIndexed(absPath, errorOut);
+    if (fid <= 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery upd(db);
+    upd.prepare(QStringLiteral(
+        "UPDATE indexed_files SET rating = ?, verdict = ?, title = ?, description = ? WHERE id = ?"));
+    const QString cleanTitle = title.trimmed();
+    const QString cleanDesc = description.trimmed();
+    upd.addBindValue(std::clamp(rating, 0, 5));
+    upd.addBindValue(std::clamp(verdict, 0, 2));
+    upd.addBindValue(cleanTitle.isEmpty() ? QStringLiteral("") : cleanTitle);
+    upd.addBindValue(cleanDesc.isEmpty() ? QStringLiteral("") : cleanDesc);
+    upd.addBindValue(fid);
+    if (!upd.exec()) {
+        setErr(errorOut, sqlErr(upd.lastError(), qtTrId("更新文件元数据失败。")));
+        return false;
+    }
+    return true;
+}
+
+bool LibraryIndexStore::setFileRating(const QString& absPath, int rating, QString* errorOut) {
+    const qint64 fid = ensureFileIndexed(absPath, errorOut);
+    if (fid <= 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery upd(db);
+    upd.prepare(QStringLiteral("UPDATE indexed_files SET rating = ? WHERE id = ?"));
+    upd.addBindValue(std::clamp(rating, 0, 5));
+    upd.addBindValue(fid);
+    if (!upd.exec()) {
+        setErr(errorOut, sqlErr(upd.lastError(), qtTrId("更新文件评分失败。")));
+        return false;
+    }
+    return true;
+}
+
+bool LibraryIndexStore::setFileVerdict(const QString& absPath, int verdict, QString* errorOut) {
+    const qint64 fid = ensureFileIndexed(absPath, errorOut);
+    if (fid <= 0) return false;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery upd(db);
+    upd.prepare(QStringLiteral("UPDATE indexed_files SET verdict = ? WHERE id = ?"));
+    upd.addBindValue(std::clamp(verdict, 0, 2));
+    upd.addBindValue(fid);
+    if (!upd.exec()) {
+        setErr(errorOut, sqlErr(upd.lastError(), qtTrId("更新文件选片裁决失败。")));
+        return false;
+    }
+    return true;
+}
+
+QVector<IndexedFileRecord> LibraryIndexStore::queryFiles(const LibraryFilter& filter,
+                                                         QString* errorOut) const {
+    QVector<IndexedFileRecord> out;
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return out;
+    }
+
+    QString sql = QStringLiteral(
+        "SELECT f.id, f.root_id, f.rel_path, f.abs_path, f.file_name, f.ext,"
+        " f.file_size, f.mtime_ms, f.rating, f.verdict, f.title, f.description"
+        " FROM indexed_files f WHERE 1=1");
+    QVariantList binds;
+
+    if (filter.rootId > 0) {
+        sql += QStringLiteral(" AND f.root_id = ?");
+        binds.push_back(filter.rootId);
+    }
+    if (filter.minRating > 0) {
+        sql += QStringLiteral(" AND f.rating >= ?");
+        binds.push_back(std::clamp(filter.minRating, 1, 5));
+    }
+    if (filter.verdict >= 0 && filter.verdict <= 2) {
+        sql += QStringLiteral(" AND f.verdict = ?");
+        binds.push_back(filter.verdict);
+    }
+    const QString ext = filter.extUpper.trimmed().toUpper();
+    if (!ext.isEmpty()) {
+        if (ext == QLatin1String("RAW")) {
+            sql += QStringLiteral(
+                " AND f.ext IN ('ARW','CR2','CR3','NEF','DNG','RAF','ORF','RW2','PEF','SRW')");
+        } else if (ext == QLatin1String("JPG") || ext == QLatin1String("JPEG")) {
+            sql += QStringLiteral(" AND f.ext IN ('JPG','JPEG')");
+        } else if (ext == QLatin1String("TIF") || ext == QLatin1String("TIFF")) {
+            sql += QStringLiteral(" AND f.ext IN ('TIF','TIFF')");
+        } else if (ext == QLatin1String("HEIF") || ext == QLatin1String("HEIC")) {
+            sql += QStringLiteral(" AND f.ext IN ('HEIF','HEIC')");
+        } else {
+            sql += QStringLiteral(" AND f.ext = ?");
+            binds.push_back(ext);
+        }
+    }
+    const QString qtxt = filter.queryText.trimmed();
+    if (!qtxt.isEmpty()) {
+        const QString pat = QLatin1Char('%') + escapeLike(qtxt) + QLatin1Char('%');
+        sql += QStringLiteral(
+            " AND (f.file_name LIKE ? ESCAPE '\\' COLLATE NOCASE"
+            " OR f.title LIKE ? ESCAPE '\\' COLLATE NOCASE"
+            " OR f.description LIKE ? ESCAPE '\\' COLLATE NOCASE)");
+        binds.push_back(pat);
+        binds.push_back(pat);
+        binds.push_back(pat);
+    }
+    for (qint64 kid : filter.keywordIds) {
+        if (kid <= 0) continue;
+        sql += QStringLiteral(
+            " AND EXISTS (SELECT 1 FROM file_keywords fk WHERE fk.file_id = f.id"
+            " AND fk.keyword_id IN ("
+            "  WITH RECURSIVE tree(id) AS ("
+            "   SELECT id FROM keywords WHERE id = ?"
+            "   UNION ALL"
+            "   SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
+            "  ) SELECT id FROM tree))");
+        binds.push_back(kid);
+    }
+    sql += QStringLiteral(" ORDER BY f.mtime_ms DESC, f.file_name COLLATE NOCASE ASC");
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(sql);
+    for (const QVariant& b : binds) q.addBindValue(b);
+    if (!q.exec()) {
+        setErr(errorOut, sqlErr(q.lastError(), qtTrId("执行图库组合筛选失败。")));
+        return out;
+    }
+    while (q.next()) {
+        IndexedFileRecord f;
+        f.id = q.value(0).toLongLong();
+        f.rootId = q.value(1).toLongLong();
+        f.relPath = q.value(2).toString();
+        f.absPath = q.value(3).toString();
+        f.fileName = q.value(4).toString();
+        f.ext = q.value(5).toString();
+        f.fileSize = q.value(6).toLongLong();
+        f.mtimeMs = q.value(7).toLongLong();
+        f.rating = q.value(8).toInt();
+        f.verdict = q.value(9).toInt();
+        f.title = q.value(10).toString();
+        f.description = q.value(11).toString();
+        out.push_back(f);
+    }
+    return out;
+}
+
+qint64 LibraryIndexStore::saveView(const QString& name, const LibraryFilter& filter,
+                                   QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return 0;
+    }
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        setErr(errorOut, qtTrId("保存视图名称不能为空。"));
+        return 0;
+    }
+    if (trimmed.size() > 64) {
+        setErr(errorOut, qtTrId("保存视图名称不能超过 64 个字符。"));
+        return 0;
+    }
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery existing(db);
+    existing.prepare(QStringLiteral("SELECT id FROM saved_views WHERE name = ? COLLATE NOCASE"));
+    existing.addBindValue(trimmed);
+    if (existing.exec() && existing.next()) {
+        const qint64 id = existing.value(0).toLongLong();
+        QSqlQuery upd(db);
+        upd.prepare(QStringLiteral("UPDATE saved_views SET filter_json = ?, created_at = ? WHERE id = ?"));
+        upd.addBindValue(QString::fromUtf8(filter.toJson()));
+        upd.addBindValue(QDateTime::currentMSecsSinceEpoch());
+        upd.addBindValue(id);
+        if (!upd.exec()) {
+            setErr(errorOut, sqlErr(upd.lastError(), qtTrId("更新保存视图失败。")));
+            return 0;
+        }
+        return id;
+    }
+
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral(
+        "INSERT INTO saved_views(name, filter_json, created_at) VALUES(?, ?, ?)"));
+    ins.addBindValue(trimmed);
+    ins.addBindValue(QString::fromUtf8(filter.toJson()));
+    ins.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    if (!ins.exec()) {
+        setErr(errorOut, sqlErr(ins.lastError(), qtTrId("创建保存视图失败。")));
+        return 0;
+    }
+    return ins.lastInsertId().toLongLong();
+}
+
+QVector<SavedView> LibraryIndexStore::savedViews(QString* errorOut) const {
+    QVector<SavedView> out;
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return out;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    if (!q.exec(QStringLiteral(
+            "SELECT id, name, filter_json, created_at FROM saved_views"
+            " ORDER BY created_at DESC, id DESC"))) {
+        setErr(errorOut, sqlErr(q.lastError(), qtTrId("读取保存视图列表失败。")));
+        return out;
+    }
+    int skippedCorrupt = 0;
+    while (q.next()) {
+        const QByteArray raw = q.value(2).toString().toUtf8();
+        QString parseErr;
+        const auto parsed = LibraryFilter::fromJson(raw, &parseErr);
+        if (!parsed) {
+            ++skippedCorrupt;
+            continue;
+        }
+        SavedView v;
+        v.id = q.value(0).toLongLong();
+        v.name = q.value(1).toString();
+        v.filter = *parsed;
+        v.createdAt = q.value(3).toLongLong();
+        out.push_back(v);
+    }
+    if (skippedCorrupt > 0) {
+        setErr(errorOut, qtTrId("已跳过 %1 个损坏的保存视图记录。").arg(skippedCorrupt));
+    }
+    return out;
+}
+
+bool LibraryIndexStore::deleteSavedView(qint64 viewId, QString* errorOut) {
+    if (!m_open) {
+        setErr(errorOut, qtTrId("图库索引尚未打开。"));
+        return false;
+    }
+    if (viewId <= 0) {
+        setErr(errorOut, qtTrId("保存视图编号无效。"));
+        return false;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM saved_views WHERE id = ?"));
+    del.addBindValue(viewId);
+    if (!del.exec()) {
+        setErr(errorOut, sqlErr(del.lastError(), qtTrId("删除保存视图失败。")));
+        return false;
+    }
+    if (del.numRowsAffected() == 0) {
+        setErr(errorOut, qtTrId("未找到指定的保存视图。"));
+        return false;
+    }
+    return true;
 }
 
 }  // namespace janus::core
