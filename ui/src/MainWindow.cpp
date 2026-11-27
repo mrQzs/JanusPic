@@ -9486,6 +9486,11 @@ bool MainWindow::addThumbnailControl(const QString& id, QWidget* widget) {
     const int insertAt = 1 + int(m_thumbControlWidgets.size());
     m_thumbControlsLayout->insertWidget(insertAt, widget);
     m_thumbControlWidgets.insert(id, widget);
+    connect(widget, &QObject::destroyed, this, [this, id, widget] {
+        auto it = m_thumbControlWidgets.find(id);
+        if (it != m_thumbControlWidgets.end() && it.value() == widget)
+            m_thumbControlWidgets.erase(it);
+    });
     if (m_thumbControls) m_thumbControls->setVisible(true);
     return true;
 }
@@ -9497,7 +9502,13 @@ bool MainWindow::removeThumbnailControl(const QString& id) {
     QWidget* widget = it.value();
     m_thumbControlWidgets.erase(it);
     if (m_thumbControlsLayout && widget) m_thumbControlsLayout->removeWidget(widget);
-    if (widget) widget->deleteLater();
+    if (widget) {
+        // Destroy synchronously so plugin-owned widgets cannot outlive
+        // PluginManager::unloadAll() after QApplication::exec() has returned.
+        widget->hide();
+        widget->setParent(nullptr);
+        delete widget;
+    }
     if (m_thumbControls) m_thumbControls->setVisible(true);   // 常驻尺寸选择器在,始终可见
     return true;
 }

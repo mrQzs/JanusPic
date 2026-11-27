@@ -211,9 +211,10 @@ int main(int argc, char** argv) {
     pluginMgr.setScopedContextFactory(&scopedFactory);
     // 普通目录只信任随应用发布的 ID；市场插件另外经过签名、兼容性和内容验证。
     pluginMgr.requireTrustedPluginIds({
-        QStringLiteral("com.janus.ai-matting"),
-        QStringLiteral("com.janus.ai-upscale"),
         QStringLiteral("com.janus.ai-inpaint"),
+        QStringLiteral("com.janus.ai-matting"),
+        QStringLiteral("com.janus.ai-models"),
+        QStringLiteral("com.janus.ai-upscale"),
         QStringLiteral("com.janus.annotation"),
         QStringLiteral("com.janus.auto-enhance"),
         QStringLiteral("com.janus.batch"),
@@ -226,6 +227,7 @@ int main(int argc, char** argv) {
         QStringLiteral("com.janus.geometry"),
         QStringLiteral("com.janus.image-to-pdf"),
         QStringLiteral("com.janus.keybindings"),
+        QStringLiteral("com.janus.lens-correction"),
         QStringLiteral("com.janus.long-image-split"),
         QStringLiteral("com.janus.magnifier"),
         QStringLiteral("com.janus.mosaic"),

@@ -1,6 +1,8 @@
 #include "janus/core/XmpSidecar.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/LibraryIndexStore.h"
+#include "janus/core/ThemeStyleSheet.h"
+#include "janus/core/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "FileInfoPanel.h"
@@ -9,12 +11,17 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFocusEvent>
+#include <QFrame>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStyle>
+#include <QStyleFactory>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -308,6 +315,55 @@ private slots:
         QVERIFY(roTitle && roSave);
         QVERIFY(!roTitle->isEnabled());
         QVERIFY(!roSave->isEnabled());
+
+        // Regression: Qt 6.10 windows11 style drops QSS borders on QPlainTextEdit;
+        // verify infoMetaDescFrame renders hairline-strong border and accent-ring on focus.
+        const QString prevStyleName = qApp->style() ? qApp->style()->name() : QString();
+        const QString prevQss = qApp->styleSheet();
+        const auto restoreStyle = qScopeGuard([&] {
+            qApp->setStyleSheet(prevQss);
+            if (!prevStyleName.isEmpty()
+                && QStyleFactory::keys().contains(prevStyleName, Qt::CaseInsensitive)) {
+                qApp->setStyle(prevStyleName);
+            }
+        });
+        if (QStyleFactory::keys().contains(QStringLiteral("windows11"), Qt::CaseInsensitive))
+            qApp->setStyle(QStringLiteral("windows11"));
+        qApp->setStyleSheet(janus::core::generateStyleSheet(
+            janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
+        panel.setReadOnly(false);
+        panel.resize(300, 760);
+        panel.show();
+        panel.showEntry(entry);
+        QTest::qWait(40);
+        auto* descFrame = panel.findChild<QFrame*>(QStringLiteral("infoMetaDescFrame"));
+        auto* styledDesc = panel.findChild<QPlainTextEdit*>(QStringLiteral("infoMetaDesc"));
+        QVERIFY(descFrame && styledDesc);
+        const QColor expectedBorder = janus::core::tokenColor(
+            janus::plugin::ThemeToken::HairlineStrong, janus::plugin::ThemeMode::Light);
+        const QImage unfocusShot = descFrame->grab().toImage();
+        const QColor topPx = unfocusShot.pixelColor(unfocusShot.width() / 2, 0);
+        QVERIFY2(qAbs(topPx.red() - expectedBorder.red()) <= 12
+                     && qAbs(topPx.green() - expectedBorder.green()) <= 12
+                     && qAbs(topPx.blue() - expectedBorder.blue()) <= 12,
+                 qPrintable(QStringLiteral("Expected hairline-strong border %1, got %2")
+                                .arg(expectedBorder.name(), topPx.name())));
+
+        QFocusEvent focusIn(QEvent::FocusIn, Qt::MouseFocusReason);
+        QCoreApplication::sendEvent(styledDesc, &focusIn);
+        QVERIFY(descFrame->property("janusFocused").toBool());
+        const QColor expectedRing = janus::core::chromeColor(
+            janus::core::ChromeToken::AccentRing, janus::plugin::ThemeMode::Light);
+        const QImage focusShot = descFrame->grab().toImage();
+        const QColor focusTopPx = focusShot.pixelColor(focusShot.width() / 2, 0);
+        QVERIFY2(qAbs(focusTopPx.red() - expectedRing.red()) <= 12
+                     && qAbs(focusTopPx.green() - expectedRing.green()) <= 12
+                     && qAbs(focusTopPx.blue() - expectedRing.blue()) <= 12,
+                 qPrintable(QStringLiteral("Expected accent-ring focus border %1, got %2")
+                                .arg(expectedRing.name(), focusTopPx.name())));
+        QFocusEvent focusOut(QEvent::FocusOut, Qt::OtherFocusReason);
+        QCoreApplication::sendEvent(styledDesc, &focusOut);
+        QVERIFY(!descFrame->property("janusFocused").toBool());
     }
 
     // 6. Audit regressions: non-default namespace prefixes, prefix collision, C0 control char

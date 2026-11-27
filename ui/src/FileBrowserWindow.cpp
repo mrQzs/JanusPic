@@ -289,11 +289,18 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
     // 复核修正(中):限定 #fbToolbar 且只命中**直接子**按钮——不波及
     // 菜单角落工具栏,也不套进 QLineEdit 内建清除钮。
     qss += QStringLiteral(
+        "QToolBar#fbCornerBar { background:transparent; border:0; spacing:2px; }"
+        "QToolBar#fbCornerBar > QToolButton {"
+        " background:transparent; border:none; border-radius:6px;"
+        " padding:4px 8px; color:%5; }"
+        "QToolBar#fbCornerBar > QToolButton:hover { background:%3; color:%7; }"
+        "QToolBar#fbCornerBar > QToolButton:pressed { background:%4; }"
+        "QToolBar#fbCornerBar > QToolButton:disabled { color:%6; }"
         "QToolBar#fbToolbar {"
         " background:%1; border:0; border-bottom:1px solid %2; padding:4px 8px;"
         " spacing:6px; }"
         "QToolBar#fbToolbar > QToolButton {"
-        " border:none; border-radius:6px; padding:5px; color:%5; }"
+        " background:transparent; border:none; border-radius:6px; padding:5px; color:%5; }"
         "QToolBar#fbToolbar > QToolButton:hover {"
         " background:%3; color:%7; }"
         "QToolBar#fbToolbar > QToolButton:pressed {"
@@ -1121,6 +1128,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     // ── 菜单栏角落快捷栏(看图模式 / 放映选中 / 主题切换),保持最小 ──
     auto* corner = new QToolBar(this);
+    corner->setObjectName(QStringLiteral("fbCornerBar"));
     corner->setMovable(false);
     corner->setFloatable(false);
     QAction* quickViewAct = corner->addAction(tr("看图模式"));

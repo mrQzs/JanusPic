@@ -139,9 +139,22 @@ public:
             m_ctx->eventBus()->unsubscribe(m_dirSub);
         m_dirSub = 0;
 
+        if (m_host) m_host->retint = nullptr;
+        QObject::disconnect(m_sortConn);
+        QObject::disconnect(m_descConn);
+        QObject::disconnect(m_filterConn);
+        m_sortConn = {};
+        m_descConn = {};
+        m_filterConn = {};
+
         if (m_ui)
             m_ui->removeControl(QString::fromLatin1(kControlId));
+        m_host = nullptr;
         m_widget = nullptr;
+        m_sort = nullptr;
+        m_desc = nullptr;
+        m_filter = nullptr;
+        m_search = nullptr;
         m_ui = nullptr;
         m_ctx = nullptr;
     }
@@ -149,6 +162,7 @@ public:
 private:
     void buildControls() {
         auto* host = new RetintHost;
+        m_host = host;
         m_widget = host;
         auto* layout = new QHBoxLayout(m_widget);
         layout->setContentsMargins(0, 0, 0, 0);
@@ -192,15 +206,16 @@ private:
         layout->addWidget(m_desc);
         layout->addWidget(m_filter);
 
-        QObject::connect(m_sort, &QComboBox::currentIndexChanged, m_widget,
-                         [this](int) { onControlsChanged(); });
-        QObject::connect(m_desc, &QToolButton::toggled, m_widget,
-                         [this](bool) { onControlsChanged(); });
-        QObject::connect(m_filter, &QLineEdit::textChanged, m_widget,
-                         [this](const QString&) { onControlsChanged(); });
+        m_sortConn = QObject::connect(m_sort, &QComboBox::currentIndexChanged, m_widget,
+                                      [this](int) { onControlsChanged(); });
+        m_descConn = QObject::connect(m_desc, &QToolButton::toggled, m_widget,
+                                      [this](bool) { onControlsChanged(); });
+        m_filterConn = QObject::connect(m_filter, &QLineEdit::textChanged, m_widget,
+                                        [this](const QString&) { onControlsChanged(); });
     }
 
     void retintIcons() {
+        if (!m_widget || !m_desc || !m_filter || !m_search) return;
         using janus::ui::IconRepository::icon;
         const QColor muted = m_widget->palette().color(QPalette::PlaceholderText);
         const QColor text = m_widget->palette().color(QPalette::WindowText);
@@ -312,11 +327,15 @@ private:
 
     janus::core::ICoreContext* m_ctx = nullptr;
     janus::ui::IThumbnailStripUiService* m_ui = nullptr;
+    QPointer<RetintHost> m_host;
     QWidget* m_widget = nullptr;
     QComboBox* m_sort = nullptr;
     QToolButton* m_desc = nullptr;
     FilterEdit* m_filter = nullptr;
     QAction* m_search = nullptr;
+    QMetaObject::Connection m_sortConn;
+    QMetaObject::Connection m_descConn;
+    QMetaObject::Connection m_filterConn;
     janus::plugin::IEventBus::SubscriptionId m_dirSub = 0;
 };
 

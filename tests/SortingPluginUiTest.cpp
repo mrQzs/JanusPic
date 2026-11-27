@@ -73,6 +73,7 @@ class SortingPluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void pluginAddsControlsAndDrivesNavigator();
+    void unloadUnderGlobalStyleSheetDoesNotCrashWindowTeardown();
 };
 
 void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
@@ -236,6 +237,44 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     QCOMPARE(ctx.navigator()->currentPath(), beforeModeChange);
     QCOMPARE(ctx.navigator()->nameFilter(), QStringLiteral("[ab]"));
     QCOMPARE(ctx.navigator()->nameFilterMode(), core::IDirectoryNavigator::NameFilterMode::Regex);
+}
+
+void SortingPluginUiTest::unloadUnderGlobalStyleSheetDoesNotCrashWindowTeardown() {
+    // Regression for live-run exit crash (0xC0000005):
+    // In app/src/main.cpp, PluginManager::unloadAll() runs after app.exec() has
+    // returned (no further deleteLater() delivery) and before ~MainWindow().
+    // With the global QSS active, ~QDockWidget() reparents remaining children
+    // and triggers QStyleSheetStyle palette propagation (QEvent::PaletteChange).
+    // Before the fix, removeThumbnailControl() only called deleteLater() and
+    // RetintHost::retint called into the already-destroyed SortingPlugin.
+    const QString prevStyle = qApp->styleSheet();
+    const auto restoreStyle = qScopeGuard([&] { qApp->setStyleSheet(prevStyle); });
+    qApp->setStyleSheet(janus::core::generateStyleSheet(
+        janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("SortingPluginShutdown"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    {
+        ui::MainWindow window(&ctx);
+        window.resize(900, 620);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        plugin::PluginManager plugins(&ctx);
+        const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
+                                       .absoluteFilePath(QStringLiteral("plugins"));
+        plugins.scan(pluginsDir);
+        QVERIFY(plugins.loadAll() >= 1);
+        QVERIFY(window.findChild<QComboBox*>(QStringLiteral("sortingSortCombo")) != nullptr);
+
+        // Mirror main.cpp shutdown order: unload plugins synchronously without
+        // pumping the event loop, then let MainWindow destruct immediately.
+        plugins.unloadAll();
+        QVERIFY2(window.findChild<QComboBox*>(QStringLiteral("sortingSortCombo")) == nullptr,
+                 "removeThumbnailControl must synchronously remove & destroy plugin control");
+    }
 }
 
 int main(int argc, char** argv) {

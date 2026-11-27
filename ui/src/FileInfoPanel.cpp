@@ -3,6 +3,7 @@
 #include "CullStore.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/ui/IconRepository.h"
+#include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -16,11 +17,33 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace janus::ui {
 
 namespace {
+class InputFrameFocusRelay final : public QObject {
+public:
+    explicit InputFrameFocusRelay(QFrame* frame) : QObject(frame), m_frame(frame) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* e) override {
+        if (m_frame && (e->type() == QEvent::FocusIn || e->type() == QEvent::FocusOut)) {
+            m_frame->setProperty("janusFocused", e->type() == QEvent::FocusIn);
+            if (QStyle* st = m_frame->style()) {
+                st->unpolish(m_frame);
+                st->polish(m_frame);
+            }
+            m_frame->update();
+        }
+        return QObject::eventFilter(watched, e);
+    }
+
+private:
+    QFrame* m_frame = nullptr;
+};
+
 QString humanSize(qint64 bytes) {
     return QLocale().formattedDataSize(bytes, 2, QLocale::DataSizeTraditionalFormat);
 }
@@ -238,13 +261,25 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         titleEdit->setEnabled(!m_readOnly);
         m_body->addWidget(titleEdit);
 
-        auto* descEdit = new QPlainTextEdit(this);
+        auto* descFrame = new QFrame(this);
+        descFrame->setObjectName(QStringLiteral("infoMetaDescFrame"));
+        descFrame->setProperty("janusInputFrame", true);
+        descFrame->setEnabled(!m_readOnly);
+        auto* dfl = new QVBoxLayout(descFrame);
+        dfl->setContentsMargins(0, 0, 0, 0);
+        dfl->setSpacing(0);
+
+        auto* descEdit = new QPlainTextEdit(descFrame);
         descEdit->setObjectName(QStringLiteral("infoMetaDesc"));
+        descEdit->setFrameShape(QFrame::NoFrame);
+        descEdit->viewport()->setAutoFillBackground(false);
         descEdit->setPlaceholderText(qtTrId("描述"));
         descEdit->setAccessibleName(qtTrId("描述"));
         descEdit->setFixedHeight(qMax(54, fontMetrics().lineSpacing() * 3 + 12));
         descEdit->setEnabled(!m_readOnly);
-        m_body->addWidget(descEdit);
+        descEdit->installEventFilter(new InputFrameFocusRelay(descFrame));
+        dfl->addWidget(descEdit);
+        m_body->addWidget(descFrame);
 
         auto* kwEdit = new QLineEdit(this);
         kwEdit->setObjectName(QStringLiteral("infoMetaKeywords"));

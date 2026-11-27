@@ -951,6 +951,22 @@ QFrame#proFormatBar QPushButton {
     padding: 2px 10px; color: %overlay-text%; font-size: %font-size-sm%;
 }
 QFrame#proFormatBar QPushButton:hover { background-color: rgba(255,255,255,0.14); }
+/* Multiline input wrapper: Qt 6.10 windows11 style omits QSS borders on QPlainTextEdit. */
+QFrame[janusInputFrame="true"] {
+    background-color: %surface-raised%;
+    border: 1px solid %hairline-strong%;
+    border-radius: 6px;
+    padding: 2px 4px;
+}
+QFrame[janusInputFrame="true"][janusFocused="true"] { border: 1px solid %accent-ring%; }
+QFrame[janusInputFrame="true"]:disabled { background-color: %surface-sunken%; border-color: %hairline%; }
+QFrame[janusInputFrame="true"] QPlainTextEdit {
+    background: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+}
+QFrame[janusInputFrame="true"] QPlainTextEdit > QWidget { background: transparent; }
 )");
 
     for (auto it = v.cbegin(); it != v.cend(); ++it)
