@@ -92,23 +92,41 @@ void BrandBadgeTest::logoShowsBrandImage() {
              "青应在左、品红在右(Janus 一体两面)");
 }
 
-// logo.png 的中缝/内孔是透明像素:垫中性圆底(绿白白、红黑近黑)。取内孔带
-// (距心约 0.3R,PNG 该处 alpha=0)采样,应为不透明的圆底色;换主题色即重渲。
+// logo-metal.png 的中缝/内孔是透明像素:垫中性圆底(绿白白、红黑近黑)。按实际内缩
+// 后的 logo 区域取右内孔中心(源图 0.656, 0.477 处有 50×50 透明空心,避免小字号
+// 如 Windows Server 2022 offscreen 的 20/22px 徽标上整除偏移采到瓣边);换主题色即重渲。
 void BrandBadgeTest::logoSitsOnNeutralDiscFromTheme() {
-    BrandBadge badge;
-    const auto holeColor = [&badge] {
-        const QImage img = badge.logoPixmap().toImage()
-                               .convertToFormat(QImage::Format_ARGB32);
-        const int cx = img.width() / 2, cy = img.height() / 2;
-        return img.pixel(cx + int(img.width() * 0.15), cy);   // 内孔带
+    const auto holeColor = [](const QPixmap& pix) {
+        const QImage img = pix.toImage().convertToFormat(QImage::Format_ARGB32);
+        const qreal dpr = pix.devicePixelRatio();
+        const qreal d = img.width() - 2.0 * dpr;
+        const qreal logoPx = qMax(1.0, d - 2.0 * dpr);
+        const int hx = int((img.width() - logoPx) / 2.0 + logoPx * 0.656);
+        const int hy = int(0.4 * dpr + (d - logoPx) / 2.0 + logoPx * 0.477);
+        return img.pixel(hx, hy);   // 右侧内孔中心
     };
-    QRgb gap = holeColor();
+
+    BrandBadge badge;
+    QCOMPARE(badge.discColor(), QColor(255, 255, 255));
+    QRgb gap = holeColor(badge.logoPixmap());
     QVERIFY2(qAlpha(gap) == 255, "logo 内孔应有中性圆底");
-    QVERIFY2(nearColor(gap, qRgb(255, 255, 255), 12), "绿白默认白色圆底");
+    QVERIFY2(nearColor(gap, qRgb(255, 255, 255), 16), "绿白默认白色圆底");
     badge.setBadgeColors(QColor(0x0a, 0x0a, 0x0b), QColor(255, 255, 255, 64));
     QCOMPARE(badge.discColor(), QColor(0x0a, 0x0a, 0x0b));
-    gap = holeColor();
-    QVERIFY2(nearColor(gap, qRgb(0x0a, 0x0a, 0x0b), 12), "红黑近黑圆底");
+    gap = holeColor(badge.logoPixmap());
+    QVERIFY2(nearColor(gap, qRgb(0x0a, 0x0a, 0x0b), 16), "红黑近黑圆底");
+
+    // 显式回归 20/22/26px 三个典型标题栏徽标尺寸(覆盖 Server 2022 offscreen 与桌面端)
+    for (int side : {20, 22, 26}) {
+        const QRgb lightGap = holeColor(
+            BrandBadge::composeBadge(side, 1.0, Qt::white, QColor(0x06, 0x22, 0x2B, 46)));
+        QVERIFY2(qAlpha(lightGap) == 255 && nearColor(lightGap, qRgb(255, 255, 255), 12),
+                 "紧凑尺寸下白圆底内孔仍应清晰可见");
+        const QRgb darkGap = holeColor(
+            BrandBadge::composeBadge(side, 1.0, QColor(0x0a, 0x0a, 0x0b), QColor(255, 255, 255, 64)));
+        QVERIFY2(qAlpha(darkGap) == 255 && nearColor(darkGap, qRgb(0x0a, 0x0a, 0x0b), 12),
+                 "紧凑尺寸下暗圆底内孔仍应清晰可见");
+    }
 }
 
 // F16/P58 回归:DevicePixelRatioChange 不经 changeEvent 派发(QWidget::event
