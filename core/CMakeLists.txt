@@ -16,6 +16,7 @@ set(_public_headers
     include/janus/core/ImageExportSafety.h
     include/janus/core/ImageMetadata.h
     include/janus/core/ImageAttributes.h
+    include/janus/core/ExrDisplay.h
     include/janus/core/Precision.h
     include/janus/core/QuickSaver.h
     include/janus/core/RecentFiles.h
@@ -61,6 +62,11 @@ set(_sources
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
     src/Precision.cpp
+    src/ExrDisplay.cpp
+    src/PsdImageSource.cpp
+    src/PsdImageSource.h
+    src/ExrImageSource.cpp
+    src/ExrImageSource.h
     src/QtImageSource.cpp
     src/QtImageSource.h
     src/SvgImageSource.cpp

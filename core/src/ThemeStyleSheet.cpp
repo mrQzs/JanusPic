@@ -937,6 +937,22 @@ QLabel[janusRole="hubTrust"] {
 #trayFlyoutPanel QFrame[flyRule="true"] { background: %hairline%; border: none; }
 )");
 
+    // B3-T2 专业格式预览条(PSD/PSB 合成预览标识 + EXR 通道与曝光调节)。
+    qss += QStringLiteral(R"(
+QFrame#proFormatBar { background-color: %overlay-canvas%; border: 1px solid rgba(255,255,255,0.14); border-radius: 15px; }
+QFrame#proFormatBar QLabel { background: transparent; color: %overlay-text%; font-size: %font-size-sm%; }
+QFrame#proFormatBar QComboBox {
+    background-color: rgba(255,255,255,0.10); color: %overlay-text%;
+    border: 1px solid rgba(255,255,255,0.18); border-radius: 6px; padding: 2px 8px;
+    font-size: %font-size-sm%;
+}
+QFrame#proFormatBar QPushButton {
+    background: transparent; border: 1px solid rgba(255,255,255,0.18); border-radius: 10px;
+    padding: 2px 10px; color: %overlay-text%; font-size: %font-size-sm%;
+}
+QFrame#proFormatBar QPushButton:hover { background-color: rgba(255,255,255,0.14); }
+)");
+
     for (auto it = v.cbegin(); it != v.cend(); ++it)
         qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
     return qss;

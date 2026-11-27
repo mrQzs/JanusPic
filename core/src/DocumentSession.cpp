@@ -6,6 +6,7 @@
 #include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/ExrDisplay.h"
 #include "janus/core/Precision.h"
 #include "janus/core/ExactImagePyramid.h"
 #include <QThread>
@@ -40,6 +41,9 @@ bool cancelled(const std::atomic_bool* flag) { return flag && flag->load(std::me
 
 QImage normalizeImage(QImage image, bool precisionPipeline) {
     janus::base::PerfScope trace("document.color_normalize", {}, image.sizeInBytes());
+    // B3-T2/R30: Preserve linear floating-point EXR buffers without silent
+    // highlight clamping or sRGB conversion; ImageView applies exposure & tone map.
+    if (isFloatImageFormat(image.format())) return image;
     if (!precisionPipeline && isDeepColor(image)) image = image.convertToFormat(QImage::Format_ARGB32);
     if (image.isNull()) return {};
     const auto format = image.format();
@@ -152,6 +156,12 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     // then enter an uninterruptible frame decoder after it finally returns.
     if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     if (!stream) return r;
+    if (const auto* diag = dynamic_cast<const IDiagnosticImageStream*>(stream.get())) {
+        if (const QString err = diag->lastError(); !err.isEmpty()) {
+            r.error = err;
+            return r;
+        }
+    }
     // T8.1:页数顺手取(零额外 I/O);钳 ≥1 防实现报 0。
     r.pageCount = std::max(1, stream->frameCount());
     QSize discoveredPageSize;
@@ -206,6 +216,12 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
         janus::base::perfCounter("document.decoded_bytes", decoded.sizeInBytes());
         return decoded;
     }();
+    if (img.isNull()) {
+        if (const auto* diag = dynamic_cast<const IDiagnosticImageStream*>(stream.get())) {
+            if (const QString err = diag->lastError(); !err.isEmpty())
+                r.error = err;
+        }
+    }
     r.downscaled = (d.action == DecodeDecision::Scaled) && !img.isNull();
     if (r.fullSize.isEmpty()) r.fullSize = img.size();
     if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
@@ -490,7 +506,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
         for (auto it = m_failCache.begin(); it != m_failCache.end();)
             it = it->ttl.hasExpired() ? m_failCache.erase(it) : std::next(it);
         if (m_failCache.size() < 256)
-            m_failCache.insert(path, {generation, QDeadlineTimer(m_failTtlMs)});
+            m_failCache.insert(path, {generation, QDeadlineTimer(m_failTtlMs), r.error});
     }
 
     if (path != m_currentPath) return;   // 预读 / 陈旧结果：静默
@@ -589,7 +605,8 @@ bool DocumentSession::open(const QString& filePath) {
             if (m_bus)
                 publishState(topics::kDocumentError,
                                {{QStringLiteral("path"), filePath},
-                                {QStringLiteral("message"), QStringLiteral("decode failed")},
+                                {QStringLiteral("message"),
+                                 it->error.isEmpty() ? QStringLiteral("decode failed") : it->error},
                                 {QStringLiteral("cached"), true}});
             return true;
         }

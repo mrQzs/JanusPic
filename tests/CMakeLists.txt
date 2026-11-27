@@ -371,6 +371,14 @@ if(JANUS_HAS_ZLIB)
 endif()
 add_test(NAME SvgImageSource COMMAND tSvgImageSource)
 
+# B3-T2/R30: 专业格式预览(PSD/PSB 合成预览 + OpenEXR 浮点通道与曝光 + MainWindow 浮条)
+add_executable(tProFormatPreview ProFormatPreviewTest.cpp)
+target_link_libraries(tProFormatPreview PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_include_directories(tProFormatPreview PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/ui/src)
+add_test(NAME ProFormatPreview COMMAND tProFormatPreview)
+set_tests_properties(ProFormatPreview PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
+
 if(JANUS_HAS_LIBRAW)
     add_executable(tRawImageSource RawImageSourceTest.cpp)
     target_link_libraries(tRawImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)

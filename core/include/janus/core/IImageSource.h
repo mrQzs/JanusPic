@@ -45,6 +45,15 @@ public:
     }
 };
 
+// Optional mixin (ABI-safe for external IImageStream plugins): lets a stream
+// report an actionable failure reason (e.g. unmaximized PSD or unsupported EXR
+// compression) directly to DocumentSession instead of generic "decode failed".
+class JANUS_CORE_API IDiagnosticImageStream {
+public:
+    virtual ~IDiagnosticImageStream() = default;
+    virtual QString lastError() const = 0;
+};
+
 class JANUS_CORE_API IImageSource {
 public:
     virtual ~IImageSource() = default;

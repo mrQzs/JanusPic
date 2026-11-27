@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/core/ApngDecoder.h"
+#include "janus/core/ExrDisplay.h"
 #include "janus/core/IPyramidViewer.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/base/PerfTrace.h"
@@ -83,6 +84,8 @@ public:
     void setThemeService(janus::plugin::IThemeService* theme);
 
     void setImage(const QImage& img, bool fullResolution = true);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
+    void setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options);
+    janus::core::FloatPreviewOptions floatPreviewOptions() const noexcept { return m_floatPreview; }
     void setPerfContextForDiagnostics(base::PerfContext context);
     void setPyramidImage(const QImage& proxy,
                          std::shared_ptr<const janus::core::IImagePyramid> provider);
@@ -477,6 +480,7 @@ private:
     bool                 m_overlayEnabled  = true;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;
+    janus::core::FloatPreviewOptions m_floatPreview;  // B3-T2: EXR 浮点通道与曝光预览参数
     QImage               m_source;                 // 原始图像（朝向变换的输入；高位深保留,取色/编辑链真值取样）
     QImage               m_displayBase;            // 16d:显示基准帧（高位深降 8 缓存,朝向变换只作用于它）
     int                  m_rotation        = 0;    // 0/90/180/270，顺时针

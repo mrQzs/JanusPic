@@ -28,6 +28,7 @@ class QHBoxLayout;
 class QListView;
 class QLineEdit;
 class QComboBox;
+class QSlider;
 class QStyledItemDelegate;
 class QFileSystemWatcher;
 class QFileInfo;
@@ -331,6 +332,8 @@ private:
     void refreshBookInfo();                      // B8-04:压缩包停在封面时的书册信息卡
     void refreshLongImageUi();                   // B8-05:长图缩放胶囊 / 位置读数 / 首次提示
     void showLongImageHint(const QString& html);
+    void refreshProFormatBar();                  // B3-T2:PSD/PSB 合成预览与 EXR 通道/曝光浮条
+    void applyExrPreviewControls();
     void openNextSiblingOf(const QString& path); // B8-04:压缩包错误页「跳到下一个」
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
     // 记 pending,scanCompleted/opened(文档有效态)统一执行。
@@ -528,6 +531,12 @@ private:
     QLabel*                                   m_longHint = nullptr;     // 底部临时键位提示
     QTimer*                                   m_longHintTimer = nullptr;
     bool                                      m_longHintShown = false;  // 键位提示每次启动只出一次
+    QFrame*                                   m_proFormatBar = nullptr; // B3-T2 PSD/PSB 合成标识 + EXR 通道/曝光
+    QLabel*                                   m_proFormatLabel = nullptr;
+    QComboBox*                                m_proChannelCombo = nullptr;
+    QSlider*                                  m_proExposureSlider = nullptr;
+    QLabel*                                   m_proExposureLabel = nullptr;
+    QAbstractButton*                          m_proResetBtn = nullptr;
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;

@@ -201,7 +201,7 @@ private:
     // R1/T4.1:失败负缓存——坏文件 TTL 内不反复重走全部源的解码回退链
     //(现状每次切到坏图都全链重试)。gen 绑定文件代际:invalidate/重写后
     // 失效;不放 FrameCache(QImage 语义,错误态污染职责)。仅 GUI 线程。
-    struct FailEntry { int gen; QDeadlineTimer ttl; };
+    struct FailEntry { int gen; QDeadlineTimer ttl; QString error; };
     QHash<QString, FailEntry>    m_failCache;
     int                          m_failTtlMs = 30000;
 

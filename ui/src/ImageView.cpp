@@ -719,11 +719,17 @@ bool imageActuallyHasAlpha(const QImage& img) {
 void ImageView::updateSourceAndDisplayBase(const QImage& img,
                                            bool keepAlphaVerdict) {
     m_source = img;
-    // 16d:降 8 只在源更新时做一次;后续旋转/翻转全在 8-bit 缓存帧上变换。
-    // 8-bit 源隐式共享零拷贝;QMovie 帧恒 8-bit,动画路径零额外开销。
-    m_displayBase = janus::core::isDeepColor(img)
-        ? img.convertToFormat(QImage::Format_ARGB32)
-        : img;
+    // B3-T2/R30: Floating-point EXR frames render through channel/exposure/tone-map
+    // so HDR highlights > 1.0 are never silently clipped before preview.
+    if (janus::core::isFloatImageFormat(img.format())) {
+        m_displayBase = janus::core::renderFloatPreview(img, m_floatPreview);
+    } else {
+        // 16d:降 8 只在源更新时做一次;后续旋转/翻转全在 8-bit 缓存帧上变换。
+        // 8-bit 源隐式共享零拷贝;QMovie 帧恒 8-bit,动画路径零额外开销。
+        m_displayBase = janus::core::isDeepColor(img)
+            ? img.convertToFormat(QImage::Format_ARGB32)
+            : img;
+    }
     // 中5:Alpha 语义按帧实测(orientation 变换不改 Alpha,无需重算)。
     // 确认轮修正:动画路径 keepAlphaVerdict 沿用既有判定;二轮修正:源格式
     // 快门前置——RGBX64/Grayscale16 等无 Alpha 深色源降 8 后变 ARGB32,若只
@@ -733,9 +739,19 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
             img.hasAlphaChannel() && imageActuallyHasAlpha(m_displayBase);
 }
 
+void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options) {
+    if (m_floatPreview == options) return;
+    m_floatPreview = options;
+    if (!m_source.isNull() && janus::core::isFloatImageFormat(m_source.format())) {
+        m_displayBase = janus::core::renderFloatPreview(m_source, m_floatPreview);
+        setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+    }
+}
+
 void ImageView::setImage(const QImage& img, bool fullResolution) {
     base::PerfScope scope("ui.image_view.install_image", m_perfContext, img.sizeInBytes());
-    if (!img.isNull() && qint64(img.width()) * img.height() >= 16ll * 1024 * 1024) {
+    if (!img.isNull() && !janus::core::isFloatImageFormat(img.format())
+        && qint64(img.width()) * img.height() >= 16ll * 1024 * 1024) {
         auto provider = janus::core::makeMemoryPyramid(img);
         if (provider) {
             const QImage preview = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);

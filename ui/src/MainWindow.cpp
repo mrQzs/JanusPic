@@ -150,6 +150,7 @@
 #include <QTextEdit>        // 片F3a:抢键守卫覆盖多行文本控件
 #include <QPlainTextEdit>
 #include <QComboBox>
+#include <QSlider>
 #include <QStyleOptionMenuItem>
 #include <QSysInfo>
 #include <QScreen>       // 片F4:壁纸降采样按屏幕物理像素
@@ -1057,6 +1058,61 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         m_longHintTimer->setInterval(4000);
         connect(m_longHintTimer, &QTimer::timeout, m_longHint, &QWidget::hide);
         connect(m_view, &ImageView::viewMoved, this, &MainWindow::refreshLongImageUi);
+    }
+    // B3-T2/R30: 专业格式浮条(PSD/PSB 合成预览限制标识; EXR 通道选择 + EV 曝光调节)。
+    {
+        auto* bar = new QFrame(m_view->viewport());
+        bar->setObjectName(QStringLiteral("proFormatBar"));
+        bar->setAccessibleName(qtTrId("专业格式预览"));
+        auto* row = new QHBoxLayout(bar);
+        row->setContentsMargins(12, 4, 12, 4);
+        row->setSpacing(8);
+        m_proFormatLabel = new QLabel(bar);
+        m_proFormatLabel->setObjectName(QStringLiteral("proFormatLabel"));
+        row->addWidget(m_proFormatLabel);
+
+        m_proChannelCombo = new QComboBox(bar);
+        m_proChannelCombo->setObjectName(QStringLiteral("proFormatChannelCombo"));
+        m_proChannelCombo->setAccessibleName(qtTrId("EXR 通道"));
+        m_proChannelCombo->addItem(QStringLiteral("RGB"), int(core::PreviewChannel::Rgb));
+        m_proChannelCombo->addItem(QStringLiteral("R"), int(core::PreviewChannel::Red));
+        m_proChannelCombo->addItem(QStringLiteral("G"), int(core::PreviewChannel::Green));
+        m_proChannelCombo->addItem(QStringLiteral("B"), int(core::PreviewChannel::Blue));
+        m_proChannelCombo->addItem(QStringLiteral("A"), int(core::PreviewChannel::Alpha));
+        m_proChannelCombo->addItem(qtTrId("亮度"), int(core::PreviewChannel::Luminance));
+        row->addWidget(m_proChannelCombo);
+
+        m_proExposureSlider = new QSlider(Qt::Horizontal, bar);
+        m_proExposureSlider->setObjectName(QStringLiteral("proFormatExposureSlider"));
+        m_proExposureSlider->setAccessibleName(qtTrId("EXR 曝光"));
+        m_proExposureSlider->setRange(-60, 60);
+        m_proExposureSlider->setValue(0);
+        m_proExposureSlider->setFixedWidth(120);
+        row->addWidget(m_proExposureSlider);
+
+        m_proExposureLabel = new QLabel(QStringLiteral("0.0 EV"), bar);
+        m_proExposureLabel->setObjectName(QStringLiteral("proFormatExposureLabel"));
+        row->addWidget(m_proExposureLabel);
+
+        auto* resetBtn = new QPushButton(qtTrId("重置"), bar);
+        resetBtn->setObjectName(QStringLiteral("proFormatResetButton"));
+        resetBtn->setAccessibleName(qtTrId("重置 EXR 通道与曝光"));
+        resetBtn->setFocusPolicy(Qt::NoFocus);
+        resetBtn->setCursor(Qt::PointingHandCursor);
+        row->addWidget(resetBtn);
+        m_proResetBtn = resetBtn;
+
+        connect(m_proChannelCombo, &QComboBox::currentIndexChanged, this,
+                [this](int) { applyExrPreviewControls(); });
+        connect(m_proExposureSlider, &QSlider::valueChanged, this,
+                [this](int) { applyExrPreviewControls(); });
+        connect(resetBtn, &QPushButton::clicked, this, [this] {
+            if (m_proChannelCombo) m_proChannelCombo->setCurrentIndex(0);
+            if (m_proExposureSlider) m_proExposureSlider->setValue(0);
+            applyExrPreviewControls();
+        });
+        bar->hide();
+        m_proFormatBar = bar;
     }
     retintCanvasToast();
 
@@ -6367,6 +6423,7 @@ void MainWindow::updateHud() {
         : 0;
     if (m_pagePill) m_pagePill->setTopInset(findInset);
     if (m_sourceBanner) m_sourceBanner->setTopInset(findInset);
+    refreshProFormatBar();
     if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
@@ -7215,6 +7272,64 @@ void MainWindow::showLongImageHint(const QString& html) {
     m_longHint->show();
     m_longHint->raise();
     m_longHintTimer->start();
+}
+
+void MainWindow::applyExrPreviewControls() {
+    if (!m_view || !m_proChannelCombo || !m_proExposureSlider) return;
+    core::FloatPreviewOptions opts = m_view->floatPreviewOptions();
+    opts.channel = static_cast<core::PreviewChannel>(m_proChannelCombo->currentData().toInt());
+    opts.exposureEv = float(m_proExposureSlider->value()) / 10.0f;
+    if (m_proExposureLabel) {
+        const QString sign = opts.exposureEv > 0.05f ? QStringLiteral("+") : QString();
+        m_proExposureLabel->setText(
+            QStringLiteral("%1%2 EV").arg(sign, QString::number(double(opts.exposureEv), 'f', 1)));
+    }
+    m_view->setFloatPreviewOptions(opts);
+}
+
+void MainWindow::refreshProFormatBar() {
+    if (!m_proFormatBar || !m_view) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    const QImage img = (doc && doc->isOpen()) ? doc->currentImage() : QImage{};
+    const QString fmt = img.isNull() ? QString() : img.text(QStringLiteral("janus:proFormat"));
+    const bool show = !fmt.isEmpty() && (!m_stateView || m_stateView->isHidden());
+    if (!show) {
+        if (!m_proFormatBar->isHidden()) m_proFormatBar->hide();
+        return;
+    }
+    const bool isExr = (fmt == QLatin1String("EXR"));
+    const bool isPsd = (fmt == QLatin1String("PSD") || fmt == QLatin1String("PSB"));
+    if (!isExr && !isPsd) {
+        if (!m_proFormatBar->isHidden()) m_proFormatBar->hide();
+        return;
+    }
+    if (m_proChannelCombo) m_proChannelCombo->setVisible(isExr);
+    if (m_proExposureSlider) m_proExposureSlider->setVisible(isExr);
+    if (m_proExposureLabel) m_proExposureLabel->setVisible(isExr);
+    if (m_proResetBtn) m_proResetBtn->setVisible(isExr);
+    if (isPsd) {
+        const QString colorMode = img.text(QStringLiteral("janus:psdColorMode"));
+        const QString depth = img.text(QStringLiteral("janus:psdDepth"));
+        const int layers = img.text(QStringLiteral("janus:psdLayerCount")).toInt();
+        const QString text = layers > 0
+            ? qtTrId("%1 合成预览 · %2 %3 位 · %4 图层 · 仅预览合并结果（不支持图层编辑）")
+                  .arg(fmt, colorMode, depth).arg(layers)
+            : qtTrId("%1 合成预览 · %2 %3 位 · 仅预览合并结果（不支持图层编辑）")
+                  .arg(fmt, colorMode, depth);
+        if (m_proFormatLabel) m_proFormatLabel->setText(text);
+    } else {
+        const QString ptype = img.text(QStringLiteral("janus:exrPixelType"));
+        const QString comp = img.text(QStringLiteral("janus:exrCompression"));
+        if (m_proFormatLabel)
+            m_proFormatLabel->setText(qtTrId("EXR 浮点预览 · %1 · %2").arg(ptype, comp));
+    }
+    const int findInset = (m_findBar && m_findBar->isVisible())
+        ? std::max(0, m_view->viewport()->mapFrom(this, m_findBar->geometry().bottomLeft()).y())
+        : 0;
+    const QRect vp = m_view->viewport()->rect();
+    m_proFormatBar->adjustSize();
+    m_proFormatBar->move(std::max(8, (vp.width() - m_proFormatBar->width()) / 2), findInset + 14);
+    if (m_proFormatBar->isHidden()) { m_proFormatBar->show(); m_proFormatBar->raise(); }
 }
 
 void MainWindow::openNextSiblingOf(const QString& path) {
@@ -8506,6 +8621,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             // callbacks. Do not expose an editable half-installed source there.
             const QScopedValueRollback presenting(m_editorSourceChanging, true);
             if (m_pixelResidency) m_pixelResidency->cancel();
+            if (m_view && previouslyShown != path) {
+                if (m_proChannelCombo) { QSignalBlocker b(m_proChannelCombo); m_proChannelCombo->setCurrentIndex(0); }
+                if (m_proExposureSlider) { QSignalBlocker b(m_proExposureSlider); m_proExposureSlider->setValue(0); }
+                if (m_proExposureLabel) m_proExposureLabel->setText(QStringLiteral("0.0 EV"));
+                m_view->setFloatPreviewOptions({});
+            }
             const auto presentDecoded = [this, doc] {
                 if (auto* tiled = doc->currentIsDownscaled() ? dynamic_cast<IPyramidDocumentSession*>(doc) : nullptr) {
                     if (const auto pyramid = tiled->currentPyramid()) {
@@ -8564,6 +8685,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // F35(§6-6):换图取消在途手势(清态不派发;派发侧快照比对是第二道)。
         if (m_view && previouslyShown != path) m_view->cancelGesture();
         updatePageUi();
+        refreshProFormatBar();
         // T9.2 复核修正(中2):scanCompleted 时文档尚无有效帧而未排水的
         // pending 多图动作,在首图 opened 落定后排(画布已是新图)。
         drainPendingScanActions();
@@ -8802,6 +8924,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 m_lastOpenPath = errPath;
         }
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
+        if (m_proFormatBar) m_proFormatBar->hide();
         if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
         clearThumbnails();
         // 片U1(Codex 复核高危项):解码失败后 currentPath 仍保留、isOpen 为真,
@@ -9376,6 +9499,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (watched == m_view->viewport() && event->type() == QEvent::Resize) {
         refreshNavArrows();         // 画布尺寸变化(含全屏进出)箭头跟随居中
         refreshLongImageUi();       // 长图胶囊居中 / 提示贴底
+        refreshProFormatBar();      // B3-T2 专业格式浮条居中
     }
     return QMainWindow::eventFilter(watched, event);
 }

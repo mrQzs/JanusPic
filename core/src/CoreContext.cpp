@@ -17,6 +17,8 @@
 #endif
 #include "QtImageSource.h"
 #include "SvgImageSource.h"
+#include "PsdImageSource.h"
+#include "ExrImageSource.h"
 #include "WicImageSource.h"
 #if JANUS_HAS_LIBRAW
 #include "RawImageSource.h"
@@ -71,6 +73,9 @@ void CoreContext::registerBuiltinImageSources() {
     m_impl->imageSources.registerSource(std::make_shared<QtImageSource>());
     // F12/P37:SVG 矢量图预览(QtSvg;priority 20 抢在 qsvg imageformat 插件之前)。
     m_impl->imageSources.registerSource(std::make_shared<SvgImageSource>());
+    // B3-T2/R30:专业格式预览(PSD/PSB 合成预览 + OpenEXR 浮点通道/曝光)。
+    m_impl->imageSources.registerSource(std::make_shared<PsdImageSource>());
+    m_impl->imageSources.registerSource(std::make_shared<ExrImageSource>());
 #if JANUS_HAS_TIFF
     m_impl->imageSources.registerSource(std::make_shared<TiffImageSource>());
 #endif
