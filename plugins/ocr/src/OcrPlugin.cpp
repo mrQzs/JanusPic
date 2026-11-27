@@ -1,4 +1,5 @@
 #include "OcrDialog.h"
+#include "TableOcrDialog.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
@@ -17,6 +18,7 @@
 namespace {
 
 constexpr auto kCommandId = "com.janus.ocr.extract";
+constexpr auto kTableCommandId = "com.janus.ocr.table";
 
 QWidget* mainWindowParent() {
     if (QWidget* active = QApplication::activeWindow()) return active;
@@ -62,18 +64,32 @@ public:
         // accelerator unique so Qt never marks both actions ambiguous.
         command.shortcut = QStringLiteral("Ctrl+Alt+O");
         command.trigger = [this]() { openDialog(); };
-        return m_context->commands()->registerCommand(std::move(command));
+        if (!m_context->commands()->registerCommand(std::move(command)))
+            return false;
+
+        janus::plugin::Command tableCmd;
+        tableCmd.id = QString::fromLatin1(kTableCommandId);
+        tableCmd.title = qtTrId("表格识别（联网）…");
+        tableCmd.anchor = QStringLiteral("main_menu/plugins");
+        tableCmd.trigger = [this]() { openTableDialog(); };
+        return m_context->commands()->registerCommand(std::move(tableCmd));
     }
 
     void shutdown() override {
-        if (m_context && m_context->commands())
-            m_context->commands()->unregisterCommand(
-                QString::fromLatin1(kCommandId));
+        if (m_context && m_context->commands()) {
+            m_context->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
+            m_context->commands()->unregisterCommand(QString::fromLatin1(kTableCommandId));
+        }
         if (m_dialog) {
             m_dialog->hide();
             delete m_dialog;
         }
+        if (m_tableDialog) {
+            m_tableDialog->hide();
+            delete m_tableDialog;
+        }
         m_dialog = nullptr;
+        m_tableDialog = nullptr;
         m_edit = nullptr;
         m_context = nullptr;
     }
@@ -106,9 +122,34 @@ private:
         m_dialog->show();
     }
 
+    void openTableDialog() {
+        if (!m_edit) return;
+        const QImage image = m_edit->currentImage();
+        if (image.isNull()) {
+            QMessageBox::information(mainWindowParent(), qtTrId("表格识别（联网）"),
+                                     qtTrId("请先打开一张图片。"));
+            return;
+        }
+        if (m_tableDialog && !m_tableDialog->isVisible()) {
+            delete m_tableDialog;
+            m_tableDialog = nullptr;
+        }
+        if (m_tableDialog) {
+            m_tableDialog->raise();
+            m_tableDialog->activateWindow();
+            return;
+        }
+        m_tableDialog = new janus::ocr::TableOcrDialog(
+            image, m_context ? m_context->config() : nullptr, mainWindowParent());
+        m_tableDialog->setAttribute(Qt::WA_DeleteOnClose, true);
+        m_edit->adoptEditorDialog(m_tableDialog);
+        m_tableDialog->show();
+    }
+
     janus::core::ICoreContext* m_context = nullptr;
     janus::ui::IImageEditUiService* m_edit = nullptr;
     QPointer<janus::ocr::OcrDialog> m_dialog;
+    QPointer<janus::ocr::TableOcrDialog> m_tableDialog;
 };
 
 }  // namespace

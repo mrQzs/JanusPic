@@ -13834,7 +13834,8 @@
         <location filename="../plugins/palette/src/PalettePlugin.cpp" line="76"/>
         <location filename="../plugins/long-image-split/src/LongImageSplitPlugin.cpp" line="77"/>
         <location filename="../plugins/qrcode/src/QrCodePlugin.cpp" line="106"/>
-        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="87"/>
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="103"/>
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="130"/>
         <source></source>
         <translation>Please open a picture first.</translation>
     </message>
@@ -14417,6 +14418,7 @@
         <location filename="../plugins/qrcode/src/QrCodeEngine.cpp" line="73"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="577"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="105"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="228"/>
         <source></source>
         <translation>No image is available for recognition.</translation>
     </message>
@@ -14537,15 +14539,26 @@
     <message id="提取文字（OCR）…">
         <location filename="../ui/src/CommandPaletteModel.cpp" line="117"/>
         <location filename="../ui/src/MainWindow.cpp" line="302"/>
-        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="59"/>
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="61"/>
         <source></source>
         <translation>Extract Text (OCR)…</translation>
     </message>
+    <message id="表格识别（联网）…">
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="72"/>
+        <source></source>
+        <translation>Table Recognition (Online)...</translation>
+    </message>
     <message id="提取文字（OCR）">
-        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="86"/>
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="102"/>
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="156"/>
         <source></source>
         <translation>Extract Text (OCR)</translation>
+    </message>
+    <message id="表格识别（联网）">
+        <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="129"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="41"/>
+        <source></source>
+        <translation>Table Recognition (Online)</translation>
     </message>
     <message id="识别语言">
         <location filename="../plugins/ocr/src/OcrDialog.cpp" line="186"/>
@@ -17081,6 +17094,262 @@
         <location filename="../core/src/XmpSidecar.cpp" line="622"/>
         <source></source>
         <translation>Failed to atomically write XMP sidecar file: %1</translation>
+    </message>
+    <message id="服务未返回任何表格行。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="60"/>
+        <source></source>
+        <translation>The service did not return any table rows.</translation>
+    </message>
+    <message id="返回的表格行数超出上限（5000 行）。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="64"/>
+        <source></source>
+        <translation>Returned table exceeds the 5,000-row limit.</translation>
+    </message>
+    <message id="表格响应中的行数据格式无效。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="70"/>
+        <source></source>
+        <translation>Invalid row format in table recognition response.</translation>
+    </message>
+    <message id="返回的表格列数超出上限（200 列）。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="75"/>
+        <source></source>
+        <translation>Returned table exceeds the 200-column limit.</translation>
+    </message>
+    <message id="表格响应中包含不支持的单元格数据类型。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="90"/>
+        <source></source>
+        <translation>Table response contains an unsupported cell data type.</translation>
+    </message>
+    <message id="请先配置表格识别服务的 HTTPS 地址。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="162"/>
+        <source></source>
+        <translation>Please configure an HTTPS endpoint URL for table recognition first.</translation>
+    </message>
+    <message id="表格识别服务地址格式无效。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="167"/>
+        <source></source>
+        <translation>The table recognition service URL is invalid.</translation>
+    </message>
+    <message id="服务地址不得包含明文账号或密码，请使用令牌栏配置。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="171"/>
+        <source></source>
+        <translation>Service URL must not embed credentials; use the Token field instead.</translation>
+    </message>
+    <message id="出于隐私安全限制，外部表格识别服务仅允许使用 HTTPS 协议。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="188"/>
+        <source></source>
+        <translation>For privacy and security, external table recognition endpoints must use HTTPS.</translation>
+    </message>
+    <message id="不支持的协议类型，请使用 HTTPS 地址。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="191"/>
+        <source></source>
+        <translation>Unsupported URL scheme. Please use an HTTPS address.</translation>
+    </message>
+    <message id="表格识别服务返回内容为空或超出大小限制。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="198"/>
+        <source></source>
+        <translation>Table recognition response is empty or exceeds the size limit.</translation>
+    </message>
+    <message id="表格识别服务返回了无效的 JSON 数据。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="204"/>
+        <source></source>
+        <translation>Table recognition service returned invalid JSON.</translation>
+    </message>
+    <message id="表格识别服务返回错误：%1">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="210"/>
+        <source></source>
+        <translation>Table recognition service returned an error: %1</translation>
+    </message>
+    <message id="表格识别响应中未找到有效表格数据。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="222"/>
+        <source></source>
+        <translation>No valid table data was found in the response.</translation>
+    </message>
+    <message id="表格识别响应缺少 rows 或 tables 字段。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="227"/>
+        <source></source>
+        <translation>Table recognition response is missing the &quot;rows&quot; or &quot;tables&quot; field.</translation>
+    </message>
+    <message id="导出路径为空。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="245"/>
+        <source></source>
+        <translation>Export path is empty.</translation>
+    </message>
+    <message id="没有可导出的表格数据。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="249"/>
+        <source></source>
+        <translation>No table data available to export.</translation>
+    </message>
+    <message id="无法保存表格文件：%1">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="262"/>
+        <source></source>
+        <translation>Unable to save table file: %1</translation>
+    </message>
+    <message id="联网表格识别请求超时，请检查服务状态或稍后重试。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="341"/>
+        <source></source>
+        <translation>Online table recognition request timed out. Check the service and try again.</translation>
+    </message>
+    <message id="表格识别服务返回 HTTP %1：%2">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="349"/>
+        <source></source>
+        <translation>Table recognition service returned HTTP %1: %2</translation>
+    </message>
+    <message id="表格识别网络请求失败：%1">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="350"/>
+        <source></source>
+        <translation>Table recognition network request failed: %1</translation>
+    </message>
+    <message id="表格识别服务响应超出大小限制（8 MB）。">
+        <location filename="../plugins/ocr/src/TableOcrClient.cpp" line="356"/>
+        <source></source>
+        <translation>Table recognition response exceeds the 8 MB limit.</translation>
+    </message>
+    <message id="服务地址">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="53"/>
+        <source></source>
+        <translation>Endpoint URL</translation>
+    </message>
+    <message id="表格识别服务地址">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="58"/>
+        <source></source>
+        <translation>Table recognition endpoint URL</translation>
+    </message>
+    <message id="令牌">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="61"/>
+        <source></source>
+        <translation>Token</translation>
+    </message>
+    <message id="可选 Bearer 令牌">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="66"/>
+        <source></source>
+        <translation>Optional Bearer token</translation>
+    </message>
+    <message id="访问令牌">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="67"/>
+        <source></source>
+        <translation>Access token</translation>
+    </message>
+    <message id="上传并识别…">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="70"/>
+        <source></source>
+        <translation>Upload &amp; Recognize...</translation>
+    </message>
+    <message id="取消请求">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="76"/>
+        <source></source>
+        <translation>Cancel Request</translation>
+    </message>
+    <message id="默认不联网；点击「上传并识别」并逐次确认后，才会将当前图片发送至您配置的服务地址。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="92"/>
+        <source></source>
+        <translation>Offline by default. Image data is only sent to your configured endpoint after you click &quot;Upload &amp; Recognize&quot; and confirm each upload.</translation>
+    </message>
+    <message id="可编辑识别表格">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="101"/>
+        <source></source>
+        <translation>Editable recognized table</translation>
+    </message>
+    <message id="添加行">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="110"/>
+        <source></source>
+        <translation>Add Row</translation>
+    </message>
+    <message id="添加列">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="115"/>
+        <source></source>
+        <translation>Add Column</translation>
+    </message>
+    <message id="复制 Markdown">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="122"/>
+        <source></source>
+        <translation>Copy Markdown</translation>
+    </message>
+    <message id="导出 CSV…">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="127"/>
+        <source></source>
+        <translation>Export CSV...</translation>
+    </message>
+    <message id="导出 TSV…">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="132"/>
+        <source></source>
+        <translation>Export TSV...</translation>
+    </message>
+    <message id="导出 Markdown…">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="137"/>
+        <source></source>
+        <translation>Export Markdown...</translation>
+    </message>
+    <message id="已复制 Markdown 表格到剪贴板。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="162"/>
+        <source></source>
+        <translation>Copied Markdown table to clipboard.</translation>
+    </message>
+    <message id="已取消联网表格识别请求。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="177"/>
+        <source></source>
+        <translation>Online table recognition request cancelled.</translation>
+    </message>
+    <message id="识别完成：%1 行 × %2 列。可直接双击单元格修改后导出。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="183"/>
+        <source></source>
+        <translation>Recognition complete: %1 rows x %2 columns. Double-click any cell to edit before exporting.</translation>
+    </message>
+    <message id="无法编码待上传的图片。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="249"/>
+        <source></source>
+        <translation>Unable to encode the image for upload.</translation>
+    </message>
+    <message id="即将把当前图片（%1 × %2，%3）上传至外部服务：%4。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="262"/>
+        <source></source>
+        <translation>Upload the current image (%1 x %2, %3) to external service %4?</translation>
+    </message>
+    <message id="图片内容将离开本机。确认上传并开始表格识别？">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="269"/>
+        <source></source>
+        <translation>Image data will leave your device. Confirm upload and start table recognition?</translation>
+    </message>
+    <message id="确认上传图片进行表格识别">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="271"/>
+        <source></source>
+        <translation>Confirm Image Upload for Table Recognition</translation>
+    </message>
+    <message id="已取消上传，未发送任何图片数据。">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="277"/>
+        <source></source>
+        <translation>Upload cancelled; no image data was sent.</translation>
+    </message>
+    <message id="正在上传并识别表格（%1）…">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="281"/>
+        <source></source>
+        <translation>Uploading and recognizing table (%1)...</translation>
+    </message>
+    <message id="CSV 表格 (*.csv)">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="310"/>
+        <source></source>
+        <translation>CSV Table (*.csv)</translation>
+    </message>
+    <message id="TSV 表格 (*.tsv)">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="314"/>
+        <source></source>
+        <translation>TSV Table (*.tsv)</translation>
+    </message>
+    <message id="Markdown 文件 (*.md)">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="318"/>
+        <source></source>
+        <translation>Markdown File (*.md)</translation>
+    </message>
+    <message id="导出识别表格">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="322"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="327"/>
+        <source></source>
+        <translation>Export Recognized Table</translation>
+    </message>
+    <message id="已导出表格：%1">
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="330"/>
+        <source></source>
+        <translation>Exported table: %1</translation>
     </message>
 </context>
 <context>

@@ -14,11 +14,16 @@ janus_add_plugin(ocr
         src/OcrSelectDialog.h
         src/OcrEngine.cpp
         src/OcrEngine.h
+        src/TableOcrClient.cpp
+        src/TableOcrClient.h
+        src/TableOcrDialog.cpp
+        src/TableOcrDialog.h
     LINKS
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets
         Qt6::Concurrent
+        Qt6::Network
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-ui

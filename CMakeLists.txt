@@ -116,8 +116,11 @@ else()
     # shared catalog when maintainers update translations on another OS.
     list(APPEND _janus_translation_extra_sources
         "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp"
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.cpp"
         "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrPlugin.cpp")
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrPlugin.cpp"
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrClient.cpp"
+        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrDialog.cpp")
 endif()
 qt_add_translations(
     TARGETS JanusPic tTranslationManager tSettingsDialog

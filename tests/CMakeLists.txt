@@ -3630,6 +3630,20 @@ if(WIN32)
     add_test(NAME OcrPluginUi COMMAND tOcrPluginUi)
     set_tests_properties(OcrPluginUi PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
+
+    # B4-T3 联网表格识别：HTTPS 边界校验、逐次上传确认、超时/取消与 CSV/TSV/Markdown 导出。
+    add_executable(tTableOcr
+        TableOcrTest.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrClient.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrClient.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrDialog.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrDialog.h
+    )
+    target_include_directories(tTableOcr PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
+    target_link_libraries(tTableOcr PRIVATE janus::janus-base Qt6::Widgets Qt6::Network Qt6::Test)
+    add_test(NAME TableOcr COMMAND tTableOcr)
+    set_tests_properties(TableOcr PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
 endif()
 
 # F33 二维码：离线多码识别/生成引擎及真实插件 UI。第三方 C 解码器仅
