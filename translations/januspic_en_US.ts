@@ -106,7 +106,7 @@
         <location filename="../ui/src/FileOpDialogs.cpp" line="386"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="569"/>
         <location filename="../ui/src/GestureRecordDialog.cpp" line="146"/>
-        <location filename="../ui/src/ImageView.cpp" line="1432"/>
+        <location filename="../ui/src/ImageView.cpp" line="1446"/>
         <location filename="../ui/src/DailyToolbarLayoutDialog.cpp" line="614"/>
         <location filename="../ui/src/InfoManagerDialog.cpp" line="626"/>
         <location filename="../ui/src/CompareWindow.cpp" line="721"/>
@@ -119,7 +119,7 @@
         <location filename="../ui/src/StateView.cpp" line="487"/>
         <location filename="../ui/src/MainWindow.cpp" line="573"/>
         <location filename="../ui/src/MainWindow.cpp" line="7579"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="450"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="486"/>
         <location filename="../ui/src/ProgressDialog.cpp" line="75"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="136"/>
         <location filename="../ui/src/UrlOpenDialog.cpp" line="256"/>
@@ -220,7 +220,7 @@
     <message id="当前没有可用图像">
         <location filename="../ui/src/WallpaperSetter.cpp" line="50"/>
         <location filename="../ui/src/MainWindow.cpp" line="7840"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9923"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9934"/>
         <source></source>
         <translation>No images are currently available</translation>
     </message>
@@ -384,8 +384,8 @@
         <location filename="../ui/src/InfoManagerDialog.cpp" line="542"/>
         <location filename="../ui/src/CommandPaletteModel.cpp" line="33"/>
         <location filename="../ui/src/MainWindow.cpp" line="3540"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="206"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="300"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="229"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="335"/>
         <source></source>
         <translation>Open</translation>
     </message>
@@ -558,7 +558,7 @@
     </message>
     <message id="原图">
         <location filename="../ui/src/EditToolKit.cpp" line="200"/>
-        <location filename="../ui/src/ImageView.cpp" line="2093"/>
+        <location filename="../ui/src/ImageView.cpp" line="2107"/>
         <location filename="../ui/src/InfoManagerDialog.cpp" line="197"/>
         <location filename="../ui/src/InfoManagerDialog.cpp" line="222"/>
         <location filename="../ui/src/CompareBar.cpp" line="42"/>
@@ -668,7 +668,7 @@
     </message>
     <message id="焦距">
         <location filename="../ui/src/InfoManagerModel.cpp" line="34"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="223"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="246"/>
         <source></source>
         <translation>Focal length</translation>
     </message>
@@ -699,7 +699,7 @@
         <location filename="../ui/src/InfoManagerModel.cpp" line="70"/>
         <location filename="../ui/src/InfoManagerModel.cpp" line="79"/>
         <location filename="../ui/src/MainWindow.cpp" line="6498"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="221"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="244"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="310"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="563"/>
         <source></source>
@@ -800,7 +800,7 @@
         <location filename="../ui/src/InfoManagerDialog.cpp" line="491"/>
         <location filename="../ui/src/CommandPalette.cpp" line="50"/>
         <location filename="../ui/src/CommandPalette.cpp" line="746"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="140"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="163"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="151"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="470"/>
         <source></source>
@@ -3495,14 +3495,14 @@
     </message>
     <message id="居中">
         <location filename="../ui/src/MainWindow.cpp" line="2647"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9950"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9961"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="40"/>
         <source></source>
         <translation>Center</translation>
     </message>
     <message id="平铺">
         <location filename="../ui/src/MainWindow.cpp" line="2648"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9950"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9961"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="314"/>
         <source></source>
         <translation>Tile</translation>
@@ -4116,7 +4116,7 @@
         <translation>Horizontal split</translation>
     </message>
     <message id="编辑后">
-        <location filename="../ui/src/ImageView.cpp" line="2094"/>
+        <location filename="../ui/src/ImageView.cpp" line="2108"/>
         <location filename="../ui/src/CompareBar.cpp" line="32"/>
         <source></source>
         <translation>Edited</translation>
@@ -4285,22 +4285,22 @@
         <translation>Restoring full pixels</translation>
     </message>
     <message id="删除文件">
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="722"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="729"/>
         <source></source>
         <translation>Delete files</translation>
     </message>
     <message id="正在删除 %1 个文件">
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="724"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="731"/>
         <source></source>
         <translation>Deleting %1 file(s)</translation>
     </message>
     <message id="正在%1 %2 个文件到「%3」">
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="725"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="732"/>
         <source></source>
         <translation>%1 %2 file(s) to “%3”</translation>
     </message>
     <message id="正在%1 %2（%3 / %4）">
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="751"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="758"/>
         <source></source>
         <translation>%1 %2 (%3 / %4)</translation>
     </message>
@@ -5595,12 +5595,12 @@
         <translation>Applied %1 · Ctrl+Z to undo</translation>
     </message>
     <message id="框选区域">
-        <location filename="../ui/src/ImageView.cpp" line="1497"/>
+        <location filename="../ui/src/ImageView.cpp" line="1511"/>
         <source></source>
         <translation>Select an area</translation>
     </message>
     <message id="拖出选框，松开即确定">
-        <location filename="../ui/src/ImageView.cpp" line="1497"/>
+        <location filename="../ui/src/ImageView.cpp" line="1511"/>
         <source></source>
         <translation>Drag a box and release to confirm</translation>
     </message>
@@ -9920,19 +9920,19 @@
     <message id="目标文件夹中已有">
         <location filename="../ui/src/MainWindow.cpp" line="7930"/>
         <location filename="../ui/src/MainWindow.cpp" line="8185"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="471"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="478"/>
         <source></source>
         <translation>Already in the destination</translation>
     </message>
     <message id="正在移动">
         <location filename="../ui/src/MainWindow.cpp" line="8186"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="472"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="479"/>
         <source></source>
         <translation>Moving</translation>
     </message>
     <message id="正在复制">
         <location filename="../ui/src/MainWindow.cpp" line="8186"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="472"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="479"/>
         <source></source>
         <translation>Copying</translation>
     </message>
@@ -9973,7 +9973,7 @@
     <message id="尺寸">
         <location filename="../ui/src/MainWindow.cpp" line="6465"/>
         <location filename="../ui/src/BrowseDetailsView.cpp" line="49"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="180"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="203"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="185"/>
         <location filename="../plugins/ai-upscale/src/UpscaleDialog.cpp" line="300"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="328"/>
@@ -9991,7 +9991,7 @@
         <translation>Format</translation>
     </message>
     <message id="帧率">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="172"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="195"/>
         <source></source>
         <translation>Frame rate</translation>
     </message>
@@ -10001,7 +10001,7 @@
         <translation>%1 frame</translation>
     </message>
     <message id="时长">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="162"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="185"/>
         <source></source>
         <translation>Duration</translation>
     </message>
@@ -10014,7 +10014,7 @@
         <location filename="../ui/src/InfoManagerModel.cpp" line="69"/>
         <location filename="../ui/src/MainWindow.cpp" line="6488"/>
         <location filename="../ui/src/MainWindow.cpp" line="6490"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="216"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="239"/>
         <source></source>
         <translation>Camera</translation>
     </message>
@@ -10380,7 +10380,7 @@
         <location filename="../ui/src/FileOpDialogs.cpp" line="275"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="441"/>
         <location filename="../ui/src/MainWindow.cpp" line="8212"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="721"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="728"/>
         <source></source>
         <translation>Copy to folder</translation>
     </message>
@@ -10388,7 +10388,7 @@
         <location filename="../ui/src/FileOpDialogs.cpp" line="275"/>
         <location filename="../ui/src/FileOpDialogs.cpp" line="441"/>
         <location filename="../ui/src/MainWindow.cpp" line="8256"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="722"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="729"/>
         <source></source>
         <translation>Move to folder</translation>
     </message>
@@ -10503,107 +10503,107 @@
         <translation>No. %1/%2</translation>
     </message>
     <message id="当前没有可复制的图像">
-        <location filename="../ui/src/MainWindow.cpp" line="9663"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9674"/>
         <source></source>
         <translation>There are currently no images available for copying</translation>
     </message>
     <message id="已复制图像 %1×%2">
-        <location filename="../ui/src/MainWindow.cpp" line="9672"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9683"/>
         <source></source>
         <translation>Copied image %1×%2</translation>
     </message>
     <message id="原文件已不存在，无法复制文件">
-        <location filename="../ui/src/MainWindow.cpp" line="9682"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9693"/>
         <source></source>
         <translation>The original file no longer exists and the file cannot be copied.</translation>
     </message>
     <message id="已复制文件：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9690"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9701"/>
         <source></source>
         <translation>File copied: %1</translation>
     </message>
     <message id="剪贴板中没有可打开的图像或文件">
-        <location filename="../ui/src/MainWindow.cpp" line="9733"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9768"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9744"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9779"/>
         <source></source>
         <translation>There is no image or file in the clipboard to open</translation>
     </message>
     <message id="粘贴失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9743"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9752"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9754"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9763"/>
         <source></source>
         <translation>Paste failed</translation>
     </message>
     <message id="无法创建临时目录: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9744"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9755"/>
         <source></source>
         <translation>Unable to create temporary directory: %1</translation>
     </message>
     <message id="无法写入临时文件: %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9753"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9764"/>
         <source></source>
         <translation>Unable to write to temporary file: %1</translation>
     </message>
     <message id="已打开 · %1">
-        <location filename="../ui/src/MainWindow.cpp" line="9816"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9827"/>
         <source></source>
         <translation>Opened · %1</translation>
     </message>
     <message id="已保留副本：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9821"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9832"/>
         <source></source>
         <translation>Copy reserved: %1</translation>
     </message>
     <message id="保留副本失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9826"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9837"/>
         <source></source>
         <translation>Failed to retain copy: %1</translation>
     </message>
     <message id="无效的图片网址：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9839"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9850"/>
         <source></source>
         <translation>Invalid image URL: %1</translation>
     </message>
     <message id="已下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9887"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9898"/>
         <source></source>
         <translation>Downloaded: %1</translation>
     </message>
     <message id="已取消下载">
         <location filename="../ui/src/SettingsDialog.cpp" line="2392"/>
         <location filename="../ui/src/MainWindow.cpp" line="2023"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9894"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9905"/>
         <source></source>
         <translation>Download canceled</translation>
     </message>
     <message id="下载图片失败：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9898"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9909"/>
         <source></source>
         <translation>Failed to download image: %1</translation>
     </message>
     <message id="已有图片正在下载，请稍候">
-        <location filename="../ui/src/MainWindow.cpp" line="9902"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9913"/>
         <source></source>
         <translation>There are already pictures being downloaded, please wait.</translation>
     </message>
     <message id="正在下载：%1">
-        <location filename="../ui/src/MainWindow.cpp" line="9906"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9917"/>
         <source></source>
         <translation>Downloading: %1</translation>
     </message>
     <message id="设为壁纸失败">
-        <location filename="../ui/src/MainWindow.cpp" line="9929"/>
-        <location filename="../ui/src/MainWindow.cpp" line="9945"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9940"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9956"/>
         <source></source>
         <translation>Failed to set as wallpaper</translation>
     </message>
     <message id="无法定位应用数据目录">
-        <location filename="../ui/src/MainWindow.cpp" line="9930"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9941"/>
         <source></source>
         <translation>Unable to locate application data directory</translation>
     </message>
     <message id="已设为桌面壁纸（%1）">
-        <location filename="../ui/src/MainWindow.cpp" line="9952"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9963"/>
         <source></source>
         <translation>Set as desktop wallpaper (%1)</translation>
     </message>
@@ -10637,7 +10637,7 @@
         <location filename="../ui/src/BrowseModel.cpp" line="268"/>
         <location filename="../ui/src/ThumbnailGridView.cpp" line="602"/>
         <location filename="../ui/src/BrowseDetailsView.cpp" line="73"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="95"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="118"/>
         <source></source>
         <translation>folder</translation>
     </message>
@@ -10684,13 +10684,13 @@
     </message>
     <message id="名称">
         <location filename="../ui/src/BrowseDetailsView.cpp" line="45"/>
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="165"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="179"/>
         <source></source>
         <translation>Name</translation>
     </message>
     <message id="类型">
         <location filename="../ui/src/BrowseDetailsView.cpp" line="46"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="154"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="177"/>
         <location filename="../plugins/watermark/src/WatermarkDialog.cpp" line="155"/>
         <source></source>
         <translation>Type</translation>
@@ -10704,8 +10704,8 @@
         <location filename="../ui/src/InfoManagerModel.cpp" line="85"/>
         <location filename="../ui/src/StateView.cpp" line="993"/>
         <location filename="../ui/src/BrowseDetailsView.cpp" line="48"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="182"/>
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="167"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="205"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="181"/>
         <source></source>
         <translation>Size</translation>
     </message>
@@ -10745,17 +10745,17 @@
         <translation>Favorites</translation>
     </message>
     <message id="未选择项目">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="63"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="86"/>
         <source></source>
         <translation>No items selected</translation>
     </message>
     <message id="视频">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="85"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="108"/>
         <source></source>
         <translation>Video</translation>
     </message>
     <message id="无预览">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="93"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="116"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="671"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="672"/>
         <location filename="../plugins/long-image-split/src/LongImageSplitDialog.cpp" line="84"/>
@@ -10764,132 +10764,132 @@
         <translation>No preview</translation>
     </message>
     <message id="归档">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="153"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="176"/>
         <source></source>
         <translation>Archive</translation>
     </message>
     <message id="元数据（XMP）">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="232"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="255"/>
         <source></source>
         <translation>Metadata (XMP)</translation>
     </message>
     <message id="标题">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="236"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="237"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="259"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="260"/>
         <source></source>
         <translation>Title</translation>
     </message>
     <message id="描述">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="243"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="244"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="276"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="277"/>
         <source></source>
         <translation>Description</translation>
     </message>
     <message id="层级关键词（逗号分隔，如 地点|日本|京都）">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="251"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="286"/>
         <source></source>
         <translation>Hierarchical keywords (comma-separated, e.g. Place|Japan|Kyoto)</translation>
     </message>
     <message id="层级关键词">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="252"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="287"/>
         <source></source>
         <translation>Hierarchical Keywords</translation>
     </message>
     <message id="写入 XMP">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="260"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="295"/>
         <source></source>
         <translation>Write XMP</translation>
     </message>
     <message id="重新加载">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="264"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="299"/>
         <source></source>
         <translation>Reload</translation>
     </message>
     <message id="归档内条目为只读，不支持写入 XMP 旁车文件。">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="281"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="316"/>
         <source></source>
         <translation>Archive entries are read-only and do not support writing XMP sidecars.</translation>
     </message>
     <message id="XMP 外部修改冲突">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="446"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="482"/>
         <source></source>
         <translation>XMP External Modification Conflict</translation>
     </message>
     <message id="该图片的 XMP 旁车文件已被外部程序修改。">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="447"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="483"/>
         <source></source>
         <translation>This image&apos;s XMP sidecar has been modified by an external program.</translation>
     </message>
     <message id="覆盖外部修改">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="448"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="484"/>
         <source></source>
         <translation>Overwrite External Changes</translation>
     </message>
     <message id="重新加载外部版本">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="449"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="485"/>
         <source></source>
         <translation>Reload External Version</translation>
     </message>
     <message id="已重新加载外部 XMP 版本。">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="461"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="497"/>
         <source></source>
         <translation>Reloaded external XMP version.</translation>
     </message>
     <message id="已取消写入（检测到外部修改冲突）。">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="466"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="502"/>
         <source></source>
         <translation>Write cancelled (external modification conflict detected).</translation>
     </message>
     <message id="已写入 XMP：%1">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="484"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="520"/>
         <source></source>
         <translation>Wrote XMP: %1</translation>
     </message>
     <message id="%1 视频">
         <location filename="../ui/src/BrowseDetailsView.cpp" line="74"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="155"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="178"/>
         <source></source>
         <translation>%1 Video</translation>
     </message>
     <message id="归档条目 · %1">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="158"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="181"/>
         <source></source>
         <translation>Archive entry · %1</translation>
     </message>
     <message id="分辨率">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="167"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="190"/>
         <source></source>
         <translation>Resolution</translation>
     </message>
     <message id="码率">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="176"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="199"/>
         <source></source>
         <translation>Code rate</translation>
     </message>
     <message id="原始大小">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="183"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="206"/>
         <source></source>
         <translation>Original size</translation>
     </message>
     <message id="修改">
         <location filename="../ui/src/InfoManagerModel.cpp" line="89"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="185"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="208"/>
         <source></source>
         <translation>Modified</translation>
     </message>
     <message id="评分">
         <location filename="../ui/include/janus/ui/UsageModes.h" line="123"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="191"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="214"/>
         <source></source>
         <translation>Rating</translation>
     </message>
     <message id="机型">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="219"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="242"/>
         <source></source>
         <translation>Model</translation>
     </message>
     <message id="无 EXIF 信息">
-        <location filename="../ui/src/FileInfoPanel.cpp" line="225"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="248"/>
         <source></source>
         <translation>No EXIF information</translation>
     </message>
@@ -10905,7 +10905,7 @@
         <location filename="../ui/src/MainWindow.cpp" line="3544"/>
         <location filename="../ui/src/MainWindow.cpp" line="3665"/>
         <location filename="../ui/src/MainWindow.cpp" line="5736"/>
-        <location filename="../ui/src/FileInfoPanel.cpp" line="301"/>
+        <location filename="../ui/src/FileInfoPanel.cpp" line="336"/>
         <location filename="../plugins/keybindings/src/KeybindingsDialog.cpp" line="151"/>
         <source></source>
         <translation>Edit</translation>
@@ -11264,24 +11264,24 @@
         <translation>Recent URL</translation>
     </message>
     <message id="排序方式">
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="164"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="178"/>
         <source></source>
         <translation>Sort by</translation>
     </message>
     <message id="修改时间">
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="166"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="180"/>
         <source></source>
         <translation>Modified</translation>
     </message>
     <message id="降序">
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="174"/>
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="175"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="188"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="189"/>
         <source></source>
         <translation>Descending order</translation>
     </message>
     <message id="筛选文件名">
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="182"/>
-        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="183"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="196"/>
+        <location filename="../plugins/sorting/src/SortingPlugin.cpp" line="197"/>
         <source></source>
         <translation>Filter file names</translation>
     </message>
@@ -12778,7 +12778,7 @@
         <translation>Annotated image copied and ready to paste</translation>
     </message>
     <message id="填充">
-        <location filename="../ui/src/MainWindow.cpp" line="9950"/>
+        <location filename="../ui/src/MainWindow.cpp" line="9961"/>
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="400"/>
         <location filename="../plugins/frame/src/FrameDialog.cpp" line="210"/>
         <source></source>
@@ -16377,42 +16377,42 @@
         <translation>Failed to decompress OpenEXR tile block; file may be corrupted.</translation>
     </message>
     <message id="无法读取显示器 ICC 配置文件，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="273"/>
+        <location filename="../core/src/DisplayColor.cpp" line="270"/>
         <source></source>
         <translation>Unable to read display ICC profile; fell back to sRGB.</translation>
     </message>
     <message id="显示器 ICC 配置文件大小异常，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="279"/>
+        <location filename="../core/src/DisplayColor.cpp" line="276"/>
         <source></source>
         <translation>Display ICC profile size is invalid; fell back to sRGB.</translation>
     </message>
     <message id="显示器 ICC 配置文件无效或非 RGB 色彩空间，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="285"/>
+        <location filename="../core/src/DisplayColor.cpp" line="282"/>
         <source></source>
         <translation>Display ICC profile is invalid or not an RGB color space; fell back to sRGB.</translation>
     </message>
     <message id="浮点">
-        <location filename="../core/src/DisplayColor.cpp" line="372"/>
+        <location filename="../core/src/DisplayColor.cpp" line="369"/>
         <source></source>
         <translation>Float</translation>
     </message>
     <message id="HDR (%1) → SDR">
-        <location filename="../core/src/DisplayColor.cpp" line="374"/>
+        <location filename="../core/src/DisplayColor.cpp" line="371"/>
         <source></source>
         <translation>HDR (%1) → SDR</translation>
     </message>
     <message id="HDR (%1)">
-        <location filename="../core/src/DisplayColor.cpp" line="375"/>
+        <location filename="../core/src/DisplayColor.cpp" line="372"/>
         <source></source>
         <translation>HDR (%1)</translation>
     </message>
     <message id="ICC 关">
-        <location filename="../core/src/DisplayColor.cpp" line="378"/>
+        <location filename="../core/src/DisplayColor.cpp" line="375"/>
         <source></source>
         <translation>ICC Off</translation>
     </message>
     <message id="sRGB（回退）">
-        <location filename="../core/src/DisplayColor.cpp" line="380"/>
+        <location filename="../core/src/DisplayColor.cpp" line="377"/>
         <source></source>
         <translation>sRGB (Fallback)</translation>
     </message>
@@ -16457,19 +16457,19 @@
         <location filename="../core/src/LibraryIndexStore.cpp" line="335"/>
         <location filename="../core/src/LibraryIndexStore.cpp" line="382"/>
         <location filename="../core/src/LibraryIndexStore.cpp" line="407"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="634"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1028"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1078"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1123"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1264"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1306"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1388"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1443"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1513"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1643"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1736"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1783"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1818"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="637"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1031"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1081"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1126"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1265"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1307"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1389"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1444"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1514"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1644"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1737"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1784"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1819"/>
         <source></source>
         <translation>Library index is not open.</translation>
     </message>
@@ -16521,7 +16521,7 @@
     <message id="未找到指定的图库位置。">
         <location filename="../core/src/LibraryIndexStore.cpp" line="398"/>
         <location filename="../core/src/LibraryIndexStore.cpp" line="412"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="641"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="644"/>
         <source></source>
         <translation>The specified library location was not found.</translation>
     </message>
@@ -16571,356 +16571,356 @@
         <translation>Failed to commit library location relocation.</translation>
     </message>
     <message id="图库位置「%1」当前离线，已保留原有索引。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="647"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="650"/>
         <source></source>
         <translation>Library location &quot;%1&quot; is currently offline; existing index entries were preserved.</translation>
     </message>
     <message id="读取既有索引记录失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="678"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="681"/>
         <source></source>
         <translation>Failed to read existing index records.</translation>
     </message>
     <message id="无法开启索引写入事务。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="711"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="714"/>
         <source></source>
         <translation>Unable to start index write transaction.</translation>
     </message>
     <message id="提交索引写入失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="723"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="726"/>
         <source></source>
         <translation>Failed to commit index writes.</translation>
     </message>
     <message id="更新索引文件记录失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="790"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="793"/>
         <source></source>
         <translation>Failed to update indexed file entry.</translation>
     </message>
     <message id="写入索引文件记录失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="809"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="812"/>
         <source></source>
         <translation>Failed to insert indexed file entry.</translation>
     </message>
     <message id="扫描期间图库位置「%1」已断开，已保留既有索引。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="833"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="836"/>
         <source></source>
         <translation>Library location &quot;%1&quot; disconnected during scan; existing index entries were preserved.</translation>
     </message>
     <message id="清理已删除文件索引失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="851"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="854"/>
         <source></source>
         <translation>Failed to prune deleted file index entries.</translation>
     </message>
     <message id="更新图库扫描时间失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="865"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="868"/>
         <source></source>
         <translation>Failed to update library scan timestamp.</translation>
     </message>
     <message id="筛选视图数据为空或超出大小限制。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="902"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="905"/>
         <source></source>
         <translation>Saved view filter payload is empty or exceeds the size limit.</translation>
     </message>
     <message id="筛选视图 JSON 格式无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="908"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="911"/>
         <source></source>
         <translation>Saved view filter JSON is invalid.</translation>
     </message>
     <message id="不支持的筛选视图版本。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="915"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="918"/>
         <source></source>
         <translation>Unsupported saved view schema version.</translation>
     </message>
     <message id="筛选评分条件类型无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="923"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="926"/>
         <source></source>
         <translation>Invalid minimum rating field type in filter.</translation>
     </message>
     <message id="筛选评分范围必须在 0 到 5 之间。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="928"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="931"/>
         <source></source>
         <translation>Filter rating must be between 0 and 5.</translation>
     </message>
     <message id="筛选裁决条件类型无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="935"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="938"/>
         <source></source>
         <translation>Invalid verdict field type in filter.</translation>
     </message>
     <message id="筛选裁决值无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="940"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="943"/>
         <source></source>
         <translation>Invalid verdict value in filter.</translation>
     </message>
     <message id="筛选关键词列表格式无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="947"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="950"/>
         <source></source>
         <translation>Invalid keyword list format in filter.</translation>
     </message>
     <message id="筛选关键词编号无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="953"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="956"/>
         <source></source>
         <translation>Invalid keyword ID in filter.</translation>
     </message>
     <message id="筛选关键词编号必须为正整数。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="958"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="961"/>
         <source></source>
         <translation>Filter keyword IDs must be positive integers.</translation>
     </message>
     <message id="筛选格式条件类型无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="966"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="969"/>
         <source></source>
         <translation>Invalid format field type in filter.</translation>
     </message>
     <message id="筛选搜索词类型无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="973"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="976"/>
         <source></source>
         <translation>Invalid search query field type in filter.</translation>
     </message>
     <message id="筛选图库位置编号无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="980"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="985"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="983"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="988"/>
         <source></source>
         <translation>Invalid library location ID in filter.</translation>
     </message>
     <message id="关键词名称不能为空。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1000"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1003"/>
         <source></source>
         <translation>Keyword name cannot be empty.</translation>
     </message>
     <message id="关键词名称不能超过 64 个字符。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1004"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1007"/>
         <source></source>
         <translation>Keyword name cannot exceed 64 characters.</translation>
     </message>
     <message id="关键词名称不能包含“|”或换行符。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1009"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1012"/>
         <source></source>
         <translation>Keyword name cannot contain &quot;|&quot; or line breaks.</translation>
     </message>
     <message id="指定的父级关键词不存在。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1040"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1043"/>
         <source></source>
         <translation>The specified parent keyword does not exist.</translation>
     </message>
     <message id="父级关键词编号无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1044"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1047"/>
         <source></source>
         <translation>Invalid parent keyword ID.</translation>
     </message>
     <message id="同级已存在名为「%1」的关键词。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1060"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1157"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1063"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1160"/>
         <source></source>
         <translation>A sibling keyword named &quot;%1&quot; already exists.</translation>
     </message>
     <message id="创建关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1069"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1072"/>
         <source></source>
         <translation>Failed to create keyword.</translation>
     </message>
     <message id="关键词路径不能为空。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1088"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1091"/>
         <source></source>
         <translation>Keyword path cannot be empty.</translation>
     </message>
     <message id="关键词编号无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1127"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1310"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1130"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1311"/>
         <source></source>
         <translation>Invalid keyword ID.</translation>
     </message>
     <message id="未找到指定的关键词。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1138"/>
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1322"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1141"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1323"/>
         <source></source>
         <translation>The specified keyword was not found.</translation>
     </message>
     <message id="重命名关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1166"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1169"/>
         <source></source>
         <translation>Failed to rename keyword.</translation>
     </message>
     <message id="迁移关键词文件关联失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1198"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1201"/>
         <source></source>
         <translation>Failed to migrate keyword file associations.</translation>
     </message>
     <message id="准备合并子关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1212"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1213"/>
         <source></source>
         <translation>Failed to prepare child keywords for merging.</translation>
     </message>
     <message id="读取子关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1222"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1223"/>
         <source></source>
         <translation>Failed to read child keywords.</translation>
     </message>
     <message id="迁移子关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1245"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1246"/>
         <source></source>
         <translation>Failed to reparent child keyword.</translation>
     </message>
     <message id="删除源关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1256"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1257"/>
         <source></source>
         <translation>Failed to delete source keyword.</translation>
     </message>
     <message id="不能将关键词合并到自身或无效目标。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1268"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1269"/>
         <source></source>
         <translation>Cannot merge a keyword into itself or an invalid target.</translation>
     </message>
     <message id="源关键词或目标关键词不存在。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1280"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1281"/>
         <source></source>
         <translation>Source or target keyword does not exist.</translation>
     </message>
     <message id="不能将父关键词合并到其子关键词下。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1284"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1285"/>
         <source></source>
         <translation>Cannot merge a parent keyword into its own descendant.</translation>
     </message>
     <message id="无法开启合并关键词事务。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1289"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1290"/>
         <source></source>
         <translation>Unable to start keyword merge transaction.</translation>
     </message>
     <message id="提交关键词合并失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1298"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1299"/>
         <source></source>
         <translation>Failed to commit keyword merge.</translation>
     </message>
     <message id="删除关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1318"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1319"/>
         <source></source>
         <translation>Failed to delete keyword.</translation>
     </message>
     <message id="文件路径无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1393"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1394"/>
         <source></source>
         <translation>Invalid file path.</translation>
     </message>
     <message id="文件不存在或处于离线位置，无法建立索引记录。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1400"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1401"/>
         <source></source>
         <translation>File does not exist or is offline and cannot be indexed.</translation>
     </message>
     <message id="文件不在已添加的图库位置中，请先将该目录添加到「图库位置」。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1415"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1416"/>
         <source></source>
         <translation>This file is not inside a registered library location. Add its folder to Library Locations first.</translation>
     </message>
     <message id="登记索引文件失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1433"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1434"/>
         <source></source>
         <translation>Failed to register indexed file.</translation>
     </message>
     <message id="未指定要打标的文件或关键词。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1447"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1448"/>
         <source></source>
         <translation>No files or keywords specified for tagging.</translation>
     </message>
     <message id="所选关键词不存在。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1462"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1463"/>
         <source></source>
         <translation>The selected keyword does not exist.</translation>
     </message>
     <message id="没有可打标的已索引文件。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1478"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1479"/>
         <source></source>
         <translation>No indexed files available to tag.</translation>
     </message>
     <message id="无法开启打标事务。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1483"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1484"/>
         <source></source>
         <translation>Unable to start tagging transaction.</translation>
     </message>
     <message id="写入文件关键词关联失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1495"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1496"/>
         <source></source>
         <translation>Failed to write file keyword associations.</translation>
     </message>
     <message id="提交文件关键词打标失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1502"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1503"/>
         <source></source>
         <translation>Failed to commit keyword tagging.</translation>
     </message>
     <message id="无法开启移除关键词事务。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1528"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1529"/>
         <source></source>
         <translation>Unable to start untagging transaction.</translation>
     </message>
     <message id="移除文件关键词关联失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1542"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1543"/>
         <source></source>
         <translation>Failed to remove file keyword associations.</translation>
     </message>
     <message id="提交移除关键词失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1551"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1552"/>
         <source></source>
         <translation>Failed to commit keyword removal.</translation>
     </message>
     <message id="更新文件元数据失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1603"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1604"/>
         <source></source>
         <translation>Failed to update file metadata.</translation>
     </message>
     <message id="更新文件评分失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1618"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1619"/>
         <source></source>
         <translation>Failed to update file rating.</translation>
     </message>
     <message id="更新文件选片裁决失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1633"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1634"/>
         <source></source>
         <translation>Failed to update file verdict.</translation>
     </message>
     <message id="执行图库组合筛选失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1711"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1712"/>
         <source></source>
         <translation>Failed to run library filter query.</translation>
     </message>
     <message id="保存视图名称不能为空。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1741"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1742"/>
         <source></source>
         <translation>Saved view name cannot be empty.</translation>
     </message>
     <message id="保存视图名称不能超过 64 个字符。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1745"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1746"/>
         <source></source>
         <translation>Saved view name cannot exceed 64 characters.</translation>
     </message>
     <message id="更新保存视图失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1761"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1762"/>
         <source></source>
         <translation>Failed to update saved view.</translation>
     </message>
     <message id="创建保存视图失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1774"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1775"/>
         <source></source>
         <translation>Failed to create saved view.</translation>
     </message>
     <message id="读取保存视图列表失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1791"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1792"/>
         <source></source>
         <translation>Failed to read saved views.</translation>
     </message>
     <message id="已跳过 %1 个损坏的保存视图记录。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1811"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1812"/>
         <source></source>
         <translation>Skipped %1 corrupted saved view record(s).</translation>
     </message>
     <message id="保存视图编号无效。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1822"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1823"/>
         <source></source>
         <translation>Invalid saved view ID.</translation>
     </message>
     <message id="删除保存视图失败。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1830"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1831"/>
         <source></source>
         <translation>Failed to delete saved view.</translation>
     </message>
     <message id="未找到指定的保存视图。">
-        <location filename="../core/src/LibraryIndexStore.cpp" line="1834"/>
+        <location filename="../core/src/LibraryIndexStore.cpp" line="1835"/>
         <source></source>
         <translation>The specified saved view was not found.</translation>
     </message>
@@ -17072,74 +17072,74 @@
         <translation>XMP file is missing a root element.</translation>
     </message>
     <message id="目标图片路径为空，无法读写 XMP 元数据。">
-        <location filename="../core/src/XmpSidecar.cpp" line="503"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="509"/>
         <source></source>
         <translation>Target image path is empty; cannot read or write XMP metadata.</translation>
     </message>
     <message id="目标图片不存在或不是本地磁盘文件，不支持 XMP 写回。">
-        <location filename="../core/src/XmpSidecar.cpp" line="508"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="514"/>
         <source></source>
         <translation>Target image does not exist or is not a local disk file; XMP write-back is unsupported.</translation>
     </message>
     <message id="XMP 目标路径不是普通文件。">
-        <location filename="../core/src/XmpSidecar.cpp" line="539"/>
-        <location filename="../core/src/XmpSidecar.cpp" line="677"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="545"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="683"/>
         <source></source>
         <translation>XMP target path is not a regular file.</translation>
     </message>
     <message id="XMP 文件超过大小限制（4 MB）。">
-        <location filename="../core/src/XmpSidecar.cpp" line="543"/>
-        <location filename="../core/src/XmpSidecar.cpp" line="689"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="549"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="695"/>
         <source></source>
         <translation>XMP file exceeds the 4 MB size limit.</translation>
     </message>
     <message id="无法读取 XMP 文件：%1">
-        <location filename="../core/src/XmpSidecar.cpp" line="548"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="554"/>
         <source></source>
         <translation>Unable to read XMP file: %1</translation>
     </message>
     <message id="XMP 旁车路径不是普通文件。">
-        <location filename="../core/src/XmpSidecar.cpp" line="577"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="583"/>
         <source></source>
         <translation>XMP sidecar path is not a regular file.</translation>
     </message>
     <message id="XMP 旁车文件过大（超过 4 MB）。">
-        <location filename="../core/src/XmpSidecar.cpp" line="582"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="588"/>
         <source></source>
         <translation>XMP sidecar file is too large (exceeds 4 MB).</translation>
     </message>
     <message id="无法打开 XMP 文件：%1">
-        <location filename="../core/src/XmpSidecar.cpp" line="589"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="595"/>
         <source></source>
         <translation>Unable to open XMP file: %1</translation>
     </message>
     <message id="XMP 文件缺少 rdf:Description 节点。">
-        <location filename="../core/src/XmpSidecar.cpp" line="620"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="626"/>
         <source></source>
         <translation>XMP file is missing an rdf:Description node.</translation>
     </message>
     <message id="XMP 文件已被外部程序修改，请选择覆盖或重新加载外部版本。">
-        <location filename="../core/src/XmpSidecar.cpp" line="700"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="706"/>
         <source></source>
         <translation>The XMP file was modified externally. Choose whether to overwrite or reload the external version.</translation>
     </message>
     <message id="无法读取现有 XMP 文件：%1">
-        <location filename="../core/src/XmpSidecar.cpp" line="683"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="689"/>
         <source></source>
         <translation>Unable to read existing XMP file: %1</translation>
     </message>
     <message id="无法构造 XMP rdf:Description 节点。">
-        <location filename="../core/src/XmpSidecar.cpp" line="724"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="730"/>
         <source></source>
         <translation>Unable to construct XMP rdf:Description node.</translation>
     </message>
     <message id="序列化 XMP XML 失败。">
-        <location filename="../core/src/XmpSidecar.cpp" line="779"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="785"/>
         <source></source>
         <translation>Failed to serialize XMP XML.</translation>
     </message>
     <message id="原子写入 XMP 旁车文件失败：%1">
-        <location filename="../core/src/XmpSidecar.cpp" line="786"/>
+        <location filename="../core/src/XmpSidecar.cpp" line="792"/>
         <source></source>
         <translation>Failed to atomically write XMP sidecar file: %1</translation>
     </message>
@@ -17374,53 +17374,53 @@
         <translation>Encoded image size exceeds the upload limit (12 MB).</translation>
     </message>
     <message id="即将把当前图片（%1 × %2，%3）上传至外部服务：%4。">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="276"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="278"/>
         <source></source>
         <translation>Upload the current image (%1 x %2, %3) to external service %4?</translation>
     </message>
     <message id="图片内容将离开本机。确认上传并开始表格识别？">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="283"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="285"/>
         <source></source>
         <translation>Image data will leave your device. Confirm upload and start table recognition?</translation>
     </message>
     <message id="确认上传图片进行表格识别">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="285"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="287"/>
         <source></source>
         <translation>Confirm Image Upload for Table Recognition</translation>
     </message>
     <message id="已取消上传，未发送任何图片数据。">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="293"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="295"/>
         <source></source>
         <translation>Upload cancelled; no image data was sent.</translation>
     </message>
     <message id="正在上传并识别表格（%1）…">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="302"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="304"/>
         <source></source>
         <translation>Uploading and recognizing table (%1)...</translation>
     </message>
     <message id="CSV 表格 (*.csv)">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="331"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="333"/>
         <source></source>
         <translation>CSV Table (*.csv)</translation>
     </message>
     <message id="TSV 表格 (*.tsv)">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="335"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="337"/>
         <source></source>
         <translation>TSV Table (*.tsv)</translation>
     </message>
     <message id="Markdown 文件 (*.md)">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="339"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="341"/>
         <source></source>
         <translation>Markdown File (*.md)</translation>
     </message>
     <message id="导出识别表格">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="343"/>
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="348"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="345"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="350"/>
         <source></source>
         <translation>Export Recognized Table</translation>
     </message>
     <message id="已导出表格：%1">
-        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="351"/>
+        <location filename="../plugins/ocr/src/TableOcrDialog.cpp" line="353"/>
         <source></source>
         <translation>Exported table: %1</translation>
     </message>
@@ -17600,694 +17600,694 @@
 <context>
     <name>janus::ui::FileBrowserWindow</name>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="677"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="684"/>
         <source>文件</source>
         <translation>File</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="678"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="685"/>
         <source>打开文件夹…</source>
         <translation>Open folder…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="681"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="688"/>
         <source>选择文件夹</source>
         <translation>Select folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="685"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="692"/>
         <source>在看图中打开</source>
         <translation>Open in picture view</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="711"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="802"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="718"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="809"/>
         <source>复制</source>
         <translation>Copy</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="712"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="803"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="719"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="810"/>
         <source>移动</source>
         <translation>Move</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="712"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="803"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="988"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1408"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="719"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="810"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="995"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1416"/>
         <source>删除</source>
         <translation>Delete</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="806"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="813"/>
         <source>已取消 · 已%1 %2 个文件</source>
         <translation>Canceled · %1 %2 files</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="807"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="814"/>
         <source>已%1 %2 个文件</source>
         <translation>%1 complete: %2 files</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="873"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="880"/>
         <source>重命名…</source>
         <translation>Rename…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="901"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="908"/>
         <source>重命名失败</source>
         <translation>Rename failed</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="902"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="909"/>
         <source>无法重命名：%1</source>
         <translation>Unable to rename: %1</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="908"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="915"/>
         <source>已重命名：%1 → %2</source>
         <translation>Renamed: %1 → %2</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="922"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="930"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="929"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="937"/>
         <source>移动到文件夹</source>
         <translation>Move to folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="922"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="930"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="929"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="937"/>
         <source>复制到文件夹</source>
         <translation>Copy to folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="931"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="938"/>
         <source>目标不能是当前文件夹。</source>
         <translation>The target cannot be the current folder.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="977"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="984"/>
         <source>复制到文件夹…</source>
         <translation>Copy to folder…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="981"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="988"/>
         <source>移动到文件夹…</source>
         <translation>Move to folder…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="821"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1051"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="828"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1058"/>
         <source>关闭</source>
         <translation>Close</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1054"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1061"/>
         <source>查看</source>
         <translation>View</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1057"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1064"/>
         <source>网格视图</source>
         <translation>Grid view</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1061"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1068"/>
         <source>详情视图</source>
         <translation>Detail view</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1072"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1350"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1079"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1358"/>
         <source>信息面板</source>
         <translation>Information panel</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1096"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1103"/>
         <source>浅色主题</source>
         <translation>Light theme</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1099"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1106"/>
         <source>深色主题</source>
         <translation>Dark theme</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1115"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1122"/>
         <source>帮助</source>
         <translation>Help</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1116"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1123"/>
         <source>关于</source>
         <translation>About</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1118"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1125"/>
         <source>关于 文件浏览</source>
         <translation>About file browsing</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1119"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1126"/>
         <source>JanusPic 文件浏览器
 按文件夹浏览图片,双击在看图窗中打开。</source>
         <translation>JanusPic File Browser
 Browse images by folder; double-click to open them in the viewer.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1126"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1134"/>
         <source>看图模式</source>
         <translation>Picture viewing mode</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1131"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1411"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1139"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1419"/>
         <source>放映选中</source>
         <translation>Slideshow Selected</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1152"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1160"/>
         <source>主题切换</source>
         <translation>Toggle Theme</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1164"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1172"/>
         <source>浏览</source>
         <translation>Browse</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1176"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1184"/>
         <source>后退</source>
         <translation>Back</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1184"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1192"/>
         <source>前进</source>
         <translation>Forward</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1192"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1200"/>
         <source>向上</source>
         <translation>Up</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1203"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1211"/>
         <source>刷新</source>
         <translation>Refresh</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1220"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1228"/>
         <source>全部</source>
         <translation>All</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1221"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1229"/>
         <source>图片</source>
         <translation>Images</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1222"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1230"/>
         <source>视频</source>
         <translation>Video</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1232"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1240"/>
         <source>名称</source>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1234"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1242"/>
         <source>大小</source>
         <translation>Size</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1235"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1243"/>
         <source>类型</source>
         <translation>Type</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1238"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1246"/>
         <source>降序</source>
         <translation>Descending order</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1255"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1263"/>
         <source>搜索…</source>
         <translation>Search…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1260"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1267"/>
         <location filename="../ui/src/FileBrowserWindow.cpp" line="1268"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1272"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1279"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1275"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1276"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1280"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1287"/>
         <source>新建文件夹</source>
         <translation>Create new folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1267"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1275"/>
         <source>名称:</source>
         <translation>Name:</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1273"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1281"/>
         <source>「%1」已存在。</source>
         <translation>&quot;%1&quot; already exists.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1280"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1288"/>
         <source>无法创建「%1」(无权限或名称非法)。</source>
         <translation>Unable to create &quot;%1&quot; (no permission or illegal name).</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1289"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1297"/>
         <source>筛选</source>
         <translation>Filter</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1292"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1300"/>
         <source>展开或收起图库组合筛选条</source>
         <translation>Show or hide the library filter bar</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1301"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1309"/>
         <source>网格/详情</source>
         <translation>Grid/Details</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1413"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1421"/>
         <source>打标…</source>
         <translation>Tag...</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1418"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1431"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1438"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1443"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1426"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1439"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1446"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1451"/>
         <source>批量打标</source>
         <translation>Batch Tag</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1418"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1839"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2003"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1426"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1847"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2011"/>
         <source>图库索引当前不可用。</source>
         <translation>Library index is currently unavailable.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1431"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1439"/>
         <source>输入或选择层级关键词（用 | 分隔层级）：</source>
         <translation>Enter or choose a hierarchical keyword (separate levels with |):</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1447"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1455"/>
         <source>已为 %1 张图片添加关键词「%2」</source>
         <translation>Tagged %1 image(s) with &quot;%2&quot;</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1548"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1560"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1567"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1556"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1568"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1575"/>
         <source>已选 %1 项 · %2</source>
         <translation>%1 items selected · %2</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1628"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1740"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1800"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1636"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1748"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1808"/>
         <source>暂停索引扫描</source>
         <translation>Pause Index Scan</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1695"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1703"/>
         <source>图库位置</source>
         <translation>Library Locations</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1696"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1868"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1704"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1876"/>
         <source>图库索引当前不可用，请先重建索引。</source>
         <translation>Library index is currently unavailable. Please rebuild the index first.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1700"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1705"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1708"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1713"/>
         <source>添加图库位置</source>
         <translation>Add Library Location</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1718"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1726"/>
         <source>重新定位图库位置「%1」</source>
         <translation>Relocate Library Location &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1728"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1736"/>
         <source>重新定位图库位置</source>
         <translation>Relocate Library Location</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1733"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1741"/>
         <source>已重新定位图库位置「%1」</source>
         <translation>Relocated library location &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1743"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1751"/>
         <source>继续索引扫描</source>
         <translation>Resume Index Scan</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1760"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1804"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1768"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1812"/>
         <source>重建图库索引</source>
         <translation>Rebuild Library Index</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1766"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1774"/>
         <source>图库索引已重建</source>
         <translation>Library index rebuilt</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1786"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1794"/>
         <source>移出图库位置</source>
         <translation>Remove Library Location</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1796"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1804"/>
         <source>图库</source>
         <translation>Library</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1797"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1805"/>
         <source>添加图库位置…</source>
         <translation>Add Library Location...</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1839"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1860"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1863"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1847"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1868"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1871"/>
         <source>图库筛选</source>
         <translation>Library Filter</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1868"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1876"/>
         <source>关键词</source>
         <translation>Keywords</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1873"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1881"/>
         <source>新建子关键词</source>
         <translation>New Child Keyword</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1873"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1878"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1881"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1886"/>
         <source>新建关键词</source>
         <translation>New Keyword</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1874"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1882"/>
         <source>关键词名称：</source>
         <translation>Keyword name:</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1891"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1895"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1899"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1903"/>
         <source>重命名关键词</source>
         <translation>Rename Keyword</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1891"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1899"/>
         <source>新名称：</source>
         <translation>New name:</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1913"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1918"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1925"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1921"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1926"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1933"/>
         <source>合并关键词</source>
         <translation>Merge Keyword</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1913"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1921"/>
         <source>没有可用的合并目标关键词。</source>
         <translation>No eligible target keywords available for merging.</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1918"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1926"/>
         <source>选择要合并到的目标关键词：</source>
         <translation>Choose the target keyword to merge into:</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1941"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1949"/>
         <source>删除关键词</source>
         <translation>Delete Keyword</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1960"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1968"/>
         <source>打标</source>
         <translation>Tag</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1964"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1972"/>
         <source>已为 %1 张图片打标</source>
         <translation>Tagged %1 image(s)</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1976"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1984"/>
         <source>移除标签</source>
         <translation>Remove Tag</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1981"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1989"/>
         <source>已从 %1 张图片移除关键词</source>
         <translation>Removed keyword from %1 image(s)</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2003"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2012"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2011"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2020"/>
         <source>保存视图</source>
         <translation>Save View</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2008"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2016"/>
         <source>保存筛选视图</source>
         <translation>Save Filter View</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2008"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2016"/>
         <source>视图名称：</source>
         <translation>View name:</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2016"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2024"/>
         <source>已保存筛选视图「%1」</source>
         <translation>Saved filter view &quot;%1&quot;</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2023"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2031"/>
         <source>删除视图</source>
         <translation>Delete View</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2108"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2116"/>
         <source>无法读取此压缩包</source>
         <translation>Unable to read this compressed package</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2152"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2160"/>
         <source>正在加载…</source>
         <translation>Loading…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2154"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2162"/>
         <source>此文件夹为空</source>
         <translation>This folder is empty</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2156"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2164"/>
         <source>加载失败</source>
         <translation>Loading failed</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2157"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2165"/>
         <source>加载失败:%1</source>
         <translation>Loading failed:%1</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2193"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2201"/>
         <source>%1 · %2 张图片 · 解压 %3</source>
         <translation>%1 · %2 pictures · Unzip %3</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2203"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2211"/>
         <source>筛选结果：%1 张图片 · %2</source>
         <translation>Filtered: %1 images · %2</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2215"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2223"/>
         <source>%1 张图片 · %2 文件夹 · %3</source>
         <translation>%1 pictures · %2 folder · %3</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2220"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2228"/>
         <source> · %1 个压缩包</source>
         <translation> · %1 compressed packages</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2223"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2231"/>
         <source> · %1 段视频</source>
         <translation> · %1 video</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2422"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2430"/>
         <source>文件浏览</source>
         <translation>File browsing</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="737"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2469"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="744"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2477"/>
         <source>正在停止文件操作…</source>
         <translation>Stopping file operation...</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2534"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2542"/>
         <source>在「%1」中搜索…</source>
         <translation>Search in &quot;%1&quot;...</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2541"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2549"/>
         <source>%1 剩余 %2 GB</source>
         <translation>%1 Remaining %2 GB</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1194"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1202"/>
         <source>向上一级 (Alt+↑)</source>
         <translation>Up one level (Alt+↑)</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1205"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1213"/>
         <source>刷新 (F5)</source>
         <translation>Refresh (F5)</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1233"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1241"/>
         <source>修改日期</source>
         <translation>Date modified</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1331"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1339"/>
         <source>缩略图大小 120–260</source>
         <translation>Thumbnail size 120–260</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1332"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1340"/>
         <source>缩略图大小</source>
         <translation>Thumbnail size</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1566"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1574"/>
         <source>已选 1 项</source>
         <translation>1 selected</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1387"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1395"/>
         <source>多选操作</source>
         <translation>Selection actions</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1406"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1414"/>
         <source>复制到…</source>
         <translation>Copy to…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1407"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1415"/>
         <source>移动到…</source>
         <translation>Move to…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1476"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1484"/>
         <source>取消选择</source>
         <translation>Clear selection</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1555"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1563"/>
         <source>删除 %1 项…</source>
         <translation>Delete %1 items…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="812"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="819"/>
         <source>%1 — 已完成</source>
         <translation>%1 — done</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="813"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="820"/>
         <source>已%1 %2 个 · 失败 %3 个</source>
         <translation>%1: %2 done · %3 failed</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="820"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="827"/>
         <source>复制列表</source>
         <translation>Copy list</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="825"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="832"/>
         <source>失败</source>
         <translation>Failed</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2133"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2141"/>
         <source>这个文件夹里没有图片</source>
         <translation>No images in this folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2134"/>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2139"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2142"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2147"/>
         <source>返回上一级</source>
         <translation>Up one level</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2134"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2142"/>
         <source>打开其他文件夹…</source>
         <translation>Open another folder…</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2138"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2146"/>
         <source>无法读取这个文件夹</source>
         <translation>Can&apos;t read this folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2139"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2147"/>
         <source>重试</source>
         <translation>Retry</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2143"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2151"/>
         <source>无法打开这个压缩包</source>
         <translation>Can&apos;t open this archive</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2145"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2153"/>
         <source>关闭压缩包</source>
         <translation>Close archive</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2172"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2180"/>
         <source>打开其他文件夹</source>
         <translation>Open another folder</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2198"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2206"/>
         <source> · 只读</source>
         <translation> · read-only</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="2210"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="2218"/>
         <source>筛选：视频 — %1 段 · 共 %2 张图片中</source>
         <translation>Filter: videos — %1 · among %2 images</translation>
     </message>
     <message>
-        <location filename="../ui/src/FileBrowserWindow.cpp" line="1451"/>
+        <location filename="../ui/src/FileBrowserWindow.cpp" line="1459"/>
         <source>批量处理…</source>
         <translation>Batch Process…</translation>
     </message>
