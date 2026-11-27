@@ -47,7 +47,7 @@ private slots:
         QCOMPARE(p.temperature, 4200.0);
         QCOMPARE(p.exposure, 0.3);
         QCOMPARE(p.sharpen, 30);
-        QVERIFY(!dlg.findChild<QLabel*>(QStringLiteral("rawPreview"))->pixmap().isNull());
+        QTRY_VERIFY_WITH_TIMEOUT(!dlg.findChild<QLabel*>(QStringLiteral("rawPreview"))->pixmap().isNull(), 2000);
     }
 };
 

@@ -694,8 +694,8 @@
         <translation>Basic</translation>
     </message>
     <message id="曝光">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="143"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="145"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="147"/>
         <location filename="../ui/src/InfoManagerModel.cpp" line="70"/>
         <location filename="../ui/src/InfoManagerModel.cpp" line="79"/>
         <location filename="../ui/src/MainWindow.cpp" line="6498"/>
@@ -1410,7 +1410,7 @@
         <translation>Actual</translation>
     </message>
     <message id="自定义">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="146"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="148"/>
         <location filename="../ui/src/PrintPreviewDialog.cpp" line="398"/>
         <location filename="../ui/src/SettingsDialog.cpp" line="1369"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="216"/>
@@ -8790,101 +8790,101 @@
         <translation>RAW Development</translation>
     </message>
     <message id="画质层级">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="108"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="110"/>
         <source></source>
         <translation>Quality tier</translation>
     </message>
     <message id="预览">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="109"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="111"/>
         <source></source>
         <translation>Preview</translation>
     </message>
     <message id="全尺寸">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="109"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="111"/>
         <source></source>
         <translation>Full size</translation>
     </message>
     <message id="内嵌 JPEG · %1 px · 立即可用">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="111"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="113"/>
         <source></source>
         <translation>Embedded JPEG · %1 px · available now</translation>
     </message>
     <message id="%1 × %2 · 按当前参数解码">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="112"/>
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="260"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="114"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="262"/>
         <source></source>
         <translation>%1 × %2 · decoded with current settings</translation>
     </message>
     <message id="全尺寸 · 16 位 · 只在另存时生成">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="113"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="115"/>
         <source></source>
         <translation>Full size · 16-bit · generated only on Save As</translation>
     </message>
     <message id="另存为时按全尺寸 16 位输出">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="139"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="141"/>
         <source></source>
         <translation>Save As writes full size at 16 bits</translation>
     </message>
     <message id="显影参数">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="142"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="144"/>
         <source></source>
         <translation>Development</translation>
     </message>
     <message id="拍摄时">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="146"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="148"/>
         <source></source>
         <translation>As shot</translation>
     </message>
     <message id="高光恢复">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="158"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="160"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="162"/>
         <source></source>
         <translation>Highlight recovery</translation>
     </message>
     <message id="预览先用内嵌 JPEG">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="171"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="173"/>
         <source></source>
         <translation>Showing the embedded JPEG for now</translation>
     </message>
     <message id="：解码完成前，看到的颜色可能与最终结果略有差异。">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="171"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="173"/>
         <source></source>
         <translation>: until decoding finishes, colors may differ slightly from the final result.</translation>
     </message>
     <message id="亮度 %1">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="213"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="215"/>
         <source></source>
         <translation>Luma %1</translation>
     </message>
     <message id="全尺寸 · %1 × %2">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="285"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="287"/>
         <source></source>
         <translation>Full size · %1 × %2</translation>
     </message>
     <message id="预览 · 内嵌 JPEG %1 px">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="286"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="288"/>
         <source></source>
         <translation>Preview · embedded JPEG %1 px</translation>
     </message>
     <message id="备用">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="292"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="294"/>
         <source></source>
         <translation>Standby</translation>
     </message>
     <message id="使用中">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="292"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="294"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="296"/>
         <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="228"/>
         <source></source>
         <translation>In use</translation>
     </message>
     <message id="解码中 %1%">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="293"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="295"/>
         <source></source>
         <translation>Decoding %1%</translation>
     </message>
     <message id="解码失败">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="294"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="296"/>
         <source></source>
         <translation>Decoding failed</translation>
     </message>
@@ -11635,7 +11635,7 @@
         <translation>The batch processing plug-in is not available (not loaded or disabled).</translation>
     </message>
     <message id="导出">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="109"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="111"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="92"/>
         <location filename="../plugins/resize/src/ResizeDialog.cpp" line="406"/>
         <source></source>
@@ -11774,7 +11774,7 @@
         <translation>Color correction(&amp;C)...</translation>
     </message>
     <message id="自动">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="146"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="148"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustEngine.cpp" line="582"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustEngine.cpp" line="610"/>
         <location filename="../plugins/matting/src/MattingDialog.cpp" line="902"/>
@@ -11901,8 +11901,8 @@
         <translation>Saturation</translation>
     </message>
     <message id="色温">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="151"/>
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="154"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="153"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="156"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="209"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="654"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="99"/>
@@ -11911,8 +11911,8 @@
         <translation>Color temperature</translation>
     </message>
     <message id="色调">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="155"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="157"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="159"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="210"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="655"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="100"/>
@@ -11976,8 +11976,8 @@
         <translation>Natural saturation</translation>
     </message>
     <message id="锐化">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="164"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="166"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="168"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="261"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="666"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="108"/>
@@ -11987,8 +11987,8 @@
         <translation>Sharpening</translation>
     </message>
     <message id="降噪">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="161"/>
         <location filename="../ui/src/RawDevelopDialog.cpp" line="163"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="165"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="262"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="667"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustOperation.cpp" line="109"/>
@@ -13244,7 +13244,7 @@
         <translation>Monochrome</translation>
     </message>
     <message id="白平衡">
-        <location filename="../ui/src/RawDevelopDialog.cpp" line="150"/>
+        <location filename="../ui/src/RawDevelopDialog.cpp" line="152"/>
         <location filename="../plugins/color-adjust/src/ColorAdjustDialog.cpp" line="208"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="298"/>
         <source></source>
@@ -16377,42 +16377,42 @@
         <translation>Failed to decompress OpenEXR tile block; file may be corrupted.</translation>
     </message>
     <message id="无法读取显示器 ICC 配置文件，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="270"/>
+        <location filename="../core/src/DisplayColor.cpp" line="275"/>
         <source></source>
         <translation>Unable to read display ICC profile; fell back to sRGB.</translation>
     </message>
     <message id="显示器 ICC 配置文件大小异常，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="276"/>
+        <location filename="../core/src/DisplayColor.cpp" line="281"/>
         <source></source>
         <translation>Display ICC profile size is invalid; fell back to sRGB.</translation>
     </message>
     <message id="显示器 ICC 配置文件无效或非 RGB 色彩空间，已回退到 sRGB。">
-        <location filename="../core/src/DisplayColor.cpp" line="282"/>
+        <location filename="../core/src/DisplayColor.cpp" line="287"/>
         <source></source>
         <translation>Display ICC profile is invalid or not an RGB color space; fell back to sRGB.</translation>
     </message>
     <message id="浮点">
-        <location filename="../core/src/DisplayColor.cpp" line="369"/>
+        <location filename="../core/src/DisplayColor.cpp" line="374"/>
         <source></source>
         <translation>Float</translation>
     </message>
     <message id="HDR (%1) → SDR">
-        <location filename="../core/src/DisplayColor.cpp" line="371"/>
+        <location filename="../core/src/DisplayColor.cpp" line="376"/>
         <source></source>
         <translation>HDR (%1) → SDR</translation>
     </message>
     <message id="HDR (%1)">
-        <location filename="../core/src/DisplayColor.cpp" line="372"/>
+        <location filename="../core/src/DisplayColor.cpp" line="377"/>
         <source></source>
         <translation>HDR (%1)</translation>
     </message>
     <message id="ICC 关">
-        <location filename="../core/src/DisplayColor.cpp" line="375"/>
+        <location filename="../core/src/DisplayColor.cpp" line="380"/>
         <source></source>
         <translation>ICC Off</translation>
     </message>
     <message id="sRGB（回退）">
-        <location filename="../core/src/DisplayColor.cpp" line="377"/>
+        <location filename="../core/src/DisplayColor.cpp" line="382"/>
         <source></source>
         <translation>sRGB (Fallback)</translation>
     </message>

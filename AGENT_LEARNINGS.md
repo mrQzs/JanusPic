@@ -362,3 +362,9 @@
 ### 75. 第 47 / 74 条同一轮又犯:用 heredoc 改脚本里含反斜杠的字面量
 - **错误**:生成脚本里按「换行 + 右花括号 + 换行」查找函数结尾,因文件是 CRLF 找不到;接着在 heredoc 里写 Python 去替换脚本中的这行,反斜杠被 Bash 改掉,替换没命中,又白跑一次。记这一条时又用了 heredoc,反斜杠转义第三次被吃成真换行。
 - **更优**:脚本出错直接用 Edit 改脚本本身;在 edit_lib 读出的文本里找行尾一律用 `d.nl`,不写死换行转义;往 AGENT_LEARNINGS 追加内容也用 Write 写的脚本,不用 heredoc。
+
+## 2026-11-27 · 修 CI 基线与显示色彩回归
+
+### 76. 对无 ICC 标签的 8 位 QImage 无条件 `setColorSpace(SRgb)` 触发 COW 深拷贝
+- **错误**:`applyMonitorIccSinglePass` 在比较源/目标色彩空间前先对 `!colorSpace().isValid()` 的图调用 `sdrImage.setColorSpace(QColorSpace::SRgb)`。这会触发 `QImage::detach()` 深拷贝像素，破坏 `PyramidRenderer` 的 `raw.constBits() == display.constBits()` 零拷贝共享假设，让单块瓦片计费翻倍并击穿 `RhiResidencyWidgetD3D11` 的 300 KB 缓存预算；同时仅在本地 `vs-x64`（启用 LibRaw）跑测试漏掉了 CI 无 LibRaw 基线下 `RawDevelopDialog` 首帧未立绘的问题。
+- **更优**:先计算逻辑源色彩空间 `srcCs` 并与 `targetCs` 比较，仅在 `srcCs != targetCs` 真正需要转换时才调用 `setColorSpace`；涉及可选第三方库或像素共享路径的改动，同时在 `ci-vs-x64`（`JANUS_ENABLE_THIRDPARTY=OFF`）下回归测试并补充 `constBits()` 共享断言。

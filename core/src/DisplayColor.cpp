@@ -171,10 +171,15 @@ QImage applyMonitorIccSinglePass(QImage sdrImage, const DisplayProfileInfo& moni
     const QColorSpace targetCs = (monitor.customIcc && !monitor.fallback && monitor.colorSpace.isValidTarget())
         ? monitor.colorSpace
         : QColorSpace(QColorSpace::SRgb);
-    if (!sdrImage.colorSpace().isValid())
-        sdrImage.setColorSpace(QColorSpace::SRgb);
+    const QColorSpace srcCs = sdrImage.colorSpace().isValid()
+        ? sdrImage.colorSpace()
+        : QColorSpace(QColorSpace::SRgb);
 
-    if (sdrImage.colorSpace() != targetCs) {
+    // Avoid calling setColorSpace() on untagged images when no transform is needed,
+    // which would detach QImage COW storage and double PyramidRenderer tile memory.
+    if (srcCs != targetCs) {
+        if (!sdrImage.colorSpace().isValid())
+            sdrImage.setColorSpace(QColorSpace::SRgb);
         const auto fmt = sdrImage.format();
         const bool grayish = fmt == QImage::Format_Grayscale8 || fmt == QImage::Format_Grayscale16
                           || fmt == QImage::Format_Alpha8 || fmt == QImage::Format_Mono

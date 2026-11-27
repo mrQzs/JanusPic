@@ -40,8 +40,8 @@ jobs:
     needs: dependency-boundaries
     # Never run PR code on the signing/release self-hosted machine.
     runs-on: windows-2022
-    # A cold hosted build compiles more than 230 test executables.
-    timeout-minutes: 90
+    # A cold hosted build compiles ~300 test executables.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -82,7 +82,7 @@ jobs:
       - name: Build all targets
         env:
           CI_CONFIGURATION: ${{ matrix.configuration }}
-        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION -Stage Build
+        run: ./scripts/ci-windows.ps1 -Configuration $env:CI_CONFIGURATION -Stage Build -Parallel 4
       - name: Run all tests
         env:
           CI_CONFIGURATION: ${{ matrix.configuration }}

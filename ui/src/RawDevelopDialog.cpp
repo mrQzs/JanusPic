@@ -96,6 +96,8 @@ RawDevelopDialog::RawDevelopDialog(const QString& path, const QImage& embedded, 
     connect(&m_watcher, &QFutureWatcher<Decoded>::finished, this, &RawDevelopDialog::decodeFinished);
 
     setParams(params);
+    m_debounce->stop();
+    renderPreview();
     startDecode();
 }
 

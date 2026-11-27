@@ -56,7 +56,9 @@ private slots:
         QCOMPARE(chip(dlg, 5), QStringLiteral("未安装"));   // 显卡加速运行库:可选,下载前要同意微软条款
         QVERIFY(dlg.findChild<QPushButton*>(QStringLiteral("aiModelDownload5")));
         auto* location = dlg.findChild<QLabel*>(QStringLiteral("aiModelsLocation"));
-        QVERIFY(location && location->text().contains(QDir::toNativeSeparators(tmp.path())));
+        QVERIFY(location);
+        QCOMPARE(location->toolTip(), QDir::toNativeSeparators(tmp.path()));
+        QVERIFY(location->text().contains(QFileInfo(tmp.path()).fileName()));
 
         auto* clean = dlg.findChild<QPushButton*>(QStringLiteral("aiModelsClean"));
         QVERIFY(clean);

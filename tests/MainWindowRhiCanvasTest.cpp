@@ -3,6 +3,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/DisplayColor.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -89,6 +90,7 @@ struct Env {
     QTemporaryDir temp;
     Config cfg;
     core::CoreContext ctx{&base::Logger::instance(), &cfg};
+    core::DisplayProfileInfo displayProfile = core::detectMonitorProfile(QString());
     std::unique_ptr<ui::MainWindow> window;
     ui::ImageView* view = nullptr;
     ui::RhiResidencyWidget* rhi = nullptr;
@@ -96,6 +98,7 @@ struct Env {
         cfg.set(QStringLiteral("perf/gpuCanvas"), true);
         ctx.registerBuiltinImageSources();
         window = std::make_unique<ui::MainWindow>(&ctx);
+        window->setDisplayProfileForTest(displayProfile);
         if (nativeEnabled()) window->setWindowFlag(Qt::WindowStaysOnTopHint);
         view = window->findChild<ui::ImageView*>(QStringLiteral("imageCanvas"));
         rhi = window->findChild<ui::RhiResidencyWidget*>(QStringLiteral("imageRhiCanvas"));
@@ -152,12 +155,16 @@ struct Env {
         transform = QImage::trueMatrix(transform, provider.size.width(), provider.size.height());
         const QImage frame = rhi->grabRenderedImage();
         if (frame.isNull()) return false;
+        QImage sampleTile(1, 1, QImage::Format_RGBA64);
+        sampleTile.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
         for (QPoint source : samples) {
             const QPoint logical = view->mapFromScene(transform.map(QPointF(source) + QPointF(0.5, 0.5)));
             if (!view->viewport()->rect().adjusted(2, 2, -2, -2).contains(logical)) return false;
             const QPoint pixel(qRound(logical.x() * qreal(frame.width()) / rhi->width()),
                                qRound(logical.y() * qreal(frame.height()) / rhi->height()));
-            if (!frame.valid(pixel) || !closeColor(frame.pixelColor(pixel), provider.pixel(source), 2)) return false;
+            sampleTile.setPixelColor(0, 0, provider.pixel(source));
+            const QColor expected = core::convertImageForDisplay(sampleTile, displayProfile, {}).pixelColor(0, 0);
+            if (!frame.valid(pixel) || !closeColor(frame.pixelColor(pixel), expected, 2)) return false;
         }
         return true;
     }

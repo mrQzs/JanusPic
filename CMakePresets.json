@@ -8,6 +8,7 @@
       "inherits": "vs-x64",
       "cacheVariables": {
         "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "JANUS_ENABLE_LTO": "OFF",
         "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
         "CMAKE_VS_GLOBALS": "VcpkgEnabled=false",
         "JANUS_MSVC_COMPILE_JOBS": "2"

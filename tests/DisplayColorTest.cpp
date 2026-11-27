@@ -216,6 +216,16 @@ void DisplayColorTest::singlePassDisplayTransformAndNoDoubleConversion() {
     const QImage bypassed = core::convertImageForDisplay(srgbRed, p3Mon, offSettings);
     QCOMPARE(bypassed.pixelColor(0, 0), QColor(255, 0, 0, 255));
 
+    // Zero-copy COW invariant: untagged 8-bit SDR on an sRGB monitor must not detach storage
+    // (PyramidRenderer relies on raw.constBits() == display.constBits() to stay within tile budget).
+    QImage untaggedTile(16, 16, QImage::Format_ARGB32_Premultiplied);
+    untaggedTile.fill(QColor(255, 0, 0, 255));
+    const QImage srgbNoop = core::convertImageForDisplay(untaggedTile, srgbMon, onSettings);
+    QCOMPARE(srgbNoop.constBits(), untaggedTile.constBits());
+    const QImage untaggedOnP3 = core::convertImageForDisplay(untaggedTile, p3Mon, onSettings);
+    QVERIFY(qRed(untaggedOnP3.pixel(0, 0)) < 250);
+    QVERIFY(qGreen(untaggedOnP3.pixel(0, 0)) > 20);
+
     // ImageView multi-monitor switching never double-converts: sRGB -> P3 -> Adobe -> P3 == first P3.
     ui::ImageView view;
     view.setDisplayColorSettings(onSettings);
