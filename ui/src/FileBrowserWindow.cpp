@@ -19,6 +19,7 @@
 #include "CullStore.h"
 #include "FileInfoPanel.h"
 #include "FolderTreePanel.h"
+#include "LibraryLocationsPanel.h"
 #include "ThumbnailGridView.h"
 #include "ThumbnailLoader.h"
 #include "UiPerf.h"
@@ -28,6 +29,8 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
+#include "janus/core/IImageSource.h"
+#include "janus/core/LibraryIndexStore.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/core/ThemeTokens.h"
 #include "janus/ui/IconRepository.h"
@@ -109,10 +112,12 @@ struct FileBrowserWindow::Impl {
     ThumbnailLoader*   loader  = nullptr;
     BreadcrumbBar*     crumbs  = nullptr;
     FolderTreePanel*   tree    = nullptr;
+    LibraryLocationsPanel* libPanel = nullptr;
+    QWidget*           diskSidebar = nullptr;
     // F21 浏览器片4:归档模式件套与护栏动作。
     ArchiveModeBar*    arcBar      = nullptr;
     ArchiveTreePanel*  archiveTree = nullptr;
-    QStackedWidget*    leftStack   = nullptr;   // 磁盘树 ↔ 归档虚拟树
+    QStackedWidget*    leftStack   = nullptr;   // 磁盘侧栏(图库位置+目录树) ↔ 归档虚拟树
     QAction*           deleteAct   = nullptr;   // 归档态护栏置灰
     QAction*           renameAct   = nullptr;
     QAction*           copyAct     = nullptr;
@@ -183,6 +188,18 @@ struct FileBrowserWindow::Impl {
     QAction* backAct = nullptr;
     QAction* fwdAct  = nullptr;
     bool     navigatingHistory = false;
+
+    // B5-T1: SQLite 图库位置与后台增量索引扫描
+    std::unique_ptr<janus::core::LibraryIndexStore> libraryStore;
+    QThreadPool libraryScanPool;
+    std::shared_ptr<janus::core::LibraryScanControl> libraryScanControl;
+    qint64 activeLibraryScanRootId = 0;
+    bool libraryScanRunning = false;
+    QVector<qint64> pendingLibraryScans;
+    QAction* libPauseAct = nullptr;
+    std::function<void()> refreshLibraryPanel;
+    std::function<void(qint64)> enqueueLibraryScan;
+    std::function<void()> cancelLibraryScans;
 
     janus::plugin::IEventBus::SubscriptionId themeSub = 0;
     janus::plugin::IEventBus::SubscriptionId favSub   = 0;
@@ -314,6 +331,14 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "janus--ui--FolderTreePanel QTreeView::item:selected,"
         "janus--ui--FolderTreePanel QListWidget::item:selected {"
         " background:%9; color:%8; font-weight:500; }"
+        // B5-T1: 图库位置侧栏区与目录树共底色与药丸选中态。
+        "#fbLibPanel { background:%10; border:1px solid %2; border-bottom:0; }"
+        "#fbLibPanel QListWidget { background:%10; border:0; }"
+        "#fbLibPanel QListWidget::item { border-radius:6px; padding:3px 6px; color:%5; }"
+        "#fbLibPanel QListWidget::item:hover { background:%3; color:%7; }"
+        "#fbLibPanel QListWidget::item:selected { background:%9; color:%8; font-weight:500; }"
+        "#fbLibPanel QToolButton { border:none; border-radius:5px; padding:2px 6px; color:%5; }"
+        "#fbLibPanel QToolButton:hover { background:%3; color:%7; }"
         // F21 片4(设计 #arcbar/.crumb 归档段/虚拟目录树):归档模式件套。
         "#fbArcBar { background:%1; border-bottom:1px solid %2; }"
         "#fbArcBar QLabel[janusArcBadge=\"true\"] {"
@@ -503,6 +528,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->ctx = ctx;
     d->fileOpPool.setMaxThreadCount(1);
     d->fileOpPool.setExpiryTimeout(-1);
+    d->libraryScanPool.setMaxThreadCount(1);
+    d->libraryScanPool.setExpiryTimeout(-1);
 
     janus::core::IImageSourceRegistry* sources = ctx ? ctx->imageSources() : nullptr;
 
@@ -523,6 +550,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 
     d->crumbs = new BreadcrumbBar;
     d->tree   = new FolderTreePanel;
+    d->libPanel = new LibraryLocationsPanel;
     d->info   = new FileInfoPanel;
     // B1b:信息面板评分星写 CullStore(compareCull 键,与对比选片互通)。
     d->cull = std::make_unique<CullStore>(ctx ? ctx->config() : nullptr);
@@ -1253,11 +1281,19 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
 
     // ── 主体:树 | 视图栈 | 信息面板 ──
-    // F21 片4:左栏堆叠(磁盘树 ↔ 归档虚拟树,设计 §3.3);中央顶部插归档
+    // F21 片4:左栏堆叠(磁盘侧栏 ↔ 归档虚拟树,设计 §3.3);中央顶部插归档
     // 模式条(设计 #arcbar,仅归档模式可见)。
+    d->diskSidebar = new QWidget;
+    {
+        auto* sideLay = new QVBoxLayout(d->diskSidebar);
+        sideLay->setContentsMargins(0, 0, 0, 0);
+        sideLay->setSpacing(0);
+        sideLay->addWidget(d->libPanel, 0);
+        sideLay->addWidget(d->tree, 1);
+    }
     d->archiveTree = new ArchiveTreePanel;
     d->leftStack = new QStackedWidget;
-    d->leftStack->addWidget(d->tree);          // index 0 = 磁盘
+    d->leftStack->addWidget(d->diskSidebar);   // index 0 = 磁盘(图库位置 + 目录树)
     d->leftStack->addWidget(d->archiveTree);   // index 1 = 归档
     d->arcBar = new ArchiveModeBar;
     d->arcBar->hide();
@@ -1421,6 +1457,222 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->crumbs, &BreadcrumbBar::navigate, this, &FileBrowserWindow::setDirectory);
     connect(d->tree, &FolderTreePanel::navigate, this, &FileBrowserWindow::setDirectory);
 
+    // ── B5-T1: 图库位置与 SQLite 后台增量索引 ──
+    {
+        QString dbOverride;
+        if (auto* cfg = d->ctx ? d->ctx->config() : nullptr)
+            dbOverride = cfg->get(QStringLiteral("library/dbPath"), QString()).toString();
+        const QString dbPath = janus::core::LibraryIndexStore::defaultDatabasePath(dbOverride);
+        d->libraryStore = std::make_unique<janus::core::LibraryIndexStore>(dbPath);
+        QString openErr;
+        if (!d->libraryStore->open(&openErr)) {
+            d->libPanel->setCorruptState(d->libraryStore->isCorrupt(), openErr);
+        } else {
+            d->libPanel->setCorruptState(false);
+        }
+    }
+
+    d->refreshLibraryPanel = [this] {
+        if (!d->libPanel || !d->libraryStore) return;
+        if (d->libraryStore->isOpen()) {
+            d->libPanel->setCorruptState(false);
+            d->libPanel->setRoots(d->libraryStore->roots());
+        } else {
+            d->libPanel->setRoots({});
+            d->libPanel->setCorruptState(d->libraryStore->isCorrupt());
+        }
+    };
+
+    d->cancelLibraryScans = [this] {
+        d->pendingLibraryScans.clear();
+        if (d->libraryScanControl) d->libraryScanControl->cancel();
+        d->libraryScanRunning = false;
+        d->activeLibraryScanRootId = 0;
+        if (d->libPanel) d->libPanel->setScanState(0, false, false, 0);
+        if (d->libPauseAct) d->libPauseAct->setEnabled(false);
+    };
+
+    d->enqueueLibraryScan = [this](qint64 rootId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || rootId <= 0) return;
+        if (d->libraryScanRunning) {
+            if (d->activeLibraryScanRootId != rootId && !d->pendingLibraryScans.contains(rootId))
+                d->pendingLibraryScans.push_back(rootId);
+            return;
+        }
+        d->libraryScanRunning = true;
+        d->activeLibraryScanRootId = rootId;
+        d->libraryScanControl = std::make_shared<janus::core::LibraryScanControl>();
+        if (d->libPanel) d->libPanel->setScanState(rootId, true, false, 0);
+        if (d->libPauseAct) {
+            d->libPauseAct->setEnabled(true);
+            d->libPauseAct->setText(tr("暂停索引扫描"));
+        }
+
+        QSet<QString> exts;
+        if (auto* reg = d->ctx ? d->ctx->imageSources() : nullptr) {
+            for (const QString& e : reg->supportedExtensions())
+                exts.insert(e.toUpper());
+        }
+        const QString dbPath = d->libraryStore->databasePath();
+        const auto ctrl = d->libraryScanControl;
+        QPointer<FileBrowserWindow> self(this);
+
+        d->libraryScanPool.start([self, dbPath, rootId, exts, ctrl] {
+            janus::core::LibraryIndexStore worker(dbPath);
+            janus::core::LibraryScanResult result;
+            result.rootId = rootId;
+            QString openErr;
+            if (!worker.open(&openErr)) {
+                result.status = janus::core::LibraryScanResult::Status::DbError;
+                result.error = openErr;
+            } else {
+                result = worker.scanRoot(
+                    rootId, exts, ctrl.get(),
+                    [self, rootId](const janus::core::LibraryScanProgress& prog) {
+                        if (!self) return;
+                        QMetaObject::invokeMethod(
+                            self.data(),
+                            [self, rootId, prog] {
+                                if (!self || !self->d || !self->d->libraryScanRunning
+                                    || self->d->activeLibraryScanRootId != rootId)
+                                    return;
+                                if (self->d->libPanel)
+                                    self->d->libPanel->setScanState(
+                                        rootId, true, prog.paused, prog.scanned);
+                            },
+                            Qt::QueuedConnection);
+                    });
+            }
+
+            if (!self) return;
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, result] {
+                    if (!self || !self->d) return;
+                    self->d->libraryScanRunning = false;
+                    self->d->activeLibraryScanRootId = 0;
+                    if (self->d->libPanel) self->d->libPanel->setScanState(0, false, false, 0);
+                    if (self->d->libPauseAct) self->d->libPauseAct->setEnabled(false);
+                    if (self->d->refreshLibraryPanel) self->d->refreshLibraryPanel();
+                    if (result.status == janus::core::LibraryScanResult::Status::Offline
+                        || result.status == janus::core::LibraryScanResult::Status::DbError) {
+                        if (!result.error.isEmpty())
+                            self->statusBar()->showMessage(result.error, 5000);
+                    }
+                    if (!self->d->pendingLibraryScans.isEmpty()) {
+                        const qint64 nextId = self->d->pendingLibraryScans.takeFirst();
+                        self->d->enqueueLibraryScan(nextId);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
+    };
+
+    const auto addLibraryRootFlow = [this] {
+        if (!d->libraryStore) return;
+        if (!d->libraryStore->isOpen()) {
+            QMessageBox::warning(this, tr("图库位置"),
+                                 tr("图库索引当前不可用，请先重建索引。"));
+            return;
+        }
+        const QString start = d->model ? d->model->currentDir() : QString();
+        const QString dir = QFileDialog::getExistingDirectory(this, tr("添加图库位置"), start);
+        if (dir.isEmpty()) return;
+        QString err;
+        const qint64 id = d->libraryStore->addRoot(dir, QString(), &err);
+        if (id <= 0) {
+            QMessageBox::warning(this, tr("添加图库位置"), err);
+            return;
+        }
+        d->refreshLibraryPanel();
+        d->enqueueLibraryScan(id);
+        setDirectory(dir);
+    };
+
+    const auto relocateLibraryRootFlow = [this](qint64 rootId) {
+        if (!d->libraryStore || !d->libraryStore->isOpen() || rootId <= 0) return;
+        const auto rootOpt = d->libraryStore->rootById(rootId);
+        if (!rootOpt) return;
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, tr("重新定位图库位置「%1」").arg(rootOpt->label),
+            QFileInfo(rootOpt->path).absolutePath());
+        if (dir.isEmpty()) return;
+        QString err;
+        if (!d->libraryStore->relocateRoot(rootId, dir, &err)) {
+            QMessageBox::warning(this, tr("重新定位图库位置"), err);
+            return;
+        }
+        d->refreshLibraryPanel();
+        d->enqueueLibraryScan(rootId);
+        statusBar()->showMessage(tr("已重新定位图库位置「%1」").arg(rootOpt->label), 4000);
+    };
+
+    const auto toggleLibraryPauseFlow = [this] {
+        if (!d->libraryScanRunning || !d->libraryScanControl) return;
+        if (d->libraryScanControl->isPaused()) {
+            d->libraryScanControl->resume();
+            if (d->libPauseAct) d->libPauseAct->setText(tr("暂停索引扫描"));
+        } else {
+            d->libraryScanControl->pause();
+            if (d->libPauseAct) d->libPauseAct->setText(tr("继续索引扫描"));
+        }
+    };
+
+    const auto rebuildLibraryFlow = [this] {
+        if (!d->libraryStore) return;
+        d->cancelLibraryScans();
+        d->libraryScanPool.waitForDone();
+        QString err;
+        if (!d->libraryStore->rebuild({}, &err)) {
+            QMessageBox::warning(this, tr("重建图库索引"), err);
+            return;
+        }
+        d->refreshLibraryPanel();
+        for (const auto& r : d->libraryStore->roots()) {
+            if (r.online) d->enqueueLibraryScan(r.id);
+        }
+        statusBar()->showMessage(tr("图库索引已重建"), 4000);
+    };
+
+    connect(d->libPanel, &LibraryLocationsPanel::navigateRequested,
+            this, &FileBrowserWindow::setDirectory);
+    connect(d->libPanel, &LibraryLocationsPanel::addRootRequested, this, addLibraryRootFlow);
+    connect(d->libPanel, &LibraryLocationsPanel::scanRootRequested,
+            this, [this](qint64 rootId) { d->enqueueLibraryScan(rootId); });
+    connect(d->libPanel, &LibraryLocationsPanel::relocateRootRequested,
+            this, relocateLibraryRootFlow);
+    connect(d->libPanel, &LibraryLocationsPanel::removeRootRequested,
+            this, [this](qint64 rootId) {
+                if (!d->libraryStore || !d->libraryStore->isOpen()) return;
+                if (d->activeLibraryScanRootId == rootId && d->libraryScanControl)
+                    d->libraryScanControl->cancel();
+                d->pendingLibraryScans.removeAll(rootId);
+                QString err;
+                if (!d->libraryStore->removeRoot(rootId, &err)) {
+                    QMessageBox::warning(this, tr("移出图库位置"), err);
+                    return;
+                }
+                d->refreshLibraryPanel();
+            });
+    connect(d->libPanel, &LibraryLocationsPanel::pauseResumeRequested,
+            this, toggleLibraryPauseFlow);
+    connect(d->libPanel, &LibraryLocationsPanel::rebuildRequested,
+            this, rebuildLibraryFlow);
+
+    QMenu* libraryMenu = menuBar()->addMenu(tr("图库"));
+    QAction* libAddAct = libraryMenu->addAction(tr("添加图库位置…"));
+    libAddAct->setObjectName(QStringLiteral("fbMenuLibAdd"));
+    connect(libAddAct, &QAction::triggered, this, addLibraryRootFlow);
+    d->libPauseAct = libraryMenu->addAction(tr("暂停索引扫描"));
+    d->libPauseAct->setObjectName(QStringLiteral("fbMenuLibPause"));
+    d->libPauseAct->setEnabled(false);
+    connect(d->libPauseAct, &QAction::triggered, this, toggleLibraryPauseFlow);
+    QAction* libRebuildAct = libraryMenu->addAction(tr("重建图库索引"));
+    libRebuildAct->setObjectName(QStringLiteral("fbMenuLibRebuild"));
+    connect(libRebuildAct, &QAction::triggered, this, rebuildLibraryFlow);
+
+    d->refreshLibraryPanel();
+
     // ── F21 片4:归档模式接线 ──
     connect(d->crumbs, &BreadcrumbBar::archiveNavigate, this,
             [this](const QString& rel) { d->model->setArchiveInnerDir(rel); });
@@ -1438,7 +1690,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         const bool arc = d->model->isArchiveMode();
         d->leftStack->setCurrentWidget(
             arc ? static_cast<QWidget*>(d->archiveTree)
-                : static_cast<QWidget*>(d->tree));
+                : d->diskSidebar);
         d->arcBar->setVisible(arc);
         // 护栏(设计 G7):磁盘文件操作/放映/评分归档态一律禁。
         if (d->refreshSelectionUi) d->refreshSelectionUi();
@@ -1801,6 +2053,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 }
 
 FileBrowserWindow::~FileBrowserWindow() {
+    if (d && d->cancelLibraryScans)
+        d->cancelLibraryScans();
+    if (d) {
+        d->libraryScanPool.clear();
+        d->libraryScanPool.waitForDone();
+    }
     if (d && d->fileOpCancel)
         d->fileOpCancel->store(true, std::memory_order_release);
     if (d && d->fileOpWatcher)
@@ -1880,6 +2138,10 @@ void FileBrowserWindow::setDirectory(const QString& dir) {
         d->crumbs->setPath(dir);
     if (d->tree)
         d->tree->setCurrentDir(dir);
+    if (d->refreshLibraryPanel)
+        d->refreshLibraryPanel();
+    if (d->libPanel)
+        d->libPanel->setCurrentDir(dir);
     // 设计:搜索占位「在「X」中搜索…」/状态栏磁盘剩余,随目录联动。
     if (d->searchBox)
         d->searchBox->setPlaceholderText(

@@ -2596,6 +2596,8 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/BreadcrumbBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FolderTreePanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryLocationsPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/LibraryLocationsPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
     ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
@@ -2642,6 +2644,21 @@ endif()
 add_test(NAME FileBrowserWindowE2E COMMAND tFileBrowserWindowE2E)
 set_tests_properties(FileBrowserWindowE2E PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:${JANUS_3RDPARTY_DIR}/LibArchive/bin")
+
+# B5-T1: 图库位置与 SQLite 增量索引(含离线检测/重定位/暂停恢复/损坏重建 + UI 端到端)
+add_executable(tLibraryIndex
+    LibraryIndexTest.cpp
+)
+target_include_directories(tLibraryIndex PRIVATE
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tLibraryIndex PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME LibraryIndex COMMAND tLibraryIndex)
+set_tests_properties(LibraryIndex PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
 
 # 文件浏览 · BrowseModel 数据引擎（内部 ui 类，编入测试 exe；需图像源 DLL 在 PATH）。
 add_executable(tBrowseModel

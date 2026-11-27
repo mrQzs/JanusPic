@@ -216,6 +216,8 @@ set(_sources
     src/ArchiveTreePanel.h
     src/FolderTreePanel.cpp
     src/FolderTreePanel.h
+    src/LibraryLocationsPanel.cpp
+    src/LibraryLocationsPanel.h
     src/FileInfoPanel.cpp
     src/FileInfoPanel.h
     src/FileBrowserWindow.cpp

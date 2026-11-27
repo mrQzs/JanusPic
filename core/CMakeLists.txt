@@ -16,6 +16,7 @@ set(_public_headers
     include/janus/core/ImageExportSafety.h
     include/janus/core/ImageMetadata.h
     include/janus/core/ImageAttributes.h
+    include/janus/core/LibraryIndexStore.h
     include/janus/core/DisplayColor.h
     include/janus/core/ExrDisplay.h
     include/janus/core/Precision.h
@@ -60,6 +61,7 @@ set(_sources
     src/ImageExportSafety.cpp
     src/ImageMetadata.cpp
     src/ImageAttributes.cpp
+    src/LibraryIndexStore.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
     src/Precision.cpp
@@ -144,7 +146,22 @@ janus_add_module(janus-core
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
 # F12/P37:SVG 矢量图预览。Qt6::Svg 为顶层必需组件(UI 已用),常驻无需门控。
-target_link_libraries(janus-core PRIVATE Qt6::Svg Qt6::Concurrent)   # B7-T5 RAW 显影的行并行
+target_link_libraries(janus-core PRIVATE Qt6::Svg Qt6::Concurrent Qt6::Sql)   # B7-T5 RAW 行并行 + B5-T1 图库 SQLite 索引
+
+if(WIN32)
+    add_custom_command(TARGET janus-core POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${JANUS_QT_ROOT}/bin/Qt6Sql$<$<CONFIG:Debug>:d>.dll"
+            "$<TARGET_FILE_DIR:janus-core>"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:janus-core>/sqldrivers"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${JANUS_QT_ROOT}/plugins/sqldrivers/qsqlite$<$<CONFIG:Debug>:d>.dll"
+            "$<TARGET_FILE_DIR:janus-core>/sqldrivers"
+        COMMENT "Deploying Qt6Sql/qsqlite runtime next to janus-core"
+        VERBATIM
+    )
+endif()
 
 # R1/T6:WIC 兜底源基建。Windows 系统组件(Win7+ 恒有),零部署增量、
 # 双配置可用,不设 JANUS_HAS_* 门控(设计 T6 §3)。
