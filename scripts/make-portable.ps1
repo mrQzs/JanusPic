@@ -177,7 +177,8 @@ Set-Content -Path (Join-Path $out "绿色版说明.txt") -Value $readme -Encodin
 # --- 5. 校验:不应存在任何测试产物/残渣 ---
 $licenseFiles = @('BiRefNet-MIT.txt', 'miniz-MIT.txt', 'MODNet-Apache-2.0.txt',
                   'ONNXRuntime-MIT.txt', 'ONNXRuntime-ThirdPartyNotices.txt',
-                  'RealESRGAN-BSD-3-Clause.txt', 'LaMa-Apache-2.0.txt') |
+                  'RealESRGAN-BSD-3-Clause.txt', 'LaMa-Apache-2.0.txt',
+                  'WindowsML-Runtime-License.txt', 'WindowsML-ThirdPartyNotices.txt') |
     ForEach-Object { Join-Path (Join-Path $out 'licenses') $_ }
 $licenseFiles += $mediaLicenseSources | ForEach-Object { Join-Path $mediaLicenseOut $_.Name }
 $licenseFiles += $snowRequired | ForEach-Object { Join-Path $snowLicenseOut $_ }

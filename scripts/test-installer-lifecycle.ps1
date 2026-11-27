@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$SourceDir,
     [string]$Version = ''
 )
@@ -176,20 +176,28 @@ function Assert-InstalledState([string]$ExpectedInstallerVersion, [bool]$ShellTa
 
     $shellRegistrations = @(
         'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open',
+        'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse',
         'Software\Classes\JanusPic.Image\shell\JanusPic.Open',
+        'Software\Classes\JanusPic.Image\shell\JanusPic.Browse',
         'Software\Classes\Directory\shell\JanusPic.Browse',
         'Software\Classes\Directory\Background\shell\JanusPic.Browse')
     if ($ShellTask) {
         $fileCommand = '"' + $installedExe + '" "%1"'
-        $backgroundCommand = '"' + $installedExe + '" "%V"'
+        $browseFileCommand = '"' + $installedExe + '" --browse "%1"'
+        $browseBackgroundCommand = '"' + $installedExe + '" --browse "%V"'
+        $verbIcon = $installedExe + ',1'
         Assert-RegistryString ($shellRegistrations[0] + '\command') '' $fileCommand 'image context-menu command'
-        Assert-RegistryString $shellRegistrations[0] 'Icon' ($installedExe + ',0') 'image context-menu icon'
-        Assert-RegistryString ($shellRegistrations[1] + '\command') '' $fileCommand 'ProgID context-menu command'
-        Assert-RegistryString $shellRegistrations[1] 'Icon' ($installedExe + ',0') 'ProgID context-menu icon'
-        Assert-RegistryString ($shellRegistrations[2] + '\command') '' $fileCommand 'directory context-menu command'
-        Assert-RegistryString $shellRegistrations[2] 'Icon' ($installedExe + ',0') 'directory context-menu icon'
-        Assert-RegistryString ($shellRegistrations[3] + '\command') '' $backgroundCommand 'directory-background context-menu command'
-        Assert-RegistryString $shellRegistrations[3] 'Icon' ($installedExe + ',0') 'directory-background context-menu icon'
+        Assert-RegistryString $shellRegistrations[0] 'Icon' $verbIcon 'image context-menu icon'
+        Assert-RegistryString ($shellRegistrations[1] + '\command') '' $browseFileCommand 'image browse context-menu command'
+        Assert-RegistryString $shellRegistrations[1] 'Icon' $verbIcon 'image browse context-menu icon'
+        Assert-RegistryString ($shellRegistrations[2] + '\command') '' $fileCommand 'ProgID context-menu command'
+        Assert-RegistryString $shellRegistrations[2] 'Icon' $verbIcon 'ProgID context-menu icon'
+        Assert-RegistryString ($shellRegistrations[3] + '\command') '' $browseFileCommand 'ProgID browse context-menu command'
+        Assert-RegistryString $shellRegistrations[3] 'Icon' $verbIcon 'ProgID browse context-menu icon'
+        Assert-RegistryString ($shellRegistrations[4] + '\command') '' $browseFileCommand 'directory context-menu command'
+        Assert-RegistryString $shellRegistrations[4] 'Icon' $verbIcon 'directory context-menu icon'
+        Assert-RegistryString ($shellRegistrations[5] + '\command') '' $browseBackgroundCommand 'directory-background context-menu command'
+        Assert-RegistryString $shellRegistrations[5] 'Icon' $verbIcon 'directory-background context-menu icon'
     }
     else {
         foreach ($verb in $shellRegistrations) {
@@ -268,6 +276,7 @@ foreach ($preexistingKey in @(
     'Software\Classes\JanusPic.Image',
     'Software\JanusPic\Capabilities',
     'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open',
+    'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse',
     'Software\Classes\Directory\shell\JanusPic.Browse',
     'Software\Classes\Directory\Background\shell\JanusPic.Browse',
     $thumbnailRegistry)) {
@@ -386,7 +395,9 @@ try {
     if ($jpgOpenWithAfterUninstall) { $jpgOpenWithAfterUninstall.Dispose() }
     foreach ($verb in @(
         'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Open',
+        'Software\Classes\SystemFileAssociations\image\shell\JanusPic.Browse',
         'Software\Classes\JanusPic.Image\shell\JanusPic.Open',
+        'Software\Classes\JanusPic.Image\shell\JanusPic.Browse',
         'Software\Classes\Directory\shell\JanusPic.Browse',
         'Software\Classes\Directory\Background\shell\JanusPic.Browse')) {
         Assert-RegistryAbsent $verb 'shell verb after uninstall'
