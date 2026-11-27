@@ -1,0 +1,341 @@
+#include "janus/core/DisplayColor.h"
+#include "janus/core/CoreContext.h"
+#include "janus/base/ConfigStore.h"
+#include "janus/base/Logger.h"
+#include "janus/ui/MainWindow.h"
+#include "ImageView.h"
+
+#include <QtTest>
+#include <QCheckBox>
+#include <QColorSpace>
+#include <QComboBox>
+#include <QFile>
+#include <QImage>
+#include <QLabel>
+#include <QRgb>
+#include <QRgba64>
+#include <QTemporaryDir>
+
+#include <cmath>
+#include <cstring>
+
+using namespace janus;
+
+namespace {
+
+class MemoryConfig final : public base::IConfigStore {
+public:
+    QVariant get(const QString& key, const QVariant& fallback = {}) const override {
+        return values.value(key, fallback);
+    }
+    void set(const QString& key, const QVariant& value) override { values.insert(key, value); }
+    void remove(const QString& key) override { values.remove(key); }
+    void sync() override {}
+    QHash<QString, QVariant> values;
+};
+
+QString writeBytes(const QTemporaryDir& dir, const QString& name, const QByteArray& bytes) {
+    const QString path = dir.filePath(name);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return {};
+    if (f.write(bytes) != bytes.size()) return {};
+    f.close();
+    return path;
+}
+
+// Helper to write a minimal valid single-pixel uncompressed OpenEXR file.
+QByteArray makeMinimalExr(float r, float g, float b) {
+    QByteArray out;
+    auto le32 = [&](quint32 v) {
+        out.append(char(v & 0xFF)); out.append(char((v >> 8) & 0xFF));
+        out.append(char((v >> 16) & 0xFF)); out.append(char((v >> 24) & 0xFF));
+    };
+    auto le64 = [&](quint64 v) {
+        for (int s = 0; s < 64; s += 8) out.append(char((v >> s) & 0xFF));
+    };
+    auto attr = [&](const char* k, const char* t, const QByteArray& val) {
+        out.append(k, qstrlen(k) + 1);
+        out.append(t, qstrlen(t) + 1);
+        le32(quint32(val.size()));
+        out.append(val);
+    };
+    le32(0x01312F76U);
+    le32(2U);
+    QByteArray ch;
+    for (const char* name : {"B", "G", "R"}) {
+        ch.append(name, 2);
+        ch.append(QByteArray("\x02\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00", 16));
+    }
+    ch.append('\0');
+    attr("channels", "chlist", ch);
+    attr("compression", "compression", QByteArray(1, '\0'));
+    QByteArray box(16, '\0'); // 1x1 (0,0)-(0,0)
+    attr("dataWindow", "box2i", box);
+    attr("displayWindow", "box2i", box);
+    out.append('\0');
+    const quint64 chunkOffset = quint64(out.size()) + 8ULL;
+    le64(chunkOffset);
+    le32(0);  // y=0
+    le32(12); // 3 floats
+    auto putF = [&](float v) {
+        quint32 bits = 0;
+        std::memcpy(&bits, &v, 4);
+        le32(bits);
+    };
+    putF(b); putF(g); putF(r);
+    return out;
+}
+
+}  // namespace
+
+class DisplayColorTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void hdrInspectionDistinguishesTrueHdrFrom16BitSdr();
+    void monitorIccProfileValidationAndNegativeFallbacks();
+    void singlePassDisplayTransformAndNoDoubleConversion();
+    void pqAndHlgControlledSdrToneMapping();
+    void mainWindowStatusBarAndSettingsIntegration();
+};
+
+void DisplayColorTest::hdrInspectionDistinguishesTrueHdrFrom16BitSdr() {
+    // R29 invariant: plain 8-bit and 16-bit SDR containers MUST NOT be reported as HDR.
+    QImage sdr8(4, 4, QImage::Format_ARGB32);
+    sdr8.setColorSpace(QColorSpace::SRgb);
+    QCOMPARE(core::inspectHdrImage(sdr8).transfer, core::HdrTransfer::Sdr);
+    QVERIFY(!core::inspectHdrImage(sdr8).isHdr());
+
+    QImage sdr16(4, 4, QImage::Format_RGBA64);
+    sdr16.setColorSpace(QColorSpace::SRgb);
+    QCOMPARE(core::inspectHdrImage(sdr16).transfer, core::HdrTransfer::Sdr);
+    QVERIFY(!core::inspectHdrImage(sdr16).isHdr());
+
+    QImage sdr16P3(4, 4, QImage::Format_RGBA64);
+    sdr16P3.setColorSpace(QColorSpace::DisplayP3);
+    QCOMPARE(core::inspectHdrImage(sdr16P3).transfer, core::HdrTransfer::Sdr);
+
+    QImage gray16(4, 4, QImage::Format_Grayscale16);
+    QCOMPARE(core::inspectHdrImage(gray16).transfer, core::HdrTransfer::Sdr);
+
+    // True HDR formats: ST 2084 PQ, ARIB HLG, and linear floating-point.
+    QImage pq16(4, 4, QImage::Format_RGBA64);
+    pq16.setColorSpace(QColorSpace::Bt2100Pq);
+    QCOMPARE(core::inspectHdrImage(pq16).transfer, core::HdrTransfer::Pq);
+    QVERIFY(core::inspectHdrImage(pq16).isHdr());
+
+    QImage hlg16(4, 4, QImage::Format_RGBA64);
+    hlg16.setColorSpace(QColorSpace::Bt2100Hlg);
+    QCOMPARE(core::inspectHdrImage(hlg16).transfer, core::HdrTransfer::Hlg);
+    QVERIFY(core::inspectHdrImage(hlg16).isHdr());
+
+    QImage floatHdr(4, 4, QImage::Format_RGBA32FPx4);
+    QCOMPARE(core::inspectHdrImage(floatHdr).transfer, core::HdrTransfer::LinearFloat);
+    QVERIFY(core::inspectHdrImage(floatHdr).isHdr());
+}
+
+void DisplayColorTest::monitorIccProfileValidationAndNegativeFallbacks() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+
+    // Valid Display P3 ICC profile
+    const QByteArray p3Bytes = QColorSpace(QColorSpace::DisplayP3).iccProfile();
+    QVERIFY(!p3Bytes.isEmpty());
+    const QString p3Path = writeBytes(temp, QStringLiteral("display-p3.icc"), p3Bytes);
+    const auto p3Info = core::loadDisplayProfileFromFile(p3Path, QStringLiteral("DISPLAY1"));
+    QVERIFY(p3Info.customIcc);
+    QVERIFY(!p3Info.fallback);
+    QVERIFY(p3Info.fallbackReason.isEmpty());
+    QVERIFY(p3Info.colorSpace.isValid());
+    QCOMPARE(p3Info.screenName, QStringLiteral("DISPLAY1"));
+
+    // Valid sRGB ICC profile (not custom)
+    const QString srgbPath = writeBytes(temp, QStringLiteral("srgb.icc"),
+                                        QColorSpace(QColorSpace::SRgb).iccProfile());
+    const auto srgbInfo = core::loadDisplayProfileFromFile(srgbPath);
+    QVERIFY(!srgbInfo.customIcc);
+    QVERIFY(!srgbInfo.fallback);
+
+    // Negative 1: Missing ICC file -> explicit sRGB fallback
+    const auto missingInfo = core::loadDisplayProfileFromFile(temp.filePath(QStringLiteral("nope.icc")));
+    QVERIFY(missingInfo.fallback);
+    QVERIFY(!missingInfo.customIcc);
+    QVERIFY(!missingInfo.fallbackReason.isEmpty());
+    QCOMPARE(missingInfo.colorSpace, QColorSpace(QColorSpace::SRgb));
+
+    // Negative 2: Corrupt ICC file -> explicit sRGB fallback
+    const QString badPath = writeBytes(temp, QStringLiteral("corrupt.icc"), QByteArray("not-an-icc-profile"));
+    const auto badInfo = core::loadDisplayProfileFromFile(badPath);
+    QVERIFY(badInfo.fallback);
+    QVERIFY(!badInfo.fallbackReason.isEmpty());
+    QCOMPARE(badInfo.colorSpace, QColorSpace(QColorSpace::SRgb));
+
+    // Negative 3: Non-RGB (Grayscale) ICC profile -> rejected with explicit fallback
+    QColorSpace grayCs(QPointF(0.3127, 0.3290), QColorSpace::TransferFunction::SRgb);
+    const QByteArray grayIcc = grayCs.iccProfile();
+    if (!grayIcc.isEmpty()) {
+        const QString grayPath = writeBytes(temp, QStringLiteral("gray.icc"), grayIcc);
+        const auto grayInfo = core::loadDisplayProfileFromFile(grayPath);
+        QVERIFY(grayInfo.fallback);
+        QVERIFY(!grayInfo.fallbackReason.isEmpty());
+    }
+
+    // Empty screen name returns clean default sRGB without fallback error.
+    const auto emptyScreen = core::detectMonitorProfile(QString());
+    QVERIFY(!emptyScreen.fallback);
+    QVERIFY(!emptyScreen.customIcc);
+    QCOMPARE(emptyScreen.description, QStringLiteral("sRGB"));
+}
+
+void DisplayColorTest::singlePassDisplayTransformAndNoDoubleConversion() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString p3Path = writeBytes(temp, QStringLiteral("p3.icc"),
+                                      QColorSpace(QColorSpace::DisplayP3).iccProfile());
+    const QString adobePath = writeBytes(temp, QStringLiteral("adobe.icc"),
+                                         QColorSpace(QColorSpace::AdobeRgb).iccProfile());
+    const auto p3Mon = core::loadDisplayProfileFromFile(p3Path);
+    const auto adobeMon = core::loadDisplayProfileFromFile(adobePath);
+    const auto srgbMon = core::detectMonitorProfile(QString());
+    QVERIFY(p3Mon.customIcc && adobeMon.customIcc);
+
+    QImage srgbRed(4, 4, QImage::Format_ARGB32);
+    srgbRed.fill(QColor(255, 0, 0, 255));
+    srgbRed.setColorSpace(QColorSpace::SRgb);
+
+    // On a Display P3 monitor, sRGB primary red (255,0,0) maps to a smaller red & positive green inside P3 gamut.
+    core::DisplayColorSettings onSettings{true, true, core::ToneMapMode::Aces};
+    const QImage onP3 = core::convertImageForDisplay(srgbRed, p3Mon, onSettings);
+    QVERIFY(qRed(onP3.pixel(0, 0)) < 250);
+    QVERIFY(qGreen(onP3.pixel(0, 0)) > 20);
+    // Source remains strictly untouched.
+    QCOMPARE(srgbRed.pixelColor(0, 0), QColor(255, 0, 0, 255));
+
+    // Disabling ICC management bypasses the monitor transform cleanly.
+    core::DisplayColorSettings offSettings{false, true, core::ToneMapMode::Aces};
+    const QImage bypassed = core::convertImageForDisplay(srgbRed, p3Mon, offSettings);
+    QCOMPARE(bypassed.pixelColor(0, 0), QColor(255, 0, 0, 255));
+
+    // ImageView multi-monitor switching never double-converts: sRGB -> P3 -> Adobe -> P3 == first P3.
+    ui::ImageView view;
+    view.setDisplayColorSettings(onSettings);
+    view.setImage(srgbRed);
+    view.setDisplayColorProfile(p3Mon);
+    const QRgb firstP3 = view.displayedImageForTest().pixel(0, 0);
+    QCOMPARE(firstP3, onP3.pixel(0, 0));
+
+    view.setDisplayColorProfile(adobeMon);
+    const QRgb onAdobe = view.displayedImageForTest().pixel(0, 0);
+    QVERIFY(onAdobe != firstP3);
+
+    view.setDisplayColorProfile(srgbMon);
+    QCOMPARE(view.displayedImageForTest().pixel(0, 0), qRgba(255, 0, 0, 255));
+
+    view.setDisplayColorProfile(p3Mon);
+    QCOMPARE(view.displayedImageForTest().pixel(0, 0), firstP3);
+    QCOMPARE(view.currentSourceImage().pixelColor(0, 0), QColor(255, 0, 0, 255));
+}
+
+void DisplayColorTest::pqAndHlgControlledSdrToneMapping() {
+    const auto srgbMon = core::detectMonitorProfile(QString());
+
+    // PQ (ST 2084): ~0.58 code ≈ 203 nits (SDR white), ~0.75 code ≈ 1000 nits, ~0.90 code ≈ 4000 nits.
+    QImage pq(3, 1, QImage::Format_RGBA64);
+    pq.setColorSpace(QColorSpace::Bt2100Pq);
+    auto* prow = reinterpret_cast<QRgba64*>(pq.scanLine(0));
+    prow[0] = qRgba64(quint16(0.58 * 65535), quint16(0.58 * 65535), quint16(0.58 * 65535), 65535);
+    prow[1] = qRgba64(quint16(0.75 * 65535), quint16(0.75 * 65535), quint16(0.75 * 65535), 65535);
+    prow[2] = qRgba64(quint16(0.90 * 65535), quint16(0.90 * 65535), quint16(0.90 * 65535), 65535);
+
+    const QImage pqMapped = core::convertImageForDisplay(
+        pq, srgbMon, {true, true, core::ToneMapMode::Reinhard});
+    QVERIFY(qRed(pqMapped.pixel(1, 0)) > qRed(pqMapped.pixel(0, 0)));
+    QVERIFY(qRed(pqMapped.pixel(2, 0)) > qRed(pqMapped.pixel(1, 0)));
+
+    // Tone mapping OFF clips super-white highlights at 255.
+    const QImage pqUnmapped = core::convertImageForDisplay(
+        pq, srgbMon, {true, false, core::ToneMapMode::Reinhard});
+    QCOMPARE(qRed(pqUnmapped.pixel(1, 0)), 255);
+    QCOMPARE(qRed(pqUnmapped.pixel(2, 0)), 255);
+
+    // HLG (ARIB STD-B67): 0.5, 0.75, 0.95 monotonically ordered under tone mapping.
+    QImage hlg(3, 1, QImage::Format_RGBA64);
+    hlg.setColorSpace(QColorSpace::Bt2100Hlg);
+    auto* hrow = reinterpret_cast<QRgba64*>(hlg.scanLine(0));
+    hrow[0] = qRgba64(quint16(0.50 * 65535), quint16(0.50 * 65535), quint16(0.50 * 65535), 65535);
+    hrow[1] = qRgba64(quint16(0.75 * 65535), quint16(0.75 * 65535), quint16(0.75 * 65535), 65535);
+    hrow[2] = qRgba64(quint16(0.95 * 65535), quint16(0.95 * 65535), quint16(0.95 * 65535), 65535);
+
+    const QImage hlgMapped = core::convertImageForDisplay(
+        hlg, srgbMon, {true, true, core::ToneMapMode::Aces});
+    QVERIFY(qRed(hlgMapped.pixel(1, 0)) > qRed(hlgMapped.pixel(0, 0)));
+    QVERIFY(qRed(hlgMapped.pixel(2, 0)) > qRed(hlgMapped.pixel(1, 0)));
+}
+
+void DisplayColorTest::mainWindowStatusBarAndSettingsIntegration() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+
+    QImage sdr16(4, 4, QImage::Format_RGBA64);
+    sdr16.fill(QColor(255, 0, 0));
+    sdr16.setColorSpace(QColorSpace::SRgb);
+    const QString sdr16Path = temp.filePath(QStringLiteral("sdr16.png"));
+    QVERIFY(sdr16.save(sdr16Path));
+
+    const QString exrPath = writeBytes(temp, QStringLiteral("hdr.exr"), makeMinimalExr(3.0f, 0.5f, 0.2f));
+    const QString p3Path = writeBytes(temp, QStringLiteral("p3.icc"),
+                                      QColorSpace(QColorSpace::DisplayP3).iccProfile());
+    const auto p3Mon = core::loadDisplayProfileFromFile(p3Path);
+    const auto badMon = core::loadDisplayProfileFromFile(temp.filePath(QStringLiteral("bad.icc")));
+    const auto srgbMon = core::detectMonitorProfile(QString());
+
+    MemoryConfig cfg;
+    cfg.set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.resize(1200, 800);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.setDisplayProfileForTest(srgbMon);
+
+    auto* sbColor = window.findChild<QLabel*>(QStringLiteral("sbColorInfo"));
+    auto* view = window.findChild<ui::ImageView*>();
+    QVERIFY(sbColor && view);
+
+    // 1. 16-bit SDR PNG -> status bar shows sRGB, NEVER "HDR".
+    window.openImage(sdr16Path);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), sdr16Path, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!sbColor->isHidden() && !sbColor->text().isEmpty(), 2000);
+    QVERIFY(!sbColor->text().contains(QStringLiteral("HDR")));
+    QCOMPARE(sbColor->text(), QStringLiteral("sRGB"));
+
+    // 2. Switch to Display P3 monitor ICC -> status bar shows ICC badge & canvas pixels update.
+    window.setDisplayProfileForTest(p3Mon);
+    QVERIFY(sbColor->text().startsWith(QStringLiteral("ICC: ")));
+    QVERIFY(qRed(view->displayedImageForTest().pixel(0, 0)) < 250);
+
+    // 3. Invalid monitor ICC fallback -> status bar reports sRGB fallback.
+    window.setDisplayProfileForTest(badMon);
+    QVERIFY(sbColor->text().contains(QStringLiteral("回退")));
+    QVERIFY(!sbColor->toolTip().isEmpty());
+    QCOMPARE(view->displayedImageForTest().pixelColor(0, 0), QColor(255, 0, 0, 255));
+
+    // 4. Open true HDR EXR -> status bar shows HDR -> SDR, toggling hdrToneMap updates both badge & pixels.
+    window.setDisplayProfileForTest(srgbMon);
+    window.openImage(exrPath);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), exrPath, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(sbColor->text().contains(QStringLiteral("HDR")), 2000);
+    QVERIFY(sbColor->text().contains(QStringLiteral("SDR")));
+    const int mappedR = qRed(view->displayedImageForTest().pixel(0, 0));
+
+    cfg.set(QStringLiteral("ui/display/hdrToneMap"), false);
+    window.applyDisplayColorConfigForTest();
+    QVERIFY(sbColor->text().contains(QStringLiteral("HDR")));
+    QVERIFY(!sbColor->text().contains(QStringLiteral("SDR")));
+    QCOMPARE(qRed(view->displayedImageForTest().pixel(0, 0)), 255);
+    QVERIFY(mappedR < 255);
+}
+
+QTEST_MAIN(DisplayColorTest)
+#include "DisplayColorTest.moc"

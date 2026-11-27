@@ -151,6 +151,7 @@
 #include <QPlainTextEdit>
 #include <QComboBox>
 #include <QSlider>
+#include <QWindow>
 #include <QStyleOptionMenuItem>
 #include <QSysInfo>
 #include <QScreen>       // 片F4:壁纸降采样按屏幕物理像素
@@ -1647,6 +1648,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 cfg->get(QStringLiteral("ui/appearance/checkerboard"), false)
                     .toBool());
         }
+        applyDisplayColorConfig();
         m_wrapAround = cfg->get(QStringLiteral("ui/general/wrapAround"), true).toBool();
         const auto applySystemScheme = [this]() {
             const bool dark = QGuiApplication::styleHints()->colorScheme()
@@ -6568,6 +6570,12 @@ void MainWindow::restoreWindowSession() {
 
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
+    if (!m_screenWatcherConnected && windowHandle()) {
+        m_screenWatcherConnected = true;
+        connect(windowHandle(), &QWindow::screenChanged, this,
+                [this](QScreen*) { refreshDisplayColorProfile(); });
+    }
+    refreshDisplayColorProfile();
     updatePixelResidency();
     if (m_pendingWindowGeometry.isEmpty()) {
         if (!(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
@@ -6712,6 +6720,9 @@ void MainWindow::openSettingsPage(const QString& pageTitle) {
     });
     connect(&dlg, &SettingsDialog::checkerboardChanged, this, [this](bool on) {
         if (m_view) m_view->setCheckerboardEnabled(on);
+    });
+    connect(&dlg, &SettingsDialog::displayColorChanged, this, [this] {
+        applyDisplayColorConfig();
     });
     // F14 片6:ui/tray/* 变更转发给 app 装配层(applyTrayConfig:qOLWC/
     // 图标显隐/热键注销重注)。
@@ -7330,6 +7341,65 @@ void MainWindow::refreshProFormatBar() {
     m_proFormatBar->adjustSize();
     m_proFormatBar->move(std::max(8, (vp.width() - m_proFormatBar->width()) / 2), findInset + 14);
     if (m_proFormatBar->isHidden()) { m_proFormatBar->show(); m_proFormatBar->raise(); }
+}
+
+void MainWindow::setDisplayProfileForTest(const janus::core::DisplayProfileInfo& profile) {
+    m_displayProfileOverride = true;
+    m_displayProfile = profile;
+    if (m_view) m_view->setDisplayColorProfile(m_displayProfile);
+    updateColorStatusSegment();
+}
+
+void MainWindow::refreshDisplayColorProfile() {
+    if (m_displayProfileOverride) return;
+    const QScreen* scr = screen();
+    if (!scr && windowHandle()) scr = windowHandle()->screen();
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    const QString screenName = scr ? scr->name() : QString();
+    if (screenName == m_displayProfile.screenName && !screenName.isEmpty()) return;
+    m_displayProfile = janus::core::detectMonitorProfile(screenName);
+    if (m_view) m_view->setDisplayColorProfile(m_displayProfile);
+    updateColorStatusSegment();
+}
+
+void MainWindow::applyDisplayColorConfig() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    janus::core::DisplayColorSettings s;
+    if (cfg) {
+        s.iccEnabled = cfg->get(QStringLiteral("ui/display/iccEnabled"), true).toBool();
+        s.hdrToneMapToSdr = cfg->get(QStringLiteral("ui/display/hdrToneMap"), true).toBool();
+        const QString modeKey = cfg->get(QStringLiteral("ui/display/hdrToneMapMode"),
+                                         QStringLiteral("aces")).toString();
+        s.hdrToneMapMode = (modeKey == QLatin1String("reinhard"))
+            ? janus::core::ToneMapMode::Reinhard
+            : janus::core::ToneMapMode::Aces;
+    }
+    if (m_view) m_view->setDisplayColorSettings(s);
+    updateColorStatusSegment();
+}
+
+void MainWindow::updateColorStatusSegment() {
+    if (!m_statusBar) return;
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
+        m_statusBar->clearColorInfo();
+        return;
+    }
+    const auto hdr = janus::core::inspectHdrImage(doc->currentImage());
+    const auto settings = m_view ? m_view->displayColorSettings()
+                                 : janus::core::DisplayColorSettings{};
+    const QString badge = janus::core::formatDisplayColorBadge(hdr, m_displayProfile, settings);
+    QString tip;
+    if (m_displayProfile.fallback) {
+        tip = m_displayProfile.fallbackReason;
+    } else if (!settings.iccEnabled) {
+        tip = qtTrId("显示器 ICC 色彩管理已关闭");
+    } else if (m_displayProfile.customIcc) {
+        tip = qtTrId("当前屏幕 ICC：%1").arg(m_displayProfile.description);
+    } else {
+        tip = qtTrId("当前屏幕：sRGB");
+    }
+    m_statusBar->setColorInfo(badge, tip);
 }
 
 void MainWindow::openNextSiblingOf(const QString& path) {
@@ -8925,7 +8995,11 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         }
         m_view->clearImage();   // 失败：清旧图，别让上一张残留在错误覆盖层之下
         if (m_proFormatBar) m_proFormatBar->hide();
-        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 失败:清残留读出+缩放%
+        if (m_statusBar) {
+            m_statusBar->clearReadout();
+            m_statusBar->clearZoom();
+            m_statusBar->clearColorInfo();
+        }   // 失败:清残留读出+缩放%+色彩段
         clearThumbnails();
         // 片U1(Codex 复核高危项):解码失败后 currentPath 仍保留、isOpen 为真,
         // 旧图历史必须作废,否则可长期回写到错误态界面。
@@ -9270,11 +9344,16 @@ void MainWindow::updateStatus() {
     }
     if (!doc || !doc->isOpen()) {
         setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
-        if (m_statusBar) { m_statusBar->clearReadout(); m_statusBar->clearZoom(); }   // 无图:清读出+缩放%
+        if (m_statusBar) {
+            m_statusBar->clearReadout();
+            m_statusBar->clearZoom();
+            m_statusBar->clearColorInfo();
+        }   // 无图:清读出+缩放%+色彩段
         if (m_fsBar) m_fsBar->setCount(0, 0);
         refreshFloatToolbar();   // 无图:悬浮工具栏隐藏(边缘箭头随之隐藏)
         return;
     }
+    updateColorStatusSegment();
     const QImage img = doc->currentImage();
     if (m_view && !img.isNull()) m_zoom = m_view->zoom();   // 仅有解码图时同步真实缩放
     const QString name = QFileInfo(doc->currentPath()).fileName();

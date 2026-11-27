@@ -145,6 +145,35 @@ private slots:
         QCOMPARE(spy.count(), 3);
     }
 
+    void displayColorControlsPersistAndSignal() {
+        for (const char* k : {"ui/display/iccEnabled", "ui/display/hdrToneMap",
+                              "ui/display/hdrToneMapMode"})
+            m_cfg->remove(QLatin1String(k));
+        SettingsDialog dlg(m_ctx);
+        QSignalSpy spy(&dlg, &SettingsDialog::displayColorChanged);
+        auto* iccSw = dlg.findChild<QCheckBox*>(QStringLiteral("displayIccEnabled"));
+        auto* hdrSw = dlg.findChild<QCheckBox*>(QStringLiteral("hdrToneMapEnabled"));
+        auto* modeCb = dlg.findChild<QComboBox*>(QStringLiteral("hdrToneMapMode"));
+        auto* statusLbl = dlg.findChild<QLabel*>(QStringLiteral("displayIccStatusLabel"));
+        QVERIFY(iccSw && hdrSw && modeCb && statusLbl);
+        QVERIFY(iccSw->isChecked());
+        QVERIFY(hdrSw->isChecked());
+        QCOMPARE(modeCb->currentData().toString(), QStringLiteral("aces"));
+        QVERIFY(!statusLbl->text().isEmpty());
+
+        iccSw->setChecked(false);
+        hdrSw->setChecked(false);
+        QVERIFY(!modeCb->isEnabled());
+        hdrSw->setChecked(true);
+        QVERIFY(modeCb->isEnabled());
+        modeCb->setCurrentIndex(1);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/display/iccEnabled"), true).toBool(), false);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/display/hdrToneMap"), false).toBool(), true);
+        QCOMPARE(m_cfg->get(QStringLiteral("ui/display/hdrToneMapMode"), QString()).toString(),
+                 QStringLiteral("reinhard"));
+        QVERIFY(spy.count() >= 4);
+    }
+
     void gestureMappingRowsRenderAndDelete() {
         for (const char* k : {"ui/gestures/mappings", "ui/gestures/initialized"})
             m_cfg->remove(QLatin1String(k));

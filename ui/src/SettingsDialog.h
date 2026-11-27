@@ -134,6 +134,8 @@ signals:
     // S-SETTINGS 片2 补缺行:即时生效项经信号交 MainWindow 应用。
     void thumbStripAreaChanged(Qt::DockWidgetArea area);   // 缩略图栏位置(底/顶)
     void checkerboardChanged(bool on);                     // 透明背景棋盘格
+    // B3-T1: 显示色彩管理与 HDR 色调映射设置变更(即时生效,MainWindow 重读应用)。
+    void displayColorChanged();
     // F34 片3:交接成功后请求主窗状态栏 toast(对话框自身无状态栏)。
     void statusToastRequested(const QString& message);
     // F14 片4:托盘配置(ui/tray/*)任一开关变化——装配层重读并应用
@@ -224,6 +226,10 @@ private:
     QLabel*       m_thumbSizeLabel = nullptr;
     QCheckBox*    m_hudDefault = nullptr;
     QCheckBox*    m_thumbStrip = nullptr;
+    QCheckBox*    m_displayIcc = nullptr;       // B3-T1 显示器 ICC 色彩管理
+    QCheckBox*    m_hdrToneMap = nullptr;       // B3-T1 HDR 受控色调映射到 SDR
+    QComboBox*    m_hdrToneMapMode = nullptr;   // B3-T1 色调映射曲线 (ACES / Reinhard)
+    QLabel*       m_displayIccStatus = nullptr; // B3-T1 当前屏幕 ICC 状态只读标签
 
     // 性能与缓存页(供 Task 5 restoreDefaults 复用)。片7:预设改分段
     // (0=省内存 1=平衡 2=流畅 3=自定义,设计 .sseg)。

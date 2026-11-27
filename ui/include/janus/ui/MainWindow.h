@@ -2,6 +2,7 @@
 
 #include "janus/ui/janus_ui_export.h"
 #include "janus/core/ImageMetadata.h"
+#include "janus/core/DisplayColor.h"
 #include "janus/core/EditorSession.h"
 #include "janus/ui/DailyToolbarLayout.h"
 #include "janus/ui/UsageModes.h"
@@ -187,6 +188,8 @@ public:
     QString shownPathForTest() const { return m_editorSession->path(); }
     UsageMode usageModeForTest() const { return m_usageMode; }
     QString customUsageModeIdForTest() const { return m_customModeId; }
+    void setDisplayProfileForTest(const janus::core::DisplayProfileInfo& profile);
+    void applyDisplayColorConfigForTest() { applyDisplayColorConfig(); }
     Q_INVOKABLE QString createCustomUsageMode(const QString& name);
     Q_INVOKABLE bool renameCustomUsageMode(const QString& id, const QString& newName);
     Q_INVOKABLE bool deleteCustomUsageMode(const QString& id);
@@ -334,6 +337,9 @@ private:
     void showLongImageHint(const QString& html);
     void refreshProFormatBar();                  // B3-T2:PSD/PSB 合成预览与 EXR 通道/曝光浮条
     void applyExrPreviewControls();
+    void refreshDisplayColorProfile();           // B3-T1:按当前窗口所在屏幕探测 ICC 配置
+    void applyDisplayColorConfig();              // B3-T1:读取 ui/display/* 并更新画布与状态栏
+    void updateColorStatusSegment();             // B3-T1:状态栏只读色彩/HDR 段
     void openNextSiblingOf(const QString& path); // B8-04:压缩包错误页「跳到下一个」
     // T9.2:目录扫描窗口的多图入口排队(放映/对比/双页/打印)——扫描中
     // 记 pending,scanCompleted/opened(文档有效态)统一执行。
@@ -537,6 +543,9 @@ private:
     QSlider*                                  m_proExposureSlider = nullptr;
     QLabel*                                   m_proExposureLabel = nullptr;
     QAbstractButton*                          m_proResetBtn = nullptr;
+    bool                                      m_screenWatcherConnected = false; // B3-T1: windowHandle()->screenChanged
+    bool                                      m_displayProfileOverride = false; // B3-T1: 测试注入屏幕 ICC 时屏蔽自动探测
+    janus::core::DisplayProfileInfo           m_displayProfile;
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置
     QColor                                    m_pickColor;              // B3-04 取色卡片当前读数
     QPoint                                    m_pickPixel;

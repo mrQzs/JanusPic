@@ -6,6 +6,7 @@
 #include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/DisplayColor.h"
 #include "janus/core/ExrDisplay.h"
 #include "janus/core/Precision.h"
 #include "janus/core/ExactImagePyramid.h"
@@ -41,9 +42,9 @@ bool cancelled(const std::atomic_bool* flag) { return flag && flag->load(std::me
 
 QImage normalizeImage(QImage image, bool precisionPipeline) {
     janus::base::PerfScope trace("document.color_normalize", {}, image.sizeInBytes());
-    // B3-T2/R30: Preserve linear floating-point EXR buffers without silent
-    // highlight clamping or sRGB conversion; ImageView applies exposure & tone map.
-    if (isFloatImageFormat(image.format())) return image;
+    // B3-T1/B3-T2: Preserve true HDR buffers (ST 2084 PQ, ARIB HLG, linear float)
+    // without silent SDR sRGB flattening; ImageView runs controlled tone mapping.
+    if (inspectHdrImage(image).isHdr()) return image;
     if (!precisionPipeline && isDeepColor(image)) image = image.convertToFormat(QImage::Format_ARGB32);
     if (image.isNull()) return {};
     const auto format = image.format();

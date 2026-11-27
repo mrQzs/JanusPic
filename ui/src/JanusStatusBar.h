@@ -63,6 +63,10 @@ public:
     void setMagnifierInfo(int zoomFactor, QPoint sourcePixel, const QColor& c,
                           bool pinned = false);
     void clearMagnifier();
+    // B3-T1: 只读显示色彩与 HDR 状态段(sRGB / ICC: ... / HDR (PQ) → SDR)。
+    void setColorInfo(const QString& text, const QString& tooltip = {});
+    void clearColorInfo();
+    QString colorInfoText() const;
 
     // 测试访问器。
     QString readoutText() const;
@@ -104,6 +108,7 @@ private:
     QColor  m_magSwatchColor;
     QFrame* m_magSeg  = nullptr;   // 画中画段(色块 + 文本)
     QFrame* m_readoutSeg = nullptr; // 取色段(色块 + 等宽读数)
+    QLabel* m_colorInfo  = nullptr; // B3-T1 只读色彩/HDR 段
     QLabel* m_zoom    = nullptr;
     QLabel* m_swatch  = nullptr;
     QLabel* m_mono    = nullptr;

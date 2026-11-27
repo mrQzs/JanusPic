@@ -103,6 +103,13 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     m_readoutSeg->hide();
     addPermanentWidget(m_readoutSeg);
 
+    // B3-T1: 显示色彩与 HDR 只读段(紧邻缩放左侧;无图时隐藏)。
+    m_colorInfo = new QLabel(this);
+    m_colorInfo->setObjectName(QStringLiteral("sbColorInfo"));
+    m_colorInfo->setProperty("janusSbSeg", true);
+    m_colorInfo->hide();
+    addPermanentWidget(m_colorInfo);
+
     // 缩放:恒在最右并加粗(QSS #sbZoom)。
     m_zoom = new QLabel(this);
     m_zoom->setObjectName(QStringLiteral("sbZoom"));
@@ -315,6 +322,19 @@ void JanusStatusBar::clearCompare() { setCompareInfo(QString()); }
 
 QString JanusStatusBar::compareText() const {
     return (m_compare && !m_compare->isHidden()) ? m_compare->text() : QString();
+}
+
+void JanusStatusBar::setColorInfo(const QString& text, const QString& tooltip) {
+    if (!m_colorInfo) return;
+    m_colorInfo->setText(text);
+    m_colorInfo->setToolTip(tooltip);
+    m_colorInfo->setVisible(!text.isEmpty());
+}
+
+void JanusStatusBar::clearColorInfo() { setColorInfo({}); }
+
+QString JanusStatusBar::colorInfoText() const {
+    return (m_colorInfo && !m_colorInfo->isHidden()) ? m_colorInfo->text() : QString();
 }
 
 void JanusStatusBar::clearFrame() {

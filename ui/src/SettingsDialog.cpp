@@ -15,6 +15,7 @@
 #include "UpdateInstaller.h"
 #include "BrandBadge.h"          // B10-02:发现新版本卡的徽标
 #include "janus/ui/UsageModes.h" // B10-02:使用模式组
+#include "janus/core/DisplayColor.h" // B3-T1:每屏 ICC 状态与 HDR 显示设置
 #include "janus/ui/GpuProbe.h"       // 片8:GPU 能力探测(开关可用性+描述)
 #include "janus/ui/IconRepository.h"
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
@@ -1269,11 +1270,76 @@ QWidget* SettingsDialog::buildAppearancePage() {
         qtTrId("画布左上角叠加文件名、尺寸、相机等。"), m_hudDefault);
     canvasGroup->addRow(qtTrId("显示底部状态栏"), {}, m_statusBarVisible);
 
+    // B3-T1: 显示色彩管理与 HDR 受控色调映射(R25 / R29)。
+    m_displayIcc = new JanusSwitch(page);
+    m_displayIcc->setObjectName(QStringLiteral("displayIccEnabled"));
+    m_hdrToneMap = new JanusSwitch(page);
+    m_hdrToneMap->setObjectName(QStringLiteral("hdrToneMapEnabled"));
+    m_hdrToneMapMode = new QComboBox(page);
+    m_hdrToneMapMode->setObjectName(QStringLiteral("hdrToneMapMode"));
+    m_hdrToneMapMode->addItem(qtTrId("ACES 电影曲线"), QStringLiteral("aces"));
+    m_hdrToneMapMode->addItem(qtTrId("Reinhard 压缩"), QStringLiteral("reinhard"));
+    {
+        auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+        QSignalBlocker b1(m_displayIcc);
+        QSignalBlocker b2(m_hdrToneMap);
+        QSignalBlocker b3(m_hdrToneMapMode);
+        m_displayIcc->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/display/iccEnabled"), true).toBool());
+        m_hdrToneMap->setChecked(
+            !cfg || cfg->get(QStringLiteral("ui/display/hdrToneMap"), true).toBool());
+        const QString modeKey = cfg
+            ? cfg->get(QStringLiteral("ui/display/hdrToneMapMode"), QStringLiteral("aces")).toString()
+            : QStringLiteral("aces");
+        const int idx = m_hdrToneMapMode->findData(modeKey);
+        m_hdrToneMapMode->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_hdrToneMapMode->setEnabled(m_hdrToneMap->isChecked());
+    }
+    connect(m_displayIcc, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/display/iccEnabled"), on);
+        emit displayColorChanged();
+    });
+    connect(m_hdrToneMap, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/display/hdrToneMap"), on);
+        if (m_hdrToneMapMode) m_hdrToneMapMode->setEnabled(on);
+        emit displayColorChanged();
+    });
+    connect(m_hdrToneMapMode, &QComboBox::currentIndexChanged, page, [this](int) {
+        if (auto* cfg = m_ctx ? m_ctx->config() : nullptr)
+            cfg->set(QStringLiteral("ui/display/hdrToneMapMode"),
+                     m_hdrToneMapMode->currentData().toString());
+        emit displayColorChanged();
+    });
+
+    const QScreen* scr = parentWidget() && parentWidget()->screen()
+        ? parentWidget()->screen() : QGuiApplication::primaryScreen();
+    const auto mon = janus::core::detectMonitorProfile(scr ? scr->name() : QString());
+    m_displayIccStatus = new QLabel(
+        mon.fallback ? mon.fallbackReason
+                     : (mon.customIcc ? qtTrId("当前屏幕：%1").arg(mon.description)
+                                      : qtTrId("当前屏幕：sRGB（系统默认）")),
+        page);
+    m_displayIccStatus->setObjectName(QStringLiteral("displayIccStatusLabel"));
+    m_displayIccStatus->setWordWrap(true);
+
+    auto* displayGroup = new SettingsGroup(
+        qtTrId("显示色彩与 HDR"), QStringLiteral("palette"), page);
+    displayGroup->addRow(qtTrId("启用显示器 ICC 色彩管理"),
+        qtTrId("按窗口所在显示器的系统 ICC 配置转换显示画面，不修改原图。"), m_displayIcc);
+    displayGroup->addRow(qtTrId("HDR 内容受控色调映射到 SDR"),
+        qtTrId("对 PQ、HLG 及浮点 EXR 图像执行平滑高光映射；普通 16 位图不视为 HDR。"),
+        m_hdrToneMap);
+    displayGroup->addRow(qtTrId("HDR 色调映射曲线"), {}, m_hdrToneMapMode);
+    displayGroup->addWideRow(m_displayIccStatus);
+
     auto* lay = makePageLayout(page);
     addGroup(lay, themeGroup2);
     addGroup(lay, textGroup);
     addGroup(lay, uiGroup);
     addGroup(lay, canvasGroup);
+    addGroup(lay, displayGroup);
     lay->addStretch(1);
     return wrapSettingsPage(page);
 }
@@ -3662,6 +3728,9 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
         cfg->set(QStringLiteral("ui/appearance/statusBar"), true);
         cfg->set(QStringLiteral("ui/thumbStripArea"), QStringLiteral("bottom"));
         cfg->set(QStringLiteral("ui/appearance/checkerboard"), false);
+        cfg->set(QStringLiteral("ui/display/iccEnabled"), true);
+        cfg->set(QStringLiteral("ui/display/hdrToneMap"), true);
+        cfg->set(QStringLiteral("ui/display/hdrToneMapMode"), QStringLiteral("aces"));
     }
     // 视图态 → 默认:setViewerState 同步 UI(blocked,更新标签,不发信号),随后各发一次交 MainWindow 应用
     setViewerState(96, false, true);
@@ -3678,10 +3747,18 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     if (m_statusBarVisible) { QSignalBlocker b(m_statusBarVisible); m_statusBarVisible->setChecked(true); }
     if (m_thumbAreaSeg)   { QSignalBlocker b(m_thumbAreaSeg);   m_thumbAreaSeg->setCurrentIndex(0); }
     if (m_checkerboard)   { QSignalBlocker b(m_checkerboard);   m_checkerboard->setChecked(false); }
+    if (m_displayIcc)     { QSignalBlocker b(m_displayIcc);     m_displayIcc->setChecked(true); }
+    if (m_hdrToneMap)     { QSignalBlocker b(m_hdrToneMap);     m_hdrToneMap->setChecked(true); }
+    if (m_hdrToneMapMode) {
+        QSignalBlocker b(m_hdrToneMapMode);
+        m_hdrToneMapMode->setCurrentIndex(0);
+        m_hdrToneMapMode->setEnabled(true);
+    }
     emit fontScalePercentChanged(100);
     emit statusBarVisibleChanged(true);
     emit thumbStripAreaChanged(Qt::BottomDockWidgetArea);
     emit checkerboardChanged(false);
+    emit displayColorChanged();
     }
 
     if (page("perfPage")) {

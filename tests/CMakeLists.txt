@@ -379,6 +379,14 @@ add_test(NAME ProFormatPreview COMMAND tProFormatPreview)
 set_tests_properties(ProFormatPreview PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
 
+# B3-T1/R25/R29: 显示色彩管理(每屏 ICC 探测/回退/单次转换)与 HDR PQ/HLG/浮点色调映射
+add_executable(tDisplayColor DisplayColorTest.cpp)
+target_link_libraries(tDisplayColor PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_include_directories(tDisplayColor PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/ui/src)
+add_test(NAME DisplayColor COMMAND tDisplayColor)
+set_tests_properties(DisplayColor PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
+
 if(JANUS_HAS_LIBRAW)
     add_executable(tRawImageSource RawImageSourceTest.cpp)
     target_link_libraries(tRawImageSource PRIVATE janus::janus-core janus::janus-base Qt6::Test)
