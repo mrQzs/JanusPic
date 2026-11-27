@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BrowseModel.h"
+#include "janus/core/XmpSidecar.h"
 
 #include <QString>
 #include <QWidget>
@@ -8,6 +9,9 @@
 #include <functional>
 
 class QLabel;
+class QLineEdit;
+class QPlainTextEdit;
+class QPushButton;
 class QVBoxLayout;
 
 namespace janus::ui {
@@ -41,6 +45,17 @@ public:
         m_videoMeta = std::move(resolver);
     }
 
+    // B5-T3: XMP sidecar 元数据编辑与冲突处理回调。
+    enum class ConflictDecision { Cancel, Overwrite, Reload };
+    void setMetadataFallbackResolver(
+        std::function<janus::core::XmpMetadata(const QString&)> resolver) {
+        m_metaFallback = std::move(resolver);
+    }
+    void setConflictResolver(
+        std::function<ConflictDecision(const QString& sidecarPath)> resolver) {
+        m_conflictResolver = std::move(resolver);
+    }
+
     void showEntry(const BrowseModel::Entry& entry);
     void clear();
 
@@ -48,9 +63,16 @@ signals:
     void openRequested(const QString& path);
     void editRequested(const QString& path);
     void ratingChanged(const QString& path, int rating);   // 片4:星评写入后广播
+    void metadataSaved(const QString& path, const janus::core::XmpMetadata& metadata);
 
 private:
     void rebuildStarsRow(QWidget* row, const QString& path);   // 按当前评分重绘 5 星
+    void loadXmpIntoEditors(const QString& path, QLineEdit* titleEdit,
+                            QPlainTextEdit* descEdit, QLineEdit* kwEdit,
+                            QLabel* statusLabel);
+    void saveXmpFromEditors(const QString& path, QLineEdit* titleEdit,
+                            QPlainTextEdit* descEdit, QLineEdit* kwEdit,
+                            QLabel* statusLabel);
 
     QVBoxLayout* m_body = nullptr;
     QString      m_currentPath;
@@ -59,6 +81,10 @@ private:
     QString      m_archiveName;      // F21 片4:归档态档名(空=磁盘)
     std::function<bool(const QString&)> m_isStarred;   // 片4:收藏判定(可空)
     std::function<janus::core::VideoMeta(const QString&)> m_videoMeta;   // F27
+    std::function<janus::core::XmpMetadata(const QString&)> m_metaFallback;
+    std::function<ConflictDecision(const QString&)> m_conflictResolver;
+    janus::core::XmpSnapshot m_xmpSnapshot;
+    int m_loadedXmpRating = 0;
 };
 
 }  // namespace janus::ui

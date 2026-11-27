@@ -17,6 +17,7 @@ set(_public_headers
     include/janus/core/ImageMetadata.h
     include/janus/core/ImageAttributes.h
     include/janus/core/LibraryIndexStore.h
+    include/janus/core/XmpSidecar.h
     include/janus/core/DisplayColor.h
     include/janus/core/ExrDisplay.h
     include/janus/core/Precision.h
@@ -62,6 +63,7 @@ set(_sources
     src/ImageMetadata.cpp
     src/ImageAttributes.cpp
     src/LibraryIndexStore.cpp
+    src/XmpSidecar.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
     src/Precision.cpp

@@ -2768,6 +2768,28 @@ add_test(NAME FileInfoPanel COMMAND tFileInfoPanel)
 set_tests_properties(FileInfoPanel PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>")
 
+# B5-T3: 元数据编辑与 XMP 旁车原子写回(未知节点保留、外部冲突检测、归档只读护栏)
+add_executable(tXmpSidecar
+    XmpSidecarTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/FileInfoPanel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/BrowseModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/CullStore.h
+    ${CMAKE_SOURCE_DIR}/ui/src/IconRepository.cpp
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/IconRepository.h
+)
+target_compile_definitions(tXmpSidecar PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tXmpSidecar PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tXmpSidecar PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Svg Qt6::Test)
+add_test(NAME XmpSidecar COMMAND tXmpSidecar)
+set_tests_properties(XmpSidecar PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>")
+
 # 设置对话框（编入源 + CoreContext + FakeThemeService；offscreen）。
 add_executable(tSettingsDialog
     SettingsDialogTest.cpp

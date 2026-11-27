@@ -8,9 +8,13 @@
 #include <QHBoxLayout>
 #include <QImageReader>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
+#include <QMessageBox>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -223,6 +227,73 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
         m_body->addWidget(none);
     }
 
+    // B5-T3: 可编辑元数据与 XMP 旁车写回(仅磁盘图片可写;归档条目只读禁写)。
+    if (!e.isFolder) {
+        m_body->addWidget(sectionTitle(qtTrId("元数据（XMP）"), this));
+
+        auto* titleEdit = new QLineEdit(this);
+        titleEdit->setObjectName(QStringLiteral("infoMetaTitle"));
+        titleEdit->setPlaceholderText(qtTrId("标题"));
+        titleEdit->setAccessibleName(qtTrId("标题"));
+        titleEdit->setEnabled(!m_readOnly);
+        m_body->addWidget(titleEdit);
+
+        auto* descEdit = new QPlainTextEdit(this);
+        descEdit->setObjectName(QStringLiteral("infoMetaDesc"));
+        descEdit->setPlaceholderText(qtTrId("描述"));
+        descEdit->setAccessibleName(qtTrId("描述"));
+        descEdit->setFixedHeight(qMax(54, fontMetrics().lineSpacing() * 3 + 12));
+        descEdit->setEnabled(!m_readOnly);
+        m_body->addWidget(descEdit);
+
+        auto* kwEdit = new QLineEdit(this);
+        kwEdit->setObjectName(QStringLiteral("infoMetaKeywords"));
+        kwEdit->setPlaceholderText(qtTrId("层级关键词（逗号分隔，如 地点|日本|京都）"));
+        kwEdit->setAccessibleName(qtTrId("层级关键词"));
+        kwEdit->setEnabled(!m_readOnly);
+        m_body->addWidget(kwEdit);
+
+        auto* metaBtnRow = new QWidget(this);
+        auto* mbl = new QHBoxLayout(metaBtnRow);
+        mbl->setContentsMargins(0, 2, 0, 0);
+        mbl->setSpacing(6);
+        auto* saveMetaBtn = new QPushButton(qtTrId("写入 XMP"), metaBtnRow);
+        saveMetaBtn->setObjectName(QStringLiteral("infoMetaSave"));
+        saveMetaBtn->setAutoDefault(false);
+        saveMetaBtn->setEnabled(!m_readOnly);
+        auto* reloadMetaBtn = new QPushButton(qtTrId("重新加载"), metaBtnRow);
+        reloadMetaBtn->setObjectName(QStringLiteral("infoMetaReload"));
+        reloadMetaBtn->setAutoDefault(false);
+        reloadMetaBtn->setEnabled(!m_readOnly);
+        mbl->addWidget(saveMetaBtn);
+        mbl->addWidget(reloadMetaBtn);
+        mbl->addStretch(1);
+        m_body->addWidget(metaBtnRow);
+
+        auto* statusLbl = new QLabel(this);
+        statusLbl->setObjectName(QStringLiteral("infoMetaStatus"));
+        statusLbl->setProperty("janusRole", "rowDesc");
+        statusLbl->setWordWrap(true);
+        statusLbl->hide();
+        m_body->addWidget(statusLbl);
+
+        if (m_readOnly) {
+            statusLbl->setText(qtTrId("归档内条目为只读，不支持写入 XMP 旁车文件。"));
+            statusLbl->show();
+        } else {
+            loadXmpIntoEditors(e.path, titleEdit, descEdit, kwEdit, statusLbl);
+            const QString entryPath = e.path;
+            connect(saveMetaBtn, &QPushButton::clicked, this,
+                    [this, entryPath, titleEdit, descEdit, kwEdit, statusLbl] {
+                        saveXmpFromEditors(entryPath, titleEdit, descEdit, kwEdit, statusLbl);
+                    });
+            connect(reloadMetaBtn, &QPushButton::clicked, this,
+                    [this, entryPath, titleEdit, descEdit, kwEdit, statusLbl] {
+                        loadXmpIntoEditors(entryPath, titleEdit, descEdit, kwEdit, statusLbl);
+                    });
+        }
+    }
+
     auto* actions = new QWidget(this);
     auto* ah = new QHBoxLayout(actions);
     ah->setContentsMargins(0, 8, 0, 0);
@@ -273,6 +344,124 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
             ? QStringLiteral("color:#f6b73c;border:none;padding:0;")
             : QStringLiteral("color:#8a8f98;border:none;padding:0;"));
     }
+}
+
+namespace {
+
+QStringList parseKeywordsField(const QString& text) {
+    QStringList out;
+    const QStringList parts = text.split(QRegularExpression(QStringLiteral("[,，;\n]")),
+                                         Qt::SkipEmptyParts);
+    for (const QString& p : parts) {
+        const QString s = p.trimmed();
+        if (!s.isEmpty() && !out.contains(s)) out.push_back(s);
+    }
+    return out;
+}
+
+}  // namespace
+
+void FileInfoPanel::loadXmpIntoEditors(const QString& path, QLineEdit* titleEdit,
+                                       QPlainTextEdit* descEdit, QLineEdit* kwEdit,
+                                       QLabel* statusLabel) {
+    m_xmpSnapshot = {};
+    m_loadedXmpRating = m_cull ? m_cull->record(path).rating : 0;
+
+    const auto readRes = janus::core::readXmpSidecar(path);
+    m_xmpSnapshot = readRes.snapshot;
+
+    janus::core::XmpMetadata meta;
+    if (readRes.status == janus::core::XmpReadStatus::Ok) {
+        meta = readRes.metadata;
+        m_loadedXmpRating = meta.rating;
+        statusLabel->hide();
+    } else if (readRes.status == janus::core::XmpReadStatus::NotFound) {
+        if (m_metaFallback) meta = m_metaFallback(path);
+        statusLabel->hide();
+    } else {
+        if (m_metaFallback) meta = m_metaFallback(path);
+        statusLabel->setText(readRes.error);
+        statusLabel->show();
+    }
+
+    titleEdit->setText(meta.title);
+    descEdit->setPlainText(meta.description);
+    QStringList kwDisplay = meta.hierarchicalKeywords;
+    for (const QString& flat : meta.keywords) {
+        bool covered = false;
+        for (const QString& h : kwDisplay) {
+            if (h == flat || h.endsWith(QLatin1Char('|') + flat)) { covered = true; break; }
+        }
+        if (!covered) kwDisplay.push_back(flat);
+    }
+    kwEdit->setText(kwDisplay.join(QStringLiteral(", ")));
+}
+
+void FileInfoPanel::saveXmpFromEditors(const QString& path, QLineEdit* titleEdit,
+                                       QPlainTextEdit* descEdit, QLineEdit* kwEdit,
+                                       QLabel* statusLabel) {
+    if (m_readOnly) return;
+
+    janus::core::XmpMetadata meta;
+    meta.rating = m_cull ? m_cull->record(path).rating : m_loadedXmpRating;
+    meta.title = titleEdit->text().trimmed();
+    meta.description = descEdit->toPlainText().trimmed();
+    const QStringList parsedKws = parseKeywordsField(kwEdit->text());
+    for (const QString& kw : parsedKws) {
+        if (kw.contains(QLatin1Char('|'))) {
+            meta.hierarchicalKeywords.push_back(kw);
+        } else {
+            meta.hierarchicalKeywords.push_back(kw);
+            meta.keywords.push_back(kw);
+        }
+    }
+
+    auto writeRes = janus::core::writeXmpSidecar(
+        path, meta, m_xmpSnapshot, janus::core::XmpWritePolicy::CheckConflict);
+
+    if (writeRes.status == janus::core::XmpWriteStatus::Conflict) {
+        ConflictDecision decision = ConflictDecision::Cancel;
+        if (m_conflictResolver) {
+            decision = m_conflictResolver(writeRes.sidecarPath);
+        } else {
+            QMessageBox box(this);
+            box.setIcon(QMessageBox::Warning);
+            box.setWindowTitle(qtTrId("XMP 外部修改冲突"));
+            box.setText(qtTrId("该图片的 XMP 旁车文件已被外部程序修改。"));
+            auto* overwriteBtn = box.addButton(qtTrId("覆盖外部修改"), QMessageBox::AcceptRole);
+            auto* reloadBtn = box.addButton(qtTrId("重新加载外部版本"), QMessageBox::ActionRole);
+            box.addButton(qtTrId("取消"), QMessageBox::RejectRole);
+            box.exec();
+            if (box.clickedButton() == overwriteBtn) decision = ConflictDecision::Overwrite;
+            else if (box.clickedButton() == reloadBtn) decision = ConflictDecision::Reload;
+        }
+
+        if (decision == ConflictDecision::Reload) {
+            loadXmpIntoEditors(path, titleEdit, descEdit, kwEdit, statusLabel);
+            statusLabel->setText(qtTrId("已重新加载外部 XMP 版本。"));
+            statusLabel->show();
+            return;
+        }
+        if (decision == ConflictDecision::Cancel) {
+            statusLabel->setText(qtTrId("已取消写入（检测到外部修改冲突）。"));
+            statusLabel->show();
+            return;
+        }
+        writeRes = janus::core::writeXmpSidecar(
+            path, meta, m_xmpSnapshot, janus::core::XmpWritePolicy::ForceOverwrite);
+    }
+
+    if (!writeRes.ok()) {
+        statusLabel->setText(writeRes.error);
+        statusLabel->show();
+        return;
+    }
+
+    m_xmpSnapshot = writeRes.newSnapshot;
+    m_loadedXmpRating = meta.rating;
+    statusLabel->setText(qtTrId("已写入 XMP：%1").arg(QFileInfo(writeRes.sidecarPath).fileName()));
+    statusLabel->show();
+    emit metadataSaved(path, meta);
 }
 
 }  // namespace janus::ui

@@ -581,6 +581,45 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         return d->model ? d->model->videoMetaFor(p)
                         : janus::core::VideoMeta{};
     });
+    // B5-T3: XMP 旁车缺省回退自图库索引与 CullStore,写回成功后同步回索引与关键词树。
+    d->info->setMetadataFallbackResolver([this](const QString& p) {
+        janus::core::XmpMetadata m;
+        if (d->cull) m.rating = d->cull->record(p).rating;
+        if (d->libraryStore && d->libraryStore->isOpen()) {
+            if (const auto rec = d->libraryStore->fileByPath(p)) {
+                if (m.rating == 0) m.rating = rec->rating;
+                m.title = rec->title;
+                m.description = rec->description;
+            }
+            for (const auto& kw : d->libraryStore->keywordsForFile(p))
+                m.hierarchicalKeywords.push_back(kw.fullPath);
+        }
+        return m;
+    });
+    connect(d->info, &FileInfoPanel::metadataSaved, this,
+            [this](const QString& path, const janus::core::XmpMetadata& meta) {
+                if (d->cull) d->cull->setRating(path, meta.rating);
+                if (d->grid) d->grid->setRating(path, meta.rating);
+                if (d->libraryStore && d->libraryStore->isOpen()) {
+                    const int verdict = d->cull ? int(d->cull->record(path).verdict) : 0;
+                    if (d->libraryStore->setFileMetadata(
+                            path, meta.rating, verdict, meta.title, meta.description)) {
+                        const auto prevKws = d->libraryStore->keywordsForFile(path);
+                        QVector<qint64> prevIds;
+                        for (const auto& k : prevKws) prevIds.push_back(k.id);
+                        if (!prevIds.isEmpty())
+                            d->libraryStore->removeKeywordsFromFiles({path}, prevIds);
+                        QVector<qint64> newIds;
+                        for (const QString& h : meta.hierarchicalKeywords) {
+                            const qint64 kid = d->libraryStore->ensureKeywordPath(h);
+                            if (kid > 0 && !newIds.contains(kid)) newIds.push_back(kid);
+                        }
+                        if (!newIds.isEmpty())
+                            d->libraryStore->addKeywordsToFiles({path}, newIds);
+                        if (d->refreshKeywordsAndViews) d->refreshKeywordsAndViews();
+                    }
+                }
+            });
 
     // ── 共享激活处理(在任何引用它的入口被触发前赋值即可) ──
     d->activate = [this](const QString& activatedPath) {
