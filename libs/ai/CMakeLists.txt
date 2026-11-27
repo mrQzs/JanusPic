@@ -2,10 +2,12 @@ add_library(janus-ai STATIC
     include/janus/ai/ModelStore.h
     include/janus/ai/SuperResolution.h
     include/janus/ai/Inpainting.h
+    include/janus/ai/OcrModel.h
     src/ModelStore.cpp
     src/InferenceClient.cpp
     src/SuperResolutionClient.cpp
     src/InpaintingClient.cpp
+    src/OcrModelClient.cpp
     src/WorkerClient.h
     src/WorkerClient.cpp
     src/WorkerProcess.h

@@ -3595,12 +3595,31 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
     )
     target_include_directories(tOcrDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
-    # B4-05 起对话框用核心令牌与图标库(状态条语气色、图标)。
+    # B4-05 起对话框用核心令牌与图标库(状态条语气色、图标); B4-T2 接入 janus::ai 本地 ONNX OCR。
     target_link_libraries(tOcrDialog PRIVATE janus::janus-ui janus::janus-core
-        janus::janus-plugin-sdk janus::janus-base
+        janus::janus-plugin-sdk janus::janus-base janus::ai
         Qt6::Widgets Qt6::Concurrent Qt6::Test windowsapp)
     add_test(NAME OcrDialog COMMAND tOcrDialog)
     set_tests_properties(OcrDialog PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
+
+    # B4-T2 独立 OCR 模型后端：清单许可与校验、防篡改下载拒收、协议 4 解析与 UI 流程。
+    add_executable(tOcrOnnxBackend
+        OcrOnnxBackendTest.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
+    )
+    target_include_directories(tOcrOnnxBackend PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
+    target_link_libraries(tOcrOnnxBackend PRIVATE janus::janus-ui janus::janus-core
+        janus::janus-plugin-sdk janus::janus-base janus::ai
+        Qt6::Widgets Qt6::Concurrent Qt6::Network Qt6::Test windowsapp)
+    add_dependencies(tOcrOnnxBackend JanusAiWorker)
+    add_test(NAME OcrOnnxBackend COMMAND tOcrOnnxBackend)
+    set_tests_properties(OcrOnnxBackend PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>")
 
     add_executable(tOcrPluginUi OcrPluginUiTest.cpp)

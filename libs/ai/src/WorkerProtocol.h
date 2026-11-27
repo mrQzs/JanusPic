@@ -7,7 +7,7 @@
 
 namespace janus::ai::detail {
 
-enum class WorkerProtocol { Matting = 1, SuperResolution = 2, Inpainting = 3 };
+enum class WorkerProtocol { Matting = 1, SuperResolution = 2, Inpainting = 3, Ocr = 4 };
 using TileProgress = std::function<void(int completed, int total)>;
 
 // Parses only the existing worker wire formats; it neither starts processes

@@ -121,6 +121,37 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
                 QUrl(QStringLiteral("ms-settings:regionlanguage")));
         };
     }
+    if (!m_backend.onnxPackages)
+        m_backend.onnxPackages = &janus::ai::ocrModelPackages;
+    if (!m_backend.onnxStatus)
+        m_backend.onnxStatus = [](const QString& lang) {
+            return janus::ai::ocrModelStatus(lang);
+        };
+    if (!m_backend.onnxPendingBytes)
+        m_backend.onnxPendingBytes = [](const QString& lang) {
+            return janus::ai::pendingOcrDownloadBytes(lang);
+        };
+    if (!m_backend.onnxInstall)
+        m_backend.onnxInstall = [](const QString& lang, const std::atomic_bool* cancel,
+                                   janus::ai::InstallProgress* progress) {
+            return janus::ai::installOcrModel(lang, cancel, {}, progress);
+        };
+    if (!m_backend.onnxRecognize)
+        m_backend.onnxRecognize = [](const QImage& img, const QString& lang,
+                                     const std::atomic_bool* cancel) -> OcrResult {
+            const auto r = janus::ai::recognizeWithLocalModel(img, lang, cancel);
+            if (r.cancelled) return {{}, {}, qtTrId("已取消识别。")};
+            if (!r.succeeded()) return {{}, {}, r.error};
+            OcrResult out;
+            out.text = r.text;
+            for (const auto& line : r.lines) {
+                OcrLine l;
+                l.text = line.text;
+                l.words.push_back({line.text, line.bounds});
+                out.lines.push_back(std::move(l));
+            }
+            return out;
+        };
     setObjectName(QStringLiteral("ocrDialog"));
     setWindowTitle(qtTrId("提取文字（OCR）"));
     const int fh = fontMetrics().height();
@@ -142,9 +173,16 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     root->setContentsMargins(qRound(fh * 1.1), qRound(fh * 0.9), qRound(fh * 1.1), qRound(fh * 0.9));
     root->setSpacing(qRound(fh * 0.7));
 
-    // 第一行:识别语言 + 下拉 + 主按钮,右侧 重新检测 / 安装语言组件(B4-05 同一行)。
+    // 第一行:引擎切换 + 识别语言 + 下拉 + 主按钮,右侧 重新检测 / 安装语言组件 / 下载本地模型。
     auto* controls = new QHBoxLayout;
     controls->setSpacing(qRound(fh * 0.5));
+    m_engine = new QComboBox(this);
+    m_engine->setObjectName(QStringLiteral("ocrEngine"));
+    m_engine->setAccessibleName(qtTrId("识别引擎"));
+    m_engine->addItem(qtTrId("Windows 系统 OCR"), int(EngineMode::WindowsOcr));
+    m_engine->addItem(qtTrId("本地 ONNX 模型（PP-OCRv4）"), int(EngineMode::LocalOnnx));
+    controls->addWidget(m_engine);
+
     auto* langLabel = new QLabel(qtTrId("识别语言"), this);
     QFont strong = langLabel->font();
     strong.setWeight(QFont::DemiBold);
@@ -160,6 +198,16 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     m_recognize->setProperty("janusPrimary", true);
     m_recognize->setAutoDefault(false);
     controls->addWidget(m_recognize);
+    m_downloadModel = new QPushButton(qtTrId("下载模型…"), this);
+    m_downloadModel->setObjectName(QStringLiteral("ocrDownloadModel"));
+    m_downloadModel->setAutoDefault(false);
+    m_downloadModel->hide();
+    controls->addWidget(m_downloadModel);
+    m_cancelBtn = new QPushButton(qtTrId("取消"), this);
+    m_cancelBtn->setObjectName(QStringLiteral("ocrCancelAction"));
+    m_cancelBtn->setAutoDefault(false);
+    m_cancelBtn->hide();
+    controls->addWidget(m_cancelBtn);
     controls->addStretch(1);
     m_refresh = new QPushButton(qtTrId("重新检测语言包"), this);
     m_refresh->setObjectName(QStringLiteral("ocrRefreshLanguages"));
@@ -229,8 +277,18 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     m_save->setEnabled(false);
     root->addLayout(buttons);
 
+    connect(m_engine, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            &OcrDialog::onEngineChanged);
+    connect(m_language, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (m_engineMode == EngineMode::LocalOnnx && m_state != State::Recognizing && !m_downloadingModel)
+            refreshLanguages();
+    });
     connect(m_recognize, &QPushButton::clicked, this,
             &OcrDialog::startRecognition);
+    connect(m_downloadModel, &QPushButton::clicked, this,
+            &OcrDialog::startModelDownload);
+    connect(m_cancelBtn, &QPushButton::clicked, this,
+            &OcrDialog::cancelActiveOperation);
     connect(m_refresh, &QPushButton::clicked, this,
             &OcrDialog::refreshLanguages);
     connect(m_install, &QPushButton::clicked, this, [this]() {
@@ -256,13 +314,52 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
         m_watchdog->stop();
         applyResult(m_watcher.result());
     });
+    m_downloadPoll = new QTimer(this);
+    m_downloadPoll->setInterval(120);
+    connect(m_downloadPoll, &QTimer::timeout, this, [this]() {
+        if (!m_downloadingModel || !m_downloadProgress) return;
+        const auto phase = static_cast<janus::ai::InstallPhase>(
+            m_downloadProgress->phase.load(std::memory_order_relaxed));
+        const qint64 done = m_downloadProgress->done.load(std::memory_order_relaxed);
+        const qint64 total = m_downloadProgress->total.load(std::memory_order_relaxed);
+        if (phase == janus::ai::InstallPhase::Verifying) {
+            setMessage(Tone::Busy, qtTrId("正在校验 OCR 模型 SHA-256…"));
+        } else if (total > 0) {
+            const int pct = qBound(0, int(done * 100 / total), 100);
+            setMessage(Tone::Busy, qtTrId("正在下载本地 OCR 模型… %1%").arg(pct));
+        } else {
+            setMessage(Tone::Busy, qtTrId("正在准备本地 OCR 模型…"));
+        }
+    });
+    connect(&m_downloadWatcher, &QFutureWatcher<janus::ai::Result>::finished, this, [this]() {
+        m_downloadPoll->stop();
+        m_downloadingModel = false;
+        const janus::ai::Result res = m_downloadWatcher.result();
+        if (res.cancelled) {
+            refreshLanguages();
+            setMessage(Tone::Info, qtTrId("已取消下载本地 OCR 模型。"));
+            updateControls();
+            return;
+        }
+        if (!res.succeeded()) {
+            refreshLanguages();
+            m_state = State::Error;
+            setMessage(Tone::Danger, res.error);
+            updateControls();
+            return;
+        }
+        refreshLanguages();
+    });
 
     refreshLanguages();
     if (m_hasLanguages) startRecognition();
 }
 
 OcrDialog::~OcrDialog() {
+    if (m_activeCancel) m_activeCancel->store(true, std::memory_order_release);
+    m_downloadWatcher.disconnect();
     m_watcher.disconnect();
+    m_downloadWatcher.cancel();
     m_watcher.cancel();
     m_pool.clear();
     m_pool.waitForDone();
@@ -319,6 +416,10 @@ void OcrDialog::reject() {
 }
 
 bool OcrDialog::refuseCloseWhileBusy() {
+    if (m_downloadingModel || m_downloadWatcher.isRunning()) {
+        setMessage(Tone::Busy, qtTrId("正在下载本地 OCR 模型，请先取消或等待完成…"));
+        return true;
+    }
     if (m_state == State::Recognizing) {
         setMessage(Tone::Busy, qtTrId("正在识别，请稍候…"));
         return true;
@@ -331,10 +432,36 @@ bool OcrDialog::refuseCloseWhileBusy() {
     return false;
 }
 
+void OcrDialog::onEngineChanged(int) {
+    if (m_state == State::Recognizing || m_downloadingModel) return;
+    const auto mode = static_cast<EngineMode>(m_engine->currentData().toInt());
+    if (mode == m_engineMode) return;
+    m_engineMode = mode;
+    refreshLanguages();
+}
+
 bool OcrDialog::reloadLanguages() {
     const QString selected = m_language->currentData().toString();
     const QSignalBlocker blocker(m_language);
     m_language->clear();
+
+    if (m_engineMode == EngineMode::LocalOnnx) {
+        const auto pkgs = m_backend.onnxPackages ? m_backend.onnxPackages() : QVector<janus::ai::OcrModelPackage>{};
+        for (const auto& pkg : pkgs) {
+            m_language->addItem(
+                QStringLiteral("%1 (%2)").arg(pkg.displayName, pkg.languageTag),
+                pkg.languageTag);
+        }
+        const int preserved = m_language->findData(selected);
+        m_language->setCurrentIndex(preserved >= 0 ? preserved : 0);
+        const QString activeTag = m_language->currentData().toString();
+        const auto st = (!activeTag.isEmpty() && m_backend.onnxStatus)
+            ? m_backend.onnxStatus(activeTag)
+            : janus::ai::Status{false, {}};
+        m_hasLanguages = st.available;
+        return preserved >= 0 || selected.isEmpty();
+    }
+
     m_language->addItem(qtTrId("自动"), QString{});
     for (const OcrLanguage& language : m_backend.availableLanguages()) {
         m_language->addItem(
@@ -348,9 +475,31 @@ bool OcrDialog::reloadLanguages() {
 }
 
 void OcrDialog::refreshLanguages() {
-    if (m_state == State::Recognizing) return;
+    if (m_state == State::Recognizing || m_downloadingModel) return;
     const bool preserved = reloadLanguages();
     m_state = m_hasLanguages ? State::Ready : State::NeedsLanguage;
+
+    if (m_engineMode == EngineMode::LocalOnnx) {
+        const QString tag = m_language->currentData().toString();
+        const auto st = m_backend.onnxStatus ? m_backend.onnxStatus(tag) : janus::ai::Status{};
+        const qint64 pending = m_backend.onnxPendingBytes ? m_backend.onnxPendingBytes(tag) : 0;
+        const auto pkg = janus::ai::ocrModelPackage(tag);
+        if (st.available) {
+            setMessage(Tone::Success, st.message.isEmpty()
+                ? qtTrId("本地 ONNX 模型已就绪，将在隔离进程中离线识别。")
+                : st.message);
+        } else {
+            const qint64 mb = (pending + 999999) / 1000000;
+            const QString info = pkg
+                ? qtTrId("本地模型未安装（%1 · %2 许可，需下载约 %3 MB，SHA-256 校验后离线运行）。")
+                      .arg(pkg->modelName, pkg->license).arg(mb)
+                : st.message;
+            setMessage(Tone::Warning, info);
+        }
+        updateControls();
+        return;
+    }
+
     if (!m_hasLanguages)
         setMessage(Tone::Warning, qtTrId("未检测到可用的 Windows OCR 语言包。请安装语言组件后重新检测。"));
     else if (!preserved)
@@ -362,32 +511,74 @@ void OcrDialog::refreshLanguages() {
 }
 
 void OcrDialog::updateControls() {
-    const bool busy = m_state == State::Recognizing;
-    m_language->setEnabled(!busy && m_hasLanguages);
+    const bool busy = m_state == State::Recognizing || m_downloadingModel;
+    const bool onnx = m_engineMode == EngineMode::LocalOnnx;
+    m_engine->setEnabled(!busy);
+    m_language->setEnabled(!busy && (onnx ? m_language->count() > 0 : m_hasLanguages));
     m_recognize->setEnabled(!busy && m_hasLanguages && !m_image.isNull());
+    m_refresh->setVisible(!onnx);
+    m_install->setVisible(!onnx);
     m_refresh->setEnabled(!busy);
     m_install->setEnabled(!busy);
-    m_recognize->setText(busy ? qtTrId("识别中…")
+    m_downloadModel->setVisible(onnx && !m_hasLanguages);
+    m_downloadModel->setEnabled(!busy && m_language->count() > 0);
+    m_cancelBtn->setVisible(busy && (m_downloadingModel || onnx));
+    m_cancelBtn->setEnabled(busy);
+    m_recognize->setText(m_state == State::Recognizing ? qtTrId("识别中…")
                          : m_state == State::Error && m_ranOnce ? qtTrId("重试")
                          : m_ranOnce ? qtTrId("重新识别") : qtTrId("开始识别"));
-    m_skeleton->setVisible(busy);
-    if (busy) m_skeleton->setGeometry(m_text->viewport()->rect());
-    m_text->setReadOnly(busy);
+    m_skeleton->setVisible(m_state == State::Recognizing);
+    if (m_state == State::Recognizing) m_skeleton->setGeometry(m_text->viewport()->rect());
+    m_text->setReadOnly(m_state == State::Recognizing);
     const bool hasText = !m_text->toPlainText().trimmed().isEmpty();
     m_copy->setEnabled(!busy && hasText);
     m_save->setEnabled(!busy && hasText);
     m_selectOnImage->setEnabled(!busy && !m_lines.isEmpty());
 }
 
+void OcrDialog::startModelDownload() {
+    if (m_downloadingModel || m_state == State::Recognizing || m_engineMode != EngineMode::LocalOnnx)
+        return;
+    const QString tag = m_language->currentData().toString();
+    if (tag.isEmpty() || !m_backend.onnxInstall) return;
+
+    m_downloadingModel = true;
+    m_activeCancel = std::make_shared<std::atomic_bool>(false);
+    m_downloadProgress = std::make_shared<janus::ai::InstallProgress>();
+    updateControls();
+    setMessage(Tone::Busy, qtTrId("正在下载本地 OCR 模型…"));
+    m_downloadPoll->start();
+
+    const auto installFn = m_backend.onnxInstall;
+    const auto cancel = m_activeCancel;
+    const auto progress = m_downloadProgress;
+    m_downloadWatcher.setFuture(QtConcurrent::run(&m_pool, [tag, installFn, cancel, progress]() {
+        try {
+            return installFn(tag, cancel.get(), progress.get());
+        } catch (const std::exception& e) {
+            return janus::ai::Result{qtTrId("OCR 模型下载失败：%1").arg(QString::fromUtf8(e.what()))};
+        } catch (...) {
+            return janus::ai::Result{qtTrId("OCR 模型下载失败。")};
+        }
+    }));
+}
+
+void OcrDialog::cancelActiveOperation() {
+    if (m_activeCancel) m_activeCancel->store(true, std::memory_order_release);
+    if (m_downloadingModel)
+        setMessage(Tone::Busy, qtTrId("正在取消下载…"));
+    else if (m_state == State::Recognizing)
+        setMessage(Tone::Busy, qtTrId("正在取消本地 OCR 识别…"));
+}
+
 void OcrDialog::startRecognition() {
-    if (m_state == State::Recognizing) return;
+    if (m_state == State::Recognizing || m_downloadingModel) return;
     if (m_image.isNull()) {
         applyResult({{}, {}, qtTrId("没有可识别的图片。")});
         return;
     }
 
-    // A language pack can be removed while the dialog stays open. Revalidate
-    // before starting work and never silently switch a requested language.
+    // A language pack or local model can change while the dialog stays open.
     const QString selected = m_language->currentData().toString();
     refreshLanguages();
     if (!m_hasLanguages
@@ -395,16 +586,22 @@ void OcrDialog::startRecognition() {
 
     const QImage image = m_image;
     const QString language = m_language->currentData().toString();
-    const auto recognize = m_backend.recognize;
+    const bool onnx = m_engineMode == EngineMode::LocalOnnx;
+    const auto recognizeWin = m_backend.recognize;
+    const auto recognizeOnnx = m_backend.onnxRecognize;
+    m_activeCancel = std::make_shared<std::atomic_bool>(false);
+    const auto cancel = m_activeCancel;
+
     m_state = State::Recognizing;
     m_ranOnce = true;
     updateControls();
-    setMessage(Tone::Busy, qtTrId("正在离线识别…"));
+    setMessage(Tone::Busy, onnx ? qtTrId("正在隔离进程中运行本地 ONNX 识别…") : qtTrId("正在离线识别…"));
     m_watchdog->start();
-    m_watcher.setFuture(QtConcurrent::run(&m_pool, [image, language, recognize]() {
+    m_watcher.setFuture(QtConcurrent::run(&m_pool, [image, language, onnx, recognizeWin, recognizeOnnx, cancel]() {
         janus::base::HeavyWorkPermit permit;
         try {
-            return recognize(image, language);
+            if (onnx) return recognizeOnnx(image, language, cancel.get());
+            return recognizeWin(image, language);
         } catch (const std::exception& e) {
             return OcrResult{{}, {}, qtTrId("OCR 识别失败：%1")
                 .arg(QString::fromUtf8(e.what()))};

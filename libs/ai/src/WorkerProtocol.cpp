@@ -27,7 +27,8 @@ WorkerResponse::WorkerResponse(WorkerProtocol protocol, int expectedTiles, TileP
 QString WorkerResponse::append(const QByteArray& chunk) {
     if (!m_error.isEmpty()) return m_error;
     m_bytes += chunk.size();
-    const qint64 maximum = m_protocol == WorkerProtocol::Inpainting ? 1024 : 65536;
+    const qint64 maximum = (m_protocol == WorkerProtocol::Inpainting || m_protocol == WorkerProtocol::Ocr)
+        ? 1024 : 65536;
     if (m_bytes > maximum) return m_error = invalidData();
     m_pending += chunk;
     if (m_protocol != WorkerProtocol::SuperResolution) return {};
@@ -78,12 +79,13 @@ Result WorkerResponse::finish(int exitCode) const {
     const auto document = QJsonDocument::fromJson(m_pending, &parseError);
     const auto response = document.object();
     if (m_protocol == WorkerProtocol::Matting) {
-        // Retain the original v1 compatibility rules. v2/v3 are stricter.
+        // Retain the original v1 compatibility rules. v2/v3/v4 are stricter.
         if (response.value(QStringLiteral("protocol")).toInt() != 1) return {protocolMismatch()};
     } else {
+        const int expectedProto = m_protocol == WorkerProtocol::Ocr ? 4 : 3;
         if (parseError.error != QJsonParseError::NoError || !document.isObject()) return {invalidData()};
         if (!response.value(QStringLiteral("protocol")).isDouble()
-            || response.value(QStringLiteral("protocol")).toDouble() != 3
+            || response.value(QStringLiteral("protocol")).toDouble() != expectedProto
             || response.value(QStringLiteral("type")).toString() != QStringLiteral("result")
             || !response.value(QStringLiteral("ok")).isBool()) return {protocolMismatch()};
     }

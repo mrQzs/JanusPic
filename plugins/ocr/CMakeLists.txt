@@ -23,5 +23,6 @@ janus_add_plugin(ocr
         janus::janus-core
         janus::janus-ui
         janus::janus-base
+        janus::ai
         windowsapp
 )

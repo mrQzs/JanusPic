@@ -17,6 +17,7 @@
 #include <QImage>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
@@ -31,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <queue>
 #include <stdexcept>
 #include <vector>
 
@@ -66,8 +68,10 @@ struct Request {
     int bitDepth = 0;
     QString modelId;
     QString modelPath;
+    QString recModelPath;
     QString runtimePath;
     QString modelSha256;
+    QString recModelSha256;
     QString runtimeSha256;
     QString inputPath;
     QString maskPath;
@@ -105,7 +109,7 @@ Request readRequest(const QString& path, int& responseProtocol) {
     Request request;
     const auto protocol = object.value(QStringLiteral("protocol"));
     require(protocol.isDouble() && (protocol.toDouble() == 1 || protocol.toDouble() == 2
-                                    || protocol.toDouble() == 3),
+                                    || protocol.toDouble() == 3 || protocol.toDouble() == 4),
             "unsupported_protocol");
     request.protocol = protocol.toInt();
     responseProtocol = request.protocol;
@@ -123,7 +127,7 @@ Request readRequest(const QString& path, int& responseProtocol) {
         const auto depth = object.value(QStringLiteral("bitDepth"));
         require(depth.isDouble() && (depth.toDouble() == 8 || depth.toDouble() == 16), "invalid_bit_depth");
         request.bitDepth = depth.toInt();
-    } else {
+    } else if (request.protocol == 3) {
         require(object.value(QStringLiteral("operation")).toString() == QStringLiteral("inpaint"),
                 "unsupported_operation");
         require(request.modelId == QStringLiteral("lama-fp32"), "unsupported_model");
@@ -131,6 +135,17 @@ Request readRequest(const QString& path, int& responseProtocol) {
         require(depth.isDouble() && (depth.toDouble() == 8 || depth.toDouble() == 16), "invalid_bit_depth");
         request.bitDepth = depth.toInt();
         request.maskPath = object.value(QStringLiteral("maskPath")).toString();
+    } else {
+        require(object.value(QStringLiteral("operation")).toString() == QStringLiteral("ocr"),
+                "unsupported_operation");
+        require(request.modelId == QStringLiteral("ppocr-v4-zh-Hans")
+                || request.modelId == QStringLiteral("ppocr-v4-en"), "unsupported_model");
+        request.recModelPath = object.value(QStringLiteral("recModelPath")).toString();
+        request.recModelSha256 = object.value(QStringLiteral("recModelSha256")).toString();
+        require(validHash(request.recModelSha256)
+                && !request.recModelPath.isEmpty()
+                && !request.recModelPath.contains(QChar(u'\0'))
+                && QFileInfo(request.recModelPath).isAbsolute(), "invalid_asset_path");
     }
     request.modelPath = object.value(QStringLiteral("modelPath")).toString();
     request.runtimePath = object.value(QStringLiteral("runtimePath")).toString();
@@ -194,32 +209,52 @@ void verifyAsset(const QString& path, const QString& digest, qint64 limit) {
     require(hash.result().toHex() == digest.toLatin1().toLower(), "asset_hash_mismatch");
 }
 
-QByteArray readVerifiedModel(const Request& request) {
-    // Keep the exact verified bytes alive through CreateSessionFromArray. One
-    // bounded read replaces the old stream-hash pass followed by a second read
-    // and second hash; the parent's independent asset verification is unchanged.
-    QFile file(request.modelPath);
+QByteArray readVerifiedBytes(const QString& path, const QString& expectedSha256, qint64 maxBytes) {
+    QFile file(path);
     require(file.open(QIODevice::ReadOnly), "asset_unavailable");
     const qint64 expectedBytes = file.size();
-    require(expectedBytes > 0 && expectedBytes <= kMaxModelBytes, "invalid_asset_size");
-    QByteArray model;
+    require(expectedBytes > 0 && expectedBytes <= maxBytes, "invalid_asset_size");
+    QByteArray bytes;
     {
         janus::base::PerfScope stage("ai.model_read", {}, expectedBytes);
         stage.outcome("failed");
-        model = file.read(expectedBytes);
-        require(model.size() == expectedBytes && file.size() == expectedBytes
+        bytes = file.read(expectedBytes);
+        require(bytes.size() == expectedBytes && file.size() == expectedBytes
                 && file.error() == QFileDevice::NoError, "asset_read_failed");
-        janus::base::perfCounter("ai.asset_read_bytes", model.size());
+        janus::base::perfCounter("ai.asset_read_bytes", bytes.size());
         stage.outcome("ok");
     }
     {
-        janus::base::PerfScope stage("ai.model_buffer_verify", {}, model.size());
+        janus::base::PerfScope stage("ai.model_buffer_verify", {}, bytes.size());
         stage.outcome("failed");
-        require(QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex()
-                == request.modelSha256.toLatin1().toLower(), "asset_hash_mismatch");
+        require(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex()
+                == expectedSha256.toLatin1().toLower(), "asset_hash_mismatch");
         stage.outcome("ok");
     }
-    return model;
+    return bytes;
+}
+
+QByteArray readVerifiedModel(const Request& request) {
+    return readVerifiedBytes(request.modelPath, request.modelSha256, kMaxModelBytes);
+}
+
+QImage readOcrInput(const QString& path) {
+    janus::ai::detail::PerfImageFile file(path);
+    require(file.open(QIODevice::ReadOnly), "input_unavailable");
+    require(file.size() > 0 && file.size() <= 64LL * 1024 * 1024, "invalid_input_size");
+    QImageReader reader(&file, "png");
+    reader.setDecideFormatFromContent(false);
+    reader.setAutoTransform(false);
+    const QSize size = reader.size();
+    require(size.width() > 0 && size.height() > 0
+            && size.width() <= 8192 && size.height() <= 8192
+            && qint64(size.width()) * size.height() <= 16LL * 1024 * 1024,
+            "input_dimensions_exceeded");
+    QImage input = reader.read();
+    require(!input.isNull() && input.size() == size, "input_decode_failed");
+    input = input.convertToFormat(QImage::Format_RGB888);
+    require(!input.isNull(), "allocation_failed");
+    return input;
 }
 
 QImage readInput(const QString& path) {
@@ -847,6 +882,313 @@ void writeResult(const QImage& alpha, const QString& path) {
     if (janus::base::perfEnabled()) janus::base::perfCounter("ai.output_file_bytes", QFileInfo(path).size());
 }
 
+// ---- B4-T2 Protocol 4: Local ONNX OCR (PP-OCRv4 DBNet Det + SVTR/CRNN Rec) ----
+void runOcrPipeline(const Request& request, const QImage& source,
+                    QByteArray detBytes, QByteArray recBytes) {
+    Runtime runtime(request.runtimePath);
+    const auto* api = runtime.api;
+
+    OrtEnv* rawEnv = nullptr;
+    runtime.checked(api->CreateEnv(ORT_LOGGING_LEVEL_FATAL, "JanusAiWorkerOcr", &rawEnv),
+                    "runtime_initialization_failed");
+    auto env = own(rawEnv, api->ReleaseEnv);
+    runtime.checked(api->DisableTelemetryEvents(env.get()), "runtime_configuration_failed");
+
+    auto makeSession = [&](QByteArray& modelBuf) {
+        OrtSessionOptions* rawOpts = nullptr;
+        runtime.checked(api->CreateSessionOptions(&rawOpts), "runtime_configuration_failed");
+        auto opts = own(rawOpts, api->ReleaseSessionOptions);
+        runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "runtime_configuration_failed");
+        runtime.checked(api->SetSessionGraphOptimizationLevel(opts.get(), ORT_ENABLE_BASIC), "runtime_configuration_failed");
+        runtime.checked(api->DisableCpuMemArena(opts.get()), "runtime_configuration_failed");
+        runtime.checked(api->DisableMemPattern(opts.get()), "runtime_configuration_failed");
+        runtime.checked(api->SetIntraOpNumThreads(opts.get(), request.threads), "runtime_configuration_failed");
+        runtime.checked(api->SetInterOpNumThreads(opts.get(), 1), "runtime_configuration_failed");
+        OrtSession* rawSess = nullptr;
+        runtime.checked(api->CreateSessionFromArray(env.get(), modelBuf.constData(),
+                                                    static_cast<size_t>(modelBuf.size()),
+                                                    opts.get(), &rawSess), "model_load_failed");
+        modelBuf.clear();
+        modelBuf.squeeze();
+        return own(rawSess, api->ReleaseSession);
+    };
+
+    auto detSess = makeSession(detBytes);
+    auto recSess = makeSession(recBytes);
+
+    OrtAllocator* alloc = nullptr;
+    runtime.checked(api->GetAllocatorWithDefaultOptions(&alloc), "allocation_failed");
+
+    auto getIoName = [&](OrtSession* sess, bool isInput) -> QByteArray {
+        char* raw = nullptr;
+        if (isInput)
+            runtime.checked(api->SessionGetInputName(sess, 0, alloc, &raw), "invalid_model_input");
+        else
+            runtime.checked(api->SessionGetOutputName(sess, 0, alloc, &raw), "invalid_model_output");
+        QByteArray out(raw);
+        alloc->Free(alloc, raw);
+        return out;
+    };
+
+    const QByteArray detInName = getIoName(detSess.get(), true);
+    const QByteArray detOutName = getIoName(detSess.get(), false);
+    const QByteArray recInName = getIoName(recSess.get(), true);
+    const QByteArray recOutName = getIoName(recSess.get(), false);
+
+    // Extract embedded RapidOCR character dictionary from rec model metadata.
+    QStringList charset;
+    charset.push_back(QString());   // index 0 = CTC blank
+    {
+        OrtModelMetadata* rawMeta = nullptr;
+        runtime.checked(api->SessionGetModelMetadata(recSess.get(), &rawMeta), "invalid_model_contract");
+        auto meta = own(rawMeta, api->ReleaseModelMetadata);
+        char* rawChars = nullptr;
+        runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
+                            meta.get(), alloc, "character", &rawChars), "invalid_model_contract");
+        if (!rawChars) {
+            runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
+                                meta.get(), alloc, "dictionary", &rawChars), "invalid_model_contract");
+        }
+        require(rawChars != nullptr, "missing_ocr_dictionary");
+        const QString rawDict = QString::fromUtf8(rawChars);
+        alloc->Free(alloc, rawChars);
+        const QStringList lines = rawDict.split(QLatin1Char('\n'));
+        for (QString line : lines) {
+            if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+            charset.push_back(line);
+        }
+        charset.push_back(QStringLiteral(" "));   // PaddleOCR space token at end
+    }
+
+    // 1. DBNet detection preprocessing (max side 1280, multiples of 32, ImageNet mean/std).
+    const int srcW = source.width();
+    const int srcH = source.height();
+    double ratio = 1.0;
+    const int maxSide = std::max(srcW, srcH);
+    if (maxSide > 1280) ratio = 1280.0 / double(maxSide);
+    const int detW = std::max(32, (static_cast<int>(std::round(srcW * ratio)) + 16) / 32 * 32);
+    const int detH = std::max(32, (static_cast<int>(std::round(srcH * ratio)) + 16) / 32 * 32);
+    const QImage detImg = source.scaled(detW, detH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                .convertToFormat(QImage::Format_RGB888);
+    require(!detImg.isNull(), "allocation_failed");
+
+    const size_t detPixels = static_cast<size_t>(detW) * static_cast<size_t>(detH);
+    std::vector<float> detTensor(detPixels * 3);
+    constexpr float kMean[3] = {0.485f, 0.456f, 0.406f};
+    constexpr float kStd[3]  = {0.229f, 0.224f, 0.225f};
+    for (int y = 0; y < detH; ++y) {
+        const uchar* row = detImg.constScanLine(y);
+        for (int x = 0; x < detW; ++x) {
+            const size_t idx = static_cast<size_t>(y) * detW + x;
+            const float r = row[x * 3 + 0] / 255.0f;
+            const float g = row[x * 3 + 1] / 255.0f;
+            const float b = row[x * 3 + 2] / 255.0f;
+            detTensor[idx]                 = (b - kMean[0]) / kStd[0];
+            detTensor[detPixels + idx]     = (g - kMean[1]) / kStd[1];
+            detTensor[detPixels * 2 + idx] = (r - kMean[2]) / kStd[2];
+        }
+    }
+
+    OrtMemoryInfo* rawMem = nullptr;
+    runtime.checked(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &rawMem),
+                    "allocation_failed");
+    auto mem = own(rawMem, api->ReleaseMemoryInfo);
+
+    const std::array<int64_t, 4> detDims{1, 3, detH, detW};
+    OrtValue* rawDetIn = nullptr;
+    runtime.checked(api->CreateTensorWithDataAsOrtValue(
+                        mem.get(), detTensor.data(), detTensor.size() * sizeof(float),
+                        detDims.data(), detDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &rawDetIn),
+                    "input_tensor_failed");
+    auto detInVal = own(rawDetIn, api->ReleaseValue);
+    const char* detInPtr = detInName.constData();
+    const char* detOutPtr = detOutName.constData();
+    const OrtValue* detInputs[] = {detInVal.get()};
+    OrtValue* rawDetOut = nullptr;
+    runtime.checked(api->Run(detSess.get(), nullptr, &detInPtr, detInputs, 1,
+                             &detOutPtr, 1, &rawDetOut), "inference_failed");
+    auto detOutVal = own(rawDetOut, api->ReleaseValue);
+
+    OrtTensorTypeAndShapeInfo* rawDetOutInfo = nullptr;
+    runtime.checked(api->GetTensorTypeAndShape(detOutVal.get(), &rawDetOutInfo), "invalid_model_output");
+    auto detOutInfo = own(rawDetOutInfo, api->ReleaseTensorTypeAndShapeInfo);
+    const auto detOutShape = tensorShape(runtime, detOutInfo.get());
+    require(detOutShape[0] == 1 && detOutShape[1] == 1 && detOutShape[2] > 0 && detOutShape[3] > 0,
+            "invalid_model_output");
+    const int mapH = static_cast<int>(detOutShape[2]);
+    const int mapW = static_cast<int>(detOutShape[3]);
+    float* probMap = nullptr;
+    runtime.checked(api->GetTensorMutableData(detOutVal.get(), reinterpret_cast<void**>(&probMap)),
+                    "invalid_model_output");
+    require(probMap != nullptr, "invalid_model_output");
+
+    // 2. Extract connected-component text boxes from DBNet probability map.
+    std::vector<uint8_t> visited(static_cast<size_t>(mapW) * static_cast<size_t>(mapH), 0);
+    struct Box { QRectF rect; double score = 0.0; };
+    std::vector<Box> boxes;
+    const double scaleX = double(srcW) / double(mapW);
+    const double scaleY = double(srcH) / double(mapH);
+
+    for (int y = 0; y < mapH; ++y) {
+        for (int x = 0; x < mapW; ++x) {
+            const size_t startIdx = static_cast<size_t>(y) * mapW + x;
+            if (visited[startIdx] || probMap[startIdx] < 0.3f) continue;
+
+            int minX = x, maxX = x, minY = y, maxY = y;
+            double probSum = 0.0;
+            int count = 0;
+            std::queue<std::pair<int, int>> q;
+            q.push({x, y});
+            visited[startIdx] = 1;
+            while (!q.empty()) {
+                const auto [cx, cy] = q.front();
+                q.pop();
+                minX = std::min(minX, cx);
+                maxX = std::max(maxX, cx);
+                minY = std::min(minY, cy);
+                maxY = std::max(maxY, cy);
+                probSum += probMap[static_cast<size_t>(cy) * mapW + cx];
+                ++count;
+                static constexpr int dx[4] = {1, -1, 0, 0};
+                static constexpr int dy[4] = {0, 0, 1, -1};
+                for (int d = 0; d < 4; ++d) {
+                    const int nx = cx + dx[d];
+                    const int ny = cy + dy[d];
+                    if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) continue;
+                    const size_t nIdx = static_cast<size_t>(ny) * mapW + nx;
+                    if (!visited[nIdx] && probMap[nIdx] >= 0.3f) {
+                        visited[nIdx] = 1;
+                        q.push({nx, ny});
+                    }
+                }
+            }
+            const int bw = maxX - minX + 1;
+            const int bh = maxY - minY + 1;
+            const double avgProb = count > 0 ? probSum / count : 0.0;
+            if (bw < 3 || bh < 3 || avgProb < 0.5) continue;
+
+            // DBNet shrinks ground-truth boxes; unclip outward proportional to short edge.
+            const double pad = std::max(2.0, std::min(double(bw), double(bh)) * 0.35);
+            const double ox1 = std::clamp((minX - pad) * scaleX, 0.0, double(srcW));
+            const double oy1 = std::clamp((minY - pad) * scaleY, 0.0, double(srcH));
+            const double ox2 = std::clamp((maxX + 1 + pad) * scaleX, 0.0, double(srcW));
+            const double oy2 = std::clamp((maxY + 1 + pad) * scaleY, 0.0, double(srcH));
+            if (ox2 - ox1 >= 4.0 && oy2 - oy1 >= 4.0)
+                boxes.push_back({QRectF(ox1, oy1, ox2 - ox1, oy2 - oy1), avgProb});
+        }
+    }
+
+    // Reading order sort: top-to-bottom rows, left-to-right within same vertical band.
+    std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) {
+        const double tol = std::min(a.rect.height(), b.rect.height()) * 0.5;
+        if (std::abs(a.rect.top() - b.rect.top()) <= tol)
+            return a.rect.left() < b.rect.left();
+        return a.rect.top() < b.rect.top();
+    });
+
+    // 3. Recognize each cropped text box via SVTR/CRNN + CTC greedy decoding.
+    QJsonArray outLines;
+    const char* recInPtr = recInName.constData();
+    const char* recOutPtr = recOutName.constData();
+    constexpr int kRecH = 48;
+    constexpr int kMaxRecW = 1024;
+    const int maxBoxes = std::min<int>(static_cast<int>(boxes.size()), 512);
+
+    for (int bi = 0; bi < maxBoxes; ++bi) {
+        const QRect cropRect = boxes[bi].rect.toAlignedRect().intersected(source.rect());
+        if (cropRect.width() < 4 || cropRect.height() < 4) continue;
+        const QImage crop = source.copy(cropRect);
+        const int recW = std::clamp(
+            static_cast<int>(std::ceil(double(crop.width()) * kRecH / double(crop.height()))),
+            8, kMaxRecW);
+        const QImage resized = crop.scaled(recW, kRecH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                   .convertToFormat(QImage::Format_RGB888);
+        if (resized.isNull()) continue;
+
+        const size_t recPixels = static_cast<size_t>(recW) * kRecH;
+        std::vector<float> recTensor(recPixels * 3);
+        for (int y = 0; y < kRecH; ++y) {
+            const uchar* row = resized.constScanLine(y);
+            for (int x = 0; x < recW; ++x) {
+                const size_t idx = static_cast<size_t>(y) * recW + x;
+                recTensor[idx]                 = (row[x * 3 + 2] / 255.0f - 0.5f) / 0.5f;
+                recTensor[recPixels + idx]     = (row[x * 3 + 1] / 255.0f - 0.5f) / 0.5f;
+                recTensor[recPixels * 2 + idx] = (row[x * 3 + 0] / 255.0f - 0.5f) / 0.5f;
+            }
+        }
+
+        const std::array<int64_t, 4> recDims{1, 3, kRecH, recW};
+        OrtValue* rawRecIn = nullptr;
+        runtime.checked(api->CreateTensorWithDataAsOrtValue(
+                            mem.get(), recTensor.data(), recTensor.size() * sizeof(float),
+                            recDims.data(), recDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &rawRecIn),
+                        "input_tensor_failed");
+        auto recInVal = own(rawRecIn, api->ReleaseValue);
+        const OrtValue* recInputs[] = {recInVal.get()};
+        OrtValue* rawRecOut = nullptr;
+        runtime.checked(api->Run(recSess.get(), nullptr, &recInPtr, recInputs, 1,
+                                 &recOutPtr, 1, &rawRecOut), "inference_failed");
+        auto recOutVal = own(rawRecOut, api->ReleaseValue);
+
+        OrtTensorTypeAndShapeInfo* rawRecOutInfo = nullptr;
+        runtime.checked(api->GetTensorTypeAndShape(recOutVal.get(), &rawRecOutInfo), "invalid_model_output");
+        auto recOutInfo = own(rawRecOutInfo, api->ReleaseTensorTypeAndShapeInfo);
+        size_t dimsCount = 0;
+        runtime.checked(api->GetDimensionsCount(recOutInfo.get(), &dimsCount), "invalid_model_output");
+        require(dimsCount == 3, "invalid_model_output");
+        std::array<int64_t, 3> rShape{};
+        runtime.checked(api->GetDimensions(recOutInfo.get(), rShape.data(), rShape.size()), "invalid_model_output");
+        const int seqLen = static_cast<int>(rShape[1]);
+        const int numClasses = static_cast<int>(rShape[2]);
+        require(seqLen > 0 && numClasses > 1, "invalid_model_output");
+
+        float* logits = nullptr;
+        runtime.checked(api->GetTensorMutableData(recOutVal.get(), reinterpret_cast<void**>(&logits)),
+                        "invalid_model_output");
+        require(logits != nullptr, "invalid_model_output");
+
+        QString decoded;
+        int prevIdx = 0;
+        double confSum = 0.0;
+        int confCount = 0;
+        for (int t = 0; t < seqLen; ++t) {
+            const float* step = logits + static_cast<size_t>(t) * numClasses;
+            int bestIdx = 0;
+            float bestVal = step[0];
+            for (int c = 1; c < numClasses; ++c) {
+                if (step[c] > bestVal) { bestVal = step[c]; bestIdx = c; }
+            }
+            if (bestIdx != 0 && bestIdx != prevIdx && bestIdx < charset.size()) {
+                decoded += charset.at(bestIdx);
+                confSum += std::clamp(double(bestVal), 0.0, 1.0);
+                ++confCount;
+            }
+            prevIdx = bestIdx;
+        }
+        const QString trimmed = decoded.trimmed();
+        if (trimmed.isEmpty()) continue;
+
+        const double score = confCount > 0 ? confSum / confCount : boxes[bi].score;
+        outLines.append(QJsonObject{
+            {QStringLiteral("text"), trimmed},
+            {QStringLiteral("x"), boxes[bi].rect.x()},
+            {QStringLiteral("y"), boxes[bi].rect.y()},
+            {QStringLiteral("w"), boxes[bi].rect.width()},
+            {QStringLiteral("h"), boxes[bi].rect.height()},
+            {QStringLiteral("score"), score},
+        });
+    }
+
+    const QByteArray payload = QJsonDocument(QJsonObject{
+        {QStringLiteral("protocol"), 4},
+        {QStringLiteral("lines"), outLines},
+    }).toJson(QJsonDocument::Compact);
+
+    QSaveFile out(request.outputPath);
+    require(out.open(QIODevice::WriteOnly) && out.write(payload) == payload.size() && out.commit(),
+            "output_write_failed");
+}
+
 void respond(int protocol, bool ok, const char* code = nullptr) {
     QJsonObject response{{QStringLiteral("protocol"), protocol}, {QStringLiteral("ok"), ok}};
     if (protocol >= 2) response.insert(QStringLiteral("type"), QStringLiteral("result"));
@@ -899,7 +1241,11 @@ int main(int argc, char* argv[]) {
             require(LoadLibraryExW(reinterpret_cast<LPCWSTR>(request.providerLibraryPath.utf16()), nullptr,
                                    LOAD_WITH_ALTERED_SEARCH_PATH) != nullptr, "gpu_unavailable");
         }
-        if (request.protocol == 3) {
+        if (request.protocol == 4) {
+            QByteArray recModel = readVerifiedBytes(request.recModelPath, request.recModelSha256, kMaxModelBytes);
+            const QImage image = readOcrInput(request.inputPath);
+            runOcrPipeline(request, image, std::move(model), std::move(recModel));
+        } else if (request.protocol == 3) {
             const QImage image = readRgbaInput(request);
             const QImage mask = readInpaintingMask(request);
             writeResult(inpaint(request, image, mask, std::move(model)), request.outputPath);

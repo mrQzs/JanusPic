@@ -131,6 +131,7 @@
         <location filename="../plugins/annotation/src/AnnotationDialog.cpp" line="612"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="957"/>
         <location filename="../plugins/batch/src/BatchDialog.cpp" line="1620"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="206"/>
         <source></source>
         <oldsource>取消</oldsource>
         <translation>Cancel</translation>
@@ -3016,7 +3017,7 @@
         <location filename="../plugins/ai-models/src/AiModelsDialog.cpp" line="329"/>
         <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="213"/>
         <location filename="../plugins/ai-models/src/AiDeviceDialog.cpp" line="248"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="371"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="528"/>
         <source></source>
         <translation>Try again</translation>
     </message>
@@ -4300,12 +4301,12 @@
     </message>
     <message id="识别结果">
         <location filename="../plugins/lens-correction/src/LensDialog.cpp" line="67"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="202"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="250"/>
         <source></source>
         <translation>Recognized text</translation>
     </message>
     <message id="识别中…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="370"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="527"/>
         <source></source>
         <translation>Recognizing…</translation>
     </message>
@@ -7794,17 +7795,17 @@
         <translation>Edit %1</translation>
     </message>
     <message id="OCR 识别失败：识别引擎 30 秒内没有响应。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="136"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="167"/>
         <source></source>
         <translation>Text recognition failed: the OCR engine did not respond within 30 seconds.</translation>
     </message>
     <message id="可以重试；如果反复失败，请到 设置 → 时间和语言 → 语言和区域 检查语言包是否完整。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="138"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="169"/>
         <source></source>
         <translation>You can try again; if it keeps failing, check the language pack in Settings → Time &amp; language → Language &amp; region.</translation>
     </message>
     <message id="识别引擎还没有退出，暂时不能关闭；可以先重试。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="328"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="429"/>
         <source></source>
         <translation>The OCR engine has not returned yet, so this window cannot close; you can retry first.</translation>
     </message>
@@ -8081,7 +8082,7 @@
         <translation>%1 lines</translation>
     </message>
     <message id="在图上选择…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="213"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="261"/>
         <source></source>
         <translation>Select on Image…</translation>
     </message>
@@ -11776,7 +11777,7 @@
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="294"/>
         <location filename="../plugins/convert/src/ConvertDialog.cpp" line="606"/>
         <location filename="../plugins/image-to-pdf/src/ImageToPdfDialog.cpp" line="309"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="338"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="465"/>
         <source></source>
         <translation>Automatic</translation>
     </message>
@@ -14221,12 +14222,12 @@
     </message>
     <message id="正在识别，请稍候…">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="140"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="323"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="424"/>
         <source></source>
         <translation>Recognizing, please wait…</translation>
     </message>
     <message id="重新识别">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="372"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="529"/>
         <source></source>
         <translation>Scan Again</translation>
     </message>
@@ -14276,13 +14277,188 @@
         <source></source>
         <translation>Save PNG…</translation>
     </message>
+    <message id="OCR 模型下载清单或地址无效。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="104"/>
+        <source></source>
+        <translation>Invalid OCR model download manifest or URL.</translation>
+    </message>
+    <message id="无法创建 OCR 模型存储目录。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="107"/>
+        <source></source>
+        <translation>Unable to create the OCR model storage directory.</translation>
+    </message>
+    <message id="无法写入 OCR 模型目录。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="111"/>
+        <source></source>
+        <translation>Unable to write to the OCR model directory.</translation>
+    </message>
+    <message id="OCR 模型下载大小与清单不符，已拒绝安装。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="136"/>
+        <source></source>
+        <translation>Downloaded OCR model size does not match the manifest; installation rejected.</translation>
+    </message>
+    <message id="OCR 模型写入失败，请检查磁盘空间。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="141"/>
+        <source></source>
+        <translation>Failed to write OCR model file. Check available disk space.</translation>
+    </message>
+    <message id="OCR 模型下载超时，请稍后重试。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="157"/>
+        <source></source>
+        <translation>OCR model download timed out. Please try again later.</translation>
+    </message>
+    <message id="当前无网络连接，OCR 模型需要联网下载一次。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="181"/>
+        <source></source>
+        <translation>No network connection. The OCR model must be downloaded once online.</translation>
+    </message>
+    <message id="OCR 模型下载失败：%1">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="183"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="559"/>
+        <source></source>
+        <translation>OCR model download failed: %1</translation>
+    </message>
+    <message id="OCR 模型 SHA-256 校验失败，已拒绝启用。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="190"/>
+        <source></source>
+        <translation>OCR model SHA-256 verification failed; activation rejected.</translation>
+    </message>
+    <message id="OCR 模型原子写入失败。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="193"/>
+        <source></source>
+        <translation>Failed to atomically commit the OCR model file.</translation>
+    </message>
+    <message id="简体中文 / 中英混合">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="221"/>
+        <source></source>
+        <translation>Simplified Chinese / Mixed CJK-EN</translation>
+    </message>
+    <message id="模型来源：%1（%2 许可），检测+识别约 %3 MB，按需下载并经 SHA-256 校验后在隔离进程中离线运行。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="297"/>
+        <source></source>
+        <translation>Source: %1 (%2 license), ~%3 MB for detection + recognition. Downloaded on demand, verified with SHA-256, and run offline in an isolated process.</translation>
+    </message>
+    <message id="不支持的本地 OCR 语言包：%1">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="304"/>
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="322"/>
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="346"/>
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="489"/>
+        <source></source>
+        <translation>Unsupported local OCR language package: %1</translation>
+    </message>
+    <message id="本地推理程序 JanusAiWorker.exe 缺失，请重新安装 JanusPic。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="306"/>
+        <source></source>
+        <translation>Local inference helper JanusAiWorker.exe is missing. Please reinstall JanusPic.</translation>
+    </message>
+    <message id="本地 OCR 模型尚未下载，或文件不完整。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="309"/>
+        <source></source>
+        <translation>Local OCR model is not downloaded yet or is incomplete.</translation>
+    </message>
+    <message id="共享 ONNX 运行库尚未安装，或文件不完整。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="313"/>
+        <source></source>
+        <translation>Shared ONNX Runtime is not installed yet or is incomplete.</translation>
+    </message>
+    <message id="本地 OCR 模型已就绪（%1 · %2），数据不离开本机。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="315"/>
+        <source></source>
+        <translation>Local OCR model ready (%1 · %2). Data never leaves your device.</translation>
+    </message>
+    <message id="OCR 文字检测模型缺失或 SHA-256 校验失败，请重新下载。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="326"/>
+        <source></source>
+        <translation>OCR text detection model is missing or failed SHA-256 verification. Please download again.</translation>
+    </message>
+    <message id="OCR 文字识别模型缺失或 SHA-256 校验失败，请重新下载。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="330"/>
+        <source></source>
+        <translation>OCR text recognition model is missing or failed SHA-256 verification. Please download again.</translation>
+    </message>
+    <message id="共享 ONNX 运行库校验失败，请重新安装模型。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="335"/>
+        <source></source>
+        <translation>Shared ONNX Runtime verification failed. Please reinstall the model.</translation>
+    </message>
+    <message id="无法锁定 OCR 模型目录。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="374"/>
+        <source></source>
+        <translation>Unable to acquire lock on the OCR model directory.</translation>
+    </message>
+    <message id="本地 OCR 推理输出为空或超出限制。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="415"/>
+        <source></source>
+        <translation>Local OCR inference output is empty or exceeds the size limit.</translation>
+    </message>
+    <message id="本地 OCR 推理输出 JSON 格式无效。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="421"/>
+        <source></source>
+        <translation>Local OCR inference output JSON is invalid.</translation>
+    </message>
+    <message id="本地 OCR 推理输出协议不匹配。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="426"/>
+        <source></source>
+        <translation>Local OCR inference output protocol mismatch.</translation>
+    </message>
+    <message id="本地 OCR 推理输出行格式无效。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="434"/>
+        <source></source>
+        <translation>Invalid line entry in local OCR inference output.</translation>
+    </message>
+    <message id="本地 OCR 推理输出坐标无效。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="446"/>
+        <source></source>
+        <translation>Invalid bounding-box coordinates in local OCR inference output.</translation>
+    </message>
     <message id="没有可识别的图片。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="481"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="414"/>
         <location filename="../plugins/qrcode/src/QrCodeEngine.cpp" line="73"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="385"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="577"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="105"/>
         <source></source>
         <translation>No image is available for recognition.</translation>
+    </message>
+    <message id="图片尺寸超出本地 OCR 处理限制。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="484"/>
+        <source></source>
+        <translation>Image dimensions exceed the local OCR processing limit.</translation>
+    </message>
+    <message id="本地 OCR 推理必须在后台线程执行。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="486"/>
+        <source></source>
+        <translation>Local OCR inference must run on a background thread.</translation>
+    </message>
+    <message id="无法锁定模型推理目录。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="503"/>
+        <source></source>
+        <translation>Unable to acquire lock on the model inference directory.</translation>
+    </message>
+    <message id="等待本地 OCR 推理超时。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="505"/>
+        <source></source>
+        <translation>Timed out waiting for local OCR inference slot.</translation>
+    </message>
+    <message id="无法创建本地 OCR 临时目录。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="517"/>
+        <source></source>
+        <translation>Unable to create temporary directory for local OCR.</translation>
+    </message>
+    <message id="无法准备本地 OCR 输入图片。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="523"/>
+        <source></source>
+        <translation>Unable to prepare input image for local OCR.</translation>
+    </message>
+    <message id="本地 OCR 模型推理超时，已终止后台进程。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="547"/>
+        <source></source>
+        <translation>Local OCR inference timed out; the background process was terminated.</translation>
+    </message>
+    <message id="无法读取本地 OCR 推理结果。">
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="561"/>
+        <source></source>
+        <translation>Unable to read local OCR inference output.</translation>
     </message>
     <message id="正在离线识别二维码…">
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="418"/>
@@ -14308,7 +14484,7 @@
     <message id="无法保存文件：%1">
         <location filename="../plugins/screenshot/src/ScreenshotPlugin.cpp" line="338"/>
         <location filename="../plugins/qrcode/src/QrCodeDialog.cpp" line="478"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="454"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="651"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="280"/>
         <source></source>
         <translation>Could not save the file: %1</translation>
@@ -14367,103 +14543,188 @@
     </message>
     <message id="提取文字（OCR）">
         <location filename="../plugins/ocr/src/OcrPlugin.cpp" line="86"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="125"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="156"/>
         <source></source>
         <translation>Extract Text (OCR)</translation>
     </message>
     <message id="识别语言">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="148"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="156"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="186"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="194"/>
         <source></source>
         <translation>Recognition Language</translation>
     </message>
     <message id="开始识别">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="158"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="372"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="196"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="529"/>
         <source></source>
         <translation>Start Recognition</translation>
     </message>
     <message id="重新检测语言包">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="164"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="212"/>
         <source></source>
         <translation>Check language packs again</translation>
     </message>
     <message id="安装语言组件…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="170"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="218"/>
         <source></source>
         <translation>Install language components…</translation>
     </message>
     <message id="在 Windows 设置中添加所需语言并安装其语言组件，完成后返回此窗口点击“重新检测语言包”。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="174"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="222"/>
         <source></source>
         <translation>Add the language you need in Windows Settings and install its language components, then return here and click “Check language packs again”.</translation>
     </message>
     <message id="所有识别均在本机离线完成。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="197"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="245"/>
         <source></source>
         <translation>All recognition is performed offline on this device.</translation>
     </message>
     <message id="识别出的文字将显示在这里。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="201"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="249"/>
         <source></source>
         <translation>Recognized text will appear here.</translation>
     </message>
     <message id="复制文字">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="223"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="271"/>
         <source></source>
         <translation>Copy Text</translation>
     </message>
     <message id="保存 TXT…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="219"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="267"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="225"/>
         <source></source>
         <translation>Save TXT…</translation>
     </message>
+    <message id="已取消识别。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="143"/>
+        <source></source>
+        <translation>Recognition cancelled.</translation>
+    </message>
+    <message id="识别引擎">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="181"/>
+        <source></source>
+        <translation>OCR Engine</translation>
+    </message>
+    <message id="Windows 系统 OCR">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="182"/>
+        <source></source>
+        <translation>Windows Built-in OCR</translation>
+    </message>
+    <message id="本地 ONNX 模型（PP-OCRv4）">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="183"/>
+        <source></source>
+        <translation>Local ONNX Model (PP-OCRv4)</translation>
+    </message>
+    <message id="下载模型…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="201"/>
+        <source></source>
+        <translation>Download Model...</translation>
+    </message>
     <message id="无法打开 Windows 设置，请手动打开“设置 → 时间和语言 → 语言和区域”，安装语言组件后重新检测。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="241"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="299"/>
         <source></source>
         <translation>Could not open Windows Settings. Open Settings → Time &amp; language → Language &amp; region, install the language components, then check again.</translation>
     </message>
+    <message id="正在校验 OCR 模型 SHA-256…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="326"/>
+        <source></source>
+        <translation>Verifying OCR model SHA-256...</translation>
+    </message>
+    <message id="正在下载本地 OCR 模型… %1%">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="329"/>
+        <source></source>
+        <translation>Downloading local OCR model... %1%</translation>
+    </message>
+    <message id="正在准备本地 OCR 模型…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="331"/>
+        <source></source>
+        <translation>Preparing local OCR model...</translation>
+    </message>
+    <message id="已取消下载本地 OCR 模型。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="340"/>
+        <source></source>
+        <translation>Cancelled local OCR model download.</translation>
+    </message>
+    <message id="正在下载本地 OCR 模型，请先取消或等待完成…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="420"/>
+        <source></source>
+        <translation>Downloading local OCR model; cancel or wait for it to finish...</translation>
+    </message>
+    <message id="本地 ONNX 模型已就绪，将在隔离进程中离线识别。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="489"/>
+        <source></source>
+        <translation>Local ONNX model ready; runs offline in an isolated process.</translation>
+    </message>
+    <message id="本地模型未安装（%1 · %2 许可，需下载约 %3 MB，SHA-256 校验后离线运行）。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="494"/>
+        <source></source>
+        <translation>Local model not installed (%1 · %2 license, ~%3 MB download, SHA-256 verified, runs offline).</translation>
+    </message>
     <message id="未检测到可用的 Windows OCR 语言包。请安装语言组件后重新检测。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="355"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="504"/>
         <source></source>
         <translation>No Windows OCR language packs were found. Install the language components, then check again.</translation>
     </message>
     <message id="所选语言包已不可用，请选择可用语言后重试。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="357"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="506"/>
         <source></source>
         <translation>The selected language pack is no longer available. Select an available language and try again.</translation>
     </message>
     <message id="已检测到 %1 个 OCR 语言包，可在本机离线识别。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="359"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="508"/>
         <source></source>
         <translation>%1 OCR language packs found. Recognition is available offline on this device.</translation>
     </message>
+    <message id="正在下载本地 OCR 模型…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="549"/>
+        <source></source>
+        <translation>Downloading local OCR model...</translation>
+    </message>
+    <message id="OCR 模型下载失败。">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="561"/>
+        <source></source>
+        <translation>OCR model download failed.</translation>
+    </message>
+    <message id="正在取消下载…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="569"/>
+        <source></source>
+        <translation>Cancelling download...</translation>
+    </message>
+    <message id="正在取消本地 OCR 识别…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="571"/>
+        <source></source>
+        <translation>Cancelling local OCR recognition...</translation>
+    </message>
     <message id="正在离线识别…">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="402"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="598"/>
         <source></source>
         <translation>Recognizing offline…</translation>
     </message>
+    <message id="正在隔离进程中运行本地 ONNX 识别…">
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="598"/>
+        <source></source>
+        <translation>Running local ONNX OCR in isolated process...</translation>
+    </message>
     <message id="识别完成：%1 行。数据未离开本机。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="437"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="634"/>
         <source></source>
         <translation>Recognition complete: %1 lines. Your data stayed on this device.</translation>
     </message>
     <message id="识别完成，但没有发现文字。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="439"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="636"/>
         <source></source>
         <translation>Recognition completed, but no text was found.</translation>
     </message>
     <message id="保存 OCR 文字">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="444"/>
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="453"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="641"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="650"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="274"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="280"/>
         <source></source>
         <translation>Save OCR Text</translation>
     </message>
     <message id="文本文件 (*.txt)">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="445"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="642"/>
         <location filename="../plugins/ocr/src/OcrSelectDialog.cpp" line="275"/>
         <source></source>
         <translation>Text Files (*.txt)</translation>
@@ -14484,14 +14745,14 @@
         <translation>Could not prepare the image for OCR.</translation>
     </message>
     <message id="OCR 识别失败：%1">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="409"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="606"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="173"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="175"/>
         <source></source>
         <translation>OCR failed: %1</translation>
     </message>
     <message id="OCR 识别失败。">
-        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="412"/>
+        <location filename="../plugins/ocr/src/OcrDialog.cpp" line="609"/>
         <location filename="../plugins/ocr/src/OcrEngine.cpp" line="178"/>
         <source></source>
         <translation>OCR failed.</translation>
@@ -14615,6 +14876,8 @@
         <location filename="../libs/ai/src/ModelStore.cpp" line="622"/>
         <location filename="../libs/ai/src/ModelStore.cpp" line="638"/>
         <location filename="../libs/ai/src/ModelStore.cpp" line="645"/>
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="350"/>
+        <location filename="../libs/ai/src/OcrModelClient.cpp" line="492"/>
         <location filename="../libs/ai/src/WorkerClient.cpp" line="39"/>
         <source></source>
         <translation>Could not create the model folder.</translation>
