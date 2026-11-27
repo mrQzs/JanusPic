@@ -323,8 +323,11 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
             star->setFixedWidth(star->fontMetrics().height() + 6);
             connect(star, &QPushButton::clicked, this, [this, row, path, i] {
                 if (!m_cull || m_readOnly) return;   // F21 片4:归档只读护栏
-                const int cur = m_cull->record(path).rating;
+                const int cullCur = m_cull->record(path).rating;
+                const int cur = (m_ratingEdited || cullCur > 0) ? cullCur : m_loadedXmpRating;
                 const int next = (cur == i) ? 0 : i;         // 点同星归零
+                m_ratingEdited = true;
+                m_loadedXmpRating = next;
                 m_cull->setRating(path, next);
                 rebuildStarsRow(row, path);
                 emit ratingChanged(path, next);   // 片4:网格评分点即时联动
@@ -333,7 +336,8 @@ void FileInfoPanel::rebuildStarsRow(QWidget* row, const QString& path) {
         }
         lay->addStretch(1);
     }
-    const int rating = m_cull->record(path).rating;
+    const int cullRating = m_cull->record(path).rating;
+    const int rating = (m_ratingEdited || cullRating > 0) ? cullRating : m_loadedXmpRating;
     for (int i = 1; i <= 5; ++i) {
         auto* star = row->findChild<QPushButton*>(
             QStringLiteral("infoStar%1").arg(i));
@@ -365,6 +369,7 @@ void FileInfoPanel::loadXmpIntoEditors(const QString& path, QLineEdit* titleEdit
                                        QPlainTextEdit* descEdit, QLineEdit* kwEdit,
                                        QLabel* statusLabel) {
     m_xmpSnapshot = {};
+    m_ratingEdited = false;
     m_loadedXmpRating = m_cull ? m_cull->record(path).rating : 0;
 
     const auto readRes = janus::core::readXmpSidecar(path);
@@ -377,12 +382,17 @@ void FileInfoPanel::loadXmpIntoEditors(const QString& path, QLineEdit* titleEdit
         statusLabel->hide();
     } else if (readRes.status == janus::core::XmpReadStatus::NotFound) {
         if (m_metaFallback) meta = m_metaFallback(path);
+        if (m_loadedXmpRating == 0) m_loadedXmpRating = meta.rating;
         statusLabel->hide();
     } else {
         if (m_metaFallback) meta = m_metaFallback(path);
+        if (m_loadedXmpRating == 0) m_loadedXmpRating = meta.rating;
         statusLabel->setText(readRes.error);
         statusLabel->show();
     }
+
+    if (auto* stars = findChild<QWidget*>(QStringLiteral("infoStarsRow")))
+        rebuildStarsRow(stars, path);
 
     titleEdit->setText(meta.title);
     descEdit->setPlainText(meta.description);
@@ -400,13 +410,20 @@ void FileInfoPanel::loadXmpIntoEditors(const QString& path, QLineEdit* titleEdit
 void FileInfoPanel::saveXmpFromEditors(const QString& path, QLineEdit* titleEdit,
                                        QPlainTextEdit* descEdit, QLineEdit* kwEdit,
                                        QLabel* statusLabel) {
-    if (m_readOnly) return;
+    if (m_readOnly || !titleEdit || !descEdit || !kwEdit || !statusLabel) return;
+
+    QPointer<FileInfoPanel> self(this);
+    QPointer<QLineEdit> pTitle(titleEdit);
+    QPointer<QPlainTextEdit> pDesc(descEdit);
+    QPointer<QLineEdit> pKw(kwEdit);
+    QPointer<QLabel> pStatus(statusLabel);
 
     janus::core::XmpMetadata meta;
-    meta.rating = m_cull ? m_cull->record(path).rating : m_loadedXmpRating;
-    meta.title = titleEdit->text().trimmed();
-    meta.description = descEdit->toPlainText().trimmed();
-    const QStringList parsedKws = parseKeywordsField(kwEdit->text());
+    const int cullRating = m_cull ? m_cull->record(path).rating : 0;
+    meta.rating = (m_cull && (m_ratingEdited || cullRating > 0)) ? cullRating : m_loadedXmpRating;
+    meta.title = pTitle->text().trimmed();
+    meta.description = pDesc->toPlainText().trimmed();
+    const QStringList parsedKws = parseKeywordsField(pKw->text());
     for (const QString& kw : parsedKws) {
         if (kw.contains(QLatin1Char('|'))) {
             meta.hierarchicalKeywords.push_back(kw);
@@ -422,7 +439,8 @@ void FileInfoPanel::saveXmpFromEditors(const QString& path, QLineEdit* titleEdit
     if (writeRes.status == janus::core::XmpWriteStatus::Conflict) {
         ConflictDecision decision = ConflictDecision::Cancel;
         if (m_conflictResolver) {
-            decision = m_conflictResolver(writeRes.sidecarPath);
+            const auto resolver = m_conflictResolver;
+            decision = resolver(writeRes.sidecarPath);
         } else {
             QMessageBox box(this);
             box.setIcon(QMessageBox::Warning);
@@ -436,31 +454,36 @@ void FileInfoPanel::saveXmpFromEditors(const QString& path, QLineEdit* titleEdit
             else if (box.clickedButton() == reloadBtn) decision = ConflictDecision::Reload;
         }
 
+        // Modal dialog runs a nested event loop; abort safely if panel or entry changed.
+        if (!self || m_currentPath != path || !pTitle || !pDesc || !pKw || !pStatus) return;
+
         if (decision == ConflictDecision::Reload) {
-            loadXmpIntoEditors(path, titleEdit, descEdit, kwEdit, statusLabel);
-            statusLabel->setText(qtTrId("已重新加载外部 XMP 版本。"));
-            statusLabel->show();
+            loadXmpIntoEditors(path, pTitle, pDesc, pKw, pStatus);
+            pStatus->setText(qtTrId("已重新加载外部 XMP 版本。"));
+            pStatus->show();
             return;
         }
         if (decision == ConflictDecision::Cancel) {
-            statusLabel->setText(qtTrId("已取消写入（检测到外部修改冲突）。"));
-            statusLabel->show();
+            pStatus->setText(qtTrId("已取消写入（检测到外部修改冲突）。"));
+            pStatus->show();
             return;
         }
         writeRes = janus::core::writeXmpSidecar(
             path, meta, m_xmpSnapshot, janus::core::XmpWritePolicy::ForceOverwrite);
     }
 
+    if (!self || m_currentPath != path || !pStatus) return;
+
     if (!writeRes.ok()) {
-        statusLabel->setText(writeRes.error);
-        statusLabel->show();
+        pStatus->setText(writeRes.error);
+        pStatus->show();
         return;
     }
 
     m_xmpSnapshot = writeRes.newSnapshot;
     m_loadedXmpRating = meta.rating;
-    statusLabel->setText(qtTrId("已写入 XMP：%1").arg(QFileInfo(writeRes.sidecarPath).fileName()));
-    statusLabel->show();
+    pStatus->setText(qtTrId("已写入 XMP：%1").arg(QFileInfo(writeRes.sidecarPath).fileName()));
+    pStatus->show();
     emit metadataSaved(path, meta);
 }
 

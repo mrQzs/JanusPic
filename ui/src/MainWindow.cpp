@@ -1108,8 +1108,8 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         connect(m_proExposureSlider, &QSlider::valueChanged, this,
                 [this](int) { applyExrPreviewControls(); });
         connect(resetBtn, &QPushButton::clicked, this, [this] {
-            if (m_proChannelCombo) m_proChannelCombo->setCurrentIndex(0);
-            if (m_proExposureSlider) m_proExposureSlider->setValue(0);
+            if (m_proChannelCombo) { QSignalBlocker b(m_proChannelCombo); m_proChannelCombo->setCurrentIndex(0); }
+            if (m_proExposureSlider) { QSignalBlocker b(m_proExposureSlider); m_proExposureSlider->setValue(0); }
             applyExrPreviewControls();
         });
         bar->hide();
@@ -3174,7 +3174,9 @@ QWidget* MainWindow::buildQuickBar() {
         modeMenu->addSeparator();
         for (const CustomUsageMode& custom : customModes) {
             const UsageModeInfo& baseInfo = usageModeInfo(custom.baseMode);
-            auto* act = modeMenu->addAction(custom.name);
+            QString escapedName = custom.name;
+            escapedName.replace(QLatin1Char('&'), QStringLiteral("&&"));
+            auto* act = modeMenu->addAction(escapedName);
             act->setObjectName(QStringLiteral("usageMode.") + custom.id);
             act->setCheckable(true);
             act->setChecked(activeCustom && activeCustom->id == custom.id);
@@ -3210,7 +3212,9 @@ QWidget* MainWindow::buildQuickBar() {
             this, &MainWindow::openDailyToolbarLayoutEditor);
     // 缩略图栏 / 图像信息开关只在「视图」菜单(设计稿模式菜单只放模式与布局)。
     const QString activeModeTitle = activeCustom ? activeCustom->name : qtTrId(current.title);
-    auto* modeButton = menuButton(QStringLiteral("qbMode"), activeModeTitle, modeMenu);
+    QString activeModeButtonText = activeModeTitle;
+    activeModeButtonText.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    auto* modeButton = menuButton(QStringLiteral("qbMode"), activeModeButtonText, modeMenu);
     modeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     modeButton->setIconSize(QSize(16, 16));
     modeButton->setAccessibleName(qtTrId("使用模式：%1").arg(activeModeTitle));
@@ -3829,7 +3833,7 @@ bool MainWindow::renameCustomUsageMode(const QString& id, const QString& newName
     }
     if (!found) return false;
     cfg->set(QStringLiteral("ui/customUsageModes"), CustomUsageModeStore::toVariant(modes));
-    if (m_customModeId == id) rebuildQuickBar();
+    rebuildQuickBar();
     return true;
 }
 
@@ -4456,18 +4460,20 @@ void MainWindow::retintQuickBar() {
     const QColor hover = palette().color(QPalette::Link);
     // Group members need icons even when they have no standalone button.
     // Updating the shared action also refreshes an available group primary.
-    const DailyToolbarLayout& activeDaily = m_customModeId.isEmpty()
-        ? m_dailyToolbarLayout : m_modeToolbarLayout;
-    for (const auto& position : activeDaily.positions) {
-        if (position.size() < 2) continue;
-        for (const auto& id : position) {
-            auto* action = m_dailyActions.value(id);
-            if (!action) continue;
-            const QString iconId = action->property("dailyToolbarIcon").toString();
-            QIcon icon = IconRepository::icon(iconId, c, 18);
-            if (!icon.isNull())
-                icon.addPixmap(IconRepository::pixmap(iconId, hover, 18), QIcon::Active);
-            action->setIcon(icon);
+    if (m_usageMode == UsageMode::Daily) {
+        const DailyToolbarLayout& activeDaily = m_customModeId.isEmpty()
+            ? m_dailyToolbarLayout : m_modeToolbarLayout;
+        for (const auto& position : activeDaily.positions) {
+            if (position.size() < 2) continue;
+            for (const auto& id : position) {
+                auto* action = m_dailyActions.value(id);
+                if (!action) continue;
+                const QString iconId = action->property("dailyToolbarIcon").toString();
+                QIcon icon = IconRepository::icon(iconId, c, 18);
+                if (!icon.isNull())
+                    icon.addPixmap(IconRepository::pixmap(iconId, hover, 18), QIcon::Active);
+                action->setIcon(icon);
+            }
         }
     }
     for (auto it = m_quickBtnIcons.cbegin(); it != m_quickBtnIcons.cend(); ++it) {
@@ -6570,9 +6576,9 @@ void MainWindow::restoreWindowSession() {
 
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
-    if (!m_screenWatcherConnected && windowHandle()) {
-        m_screenWatcherConnected = true;
-        connect(windowHandle(), &QWindow::screenChanged, this,
+    if (QWindow* wh = windowHandle(); wh && m_watchedWindow != wh) {
+        m_watchedWindow = wh;
+        connect(wh, &QWindow::screenChanged, this,
                 [this](QScreen*) { refreshDisplayColorProfile(); });
     }
     refreshDisplayColorProfile();
@@ -7357,7 +7363,7 @@ void MainWindow::refreshDisplayColorProfile() {
     if (!scr) scr = QGuiApplication::primaryScreen();
     const QString screenName = scr ? scr->name() : QString();
     if (screenName == m_displayProfile.screenName && !screenName.isEmpty()) return;
-    m_displayProfile = janus::core::detectMonitorProfile(screenName);
+    m_displayProfile = janus::core::detectMonitorProfile(scr);
     if (m_view) m_view->setDisplayColorProfile(m_displayProfile);
     updateColorStatusSegment();
 }
@@ -8695,7 +8701,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 if (m_proChannelCombo) { QSignalBlocker b(m_proChannelCombo); m_proChannelCombo->setCurrentIndex(0); }
                 if (m_proExposureSlider) { QSignalBlocker b(m_proExposureSlider); m_proExposureSlider->setValue(0); }
                 if (m_proExposureLabel) m_proExposureLabel->setText(QStringLiteral("0.0 EV"));
-                m_view->setFloatPreviewOptions({});
+                m_view->setFloatPreviewOptions({}, false);
             }
             const auto presentDecoded = [this, doc] {
                 if (auto* tiled = doc->currentIsDownscaled() ? dynamic_cast<IPyramidDocumentSession*>(doc) : nullptr) {

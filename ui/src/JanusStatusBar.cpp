@@ -189,7 +189,7 @@ void JanusStatusBar::paintEvent(QPaintEvent* e) {
     option.initFrom(this);
     style()->drawPrimitive(QStyle::PE_PanelStatusBar, &option, &p, this);
     int right = width() - 12;
-    const QWidget* segments[] = {m_page, m_position, m_frame, m_compare, m_magSeg, m_readoutSeg, m_zoom};
+    const QWidget* segments[] = {m_page, m_position, m_frame, m_compare, m_magSeg, m_readoutSeg, m_colorInfo, m_zoom};
     for (const QWidget* seg : segments)
         if (seg && seg->isVisible()) right = std::min(right, seg->x() - 2);
     QRect area(6, 0, std::max(0, right - 6), height());

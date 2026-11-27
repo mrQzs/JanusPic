@@ -151,15 +151,26 @@ void LibraryFilterBar::setSavedViews(const QVector<janus::core::SavedView>& view
 
 void LibraryFilterBar::setFilter(const janus::core::LibraryFilter& filter) {
     m_updating = true;
+    m_extraFields = {};
+    m_extraFields.queryText = filter.queryText;
+    m_extraFields.rootId = filter.rootId;
+    if (filter.keywordIds.size() > 1) m_extraFields.keywordIds = filter.keywordIds.mid(1);
     const int rIdx = m_rating->findData(filter.minRating);
     m_rating->setCurrentIndex(rIdx >= 0 ? rIdx : 0);
     const int vIdx = m_verdict->findData(filter.verdict);
     m_verdict->setCurrentIndex(vIdx >= 0 ? vIdx : 0);
-    const int fIdx = m_format->findData(filter.extUpper.trimmed().toUpper());
+    const QString normExt = filter.extUpper.trimmed().toUpper();
+    const int fIdx = m_format->findData(normExt);
     m_format->setCurrentIndex(fIdx >= 0 ? fIdx : 0);
+    if (fIdx < 0 && !normExt.isEmpty()) m_extraFields.extUpper = normExt;
     const qint64 kwId = filter.keywordIds.isEmpty() ? 0 : filter.keywordIds.first();
     const int kIdx = m_keyword->findData(kwId);
     m_keyword->setCurrentIndex(kIdx >= 0 ? kIdx : 0);
+    if (filter.isEmpty() && m_savedViews) {
+        const QSignalBlocker blocker(m_savedViews);
+        m_savedViews->setCurrentIndex(0);
+        if (m_deleteViewBtn) m_deleteViewBtn->setEnabled(false);
+    }
     m_updating = false;
 }
 
@@ -168,8 +179,15 @@ janus::core::LibraryFilter LibraryFilterBar::currentFilter() const {
     f.minRating = m_rating->currentData().toInt();
     f.verdict = m_verdict->currentData().toInt();
     f.extUpper = m_format->currentData().toString();
+    if (f.extUpper.isEmpty() && !m_extraFields.extUpper.isEmpty())
+        f.extUpper = m_extraFields.extUpper;
+    f.queryText = m_extraFields.queryText;
+    f.rootId = m_extraFields.rootId;
     const qint64 kwId = m_keyword->currentData().toLongLong();
     if (kwId > 0) f.keywordIds.push_back(kwId);
+    for (qint64 extraKw : m_extraFields.keywordIds) {
+        if (extraKw > 0 && !f.keywordIds.contains(extraKw)) f.keywordIds.push_back(extraKw);
+    }
     return f;
 }
 

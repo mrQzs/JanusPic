@@ -552,10 +552,10 @@ void ImageView::installRhiSource() {
             }
         }
         m_rhiExpectedGeneration = m_rhiCanvas->generation();
-    } else if (m_rhiSourceKey != m_source.cacheKey()) {
+    } else if (m_rhiSourceKey != m_displayBase.cacheKey()) {
         m_rhiPresented = false;
-        m_rhiSourceKey = m_source.cacheKey();
-        m_rhiCanvas->setTile(m_source);
+        m_rhiSourceKey = m_displayBase.cacheKey();
+        m_rhiCanvas->setTile(m_displayBase);
         m_rhiExpectedGeneration = m_rhiCanvas->generation();
     }
     syncRhiCanvas();
@@ -733,33 +733,72 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
             img.hasAlphaChannel() && imageActuallyHasAlpha(m_displayBase);
 }
 
-void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options) {
+void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options,
+                                       bool rerender) {
     if (m_floatPreview == options) return;
     m_floatPreview = options;
+    if (!rerender) return;
     if (!m_source.isNull() && janus::core::isFloatImageFormat(m_source.format())) {
         m_displayBase = janus::core::convertImageForDisplay(
             m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
         setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+        if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
     }
 }
 
 void ImageView::setDisplayColorProfile(const janus::core::DisplayProfileInfo& profile) {
+    const bool transformChanged = !m_displayProfile.sameDisplayTransform(profile);
     m_displayProfile = profile;
+    if (!transformChanged) return;
+    if (m_renderer) m_renderer->setDisplayColor(m_displayProfile, m_displayColorSettings);
+    if (m_compareRenderer) m_compareRenderer->setDisplayColor(m_displayProfile, m_displayColorSettings);
+    if (m_pyramid) {
+        m_pyramidPreview = m_renderer ? m_renderer->overview() : QImage();
+        refreshPyramidGeometry();
+        if (m_rhiCandidate && m_rhiCanvas && m_rhiCanvas->pyramidSource() == m_renderer) {
+            m_rhiPresented = false;
+            m_rhiSubmittedRevision = 0;
+            m_rhiExpectedGeneration = m_rhiCanvas->generation();
+            setProperty("rhiVisibleDetailComplete", false);
+            syncRhiCanvas();
+        }
+        if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
+        viewport()->update();
+        return;
+    }
     if (!m_source.isNull()) {
         m_displayBase = janus::core::convertImageForDisplay(
             m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
         setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
     }
+    if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
 }
 
 void ImageView::setDisplayColorSettings(const janus::core::DisplayColorSettings& settings) {
     if (m_displayColorSettings == settings) return;
     m_displayColorSettings = settings;
+    if (m_renderer) m_renderer->setDisplayColor(m_displayProfile, m_displayColorSettings);
+    if (m_compareRenderer) m_compareRenderer->setDisplayColor(m_displayProfile, m_displayColorSettings);
+    if (m_pyramid) {
+        m_pyramidPreview = m_renderer ? m_renderer->overview() : QImage();
+        refreshPyramidGeometry();
+        if (m_rhiCandidate && m_rhiCanvas && m_rhiCanvas->pyramidSource() == m_renderer) {
+            m_rhiPresented = false;
+            m_rhiSubmittedRevision = 0;
+            m_rhiExpectedGeneration = m_rhiCanvas->generation();
+            setProperty("rhiVisibleDetailComplete", false);
+            syncRhiCanvas();
+        }
+        if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
+        viewport()->update();
+        return;
+    }
     if (!m_source.isNull()) {
         m_displayBase = janus::core::convertImageForDisplay(
             m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
         setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
     }
+    if (!m_compareBeforeSource.isNull()) rebuildCompareBefore();
 }
 
 void ImageView::setImage(const QImage& img, bool fullResolution) {
@@ -829,9 +868,8 @@ void ImageView::installPyramidImage(const QImage& proxy,
     m_pyramid = std::move(provider);
     clearRhiSource();
     m_fullResolution = fullResolution;
-    m_pyramidPreview = proxy.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    m_renderer->setSource(m_pyramid, m_pyramidPreview);
+    m_renderer->setSource(m_pyramid, proxy);
+    m_pyramidPreview = m_renderer->overview();
     if (m_renderer->sourceSize().isEmpty()) { clearImage(); return; }
     m_item->setPixmap(QPixmap());
     m_itemHasAlpha = proxy.hasAlphaChannel();
@@ -1907,10 +1945,9 @@ void ImageView::rebuildCompareBefore() {
     }
     m_compareRenderer->clear();
     m_compareRenderer->setProperty("sourceKey", QVariant());
-    // 与显示帧同规格:高位深降 8(设计 D5) → 按当前朝向变换,保证与 after 逐像素对齐。
-    const QImage base8 = janus::core::isDeepColor(m_compareBeforeSource)
-        ? m_compareBeforeSource.convertToFormat(QImage::Format_ARGB32)
-        : m_compareBeforeSource;
+    // 与显示帧同规格:HDR/浮点映射 + 屏幕 ICC + 高位深降 8 → 按当前朝向变换,保证与 after 逐像素对齐。
+    const QImage base8 = janus::core::convertImageForDisplay(
+        m_compareBeforeSource, m_displayProfile, m_displayColorSettings, m_floatPreview);
     m_compareBeforeDisplay = orientedCopy(base8);
 }
 

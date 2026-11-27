@@ -249,6 +249,102 @@ private slots:
         cancelBtn->click();
         QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("取消")), 2000);
         QVERIFY(recognize->isEnabled());
+
+        // 9. Regression: Bearer token is NEVER persisted in plaintext ConfigStore!
+        QVERIFY(cfg.get(QStringLiteral("ocr/table/apiToken"), QString()).toString().isEmpty());
+        QCOMPARE(cfg.get(QStringLiteral("ocr/table/endpointUrl"), QString()).toString(), localUrl);
+    }
+
+    // 5. Audit regressions: redirect blocking, token CRLF rejection, formula injection neutralization,
+    //    Markdown backslash-pipe escaping, integer precision, zero-column rejection, and mid-flight destroy.
+    void auditSecurityAndSerializationRegressions() {
+        // Token CRLF / control-char header injection rejected
+        QString err;
+        QVERIFY(!validateTableOcrToken(QStringLiteral("good\r\nX-Evil: 1"), &err));
+        QVERIFY(!validateTableOcrToken(QStringLiteral("bad\ntoken"), &err));
+        QVERIFY(validateTableOcrToken(QStringLiteral("valid-token_123.abc"), &err));
+
+        // Formula injection neutralized while plain signed numbers remain untouched
+        TableOcrData fdata;
+        fdata.rows = {
+            {QStringLiteral("=CMD|' /C calc'!A0"), QStringLiteral("+SUM(A1:A2)"),
+             QStringLiteral("-12.34"), QStringLiteral("@evil"), QStringLiteral("foo\\|bar"), QStringLiteral("C:\\")},
+        };
+        const QString csv = fdata.toCsv();
+        QVERIFY(csv.contains(QStringLiteral("'=CMD")));
+        QVERIFY(csv.contains(QStringLiteral("'+SUM")));
+        QVERIFY(csv.contains(QStringLiteral("-12.34")));
+        QVERIFY(!csv.contains(QStringLiteral("'-12.34")));
+        QVERIFY(csv.contains(QStringLiteral("'@evil")));
+        const QString tsv = fdata.toTsv();
+        QVERIFY(tsv.contains(QStringLiteral("'=CMD")));
+        const QString md = fdata.toMarkdown();
+        QVERIFY(md.contains(QStringLiteral("foo\\\\\\|bar")));
+        QVERIFY(md.contains(QStringLiteral("C:\\\\ |")));
+
+        // Full integer precision & zero-column rejection
+        const auto numRes = parseTableOcrResponse(R"({"rows":[["ID","Amt"],[12345678,12345.67]]})");
+        QVERIFY2(numRes.ok(), qPrintable(numRes.error));
+        QCOMPARE(numRes.table.rows[1][0], QStringLiteral("12345678"));
+        QCOMPARE(numRes.table.rows[1][1], QStringLiteral("12345.67"));
+        QVERIFY(!parseTableOcrResponse(R"({"rows":[[],[]]})").ok());
+
+        // HTTP 307 redirect MUST be blocked (ManualRedirectPolicy) — never forwards PNG/token!
+        QTcpServer evilTarget;
+        QVERIFY(evilTarget.listen(QHostAddress::LocalHost, 0));
+        std::atomic_int evilHits{0};
+        connect(&evilTarget, &QTcpServer::newConnection, &evilTarget, [&] {
+            while (QTcpSocket* s = evilTarget.nextPendingConnection()) {
+                ++evilHits;
+                s->disconnectFromHost();
+                s->deleteLater();
+            }
+        });
+
+        QTcpServer redirectServer;
+        QVERIFY(redirectServer.listen(QHostAddress::LocalHost, 0));
+        connect(&redirectServer, &QTcpServer::newConnection, &redirectServer, [&] {
+            while (QTcpSocket* sock = redirectServer.nextPendingConnection()) {
+                connect(sock, &QTcpSocket::readyRead, sock, [sock, port = evilTarget.serverPort()] {
+                    sock->readAll();
+                    const QByteArray resp = "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:"
+                        + QByteArray::number(port) + "/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    sock->write(resp);
+                    sock->flush();
+                    sock->disconnectFromHost();
+                });
+                connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+            }
+        });
+
+        TableOcrRequest req;
+        TableOcrResult redirRes;
+        bool done = false;
+        connect(&req, &TableOcrRequest::finished, &req, [&](const TableOcrResult& r) {
+            redirRes = r;
+            done = true;
+        });
+        req.start(QUrl(QStringLiteral("http://127.0.0.1:%1/table").arg(redirectServer.serverPort())),
+                  QStringLiteral("secret-bearer"), QByteArray("PNGDATA"), QSize(10, 10), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 3000);
+        QVERIFY(!redirRes.ok());
+        QVERIFY(redirRes.error.contains(QStringLiteral("重定向")));
+        QTest::qWait(80);
+        QCOMPARE(evilHits.load(), 0);
+
+        // Destroying TableOcrDialog mid-confirmation callback must not crash (QPointer self guard).
+        TableOcrDialog* heapDlg = nullptr;
+        TableOcrDialog::Options destroyOpts;
+        destroyOpts.confirmUpload = [&](const QString&, const QSize&, qint64) {
+            delete heapDlg;
+            heapDlg = nullptr;
+            return true;
+        };
+        heapDlg = new TableOcrDialog(sampleTableImage(), destroyOpts);
+        heapDlg->findChild<QLineEdit*>(QStringLiteral("tableOcrEndpoint"))
+            ->setText(QStringLiteral("http://127.0.0.1:%1/table").arg(redirectServer.serverPort()));
+        heapDlg->findChild<QPushButton*>(QStringLiteral("tableOcrRecognize"))->click();
+        QCOMPARE(heapDlg, nullptr);
     }
 };
 

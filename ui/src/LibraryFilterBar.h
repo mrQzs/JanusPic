@@ -41,6 +41,7 @@ private:
     QPushButton* m_deleteViewBtn = nullptr;
     QPushButton* m_resetBtn = nullptr;
     QVector<janus::core::SavedView> m_views;
+    janus::core::LibraryFilter m_extraFields;
     bool m_updating = false;
 };
 

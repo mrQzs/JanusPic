@@ -11,6 +11,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cmath>
 
 namespace janus::ocr {
 
@@ -24,7 +25,25 @@ void setErr(QString* out, const QString& msg) {
     if (out) *out = msg;
 }
 
-QString csvEscapeCell(const QString& cell) {
+// Neutralize spreadsheet formula/DDE injection on cells starting with =, +, -, @, TAB, or CR
+// while preserving plain finite numbers (e.g. -12.34).
+QString neutralizeFormulaCell(const QString& cell) {
+    if (cell.isEmpty()) return cell;
+    const QChar first = cell.at(0);
+    if (first == QLatin1Char('=') || first == QLatin1Char('+') || first == QLatin1Char('-')
+        || first == QLatin1Char('@') || first == QLatin1Char('\t') || first == QLatin1Char('\r')) {
+        if (first == QLatin1Char('+') || first == QLatin1Char('-')) {
+            bool numOk = false;
+            const double val = cell.trimmed().toDouble(&numOk);
+            if (numOk && std::isfinite(val)) return cell;
+        }
+        return QLatin1Char('\'') + cell;
+    }
+    return cell;
+}
+
+QString csvEscapeCell(const QString& rawCell) {
+    const QString cell = neutralizeFormulaCell(rawCell);
     bool needsQuotes = false;
     for (QChar ch : cell) {
         if (ch == QLatin1Char(',') || ch == QLatin1Char('"')
@@ -44,10 +63,11 @@ QString tsvEscapeCell(QString cell) {
     cell.replace(QLatin1Char('\r'), QLatin1Char(' '));
     cell.replace(QLatin1Char('\n'), QLatin1Char(' '));
     cell.replace(QLatin1Char('\t'), QLatin1Char(' '));
-    return cell;
+    return neutralizeFormulaCell(cell);
 }
 
 QString markdownEscapeCell(QString cell) {
+    cell.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
     cell.replace(QLatin1Char('|'), QStringLiteral("\\|"));
     cell.replace(QStringLiteral("\r\n"), QStringLiteral("<br>"));
     cell.replace(QLatin1Char('\r'), QStringLiteral("<br>"));
@@ -65,6 +85,7 @@ bool parseRowArray(const QJsonArray& arr, QVector<QStringList>& outRows, QString
         return false;
     }
     outRows.reserve(arr.size());
+    int maxCols = 0;
     for (const QJsonValue& rowVal : arr) {
         if (!rowVal.isArray()) {
             errOut = qtTrId("表格响应中的行数据格式无效。");
@@ -75,13 +96,18 @@ bool parseRowArray(const QJsonArray& arr, QVector<QStringList>& outRows, QString
             errOut = qtTrId("返回的表格列数超出上限（200 列）。");
             return false;
         }
+        maxCols = std::max(maxCols, int(cells.size()));
         QStringList row;
         row.reserve(cells.size());
         for (const QJsonValue& cellVal : cells) {
             if (cellVal.isString()) {
                 row.push_back(cellVal.toString());
             } else if (cellVal.isDouble()) {
-                row.push_back(QString::number(cellVal.toDouble()));
+                const double v = cellVal.toDouble();
+                if (std::isfinite(v) && std::trunc(v) == v && std::abs(v) <= 9007199254740991.0)
+                    row.push_back(QString::number(qint64(v)));
+                else
+                    row.push_back(QString::number(v, 'g', 15));
             } else if (cellVal.isBool()) {
                 row.push_back(cellVal.toBool() ? QStringLiteral("true") : QStringLiteral("false"));
             } else if (cellVal.isNull() || cellVal.isUndefined()) {
@@ -92,6 +118,10 @@ bool parseRowArray(const QJsonArray& arr, QVector<QStringList>& outRows, QString
             }
         }
         outRows.push_back(std::move(row));
+    }
+    if (maxCols <= 0) {
+        errOut = qtTrId("服务未返回任何有效表格列。");
+        return false;
     }
     return true;
 }
@@ -190,6 +220,18 @@ bool validateTableOcrEndpoint(const QString& rawUrl, QUrl* parsedOut, QString* e
     }
     setErr(errorOut, qtTrId("不支持的协议类型，请使用 HTTPS 地址。"));
     return false;
+}
+
+bool validateTableOcrToken(const QString& rawToken, QString* errorOut) {
+    const QString trimmed = rawToken.trimmed();
+    for (QChar ch : trimmed) {
+        const ushort u = ch.unicode();
+        if (u < 0x20 || u == 0x7F) {
+            setErr(errorOut, qtTrId("访问令牌包含非法换行或控制字符。"));
+            return false;
+        }
+    }
+    return true;
 }
 
 TableOcrResult parseTableOcrResponse(const QByteArray& jsonBytes) {
@@ -295,6 +337,16 @@ void TableOcrRequest::start(const QUrl& endpoint,
     if (m_reply) return;
     m_cancelled = false;
     m_timedOut = false;
+    m_tooLarge = false;
+    m_buffer.clear();
+
+    QString tokenErr;
+    if (!validateTableOcrToken(apiToken, &tokenErr)) {
+        TableOcrResult res;
+        res.error = tokenErr;
+        QTimer::singleShot(0, this, [this, res] { finishWith(res); });
+        return;
+    }
 
     const QJsonObject payload{
         {QStringLiteral("imageBase64"), QString::fromLatin1(pngBytes.toBase64())},
@@ -307,32 +359,67 @@ void TableOcrRequest::start(const QUrl& endpoint,
     QNetworkRequest req(endpoint);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setRawHeader("Accept", "application/json");
+    // Never auto-follow redirects on authenticated image uploads: forwarding the PNG
+    // and Bearer token to another host would violate the user's explicit host consent.
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
+                     QNetworkRequest::ManualRedirectPolicy);
     if (!apiToken.trimmed().isEmpty()) {
         req.setRawHeader("Authorization",
                          QByteArray("Bearer ") + apiToken.trimmed().toUtf8());
     }
 
     m_reply = m_nam->post(req, body);
-    m_reply->setReadBufferSize(kMaxResponseBytes + 1024);
+    m_reply->setReadBufferSize(256 * 1024);
     m_timer->start(std::clamp(timeoutMs, 50, 120000));
 
-    connect(m_reply, &QNetworkReply::finished, this, [this] {
+    auto drainReply = [this](QNetworkReply* reply) {
+        if (!reply || m_tooLarge) return;
+        while (reply->bytesAvailable() > 0) {
+            const qint64 remaining = (kMaxResponseBytes + 1) - m_buffer.size();
+            if (remaining <= 0) {
+                m_tooLarge = true;
+                reply->abort();
+                return;
+            }
+            const QByteArray chunk = reply->read(std::min<qint64>(remaining, 256 * 1024));
+            m_buffer.append(chunk);
+            if (m_buffer.size() > kMaxResponseBytes) {
+                m_tooLarge = true;
+                reply->abort();
+                return;
+            }
+        }
+    };
+
+    connect(m_reply, &QIODevice::readyRead, this, [this, drainReply] {
+        drainReply(m_reply);
+    });
+
+    connect(m_reply, &QNetworkReply::finished, this, [this, drainReply] {
         m_timer->stop();
         QNetworkReply* reply = m_reply;
         m_reply = nullptr;
         if (!reply) return;
 
+        drainReply(reply);
         const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QUrl redirectTarget = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         const QNetworkReply::NetworkError netErr = reply->error();
         const QString errStr = reply->errorString();
-        const QByteArray bodyBytes = reply->read(kMaxResponseBytes + 1);
+        const QByteArray bodyBytes = std::move(m_buffer);
+        m_buffer.clear();
         reply->deleteLater();
 
         if (m_cancelled) {
             TableOcrResult res;
             res.cancelled = true;
+            finishWith(res);
+            return;
+        }
+        if (m_tooLarge || bodyBytes.size() > kMaxResponseBytes) {
+            TableOcrResult res;
+            res.httpStatus = httpStatus;
+            res.error = qtTrId("表格识别服务响应超出大小限制（8 MB）。");
             finishWith(res);
             return;
         }
@@ -342,18 +429,19 @@ void TableOcrRequest::start(const QUrl& endpoint,
             finishWith(res);
             return;
         }
+        if ((httpStatus >= 300 && httpStatus < 400) || !redirectTarget.isEmpty()) {
+            TableOcrResult res;
+            res.httpStatus = httpStatus;
+            res.error = qtTrId("表格识别服务返回了重定向（HTTP %1），出于隐私保护已拒绝自动转发。").arg(httpStatus);
+            finishWith(res);
+            return;
+        }
         if (netErr != QNetworkReply::NoError || (httpStatus > 0 && (httpStatus < 200 || httpStatus >= 300))) {
             TableOcrResult res;
             res.httpStatus = httpStatus;
             res.error = httpStatus > 0
                 ? qtTrId("表格识别服务返回 HTTP %1：%2").arg(httpStatus).arg(errStr)
                 : qtTrId("表格识别网络请求失败：%1").arg(errStr);
-            finishWith(res);
-            return;
-        }
-        if (bodyBytes.size() > kMaxResponseBytes) {
-            TableOcrResult res;
-            res.error = qtTrId("表格识别服务响应超出大小限制（8 MB）。");
             finishWith(res);
             return;
         }

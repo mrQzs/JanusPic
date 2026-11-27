@@ -544,6 +544,39 @@ void PluginMarketWidgetTest::sourceFilterCompatibilityNotesAndRevokedRecovery() 
     QTRY_VERIFY(!widget.busy());
     QCOMPARE(store->removes.load(), 1);
     QCOMPARE(widget.visibleRowCount(), 3);
+
+    // Regression: Job::Catalog must run loadCatalog() BEFORE snapshot() so newly revoked
+    // installed plugins reflect revoked status immediately after catalog refresh.
+    int loadOrder = 0;
+    int snapshotOrder = 0;
+    int seq = 0;
+    auto orderBackend = realPlanBackend;
+    orderBackend.loadCatalog = [&](const QString& p, const std::atomic_bool* c) {
+        loadOrder = ++seq;
+        market::Installed newlyRevoked;
+        newlyRevoked.id = QStringLiteral("com.janus.official-tool");
+        newlyRevoked.version = QStringLiteral("1.0.0");
+        newlyRevoked.usable = false;
+        newlyRevoked.revoked = true;
+        newlyRevoked.revocationReason = QStringLiteral("Just revoked in new catalog");
+        store->snapshot.installed = {newlyRevoked};
+        return realPlanBackend.loadCatalog(p, c);
+    };
+    orderBackend.snapshot = [&](const std::atomic_bool* c) {
+        snapshotOrder = ++seq;
+        return realPlanBackend.snapshot(c);
+    };
+    store->fresh = catalog({officialItem});
+    PluginMarketWidget orderWidget(orderBackend);
+    orderWidget.ensureInitialized();
+    QTRY_VERIFY(!orderWidget.busy());
+    seq = 0; loadOrder = 0; snapshotOrder = 0;
+    orderWidget.refreshCatalog();
+    QTRY_VERIFY(!orderWidget.busy());
+    QVERIFY2(loadOrder > 0 && snapshotOrder > loadOrder,
+             "loadCatalog must run before snapshot during catalog refresh");
+    orderWidget.selectEntry(QStringLiteral("com.janus.official-tool"));
+    QVERIFY(orderWidget.detailText().contains(QStringLiteral("Just revoked in new catalog")));
 }
 
 QTEST_MAIN(PluginMarketWidgetTest)

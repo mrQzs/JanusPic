@@ -102,6 +102,8 @@ private:
     QThreadPool               m_pool;
     QFutureWatcher<OcrResult> m_watcher;
     QFutureWatcher<janus::ai::Result> m_downloadWatcher;
+    quint64                   m_runGeneration = 0;
+    quint64                   m_activeRunGen = 0;
     std::shared_ptr<std::atomic_bool> m_activeCancel;
     std::shared_ptr<janus::ai::InstallProgress> m_downloadProgress;
     QTimer*                   m_downloadPoll = nullptr;

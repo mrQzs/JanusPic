@@ -21,8 +21,9 @@ struct OcrResult {
     QString          text;
     QVector<OcrLine> lines;
     QString          error;
+    bool             cancelled = false;
 
-    bool ok() const noexcept { return error.isEmpty(); }
+    bool ok() const noexcept { return error.isEmpty() && !cancelled; }
 };
 
 struct OcrLanguage {

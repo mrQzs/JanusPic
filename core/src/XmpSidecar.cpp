@@ -155,17 +155,11 @@ bool parseXmlDocument(const QByteArray& bytes, XmlDoc& outDoc, QString& errorOut
         } else if (token == QXmlStreamReader::EndElement) {
             if (!stack.isEmpty()) stack.pop_back();
         } else if (token == QXmlStreamReader::Characters) {
-            if (!stack.isEmpty()) {
-                const QString txt = xr.text().toString();
-                if (!xr.isWhitespace() || !stack.back()->children.empty()) {
-                    // Keep meaningful text; skip pure indentation whitespace so pretty output stays clean.
-                    if (!xr.isWhitespace()) {
-                        auto node = std::make_unique<XmlNode>();
-                        node->kind = XmlNode::Kind::Text;
-                        node->text = txt;
-                        stack.back()->children.push_back(std::move(node));
-                    }
-                }
+            if (!stack.isEmpty() && !xr.isWhitespace()) {
+                auto node = std::make_unique<XmlNode>();
+                node->kind = XmlNode::Kind::Text;
+                node->text = xr.text().toString();
+                stack.back()->children.push_back(std::move(node));
             }
         } else if (token == QXmlStreamReader::Comment) {
             auto node = std::make_unique<XmlNode>();
@@ -197,16 +191,38 @@ bool parseXmlDocument(const QByteArray& bytes, XmlDoc& outDoc, QString& errorOut
     return true;
 }
 
+QString sanitizeXml10(const QString& input) {
+    QString out;
+    out.reserve(input.size());
+    const qsizetype n = input.size();
+    for (qsizetype i = 0; i < n; ++i) {
+        const ushort u = input.at(i).unicode();
+        if (QChar::isHighSurrogate(u)) {
+            if (i + 1 < n && QChar::isLowSurrogate(input.at(i + 1).unicode())) {
+                out.append(input.at(i));
+                out.append(input.at(i + 1));
+                ++i;
+            }
+            continue;
+        }
+        if (QChar::isLowSurrogate(u)) continue;
+        if ((u < 0x20 && u != 0x09 && u != 0x0A && u != 0x0D) || u == 0xFFFE || u == 0xFFFF)
+            continue;
+        out.append(QChar(u));
+    }
+    return out;
+}
+
 void writeNode(QXmlStreamWriter& xw, const XmlNode& node) {
     switch (node.kind) {
     case XmlNode::Kind::Text:
-        xw.writeCharacters(node.text);
+        xw.writeCharacters(sanitizeXml10(node.text));
         return;
     case XmlNode::Kind::Comment:
-        xw.writeComment(node.text);
+        xw.writeComment(sanitizeXml10(node.text));
         return;
     case XmlNode::Kind::PI:
-        xw.writeProcessingInstruction(node.piTarget, node.text);
+        xw.writeProcessingInstruction(node.piTarget, sanitizeXml10(node.text));
         return;
     case XmlNode::Kind::Element:
         break;
@@ -218,31 +234,31 @@ void writeNode(QXmlStreamWriter& xw, const XmlNode& node) {
     xw.writeStartElement(qname);
     for (const auto& nd : node.nsDecls) {
         if (nd.prefix.isEmpty())
-            xw.writeAttribute(QStringLiteral("xmlns"), nd.nsUri);
+            xw.writeAttribute(QStringLiteral("xmlns"), sanitizeXml10(nd.nsUri));
         else
-            xw.writeAttribute(QStringLiteral("xmlns:") + nd.prefix, nd.nsUri);
+            xw.writeAttribute(QStringLiteral("xmlns:") + nd.prefix, sanitizeXml10(nd.nsUri));
     }
     for (const auto& a : node.attrs) {
         const QString aqname = a.prefix.isEmpty()
             ? a.localName
             : a.prefix + QLatin1Char(':') + a.localName;
-        xw.writeAttribute(aqname, a.value);
+        xw.writeAttribute(aqname, sanitizeXml10(a.value));
     }
     for (const auto& ch : node.children) writeNode(xw, *ch);
     xw.writeEndElement();
 }
 
-QByteArray serializeXmlDocument(const XmlDoc& doc) {
-    QByteArray out;
+bool serializeXmlDocument(const XmlDoc& doc, QByteArray& out) {
+    out.clear();
     QBuffer buf(&out);
-    buf.open(QIODevice::WriteOnly);
+    if (!buf.open(QIODevice::WriteOnly)) return false;
     QXmlStreamWriter xw(&buf);
     xw.setAutoFormatting(true);
     xw.setAutoFormattingIndent(2);
     xw.writeStartDocument(QStringLiteral("1.0"));
     for (const auto& node : doc.topNodes) writeNode(xw, *node);
     xw.writeEndDocument();
-    return out;
+    return !xw.hasError();
 }
 
 std::unique_ptr<XmlNode> makeElement(const QString& uri, const QString& pfx, const QString& local) {
@@ -300,14 +316,47 @@ QStringList readBagList(const XmlNode* parent, const QString& uri, const QString
     return out;
 }
 
-void writeAltText(XmlNode* desc, const QString& uri, const QString& pfx,
+void writeAltText(XmlNode* desc, const QString& rdfPfx, const QString& uri, const QString& pfx,
                   const QString& local, const QString& text) {
+    const QString cleaned = sanitizeXml10(text).trimmed();
+    XmlNode* existingField = desc->findChild(uri, local);
+    XmlNode* existingAlt = existingField ? existingField->findChild(kNsRdf, QStringLiteral("Alt")) : nullptr;
+
+    if (existingAlt) {
+        // Preserve non-x-default xml:lang variants while updating or removing x-default.
+        existingAlt->children.erase(
+            std::remove_if(existingAlt->children.begin(), existingAlt->children.end(),
+                           [](const std::unique_ptr<XmlNode>& ch) {
+                               if (ch->kind != XmlNode::Kind::Element || ch->nsUri != kNsRdf
+                                   || ch->localName != QLatin1String("li"))
+                                   return false;
+                               const XmlAttr* lang = ch->findAttr(kNsXml, QStringLiteral("lang"));
+                               return !lang || lang->value == QLatin1String("x-default");
+                           }),
+            existingAlt->children.end());
+        if (!cleaned.isEmpty()) {
+            auto li = makeElement(kNsRdf, rdfPfx, QStringLiteral("li"));
+            li->setAttr(kNsXml, QStringLiteral("xml"), QStringLiteral("lang"), QStringLiteral("x-default"));
+            li->children.push_back(makeText(cleaned));
+            existingAlt->children.insert(existingAlt->children.begin(), std::move(li));
+        }
+        bool anyLi = false;
+        for (const auto& ch : existingAlt->children) {
+            if (ch->kind == XmlNode::Kind::Element && ch->nsUri == kNsRdf
+                && ch->localName == QLatin1String("li")) {
+                anyLi = true;
+                break;
+            }
+        }
+        if (!anyLi) desc->removeChildren(uri, local);
+        return;
+    }
+
     desc->removeChildren(uri, local);
-    const QString cleaned = text.trimmed();
     if (cleaned.isEmpty()) return;
     auto field = makeElement(uri, pfx, local);
-    auto alt = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("Alt"));
-    auto li = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("li"));
+    auto alt = makeElement(kNsRdf, rdfPfx, QStringLiteral("Alt"));
+    auto li = makeElement(kNsRdf, rdfPfx, QStringLiteral("li"));
     li->setAttr(kNsXml, QStringLiteral("xml"), QStringLiteral("lang"), QStringLiteral("x-default"));
     li->children.push_back(makeText(cleaned));
     alt->children.push_back(std::move(li));
@@ -315,24 +364,78 @@ void writeAltText(XmlNode* desc, const QString& uri, const QString& pfx,
     desc->children.push_back(std::move(field));
 }
 
-void writeBagList(XmlNode* desc, const QString& uri, const QString& pfx,
+void writeBagList(XmlNode* desc, const QString& rdfPfx, const QString& uri, const QString& pfx,
                   const QString& local, const QStringList& values) {
     desc->removeChildren(uri, local);
     QStringList dedup;
     for (const QString& raw : values) {
-        const QString s = raw.trimmed();
+        const QString s = sanitizeXml10(raw).trimmed();
         if (!s.isEmpty() && !dedup.contains(s)) dedup.push_back(s);
     }
     if (dedup.isEmpty()) return;
     auto field = makeElement(uri, pfx, local);
-    auto bag = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("Bag"));
+    auto bag = makeElement(kNsRdf, rdfPfx, QStringLiteral("Bag"));
     for (const QString& item : dedup) {
-        auto li = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("li"));
+        auto li = makeElement(kNsRdf, rdfPfx, QStringLiteral("li"));
         li->children.push_back(makeText(item));
         bag->children.push_back(std::move(li));
     }
     field->children.push_back(std::move(bag));
     desc->children.push_back(std::move(field));
+}
+
+struct ManagedPrefixes {
+    QString rdf;
+    QString xmp;
+    QString dc;
+    QString lr;
+};
+
+QString resolveOrDeclarePrefix(const QVector<const XmlNode*>& scopeChain, XmlNode* declTarget,
+                               const QString& uri, const QString& preferred) {
+    // Walk from innermost to outermost scope to find an active prefix bound to uri
+    // that isn't shadowed by a different URI in a closer ancestor.
+    for (int i = int(scopeChain.size()) - 1; i >= 0; --i) {
+        const XmlNode* n = scopeChain.at(i);
+        if (!n) continue;
+        for (const auto& d : n->nsDecls) {
+            if (d.nsUri == uri && !d.prefix.isEmpty()) {
+                bool shadowed = false;
+                for (int j = i + 1; j < int(scopeChain.size()); ++j) {
+                    const XmlNode* inner = scopeChain.at(j);
+                    if (!inner) continue;
+                    for (const auto& innerDecl : inner->nsDecls) {
+                        if (innerDecl.prefix == d.prefix && innerDecl.nsUri != uri) {
+                            shadowed = true;
+                            break;
+                        }
+                    }
+                    if (shadowed) break;
+                }
+                if (!shadowed) return d.prefix;
+            }
+        }
+    }
+
+    auto prefixInUse = [&](const QString& cand) {
+        for (const XmlNode* n : scopeChain) {
+            if (!n) continue;
+            for (const auto& d : n->nsDecls) {
+                if (d.prefix == cand) return true;
+            }
+        }
+        for (const auto& d : declTarget->nsDecls) {
+            if (d.prefix == cand) return true;
+        }
+        return false;
+    };
+    QString chosen = preferred;
+    int suffix = 1;
+    while (prefixInUse(chosen)) {
+        chosen = preferred + QString::number(suffix++);
+    }
+    declTarget->nsDecls.push_back({chosen, uri});
+    return chosen;
 }
 
 XmlDoc createBlankXmpDocument() {
@@ -357,7 +460,19 @@ XmlDoc createBlankXmpDocument() {
     return doc;
 }
 
-XmlNode* ensureDescriptionNode(XmlDoc& doc) {
+bool collectPathToNode(const XmlNode* cur, const XmlNode* target, QVector<const XmlNode*>& path) {
+    if (!cur) return false;
+    path.push_back(cur);
+    if (cur == target) return true;
+    for (const auto& ch : cur->children) {
+        if (ch->kind == XmlNode::Kind::Element && collectPathToNode(ch.get(), target, path))
+            return true;
+    }
+    path.pop_back();
+    return false;
+}
+
+XmlNode* ensureDescriptionNode(XmlDoc& doc, XmlNode** rdfOut, ManagedPrefixes& pfxOut) {
     if (!doc.rootElement) return nullptr;
     XmlNode* rdf = (doc.rootElement->nsUri == kNsRdf && doc.rootElement->localName == QLatin1String("RDF"))
         ? doc.rootElement
@@ -370,21 +485,21 @@ XmlNode* ensureDescriptionNode(XmlDoc& doc) {
     }
     XmlNode* desc = rdf->findChild(kNsRdf, QStringLiteral("Description"));
     if (!desc) {
-        auto newDesc = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("Description"));
-        newDesc->setAttr(kNsRdf, QStringLiteral("rdf"), QStringLiteral("about"), QString());
+        QVector<const XmlNode*> rdfChain;
+        collectPathToNode(doc.rootElement, rdf, rdfChain);
+        const QString rdfPfx = resolveOrDeclarePrefix(rdfChain, rdf, kNsRdf, QStringLiteral("rdf"));
+        auto newDesc = makeElement(kNsRdf, rdfPfx, QStringLiteral("Description"));
+        newDesc->setAttr(kNsRdf, rdfPfx, QStringLiteral("about"), QString());
         desc = newDesc.get();
         rdf->children.push_back(std::move(newDesc));
     }
-    // Ensure required namespace prefixes exist on rdf:Description (or ancestors).
-    auto hasNs = [&](const QString& uri) {
-        for (const auto& d : doc.rootElement->nsDecls) if (d.nsUri == uri) return true;
-        for (const auto& d : rdf->nsDecls) if (d.nsUri == uri) return true;
-        for (const auto& d : desc->nsDecls) if (d.nsUri == uri) return true;
-        return false;
-    };
-    if (!hasNs(kNsXmp)) desc->ensureNsDecl(QStringLiteral("xmp"), kNsXmp);
-    if (!hasNs(kNsDc)) desc->ensureNsDecl(QStringLiteral("dc"), kNsDc);
-    if (!hasNs(kNsLr)) desc->ensureNsDecl(QStringLiteral("lr"), kNsLr);
+    if (rdfOut) *rdfOut = rdf;
+    QVector<const XmlNode*> descChain;
+    collectPathToNode(doc.rootElement, desc, descChain);
+    pfxOut.rdf = resolveOrDeclarePrefix(descChain, desc, kNsRdf, QStringLiteral("rdf"));
+    pfxOut.xmp = resolveOrDeclarePrefix(descChain, desc, kNsXmp, QStringLiteral("xmp"));
+    pfxOut.dc  = resolveOrDeclarePrefix(descChain, desc, kNsDc,  QStringLiteral("dc"));
+    pfxOut.lr  = resolveOrDeclarePrefix(descChain, desc, kNsLr,  QStringLiteral("lr"));
     return desc;
 }
 
@@ -497,30 +612,49 @@ XmpReadResult readXmpSidecar(const QString& imagePath) {
     const XmlNode* rdf = (doc.rootElement->nsUri == kNsRdf && doc.rootElement->localName == QLatin1String("RDF"))
         ? doc.rootElement
         : doc.rootElement->findDescendant(kNsRdf, QStringLiteral("RDF"));
-    const XmlNode* desc = rdf ? rdf->findChild(kNsRdf, QStringLiteral("Description")) : nullptr;
-    if (!desc) {
+    QVector<const XmlNode*> descriptions;
+    if (rdf) {
+        for (const auto& ch : rdf->children) {
+            if (ch->kind == XmlNode::Kind::Element && ch->nsUri == kNsRdf
+                && ch->localName == QLatin1String("Description")) {
+                descriptions.push_back(ch.get());
+            }
+        }
+    }
+    if (descriptions.isEmpty()) {
         res.status = XmpReadStatus::ParseError;
         res.error = qtTrId("XMP 文件缺少 rdf:Description 节点。");
         return res;
     }
 
-    // xmp:Rating (attribute or child element)
-    QString ratingStr;
-    if (const XmlAttr* rAttr = desc->findAttr(kNsXmp, QStringLiteral("Rating"))) {
-        ratingStr = rAttr->value.trimmed();
-    } else if (const XmlNode* rChild = desc->findChild(kNsXmp, QStringLiteral("Rating"))) {
-        ratingStr = rChild->combinedText().trimmed();
+    bool ratingFound = false;
+    for (const XmlNode* desc : descriptions) {
+        if (!ratingFound) {
+            QString ratingStr;
+            if (const XmlAttr* rAttr = desc->findAttr(kNsXmp, QStringLiteral("Rating"))) {
+                ratingStr = rAttr->value.trimmed();
+            } else if (const XmlNode* rChild = desc->findChild(kNsXmp, QStringLiteral("Rating"))) {
+                ratingStr = rChild->combinedText().trimmed();
+            }
+            if (!ratingStr.isEmpty()) {
+                bool ok = false;
+                const int val = ratingStr.toInt(&ok);
+                if (ok) {
+                    res.metadata.rating = std::clamp(val, 0, 5);
+                    ratingFound = true;
+                }
+            }
+        }
+        if (res.metadata.title.isEmpty())
+            res.metadata.title = readAltText(desc, kNsDc, QStringLiteral("title"));
+        if (res.metadata.description.isEmpty())
+            res.metadata.description = readAltText(desc, kNsDc, QStringLiteral("description"));
+        for (const QString& kw : readBagList(desc, kNsDc, QStringLiteral("subject")))
+            if (!res.metadata.keywords.contains(kw)) res.metadata.keywords.push_back(kw);
+        for (const QString& hkw : readBagList(desc, kNsLr, QStringLiteral("hierarchicalSubject")))
+            if (!res.metadata.hierarchicalKeywords.contains(hkw))
+                res.metadata.hierarchicalKeywords.push_back(hkw);
     }
-    if (!ratingStr.isEmpty()) {
-        bool ok = false;
-        const int val = ratingStr.toInt(&ok);
-        if (ok) res.metadata.rating = std::clamp(val, 0, 5);
-    }
-
-    res.metadata.title = readAltText(desc, kNsDc, QStringLiteral("title"));
-    res.metadata.description = readAltText(desc, kNsDc, QStringLiteral("description"));
-    res.metadata.keywords = readBagList(desc, kNsDc, QStringLiteral("subject"));
-    res.metadata.hierarchicalKeywords = readBagList(desc, kNsLr, QStringLiteral("hierarchicalSubject"));
     res.status = XmpReadStatus::Ok;
     return res;
 }
@@ -539,12 +673,32 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
 
     res.sidecarPath = resolveSidecarPathForImage(imagePath);
 
-    QString snapErr;
-    const XmpSnapshot current = captureXmpSnapshot(res.sidecarPath, &snapErr);
-    if (!snapErr.isEmpty()) {
-        res.status = XmpWriteStatus::IoError;
-        res.error = snapErr;
-        return res;
+    // Single bounded read for both conflict snapshot verification and DOM parsing.
+    XmpSnapshot current;
+    QByteArray existingBytes;
+    const QFileInfo fi(res.sidecarPath);
+    if (fi.exists()) {
+        if (!fi.isFile()) {
+            res.status = XmpWriteStatus::IoError;
+            res.error = qtTrId("XMP 目标路径不是普通文件。");
+            return res;
+        }
+        QFile f(res.sidecarPath);
+        if (!f.open(QIODevice::ReadOnly)) {
+            res.status = XmpWriteStatus::IoError;
+            res.error = qtTrId("无法读取现有 XMP 文件：%1").arg(f.errorString());
+            return res;
+        }
+        existingBytes = f.read(kMaxSidecarBytes + 1);
+        if (existingBytes.size() > kMaxSidecarBytes) {
+            res.status = XmpWriteStatus::IoError;
+            res.error = qtTrId("XMP 文件超过大小限制（4 MB）。");
+            return res;
+        }
+        current.existed = true;
+        current.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+        current.size = existingBytes.size();
+        current.sha256 = QCryptographicHash::hash(existingBytes, QCryptographicHash::Sha256);
     }
 
     if (policy == XmpWritePolicy::CheckConflict && !expectedSnapshot.matches(current)) {
@@ -555,13 +709,6 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
 
     XmlDoc doc;
     if (current.existed) {
-        QFile f(res.sidecarPath);
-        if (!f.open(QIODevice::ReadOnly)) {
-            res.status = XmpWriteStatus::IoError;
-            res.error = qtTrId("无法读取现有 XMP 文件：%1").arg(f.errorString());
-            return res;
-        }
-        const QByteArray existingBytes = f.readAll();
         QString parseErr;
         if (!parseXmlDocument(existingBytes, doc, parseErr)) {
             if (policy == XmpWritePolicy::CheckConflict) {
@@ -575,32 +722,50 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
         doc = createBlankXmpDocument();
     }
 
-    XmlNode* desc = ensureDescriptionNode(doc);
+    XmlNode* rdf = nullptr;
+    ManagedPrefixes pfx;
+    XmlNode* desc = ensureDescriptionNode(doc, &rdf, pfx);
     if (!desc) {
         res.status = XmpWriteStatus::ParseError;
         res.error = qtTrId("无法构造 XMP rdf:Description 节点。");
         return res;
     }
 
+    // Clear stale copies of managed fields from secondary rdf:Description blocks
+    // while keeping all unknown properties (crs:*, exif:*, etc.) intact.
+    if (rdf) {
+        for (auto& ch : rdf->children) {
+            if (ch.get() == desc || ch->kind != XmlNode::Kind::Element
+                || ch->nsUri != kNsRdf || ch->localName != QLatin1String("Description"))
+                continue;
+            ch->removeAttr(kNsXmp, QStringLiteral("Rating"));
+            ch->removeChildren(kNsXmp, QStringLiteral("Rating"));
+            ch->removeChildren(kNsDc, QStringLiteral("title"));
+            ch->removeChildren(kNsDc, QStringLiteral("description"));
+            ch->removeChildren(kNsDc, QStringLiteral("subject"));
+            ch->removeChildren(kNsLr, QStringLiteral("hierarchicalSubject"));
+        }
+    }
+
     // Update rating cleanly (remove child element if present so attribute is single source of truth).
     desc->removeChildren(kNsXmp, QStringLiteral("Rating"));
     const int clampedRating = std::clamp(metadata.rating, 0, 5);
-    desc->setAttr(kNsXmp, QStringLiteral("xmp"), QStringLiteral("Rating"),
+    desc->setAttr(kNsXmp, pfx.xmp, QStringLiteral("Rating"),
                   QString::number(clampedRating));
 
-    writeAltText(desc, kNsDc, QStringLiteral("dc"), QStringLiteral("title"), metadata.title);
-    writeAltText(desc, kNsDc, QStringLiteral("dc"), QStringLiteral("description"), metadata.description);
+    writeAltText(desc, pfx.rdf, kNsDc, pfx.dc, QStringLiteral("title"), metadata.title);
+    writeAltText(desc, pfx.rdf, kNsDc, pfx.dc, QStringLiteral("description"), metadata.description);
 
     // Keep dc:subject in sync with both flat keywords and leaf segments of hierarchical keywords.
     QStringList flatSubjects;
     for (const QString& kw : metadata.keywords) {
-        const QString s = kw.trimmed();
+        const QString s = sanitizeXml10(kw).trimmed();
         if (!s.isEmpty() && !flatSubjects.contains(s)) flatSubjects.push_back(s);
     }
     QStringList hierClean;
     for (const QString& h : metadata.hierarchicalKeywords) {
         QStringList segs;
-        for (const QString& rawSeg : h.split(QLatin1Char('|'), Qt::SkipEmptyParts)) {
+        for (const QString& rawSeg : sanitizeXml10(h).split(QLatin1Char('|'), Qt::SkipEmptyParts)) {
             const QString seg = rawSeg.trimmed();
             if (!seg.isEmpty()) segs.push_back(seg);
         }
@@ -611,10 +776,15 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
         if (!flatSubjects.contains(leaf)) flatSubjects.push_back(leaf);
     }
 
-    writeBagList(desc, kNsDc, QStringLiteral("dc"), QStringLiteral("subject"), flatSubjects);
-    writeBagList(desc, kNsLr, QStringLiteral("lr"), QStringLiteral("hierarchicalSubject"), hierClean);
+    writeBagList(desc, pfx.rdf, kNsDc, pfx.dc, QStringLiteral("subject"), flatSubjects);
+    writeBagList(desc, pfx.rdf, kNsLr, pfx.lr, QStringLiteral("hierarchicalSubject"), hierClean);
 
-    const QByteArray payload = serializeXmlDocument(doc);
+    QByteArray payload;
+    if (!serializeXmlDocument(doc, payload)) {
+        res.status = XmpWriteStatus::ParseError;
+        res.error = qtTrId("序列化 XMP XML 失败。");
+        return res;
+    }
     QSaveFile out(res.sidecarPath);
     if (!out.open(QIODevice::WriteOnly) || out.write(payload) != payload.size() || !out.commit()) {
         out.cancelWriting();
@@ -623,7 +793,10 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
         return res;
     }
 
-    res.newSnapshot = captureXmpSnapshot(res.sidecarPath);
+    res.newSnapshot.existed = true;
+    res.newSnapshot.size = payload.size();
+    res.newSnapshot.sha256 = QCryptographicHash::hash(payload, QCryptographicHash::Sha256);
+    res.newSnapshot.mtimeMs = QFileInfo(res.sidecarPath).lastModified().toMSecsSinceEpoch();
     res.status = XmpWriteStatus::Ok;
     return res;
 }

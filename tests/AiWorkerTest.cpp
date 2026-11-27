@@ -57,6 +57,17 @@ QJsonObject inpaintRequest(const QTemporaryDir& directory) {
     return request;
 }
 
+QJsonObject ocrRequest(const QTemporaryDir& directory) {
+    auto request = baseRequest(directory);
+    request[QStringLiteral("protocol")] = 4;
+    request[QStringLiteral("operation")] = QStringLiteral("ocr");
+    request[QStringLiteral("modelId")] = QStringLiteral("ppocr-v4-zh-Hans");
+    request[QStringLiteral("recModelPath")] = directory.filePath(QStringLiteral("rec.onnx"));
+    request[QStringLiteral("recModelSha256")] = QString(64, QLatin1Char('0'));
+    request[QStringLiteral("outputPath")] = directory.filePath(QStringLiteral("ocr-output.json"));
+    return request;
+}
+
 QJsonObject runFailure(const QByteArray& request, const QTemporaryDir& directory) {
     const QString path = directory.filePath(QStringLiteral("request.json"));
     if (!writeFile(path, request)) return {};
@@ -91,6 +102,8 @@ private slots:
     void rejectsMalformedInpaintRequests();
     void rejectsUnsafeInpaintInput_data();
     void rejectsUnsafeInpaintInput();
+    void rejectsMalformedOcrRequests_data();
+    void rejectsMalformedOcrRequests();
 };
 
 void AiWorkerTest::rejectsMalformedRequests_data() {
@@ -112,7 +125,7 @@ void AiWorkerTest::rejectsMalformedRequests() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     auto request = baseRequest(directory);
-    if (mutation == QStringLiteral("protocol")) request[mutation] = 4;
+    if (mutation == QStringLiteral("protocol")) request[mutation] = 5;
     else if (mutation == QStringLiteral("threads")) request[mutation] = 1.5;
     else if (mutation == QStringLiteral("outputPath"))
         request[mutation] = QDir(directory.path()).absoluteFilePath(QStringLiteral("../escape.png"));
@@ -311,6 +324,39 @@ void AiWorkerTest::rejectsUnsafeInpaintInput() {
     QVERIFY(mask.save(request.value(QStringLiteral("maskPath")).toString(), "PNG"));
     const auto response = runFailure(QJsonDocument(request).toJson(), directory);
     QCOMPARE(response.value(QStringLiteral("protocol")).toInt(), 3);
+    QCOMPARE(response.value(QStringLiteral("error")).toString(), error);
+    QVERIFY(!QFile::exists(request.value(QStringLiteral("outputPath")).toString()));
+}
+
+void AiWorkerTest::rejectsMalformedOcrRequests_data() {
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<QString>("error");
+    QTest::newRow("operation") << QStringLiteral("operation") << QStringLiteral("unsupported_operation");
+    QTest::newRow("model") << QStringLiteral("modelId") << QStringLiteral("unsupported_model");
+    QTest::newRow("rec-hash") << QStringLiteral("recModelSha256") << QStringLiteral("invalid_asset_hash");
+    QTest::newRow("rec-relative") << QStringLiteral("rec-relative") << QStringLiteral("invalid_asset_path");
+    QTest::newRow("output-escape") << QStringLiteral("escape") << QStringLiteral("invalid_image_path");
+    QTest::newRow("dml-provider") << QStringLiteral("dml") << QStringLiteral("invalid_provider");
+}
+
+void AiWorkerTest::rejectsMalformedOcrRequests() {
+    QFETCH(QString, kind);
+    QFETCH(QString, error);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto request = ocrRequest(directory);
+    if (kind == QStringLiteral("rec-relative"))
+        request[QStringLiteral("recModelPath")] = QStringLiteral("rec.onnx");
+    else if (kind == QStringLiteral("escape"))
+        request[QStringLiteral("outputPath")] = QDir(directory.path()).absoluteFilePath(QStringLiteral("../out.json"));
+    else if (kind == QStringLiteral("dml"))
+        request[QStringLiteral("provider")] = QStringLiteral("dml");
+    else
+        request[kind] = QStringLiteral("invalid");
+    const auto response = runFailure(QJsonDocument(request).toJson(), directory);
+    QCOMPARE(response.value(QStringLiteral("protocol")).toInt(), 4);
+    QCOMPARE(response.value(QStringLiteral("type")).toString(), QStringLiteral("result"));
+    QCOMPARE(response.value(QStringLiteral("ok")).toBool(true), false);
     QCOMPARE(response.value(QStringLiteral("error")).toString(), error);
     QVERIFY(!QFile::exists(request.value(QStringLiteral("outputPath")).toString()));
 }

@@ -692,8 +692,9 @@ void PluginMarketplaceTest::maintainerCompatibilityNotesAndRevocationRecovery() 
     QCOMPARE(fixture.store.candidates().size(), 1);
     QCOMPARE(fixture.store.candidates().first().entry.metadata.version, QStringLiteral("1.0.1"));
 
-    // Wildcard revocation (empty version) revokes all versions of the plugin; removal recovers cleanly.
+    // Wildcard revocation (empty version) revokes all versions of the plugin.
     QJsonObject wildcardRevoke = catalogJson({});
+    wildcardRevoke["generatedAt"] = QDateTime::currentDateTimeUtc().addSecs(5).toString(Qt::ISODate);
     wildcardRevoke["revoked"] = QJsonArray{
         QJsonObject{{"id", QStringLiteral("org.vendor.third-party")},
                     {"reason", QStringLiteral("Publisher key compromised")}}};
@@ -701,6 +702,35 @@ void PluginMarketplaceTest::maintainerCompatibilityNotesAndRevocationRecovery() 
     QVERIFY(fixture.store.loadCatalog(wildcardPath).succeeded());
     QVERIFY(fixture.store.candidates().isEmpty());
     QVERIFY(fixture.store.snapshot().installed.first().revoked);
+
+    // Rollback protection: an unexpired validly-signed catalog with earlier generatedAt must be rejected
+    // so an older catalog can never un-revoke previously revoked plugins.
+    QJsonObject olderCatalog = catalogJson({});
+    olderCatalog["generatedAt"] = QDateTime::currentDateTimeUtc().addDays(-2).toString(Qt::ISODate);
+    olderCatalog["expiresAt"] = QDateTime::currentDateTimeUtc().addDays(20).toString(Qt::ISODate);
+    olderCatalog["entries"] = QJsonArray{entry101};
+    const QString olderPath = signedFile(fixture.temporary.filePath(QStringLiteral("older-rollback.json")), jsonBytes(olderCatalog));
+    const auto rolledBack = fixture.store.loadCatalog(olderPath);
+    QVERIFY(!rolledBack.succeeded());
+    QVERIFY(rolledBack.error.contains(QStringLiteral("回滚")));
+    QVERIFY(fixture.store.candidates().isEmpty());
+    QVERIFY(fixture.store.snapshot().installed.first().revoked);
+
+    // Rollback recovery from a revoked newer installed version (1.0.1) to a safe older catalog version (1.0.0) succeeds.
+    QJsonObject recoveryCatalog = catalogJson({});
+    recoveryCatalog["generatedAt"] = QDateTime::currentDateTimeUtc().addSecs(10).toString(Qt::ISODate);
+    recoveryCatalog["entries"] = QJsonArray{entry100};
+    recoveryCatalog["revoked"] = QJsonArray{
+        QJsonObject{{"id", QStringLiteral("org.vendor.third-party")},
+                    {"version", QStringLiteral("1.0.1")},
+                    {"reason", QStringLiteral("Regression in 1.0.1")}}};
+    const QString recoveryPath = signedFile(fixture.temporary.filePath(QStringLiteral("recover-older.json")), jsonBytes(recoveryCatalog));
+    const auto recCat = fixture.store.loadCatalog(recoveryPath);
+    QVERIFY2(recCat.succeeded(), qPrintable(recCat.error));
+    QVERIFY2(fixture.store.install(recCat.entries.first(), pkg100).succeeded(),
+             "Safe older catalog entry should replace revoked newer installed version");
+    QCOMPARE(fixture.store.snapshot().installed.first().version, QStringLiteral("1.0.0"));
+
     const auto removed = fixture.store.remove(QStringLiteral("org.vendor.third-party"));
     QVERIFY(removed.succeeded());
     QVERIFY(fixture.store.snapshot().installed.isEmpty());

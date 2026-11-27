@@ -601,6 +601,95 @@ private slots:
         savedViewsCombo->setCurrentIndex(1);
         QTRY_VERIFY_WITH_TIMEOUT(statusLeft->text().contains(QStringLiteral("筛选结果：1")), 3000);
     }
+
+    // 10. Audit regressions: child-into-parent merge with same-named grandchild, self-overlapping
+    //     relocateRoot, Windows case-only rename metadata preservation, and strict JSON schema check.
+    void auditRegressionsMergeChildIntoParentRelocateOverlapAndCaseRename() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("audit.sqlite"));
+        const QString rootDir = tmp.filePath(QStringLiteral("Photos"));
+        const QString subDir = rootDir + QStringLiteral("/sub");
+        const QString p1 = rootDir + QStringLiteral("/IMG_001.PNG");
+        const QString p2 = subDir + QStringLiteral("/IMG_001.PNG");
+        writeTinyPng(p1);
+        writeTinyPng(p2);
+
+        LibraryIndexStore store(dbPath);
+        QVERIFY(store.open());
+        const qint64 rid = store.addRoot(rootDir);
+        QVERIFY(rid > 0);
+        QCOMPARE(store.scanRoot(rid, {QStringLiteral("PNG")}).added, 2);
+
+        // Regression A: Parent -> A (child) -> A (grandchild) -> B (great-grandchild).
+        // Merging child A into Parent MUST NOT collide with child A itself and wipe grandchild A/B!
+        QString err;
+        const qint64 parentId = store.createKeyword(QStringLiteral("Parent"), 0, &err);
+        const qint64 childA = store.createKeyword(QStringLiteral("A"), parentId, &err);
+        const qint64 grandA = store.createKeyword(QStringLiteral("A"), childA, &err);
+        const qint64 greatB = store.createKeyword(QStringLiteral("B"), grandA, &err);
+        QVERIFY(parentId > 0 && childA > 0 && grandA > 0 && greatB > 0);
+        QCOMPARE(store.addKeywordsToFiles({p1}, {grandA}, &err), 1);
+        QCOMPARE(store.addKeywordsToFiles({p2}, {greatB}, &err), 1);
+
+        QVERIFY2(store.mergeKeyword(childA, parentId, &err), qPrintable(err));
+        const auto allKws = store.keywords();
+        bool foundGrandA = false, foundGreatB = false;
+        for (const auto& k : allKws) {
+            if (k.id == grandA && k.parentId == parentId) foundGrandA = true;
+            if (k.id == greatB && k.parentId == grandA) foundGreatB = true;
+        }
+        QVERIFY2(foundGrandA, "Grandchild A must survive merge into Parent");
+        QVERIFY2(foundGreatB, "Great-grandchild B must survive merge into Parent");
+        QVERIFY(!store.keywordsForFile(p1).isEmpty());
+        QVERIFY(!store.keywordsForFile(p2).isEmpty());
+
+        // Regression B: Relocating root into its own child subdirectory succeeds (two-phase abs_path).
+        QVERIFY2(store.relocateRoot(rid, subDir, &err), qPrintable(err));
+        QVERIFY2(store.relocateRoot(rid, rootDir, &err), qPrintable(err));
+
+        // Regression C: Windows case-only rename preserves file metadata & keywords on incremental scan.
+        QVERIFY(store.setFileRating(p1, 5, &err));
+#ifdef Q_OS_WIN
+        const QString lowerP1 = rootDir + QStringLiteral("/img_001.png");
+        QVERIFY(QFile::rename(p1, rootDir + QStringLiteral("/tmp_case_swap.png")));
+        QVERIFY(QFile::rename(rootDir + QStringLiteral("/tmp_case_swap.png"), lowerP1));
+        const auto rescan = store.scanRoot(rid, {QStringLiteral("PNG")});
+        QCOMPARE(rescan.status, LibraryScanResult::Status::Ok);
+        QCOMPARE(rescan.removed, 0);
+        const auto recAfter = store.fileByPath(lowerP1);
+        QVERIFY(recAfter.has_value());
+        QCOMPARE(recAfter->rating, 5);
+        QVERIFY(!store.keywordsForFile(lowerP1).isEmpty());
+#endif
+
+        // Regression D: Non-integer "schema" in LibraryFilter::fromJson is rejected strictly.
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":"2","minRating":3})", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":2.5,"minRating":3})", &err).has_value());
+        QVERIFY(!LibraryFilter::fromJson(R"({"schema":null,"minRating":3})", &err).has_value());
+
+        // Regression E: Deep descendant merge (depth >= 2): A -> B1 -> C1 -> B2 -> C2 -> Leaf.
+        // Merging C1 into A must vacate C1 unconditionally so B2->B1 recursion doesn't collide C2 into C1!
+        const qint64 dA = store.createKeyword(QStringLiteral("DeepA"), 0, &err);
+        const qint64 dB1 = store.createKeyword(QStringLiteral("DeepB"), dA, &err);
+        const qint64 dC1 = store.createKeyword(QStringLiteral("DeepC"), dB1, &err);
+        const qint64 dB2 = store.createKeyword(QStringLiteral("DeepB"), dC1, &err);
+        const qint64 dC2 = store.createKeyword(QStringLiteral("DeepC"), dB2, &err);
+        const qint64 dLeaf = store.createKeyword(QStringLiteral("DeepLeaf"), dC2, &err);
+        QVERIFY(dA > 0 && dB1 > 0 && dC1 > 0 && dB2 > 0 && dC2 > 0 && dLeaf > 0);
+        QCOMPARE(store.addKeywordsToFiles({p2}, {dC2}, &err), 1);
+        QVERIFY2(store.mergeKeyword(dC1, dA, &err), qPrintable(err));
+        bool foundLeaf = false;
+        for (const auto& k : store.keywords()) {
+            if (k.id == dLeaf) foundLeaf = true;
+        }
+        QVERIFY2(foundLeaf, "DeepLeaf must survive depth-2 merge without CASCADE loss");
+        bool p2HasDeepC = false;
+        for (const auto& k : store.keywordsForFile(p2)) {
+            if (k.name == QStringLiteral("DeepC")) p2HasDeepC = true;
+        }
+        QVERIFY2(p2HasDeepC, "File tag on DeepC must survive depth-2 merge");
+    }
 };
 
 QTEST_MAIN(LibraryIndexTest)

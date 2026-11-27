@@ -371,15 +371,22 @@ void PluginMarketWidget::startJob(Job kind, const QString& path) {
         result.id = entry.metadata.id;
         result.name = displayName(entry);
         try {
-            if (kind == Job::Initial || kind == Job::Catalog) {
+            if (kind == Job::Initial) {
                 result.snapshot = backend.snapshot(cancel.get());
                 result.hasSnapshot = true;
                 if (!cancel->load(std::memory_order_acquire)) {
-                    result.catalog = kind == Job::Initial ? backend.cachedCatalog(cancel.get())
-                                                          : backend.loadCatalog(path, cancel.get());
+                    result.catalog = backend.cachedCatalog(cancel.get());
                     result.hasCatalog = true;
                     result.action = result.catalog;
                 } else result.action.cancelled = true;
+            } else if (kind == Job::Catalog) {
+                result.catalog = backend.loadCatalog(path, cancel.get());
+                result.hasCatalog = true;
+                result.action = result.catalog;
+                // Read snapshot after loadCatalog persists catalog-current so UI revocation
+                // status and warnings immediately reflect the newly verified catalog.
+                result.snapshot = backend.snapshot(result.catalog.succeeded() ? nullptr : cancel.get());
+                result.hasSnapshot = true;
             } else {
                 result.action = kind == Job::Install ? backend.install(entry, path, cancel.get())
                                                      : backend.remove(entry.metadata.id, cancel.get());

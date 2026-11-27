@@ -140,7 +140,7 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
         m_backend.onnxRecognize = [](const QImage& img, const QString& lang,
                                      const std::atomic_bool* cancel) -> OcrResult {
             const auto r = janus::ai::recognizeWithLocalModel(img, lang, cancel);
-            if (r.cancelled) return {{}, {}, qtTrId("已取消识别。")};
+            if (r.cancelled) return {{}, {}, {}, true};
             if (!r.succeeded()) return {{}, {}, r.error};
             OcrResult out;
             out.text = r.text;
@@ -163,6 +163,12 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     m_watchdog->setInterval(m_backend.responseTimeoutMs);
     connect(m_watchdog, &QTimer::timeout, this, [this] {
         if (m_state != State::Recognizing) return;
+        if (m_engineMode == EngineMode::LocalOnnx) {
+            if (m_activeCancel) m_activeCancel->store(true, std::memory_order_release);
+            ++m_runGeneration;
+            applyResult({{}, {}, qtTrId("本地 ONNX 识别超时，已中止后台进程，可以重试。")});
+            return;
+        }
         // 晚到的结果仍会经 watcher 送达并覆盖这条失败(那时就是识别成功了)。
         applyResult({{}, {}, qtTrId("OCR 识别失败：识别引擎 30 秒内没有响应。")
                                  + QLatin1Char(' ')
@@ -312,6 +318,7 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
             &OcrDialog::updateControls);
     connect(&m_watcher, &QFutureWatcher<OcrResult>::finished, this, [this]() {
         m_watchdog->stop();
+        if (m_downloadingModel || m_activeRunGen != m_runGeneration) return;
         applyResult(m_watcher.result());
     });
     m_downloadPoll = new QTimer(this);
@@ -543,6 +550,8 @@ void OcrDialog::startModelDownload() {
     if (tag.isEmpty() || !m_backend.onnxInstall) return;
 
     m_downloadingModel = true;
+    if (m_activeCancel) m_activeCancel->store(true, std::memory_order_release);
+    ++m_runGeneration;
     m_activeCancel = std::make_shared<std::atomic_bool>(false);
     m_downloadProgress = std::make_shared<janus::ai::InstallProgress>();
     updateControls();
@@ -589,6 +598,8 @@ void OcrDialog::startRecognition() {
     const bool onnx = m_engineMode == EngineMode::LocalOnnx;
     const auto recognizeWin = m_backend.recognize;
     const auto recognizeOnnx = m_backend.onnxRecognize;
+    if (m_activeCancel) m_activeCancel->store(true, std::memory_order_release);
+    m_activeRunGen = ++m_runGeneration;
     m_activeCancel = std::make_shared<std::atomic_bool>(false);
     const auto cancel = m_activeCancel;
 
@@ -596,7 +607,9 @@ void OcrDialog::startRecognition() {
     m_ranOnce = true;
     updateControls();
     setMessage(Tone::Busy, onnx ? qtTrId("正在隔离进程中运行本地 ONNX 识别…") : qtTrId("正在离线识别…"));
-    m_watchdog->start();
+    const int watchdogMs = (onnx && m_backend.responseTimeoutMs == 30000)
+        ? 120000 : m_backend.responseTimeoutMs;
+    m_watchdog->start(watchdogMs);
     m_watcher.setFuture(QtConcurrent::run(&m_pool, [image, language, onnx, recognizeWin, recognizeOnnx, cancel]() {
         janus::base::HeavyWorkPermit permit;
         try {
@@ -612,6 +625,12 @@ void OcrDialog::startRecognition() {
 }
 
 void OcrDialog::applyResult(const OcrResult& result) {
+    if (result.cancelled) {
+        m_state = State::Ready;
+        setMessage(Tone::Info, qtTrId("已取消识别。"));
+        updateControls();
+        return;
+    }
     if (!result.ok()) {
         // Keep any edited text on failure. Retesting the language inventory
         // also turns a removed-pack failure into an actionable setup state.

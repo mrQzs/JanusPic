@@ -81,7 +81,7 @@ bool readBe64(QFile& f, quint64& out) {
 
 bool skipBytes(QFile& f, quint64 count, qint64 fileSize) {
     const qint64 pos = f.pos();
-    if (pos < 0 || count > quint64(fileSize - pos)) return false;
+    if (pos < 0 || pos > fileSize || count > quint64(fileSize - pos)) return false;
     return f.seek(pos + qint64(count));
 }
 
@@ -165,7 +165,9 @@ bool parsePsdHeader(QFile& f, PsdHeader& hdr, QString& error) {
     const qint64 bytesPerSample = hdr.depth == 16 ? 2 : 1;
     const qint64 peakBpp = qint64(std::min<quint16>(hdr.channels, 5)) * bytesPerSample
                          + (hdr.depth == 16 ? 8 : 4);
-    if (!fitsDecodeWorkingSet(QSize(int(hdr.width), int(hdr.height)), peakBpp)) {
+    // Account for worst-case PSB RLE scanline byte-count table (channels * height * 4 bytes).
+    const qint64 rleTableBytes = qint64(hdr.channels) * qint64(hdr.height) * 4;
+    if (!fitsDecodeWorkingSet(QSize(int(hdr.width), int(hdr.height)), peakBpp, rleTableBytes)) {
         error = qtTrId("PSD/PSB 合成预览超出内存预算，已中止解码。");
         return false;
     }
@@ -449,6 +451,18 @@ public:
         image.setText(QStringLiteral("janus:psdDepth"), QString::number(m_header.depth));
         image.setText(QStringLiteral("janus:psdLayerCount"), QString::number(m_header.layerCount));
         return image;
+    }
+
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        QImage full = readFrame(index);
+        if (full.isNull() || targetSize.isEmpty()
+            || (full.width() <= targetSize.width() && full.height() <= targetSize.height())) {
+            return full;
+        }
+        QImage scaled = full.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (scaled.isNull()) return full;
+        for (const QString& key : full.textKeys()) scaled.setText(key, full.text(key));
+        return scaled;
     }
 
 private:

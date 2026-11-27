@@ -172,7 +172,7 @@ target_link_libraries(janus-core PRIVATE windowscodecs ole32)
 # F27 片1:Shell 视频缩略图(IShellItemImageFactory/IPropertyStore)。
 # shell32/gdi32 在 MSVC 默认库,propsys 不在——显式全列防默认库策略变化。
 if(WIN32)
-    target_link_libraries(janus-core PRIVATE shell32 gdi32 propsys)
+    target_link_libraries(janus-core PRIVATE shell32 gdi32 propsys mscms)
 endif()
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。

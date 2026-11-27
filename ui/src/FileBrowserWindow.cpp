@@ -199,6 +199,7 @@ struct FileBrowserWindow::Impl {
     QThreadPool libraryScanPool;
     std::shared_ptr<janus::core::LibraryScanControl> libraryScanControl;
     qint64 activeLibraryScanRootId = 0;
+    quint64 libraryScanGeneration = 0;
     bool libraryScanRunning = false;
     QVector<qint64> pendingLibraryScans;
     QAction* libPauseAct = nullptr;
@@ -584,7 +585,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     // B5-T3: XMP 旁车缺省回退自图库索引与 CullStore,写回成功后同步回索引与关键词树。
     d->info->setMetadataFallbackResolver([this](const QString& p) {
         janus::core::XmpMetadata m;
-        if (d->cull) m.rating = d->cull->record(p).rating;
+        if (d->cull) {
+            d->cull->reload();
+            m.rating = d->cull->record(p).rating;
+        }
         if (d->libraryStore && d->libraryStore->isOpen()) {
             if (const auto rec = d->libraryStore->fileByPath(p)) {
                 if (m.rating == 0) m.rating = rec->rating;
@@ -601,7 +605,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 if (d->cull) d->cull->setRating(path, meta.rating);
                 if (d->grid) d->grid->setRating(path, meta.rating);
                 if (d->libraryStore && d->libraryStore->isOpen()) {
-                    const int verdict = d->cull ? int(d->cull->record(path).verdict) : 0;
+                    int verdict = 0;
+                    if (d->cull) {
+                        verdict = int(d->cull->record(path).verdict);
+                    } else if (const auto existingRec = d->libraryStore->fileByPath(path)) {
+                        verdict = existingRec->verdict;
+                    }
                     if (d->libraryStore->setFileMetadata(
                             path, meta.rating, verdict, meta.title, meta.description)) {
                         const auto prevKws = d->libraryStore->keywordsForFile(path);
@@ -1593,6 +1602,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     };
 
     d->cancelLibraryScans = [this] {
+        ++d->libraryScanGeneration;
         d->pendingLibraryScans.clear();
         if (d->libraryScanControl) d->libraryScanControl->cancel();
         d->libraryScanRunning = false;
@@ -1608,6 +1618,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
                 d->pendingLibraryScans.push_back(rootId);
             return;
         }
+        const quint64 scanGen = ++d->libraryScanGeneration;
         d->libraryScanRunning = true;
         d->activeLibraryScanRootId = rootId;
         d->libraryScanControl = std::make_shared<janus::core::LibraryScanControl>();
@@ -1626,7 +1637,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         const auto ctrl = d->libraryScanControl;
         QPointer<FileBrowserWindow> self(this);
 
-        d->libraryScanPool.start([self, dbPath, rootId, exts, ctrl] {
+        d->libraryScanPool.start([self, dbPath, rootId, scanGen, exts, ctrl] {
             janus::core::LibraryIndexStore worker(dbPath);
             janus::core::LibraryScanResult result;
             result.rootId = rootId;
@@ -1637,12 +1648,13 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             } else {
                 result = worker.scanRoot(
                     rootId, exts, ctrl.get(),
-                    [self, rootId](const janus::core::LibraryScanProgress& prog) {
+                    [self, rootId, scanGen](const janus::core::LibraryScanProgress& prog) {
                         if (!self) return;
                         QMetaObject::invokeMethod(
                             self.data(),
-                            [self, rootId, prog] {
+                            [self, rootId, scanGen, prog] {
                                 if (!self || !self->d || !self->d->libraryScanRunning
+                                    || self->d->libraryScanGeneration != scanGen
                                     || self->d->activeLibraryScanRootId != rootId)
                                     return;
                                 if (self->d->libPanel)
@@ -1656,8 +1668,8 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             if (!self) return;
             QMetaObject::invokeMethod(
                 self.data(),
-                [self, result] {
-                    if (!self || !self->d) return;
+                [self, scanGen, result] {
+                    if (!self || !self->d || self->d->libraryScanGeneration != scanGen) return;
                     self->d->libraryScanRunning = false;
                     self->d->activeLibraryScanRootId = 0;
                     if (self->d->libPanel) self->d->libPanel->setScanState(0, false, false, 0);
@@ -1706,6 +1718,11 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
             this, tr("重新定位图库位置「%1」").arg(rootOpt->label),
             QFileInfo(rootOpt->path).absolutePath());
         if (dir.isEmpty()) return;
+        if (d->activeLibraryScanRootId == rootId) {
+            d->cancelLibraryScans();
+            d->libraryScanPool.waitForDone();
+        }
+        d->pendingLibraryScans.removeAll(rootId);
         QString err;
         if (!d->libraryStore->relocateRoot(rootId, dir, &err)) {
             QMessageBox::warning(this, tr("重新定位图库位置"), err);
@@ -1732,11 +1749,17 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         d->cancelLibraryScans();
         d->libraryScanPool.waitForDone();
         QString err;
-        if (!d->libraryStore->rebuild({}, &err)) {
+        const bool ok = d->libraryStore->rebuild({}, &err);
+        d->activeLibraryFilter = {};
+        if (d->filterBar) d->filterBar->setFilter({});
+        if (d->kwPanel) d->kwPanel->setActiveFilterKeywordId(0);
+        if (d->model && d->model->isFilteredMode()) d->model->clearFilteredEntries();
+        d->refreshLibraryPanel();
+        if (d->refreshKeywordsAndViews) d->refreshKeywordsAndViews();
+        if (!ok) {
             QMessageBox::warning(this, tr("重建图库索引"), err);
             return;
         }
-        d->refreshLibraryPanel();
         for (const auto& r : d->libraryStore->roots()) {
             if (r.online) d->enqueueLibraryScan(r.id);
         }
@@ -1753,8 +1776,10 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(d->libPanel, &LibraryLocationsPanel::removeRootRequested,
             this, [this](qint64 rootId) {
                 if (!d->libraryStore || !d->libraryStore->isOpen()) return;
-                if (d->activeLibraryScanRootId == rootId && d->libraryScanControl)
-                    d->libraryScanControl->cancel();
+                if (d->activeLibraryScanRootId == rootId) {
+                    d->cancelLibraryScans();
+                    d->libraryScanPool.waitForDone();
+                }
                 d->pendingLibraryScans.removeAll(rootId);
                 QString err;
                 if (!d->libraryStore->removeRoot(rootId, &err)) {
@@ -1813,6 +1838,21 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         if (!d->libraryStore || !d->libraryStore->isOpen()) {
             QMessageBox::warning(this, tr("图库筛选"), tr("图库索引当前不可用。"));
             return;
+        }
+        // Sync cross-window ratings and adopt/reject verdicts from CullStore before querying.
+        if (d->cull && (filter.minRating > 0 || filter.verdict >= 0)) {
+            d->cull->reload();
+            const auto& recs = d->cull->allRecords();
+            for (auto it = recs.cbegin(); it != recs.cend(); ++it) {
+                const auto existing = d->libraryStore->fileByPath(it.key());
+                if (!existing) continue;
+                const int wantRating = it.value().rating;
+                const int wantVerdict = int(it.value().verdict);
+                if (existing->rating != wantRating)
+                    d->libraryStore->setFileRating(it.key(), wantRating);
+                if (existing->verdict != wantVerdict)
+                    d->libraryStore->setFileVerdict(it.key(), wantVerdict);
+            }
         }
         QString err;
         const auto matches = d->libraryStore->queryFiles(filter, &err);
@@ -1880,21 +1920,28 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         const int idx = labels.indexOf(picked);
         if (idx < 0) return;
         QString err;
-        if (!d->libraryStore->mergeKeyword(sourceId, ids.at(idx), &err)) {
+        const qint64 targetId = ids.at(idx);
+        if (!d->libraryStore->mergeKeyword(sourceId, targetId, &err)) {
             QMessageBox::warning(this, tr("合并关键词"), err);
             return;
         }
+        for (qint64& kid : d->activeLibraryFilter.keywordIds) {
+            if (kid == sourceId) kid = targetId;
+        }
         d->refreshKeywordsAndViews();
+        if (d->filterBar) d->filterBar->setFilter(d->activeLibraryFilter);
         if (!d->activeLibraryFilter.isEmpty()) d->applyLibraryFilter(d->activeLibraryFilter);
     });
 
     connect(d->kwPanel, &LibraryKeywordsPanel::deleteKeywordRequested, this, [this](qint64 kwId) {
         if (!d->libraryStore || !d->libraryStore->isOpen() || kwId <= 0) return;
+        const auto removedIds = d->libraryStore->descendantKeywordIds(kwId);
         QString err;
         if (!d->libraryStore->deleteKeyword(kwId, &err)) {
             QMessageBox::warning(this, tr("删除关键词"), err);
             return;
         }
+        for (qint64 rid : removedIds) d->activeLibraryFilter.keywordIds.removeAll(rid);
         d->activeLibraryFilter.keywordIds.removeAll(kwId);
         d->refreshKeywordsAndViews();
         if (d->filterBar) d->filterBar->setFilter(d->activeLibraryFilter);
@@ -2377,6 +2424,18 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
 }
 
 FileBrowserWindow::~FileBrowserWindow() {
+    if (d) {
+        // Disconnect child widgets before ~Impl destroys d->cull / d->libraryStore / d.
+        if (d->model) disconnect(d->model, nullptr, this, nullptr);
+        if (d->viewStack) disconnect(d->viewStack, nullptr, this, nullptr);
+        if (d->libPanel) disconnect(d->libPanel, nullptr, this, nullptr);
+        if (d->kwPanel) disconnect(d->kwPanel, nullptr, this, nullptr);
+        if (d->filterBar) disconnect(d->filterBar, nullptr, this, nullptr);
+        if (d->info) {
+            disconnect(d->info, nullptr, this, nullptr);
+            d->info->setCullStore(nullptr);
+        }
+    }
     if (d && d->cancelLibraryScans)
         d->cancelLibraryScans();
     if (d) {

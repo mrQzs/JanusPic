@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/core/DisplayColor.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/ui/janus_ui_export.h"
@@ -50,6 +51,8 @@ public:
     ~PyramidRenderer() override;
     void setSource(std::shared_ptr<const core::IImagePyramid> provider,
                    const QImage& overview = {});
+    void setDisplayColor(const core::DisplayProfileInfo& profile,
+                         const core::DisplayColorSettings& settings);
     void clear();
     quint64 generation() const noexcept { return m_generation; }
     QSize sourceSize() const;
@@ -106,7 +109,10 @@ private:
     void trim();
     std::shared_ptr<const core::IImagePyramid> m_provider;
     QList<QSize> m_sizes;
+    QImage m_rawOverview;
     QImage m_overview;
+    core::DisplayProfileInfo m_displayProfile;
+    core::DisplayColorSettings m_displayColorSettings;
     QThreadPool m_pool;
     std::shared_ptr<std::atomic_bool> m_cancel;
     quint64 m_generation = 0, m_tick = 0;

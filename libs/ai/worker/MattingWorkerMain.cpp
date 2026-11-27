@@ -142,8 +142,8 @@ Request readRequest(const QString& path, int& responseProtocol) {
                 || request.modelId == QStringLiteral("ppocr-v4-en"), "unsupported_model");
         request.recModelPath = object.value(QStringLiteral("recModelPath")).toString();
         request.recModelSha256 = object.value(QStringLiteral("recModelSha256")).toString();
-        require(validHash(request.recModelSha256)
-                && !request.recModelPath.isEmpty()
+        require(validHash(request.recModelSha256), "invalid_asset_hash");
+        require(!request.recModelPath.isEmpty()
                 && !request.recModelPath.contains(QChar(u'\0'))
                 && QFileInfo(request.recModelPath).isAbsolute(), "invalid_asset_path");
     }
@@ -182,6 +182,7 @@ Request readRequest(const QString& path, int& responseProtocol) {
     request.threads = static_cast<int>(std::clamp(threadValue.toDouble(), 1.0, 4.0));
     const QString provider = object.value(QStringLiteral("provider")).toString(QStringLiteral("cpu"));
     require(provider == QStringLiteral("cpu") || provider == QStringLiteral("dml"), "invalid_provider");
+    require(request.protocol != 4 || provider == QStringLiteral("cpu"), "invalid_provider");
     request.provider = provider;
     if (provider == QStringLiteral("dml")) {
         const auto device = object.value(QStringLiteral("deviceId"));
@@ -904,6 +905,10 @@ void runOcrPipeline(const Request& request, const QImage& source,
         runtime.checked(api->DisableMemPattern(opts.get()), "runtime_configuration_failed");
         runtime.checked(api->SetIntraOpNumThreads(opts.get(), request.threads), "runtime_configuration_failed");
         runtime.checked(api->SetInterOpNumThreads(opts.get(), 1), "runtime_configuration_failed");
+        runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.intra_op.allow_spinning", "0"),
+                        "runtime_configuration_failed");
+        runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.inter_op.allow_spinning", "0"),
+                        "runtime_configuration_failed");
         OrtSession* rawSess = nullptr;
         runtime.checked(api->CreateSessionFromArray(env.get(), modelBuf.constData(),
                                                     static_cast<size_t>(modelBuf.size()),
@@ -919,15 +924,30 @@ void runOcrPipeline(const Request& request, const QImage& source,
     OrtAllocator* alloc = nullptr;
     runtime.checked(api->GetAllocatorWithDefaultOptions(&alloc), "allocation_failed");
 
+    struct OrtAllocGuard {
+        OrtAllocator* alloc = nullptr;
+        char* ptr = nullptr;
+        ~OrtAllocGuard() { if (alloc && ptr) alloc->Free(alloc, ptr); }
+    };
+
+    auto checkSingleIo = [&](OrtSession* sess) {
+        size_t inCount = 0, outCount = 0;
+        runtime.checked(api->SessionGetInputCount(sess, &inCount), "invalid_model_input");
+        runtime.checked(api->SessionGetOutputCount(sess, &outCount), "invalid_model_output");
+        require(inCount == 1, "invalid_model_input");
+        require(outCount == 1, "invalid_model_output");
+    };
+    checkSingleIo(detSess.get());
+    checkSingleIo(recSess.get());
+
     auto getIoName = [&](OrtSession* sess, bool isInput) -> QByteArray {
-        char* raw = nullptr;
+        OrtAllocGuard guard{alloc, nullptr};
         if (isInput)
-            runtime.checked(api->SessionGetInputName(sess, 0, alloc, &raw), "invalid_model_input");
+            runtime.checked(api->SessionGetInputName(sess, 0, alloc, &guard.ptr), "invalid_model_input");
         else
-            runtime.checked(api->SessionGetOutputName(sess, 0, alloc, &raw), "invalid_model_output");
-        QByteArray out(raw);
-        alloc->Free(alloc, raw);
-        return out;
+            runtime.checked(api->SessionGetOutputName(sess, 0, alloc, &guard.ptr), "invalid_model_output");
+        require(guard.ptr != nullptr, isInput ? "invalid_model_input" : "invalid_model_output");
+        return QByteArray(guard.ptr);
     };
 
     const QByteArray detInName = getIoName(detSess.get(), true);
@@ -942,22 +962,24 @@ void runOcrPipeline(const Request& request, const QImage& source,
         OrtModelMetadata* rawMeta = nullptr;
         runtime.checked(api->SessionGetModelMetadata(recSess.get(), &rawMeta), "invalid_model_contract");
         auto meta = own(rawMeta, api->ReleaseModelMetadata);
-        char* rawChars = nullptr;
+        OrtAllocGuard rawChars{alloc, nullptr};
         runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
-                            meta.get(), alloc, "character", &rawChars), "invalid_model_contract");
-        if (!rawChars) {
+                            meta.get(), alloc, "character", &rawChars.ptr), "invalid_model_contract");
+        if (!rawChars.ptr) {
             runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
-                                meta.get(), alloc, "dictionary", &rawChars), "invalid_model_contract");
+                                meta.get(), alloc, "dictionary", &rawChars.ptr), "invalid_model_contract");
         }
-        require(rawChars != nullptr, "missing_ocr_dictionary");
-        const QString rawDict = QString::fromUtf8(rawChars);
-        alloc->Free(alloc, rawChars);
+        require(rawChars.ptr != nullptr, "missing_ocr_dictionary");
+        QString rawDict = QString::fromUtf8(rawChars.ptr);
+        while (rawDict.endsWith(QLatin1Char('\n')) || rawDict.endsWith(QLatin1Char('\r')))
+            rawDict.chop(1);
         const QStringList lines = rawDict.split(QLatin1Char('\n'));
         for (QString line : lines) {
             if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
             charset.push_back(line);
         }
-        charset.push_back(QStringLiteral(" "));   // PaddleOCR space token at end
+        if (charset.isEmpty() || charset.last() != QLatin1String(" "))
+            charset.push_back(QStringLiteral(" "));   // PaddleOCR space token at end
     }
 
     // 1. DBNet detection preprocessing (max side 1280, multiples of 32, ImageNet mean/std).
@@ -1012,11 +1034,19 @@ void runOcrPipeline(const Request& request, const QImage& source,
     OrtTensorTypeAndShapeInfo* rawDetOutInfo = nullptr;
     runtime.checked(api->GetTensorTypeAndShape(detOutVal.get(), &rawDetOutInfo), "invalid_model_output");
     auto detOutInfo = own(rawDetOutInfo, api->ReleaseTensorTypeAndShapeInfo);
+    ONNXTensorElementDataType detElemType = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+    runtime.checked(api->GetTensorElementType(detOutInfo.get(), &detElemType), "invalid_model_output");
+    require(detElemType == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, "invalid_model_output");
     const auto detOutShape = tensorShape(runtime, detOutInfo.get());
-    require(detOutShape[0] == 1 && detOutShape[1] == 1 && detOutShape[2] > 0 && detOutShape[3] > 0,
+    require(detOutShape[0] == 1 && detOutShape[1] == 1
+            && detOutShape[2] > 0 && detOutShape[2] <= 4096
+            && detOutShape[3] > 0 && detOutShape[3] <= 4096,
             "invalid_model_output");
     const int mapH = static_cast<int>(detOutShape[2]);
     const int mapW = static_cast<int>(detOutShape[3]);
+    size_t detElemCount = 0;
+    runtime.checked(api->GetTensorShapeElementCount(detOutInfo.get(), &detElemCount), "invalid_model_output");
+    require(detElemCount == static_cast<size_t>(mapH) * static_cast<size_t>(mapW), "invalid_model_output");
     float* probMap = nullptr;
     runtime.checked(api->GetTensorMutableData(detOutVal.get(), reinterpret_cast<void**>(&probMap)),
                     "invalid_model_output");
@@ -1032,7 +1062,8 @@ void runOcrPipeline(const Request& request, const QImage& source,
     for (int y = 0; y < mapH; ++y) {
         for (int x = 0; x < mapW; ++x) {
             const size_t startIdx = static_cast<size_t>(y) * mapW + x;
-            if (visited[startIdx] || probMap[startIdx] < 0.3f) continue;
+            const float startProb = probMap[startIdx];
+            if (visited[startIdx] || !std::isfinite(startProb) || startProb < 0.3f) continue;
 
             int minX = x, maxX = x, minY = y, maxY = y;
             double probSum = 0.0;
@@ -1047,7 +1078,8 @@ void runOcrPipeline(const Request& request, const QImage& source,
                 maxX = std::max(maxX, cx);
                 minY = std::min(minY, cy);
                 maxY = std::max(maxY, cy);
-                probSum += probMap[static_cast<size_t>(cy) * mapW + cx];
+                const float curProb = probMap[static_cast<size_t>(cy) * mapW + cx];
+                probSum += std::isfinite(curProb) ? double(std::clamp(curProb, 0.0f, 1.0f)) : 0.0;
                 ++count;
                 static constexpr int dx[4] = {1, -1, 0, 0};
                 static constexpr int dy[4] = {0, 0, 1, -1};
@@ -1056,7 +1088,8 @@ void runOcrPipeline(const Request& request, const QImage& source,
                     const int ny = cy + dy[d];
                     if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) continue;
                     const size_t nIdx = static_cast<size_t>(ny) * mapW + nx;
-                    if (!visited[nIdx] && probMap[nIdx] >= 0.3f) {
+                    const float nProb = probMap[nIdx];
+                    if (!visited[nIdx] && std::isfinite(nProb) && nProb >= 0.3f) {
                         visited[nIdx] = 1;
                         q.push({nx, ny});
                     }
@@ -1078,19 +1111,37 @@ void runOcrPipeline(const Request& request, const QImage& source,
         }
     }
 
-    // Reading order sort: top-to-bottom rows, left-to-right within same vertical band.
+    // Strict weak ordering reading-order sort: sort by (top, left), partition into line bands,
+    // then sort each line band strictly by (left, top).
     std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) {
-        const double tol = std::min(a.rect.height(), b.rect.height()) * 0.5;
-        if (std::abs(a.rect.top() - b.rect.top()) <= tol)
-            return a.rect.left() < b.rect.left();
-        return a.rect.top() < b.rect.top();
+        if (a.rect.top() != b.rect.top()) return a.rect.top() < b.rect.top();
+        return a.rect.left() < b.rect.left();
     });
+    size_t bandStart = 0;
+    while (bandStart < boxes.size()) {
+        const double anchorTop = boxes[bandStart].rect.top();
+        const double anchorH = boxes[bandStart].rect.height();
+        size_t bandEnd = bandStart + 1;
+        while (bandEnd < boxes.size()) {
+            const double tol = std::min(anchorH, boxes[bandEnd].rect.height()) * 0.5;
+            if (boxes[bandEnd].rect.top() - anchorTop > tol) break;
+            ++bandEnd;
+        }
+        std::sort(boxes.begin() + static_cast<ptrdiff_t>(bandStart),
+                  boxes.begin() + static_cast<ptrdiff_t>(bandEnd),
+                  [](const Box& a, const Box& b) {
+                      if (a.rect.left() != b.rect.left()) return a.rect.left() < b.rect.left();
+                      return a.rect.top() < b.rect.top();
+                  });
+        bandStart = bandEnd;
+    }
 
     // 3. Recognize each cropped text box via SVTR/CRNN + CTC greedy decoding.
     QJsonArray outLines;
     const char* recInPtr = recInName.constData();
     const char* recOutPtr = recOutName.constData();
     constexpr int kRecH = 48;
+    constexpr int kMinRecW = 48;
     constexpr int kMaxRecW = 1024;
     const int maxBoxes = std::min<int>(static_cast<int>(boxes.size()), 512);
 
@@ -1098,18 +1149,19 @@ void runOcrPipeline(const Request& request, const QImage& source,
         const QRect cropRect = boxes[bi].rect.toAlignedRect().intersected(source.rect());
         if (cropRect.width() < 4 || cropRect.height() < 4) continue;
         const QImage crop = source.copy(cropRect);
-        const int recW = std::clamp(
+        const int contentW = std::clamp(
             static_cast<int>(std::ceil(double(crop.width()) * kRecH / double(crop.height()))),
-            8, kMaxRecW);
-        const QImage resized = crop.scaled(recW, kRecH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+            1, kMaxRecW);
+        const int recW = std::max(contentW, kMinRecW);
+        const QImage resized = crop.scaled(contentW, kRecH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                                    .convertToFormat(QImage::Format_RGB888);
         if (resized.isNull()) continue;
 
         const size_t recPixels = static_cast<size_t>(recW) * kRecH;
-        std::vector<float> recTensor(recPixels * 3);
+        std::vector<float> recTensor(recPixels * 3, 0.0f);
         for (int y = 0; y < kRecH; ++y) {
             const uchar* row = resized.constScanLine(y);
-            for (int x = 0; x < recW; ++x) {
+            for (int x = 0; x < contentW; ++x) {
                 const size_t idx = static_cast<size_t>(y) * recW + x;
                 recTensor[idx]                 = (row[x * 3 + 2] / 255.0f - 0.5f) / 0.5f;
                 recTensor[recPixels + idx]     = (row[x * 3 + 1] / 255.0f - 0.5f) / 0.5f;
@@ -1133,14 +1185,22 @@ void runOcrPipeline(const Request& request, const QImage& source,
         OrtTensorTypeAndShapeInfo* rawRecOutInfo = nullptr;
         runtime.checked(api->GetTensorTypeAndShape(recOutVal.get(), &rawRecOutInfo), "invalid_model_output");
         auto recOutInfo = own(rawRecOutInfo, api->ReleaseTensorTypeAndShapeInfo);
+        ONNXTensorElementDataType recElemType = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+        runtime.checked(api->GetTensorElementType(recOutInfo.get(), &recElemType), "invalid_model_output");
+        require(recElemType == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, "invalid_model_output");
         size_t dimsCount = 0;
         runtime.checked(api->GetDimensionsCount(recOutInfo.get(), &dimsCount), "invalid_model_output");
         require(dimsCount == 3, "invalid_model_output");
         std::array<int64_t, 3> rShape{};
         runtime.checked(api->GetDimensions(recOutInfo.get(), rShape.data(), rShape.size()), "invalid_model_output");
+        require(rShape[0] == 1 && rShape[1] > 0 && rShape[1] <= 4096
+                && rShape[2] > 1 && rShape[2] <= 65536, "invalid_model_output");
         const int seqLen = static_cast<int>(rShape[1]);
         const int numClasses = static_cast<int>(rShape[2]);
-        require(seqLen > 0 && numClasses > 1, "invalid_model_output");
+        size_t recElemCount = 0;
+        runtime.checked(api->GetTensorShapeElementCount(recOutInfo.get(), &recElemCount), "invalid_model_output");
+        require(recElemCount == static_cast<size_t>(seqLen) * static_cast<size_t>(numClasses),
+                "invalid_model_output");
 
         float* logits = nullptr;
         runtime.checked(api->GetTensorMutableData(recOutVal.get(), reinterpret_cast<void**>(&logits)),
@@ -1154,13 +1214,13 @@ void runOcrPipeline(const Request& request, const QImage& source,
         for (int t = 0; t < seqLen; ++t) {
             const float* step = logits + static_cast<size_t>(t) * numClasses;
             int bestIdx = 0;
-            float bestVal = step[0];
+            float bestVal = std::isfinite(step[0]) ? step[0] : -1e30f;
             for (int c = 1; c < numClasses; ++c) {
-                if (step[c] > bestVal) { bestVal = step[c]; bestIdx = c; }
+                if (std::isfinite(step[c]) && step[c] > bestVal) { bestVal = step[c]; bestIdx = c; }
             }
             if (bestIdx != 0 && bestIdx != prevIdx && bestIdx < charset.size()) {
                 decoded += charset.at(bestIdx);
-                confSum += std::clamp(double(bestVal), 0.0, 1.0);
+                confSum += std::isfinite(bestVal) ? std::clamp(double(bestVal), 0.0, 1.0) : 0.0;
                 ++confCount;
             }
             prevIdx = bestIdx;
@@ -1193,10 +1253,10 @@ void respond(int protocol, bool ok, const char* code = nullptr) {
     QJsonObject response{{QStringLiteral("protocol"), protocol}, {QStringLiteral("ok"), ok}};
     if (protocol >= 2) response.insert(QStringLiteral("type"), QStringLiteral("result"));
     if (code) response.insert(QStringLiteral("error"), QString::fromLatin1(code));
-    // 修补协议(3)的响应上限只有 1 KB:原文截短到能放下。
+    // 协议 3/4 响应上限只有 1 KB:中文系统 GBK->UTF-8 + JSON 转义可能放大 3 倍,截短到 240 字节防超限。
     if (!ok && !g_ortDetail.isEmpty())
-        // FormatMessage 给的 HRESULT 说明是系统代码页(中文系统是 GBK),不是 UTF-8。
-        response.insert(QStringLiteral("detail"), QString::fromLocal8Bit(g_ortDetail.left(protocol == 3 ? 300 : 400)));
+        response.insert(QStringLiteral("detail"),
+                        QString::fromLocal8Bit(g_ortDetail.left(protocol >= 3 ? 240 : 400)));
     emitJson(response);
 }
 

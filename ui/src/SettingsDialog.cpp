@@ -1315,7 +1315,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
 
     const QScreen* scr = parentWidget() && parentWidget()->screen()
         ? parentWidget()->screen() : QGuiApplication::primaryScreen();
-    const auto mon = janus::core::detectMonitorProfile(scr ? scr->name() : QString());
+    const auto mon = janus::core::detectMonitorProfile(scr);
     m_displayIccStatus = new QLabel(
         mon.fallback ? mon.fallbackReason
                      : (mon.customIcc ? qtTrId("当前屏幕：%1").arg(mon.description)

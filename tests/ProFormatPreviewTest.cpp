@@ -818,6 +818,59 @@ void ProFormatPreviewTest::mainWindowProFormatBarForPsdAndExr() {
     window.openImage(pngPath);
     QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), pngPath, 5000);
     QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 2000);
+
+    // 5. Regression: EXR extreme finite float highlights (1e20f, 1e38f at +6 EV) and +Inf saturate
+    //    to white (255), NEVER overflowing Inf/Inf=NaN to black (0).
+    QImage extremeFloat(3, 1, QImage::Format_RGBA32FPx4);
+    auto* frow = reinterpret_cast<float*>(extremeFloat.scanLine(0));
+    frow[0] = 2e19f; frow[1] = 2e19f; frow[2] = 2e19f; frow[3] = 1.0f;
+    frow[4] = 1e38f; frow[5] = 1e38f; frow[6] = 1e38f; frow[7] = 1.0f;
+    frow[8] = std::numeric_limits<float>::infinity();
+    frow[9] = std::numeric_limits<float>::infinity();
+    frow[10] = std::numeric_limits<float>::infinity();
+    frow[11] = 1.0f;
+    core::FloatPreviewOptions hiEv;
+    hiEv.exposureEv = 6.0f;
+    hiEv.toneMap = core::ToneMapMode::Aces;
+    const QImage renderedHi = core::renderFloatPreview(extremeFloat, hiEv);
+    QCOMPARE(qRed(renderedHi.pixel(0, 0)), 255);
+    QCOMPARE(qRed(renderedHi.pixel(1, 0)), 255);
+    QCOMPARE(qRed(renderedHi.pixel(2, 0)), 255);
+
+    // 6. Regression: crafted tiled EXR with huge tileXSize (0x7FFFFFFF / 0xFFFFFFFF) is rejected
+    //    cleanly at header validation without signed-int overflow UB.
+    QByteArray badTileExr;
+    appendLe32(badTileExr, 0x01312F76U);
+    appendLe32(badTileExr, 2U | 0x200U);
+    QByteArray ch;
+    ch.append("R", 2); appendLe32(ch, 2); ch.append(QByteArray(4, '\0')); appendLe32(ch, 1); appendLe32(ch, 1); ch.append('\0');
+    appendExrAttr(badTileExr, "channels", "chlist", ch);
+    appendExrAttr(badTileExr, "compression", "compression", QByteArray(1, '\0'));
+    QByteArray dw; appendLe32(dw, 0); appendLe32(dw, 0); appendLe32(dw, 1); appendLe32(dw, 1);
+    appendExrAttr(badTileExr, "dataWindow", "box2i", dw);
+    QByteArray td; appendLe32(td, 0x7FFFFFFFU); appendLe32(td, 0x7FFFFFFFU); td.append('\0');
+    appendExrAttr(badTileExr, "tiles", "tiledesc", td);
+    badTileExr.append('\0');
+    const QString badTilePath = writeFile(temp, QStringLiteral("crafted_tile.exr"), badTileExr);
+    core::ExrImageSource exrSrc;
+    auto badTileStream = exrSrc.open(badTilePath);
+    QVERIFY(badTileStream != nullptr);
+    QVERIFY(badTileStream->readFrame(0).isNull());
+
+    // 7. Regression: readFrameScaled override on EXR & PSD preserves format and metadata cleanly.
+    auto okExrStream = exrSrc.open(exrPath);
+    QVERIFY(okExrStream != nullptr);
+    const QImage scaledExr = okExrStream->readFrameScaled(0, QSize(2, 2));
+    QCOMPARE(scaledExr.size(), QSize(2, 2));
+    QCOMPARE(scaledExr.format(), QImage::Format_RGBA32FPx4);
+    QCOMPARE(scaledExr.text(QStringLiteral("janus:proFormat")), QStringLiteral("EXR"));
+
+    core::PsdImageSource psdSrc;
+    auto okPsdStream = psdSrc.open(psdPath);
+    QVERIFY(okPsdStream != nullptr);
+    const QImage scaledPsd = okPsdStream->readFrameScaled(0, QSize(2, 2));
+    QCOMPARE(scaledPsd.size(), QSize(2, 2));
+    QCOMPARE(scaledPsd.text(QStringLiteral("janus:proFormat")), QStringLiteral("PSD"));
 }
 
 QTEST_MAIN(ProFormatPreviewTest)

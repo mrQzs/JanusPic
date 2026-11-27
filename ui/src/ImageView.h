@@ -85,7 +85,8 @@ public:
     void setThemeService(janus::plugin::IThemeService* theme);
 
     void setImage(const QImage& img, bool fullResolution = true);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
-    void setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options);
+    void setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options,
+                                bool rerender = true);
     janus::core::FloatPreviewOptions floatPreviewOptions() const noexcept { return m_floatPreview; }
     void setDisplayColorProfile(const janus::core::DisplayProfileInfo& profile);
     const janus::core::DisplayProfileInfo& displayColorProfile() const noexcept { return m_displayProfile; }

@@ -25,6 +25,7 @@ public:
     void clearBest();
     int  adoptedCount() const;
     int  rejectedCount() const;
+    const QHash<QString, CullRecord>& allRecords() const noexcept { return m_records; }
 
 private:
     void load();

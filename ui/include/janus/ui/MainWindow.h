@@ -41,6 +41,7 @@ class QResizeEvent;
 class QShowEvent;
 class QMoveEvent;
 class QDialog;
+class QWindow;
 
 namespace janus::core   { class ICoreContext; class RecentFiles; }
 namespace janus::plugin { class IPluginManager; struct Command; }
@@ -543,7 +544,7 @@ private:
     QSlider*                                  m_proExposureSlider = nullptr;
     QLabel*                                   m_proExposureLabel = nullptr;
     QAbstractButton*                          m_proResetBtn = nullptr;
-    bool                                      m_screenWatcherConnected = false; // B3-T1: windowHandle()->screenChanged
+    QPointer<QWindow>                         m_watchedWindow; // B3-T1: windowHandle()->screenChanged
     bool                                      m_displayProfileOverride = false; // B3-T1: 测试注入屏幕 ICC 时屏蔽自动探测
     janus::core::DisplayProfileInfo           m_displayProfile;
     QString                                   m_lastCopyPath;           // 最近一次「保存副本」写到的位置

@@ -189,6 +189,11 @@ void exrReconstructPredictorAndDeinterleave(std::vector<unsigned char>& raw) {
 
 bool exrDecompressRle(const unsigned char* src, size_t srcLen,
                       std::vector<unsigned char>& out, size_t expectedLen) {
+    if (expectedLen == 0) {
+        out.clear();
+        return true;
+    }
+    if (!src || srcLen == 0 || expectedLen > size_t(kMaxBlockBytes)) return false;
     out.clear();
     out.reserve(expectedLen);
     size_t i = 0;
@@ -216,7 +221,7 @@ bool exrDecompressZlib(const unsigned char* src, size_t srcLen,
         out.clear();
         return true;
     }
-    if (expectedLen > size_t(kMaxBlockBytes)) return false;
+    if (!src || srcLen == 0 || expectedLen > size_t(kMaxBlockBytes)) return false;
 #if defined(JANUS_SVG_HAS_ZLIB)
     out.resize(expectedLen);
     uLongf dstLen = static_cast<uLongf>(expectedLen);
@@ -342,6 +347,7 @@ bool parseExrHeader(QFile& f, ExrHeader& hdr, QString& error) {
     bool hasDataWindow = false;
     bool hasTiles = false;
 
+    bool headerTerminated = false;
     int attrCount = 0;
     while (attrCount < 2048) {
         QByteArray attrName;
@@ -349,7 +355,10 @@ bool parseExrHeader(QFile& f, ExrHeader& hdr, QString& error) {
             error = qtTrId("OpenEXR 文件头属性损坏或未正常结束。");
             return false;
         }
-        if (attrName.isEmpty()) break;   // End of header attributes.
+        if (attrName.isEmpty()) {
+            headerTerminated = true;
+            break;   // End of header attributes.
+        }
         ++attrCount;
         QByteArray attrType;
         if (!readCString(f, attrType)) {
@@ -366,16 +375,22 @@ bool parseExrHeader(QFile& f, ExrHeader& hdr, QString& error) {
 
         if (attrName == "channels" && attrType == "chlist") {
             hdr.channels.clear();
+            constexpr size_t kMaxExrChannels = 1024;
             while (f.pos() < valueEnd) {
                 QByteArray chName;
-                if (!readCString(f, chName)) {
+                if (!readCString(f, chName) || f.pos() > valueEnd) {
                     error = qtTrId("OpenEXR 通道列表损坏。");
                     return false;
                 }
                 if (chName.isEmpty()) break;
+                if (hdr.channels.size() >= kMaxExrChannels) {
+                    error = qtTrId("OpenEXR 通道数量超出上限。");
+                    return false;
+                }
                 qint32 ptype = 0, xs = 1, ys = 1;
                 char pLinearAndReserved[4];
-                if (!readLe32s(f, ptype) || f.read(pLinearAndReserved, 4) != 4
+                if (f.pos() + 16 > valueEnd
+                    || !readLe32s(f, ptype) || f.read(pLinearAndReserved, 4) != 4
                     || !readLe32s(f, xs) || !readLe32s(f, ys)) {
                     error = qtTrId("OpenEXR 通道列表已截断。");
                     return false;
@@ -412,6 +427,10 @@ bool parseExrHeader(QFile& f, ExrHeader& hdr, QString& error) {
         }
     }
 
+    if (!headerTerminated) {
+        error = qtTrId("OpenEXR 文件头属性过多或缺少结束标记。");
+        return false;
+    }
     if (!hasChannels || !hasCompression || !hasDataWindow) {
         error = qtTrId("OpenEXR 缺少必要的图像头属性（channels / compression / dataWindow）。");
         return false;
@@ -431,7 +450,8 @@ bool parseExrHeader(QFile& f, ExrHeader& hdr, QString& error) {
         error = qtTrId("OpenEXR 图像超出浮点解码内存预算，已中止解码。");
         return false;
     }
-    if (hdr.isTiled && (!hasTiles || hdr.tileXSize == 0 || hdr.tileYSize == 0)) {
+    if (hdr.isTiled && (!hasTiles || hdr.tileXSize == 0 || hdr.tileYSize == 0
+                        || hdr.tileXSize > 65536U || hdr.tileYSize > 65536U)) {
         error = qtTrId("OpenEXR 瓦片描述信息无效。");
         return false;
     }
@@ -582,10 +602,12 @@ public:
                 unpackBlockIntoImage(raw.data(), 0, relY, w, bh);
             }
         } else {
-            const int numTilesX = (w + int(m_header.tileXSize) - 1) / int(m_header.tileXSize);
-            const int numTilesY = (h + int(m_header.tileYSize) - 1) / int(m_header.tileYSize);
-            const qint64 level0Tiles = qint64(numTilesX) * qint64(numTilesY);
-            if (level0Tiles <= 0 || level0Tiles > 1'000'000) {
+            const qint64 tileW = qint64(m_header.tileXSize);
+            const qint64 tileH = qint64(m_header.tileYSize);
+            const qint64 numTilesX = (qint64(w) + tileW - 1) / tileW;
+            const qint64 numTilesY = (qint64(h) + tileH - 1) / tileH;
+            const qint64 level0Tiles = numTilesX * numTilesY;
+            if (numTilesX <= 0 || numTilesY <= 0 || level0Tiles <= 0 || level0Tiles > 1'000'000) {
                 m_error = qtTrId("OpenEXR 瓦片数量异常。");
                 return {};
             }
@@ -612,19 +634,26 @@ public:
                     return {};
                 }
                 if (lx != 0 || ly != 0) continue;
-                const int dstX = tx * int(m_header.tileXSize);
-                const int dstY = ty * int(m_header.tileYSize);
-                if (dstX < 0 || dstY < 0 || dstX >= w || dstY >= h) {
+                if (tx < 0 || ty < 0 || qint64(tx) >= numTilesX || qint64(ty) >= numTilesY) {
                     m_error = qtTrId("OpenEXR 瓦片坐标越界。");
                     return {};
                 }
-                const int bw = std::min(int(m_header.tileXSize), w - dstX);
-                const int bh = std::min(int(m_header.tileYSize), h - dstY);
-                const size_t expectedLen = size_t(bw) * size_t(bh) * bytesPerPixelAllCh;
-                if (expectedLen > size_t(kMaxBlockBytes)) {
+                const qint64 dstX64 = qint64(tx) * tileW;
+                const qint64 dstY64 = qint64(ty) * tileH;
+                if (dstX64 < 0 || dstY64 < 0 || dstX64 >= w || dstY64 >= h) {
+                    m_error = qtTrId("OpenEXR 瓦片坐标越界。");
+                    return {};
+                }
+                const int dstX = int(dstX64);
+                const int dstY = int(dstY64);
+                const int bw = int(std::min<qint64>(tileW, qint64(w) - dstX64));
+                const int bh = int(std::min<qint64>(tileH, qint64(h) - dstY64));
+                if (bw <= 0 || bh <= 0
+                    || quint64(bw) * quint64(bh) > quint64(kMaxBlockBytes) / std::max<size_t>(1, bytesPerPixelAllCh)) {
                     m_error = qtTrId("OpenEXR 瓦片块超出单块内存上限。");
                     return {};
                 }
+                const size_t expectedLen = size_t(bw) * size_t(bh) * bytesPerPixelAllCh;
                 packed.resize(size_t(packedSize));
                 if (packedSize > 0
                     && f.read(reinterpret_cast<char*>(packed.data()), packedSize) != packedSize) {
@@ -652,6 +681,55 @@ public:
                       pixelTypeTag(m_header.channels.front().pixelType));
         image.setText(QStringLiteral("janus:exrPeak"), QString::number(double(peakColor), 'f', 2));
         return image;
+    }
+
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        QImage full = readFrame(index);
+        if (full.isNull() || targetSize.isEmpty()
+            || (full.width() <= targetSize.width() && full.height() <= targetSize.height())) {
+            return full;
+        }
+        const QSize dstSize = full.size().scaled(targetSize, Qt::KeepAspectRatio);
+        if (dstSize.isEmpty()) return full;
+
+        // Bilinear downsample directly in RGBA32FPx4 to avoid Qt's full-size premultiplied
+        // intermediate copy (which would double RAM on 8K HDRIs).
+        QImage scaled(dstSize, QImage::Format_RGBA32FPx4);
+        if (scaled.isNull()) return full;
+        const int sw = full.width();
+        const int sh = full.height();
+        const int dw = dstSize.width();
+        const int dh = dstSize.height();
+        const double sxScale = double(sw) / double(dw);
+        const double syScale = double(sh) / double(dh);
+        for (int dy = 0; dy < dh; ++dy) {
+            const double fy = (dy + 0.5) * syScale - 0.5;
+            const int y0 = std::clamp(int(std::floor(fy)), 0, sh - 1);
+            const int y1 = std::clamp(y0 + 1, 0, sh - 1);
+            const float wy = float(std::clamp(fy - y0, 0.0, 1.0));
+            const auto* r0 = reinterpret_cast<const float*>(full.constScanLine(y0));
+            const auto* r1 = reinterpret_cast<const float*>(full.constScanLine(y1));
+            auto* dst = reinterpret_cast<float*>(scaled.scanLine(dy));
+            for (int dx = 0; dx < dw; ++dx) {
+                const double fx = (dx + 0.5) * sxScale - 0.5;
+                const int x0 = std::clamp(int(std::floor(fx)), 0, sw - 1);
+                const int x1 = std::clamp(x0 + 1, 0, sw - 1);
+                const float wx = float(std::clamp(fx - x0, 0.0, 1.0));
+                const float* p00 = r0 + size_t(x0) * 4;
+                const float* p10 = r0 + size_t(x1) * 4;
+                const float* p01 = r1 + size_t(x0) * 4;
+                const float* p11 = r1 + size_t(x1) * 4;
+                float* outPx = dst + size_t(dx) * 4;
+                for (int c = 0; c < 4; ++c) {
+                    const float top = p00[c] + (p10[c] - p00[c]) * wx;
+                    const float bot = p01[c] + (p11[c] - p01[c]) * wx;
+                    outPx[c] = top + (bot - top) * wy;
+                }
+            }
+        }
+        scaled.setColorSpace(full.colorSpace());
+        for (const QString& key : full.textKeys()) scaled.setText(key, full.text(key));
+        return scaled;
     }
 
 private:

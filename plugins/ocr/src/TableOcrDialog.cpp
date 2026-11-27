@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -23,8 +24,10 @@
 namespace janus::ocr {
 
 namespace {
-constexpr auto kEndpointConfigKey = "ocr/table/endpointUrl";
-constexpr auto kTokenConfigKey    = "ocr/table/apiToken";
+constexpr auto   kEndpointConfigKey = "ocr/table/endpointUrl";
+constexpr int    kMaxUploadSide = 8192;
+constexpr qint64 kMaxUploadPixels = 16LL * 1024 * 1024;
+constexpr qint64 kMaxUploadPngBytes = 12LL * 1024 * 1024;
 }  // namespace
 
 TableOcrDialog::TableOcrDialog(const QImage& image,
@@ -83,8 +86,6 @@ TableOcrDialog::TableOcrDialog(const QImage& image, Options options, QWidget* pa
     if (m_options.config) {
         m_endpointEdit->setText(
             m_options.config->get(QString::fromLatin1(kEndpointConfigKey), QString()).toString());
-        m_tokenEdit->setText(
-            m_options.config->get(QString::fromLatin1(kTokenConfigKey), QString()).toString());
     }
 
     // ---- Privacy & status notice ----
@@ -156,9 +157,9 @@ TableOcrDialog::TableOcrDialog(const QImage& image, Options options, QWidget* pa
         updateControls();
     });
     connect(m_copyMdBtn, &QPushButton::clicked, this, [this] {
-        const TableOcrData data = currentTable();
-        if (!data.isEmpty()) {
-            QApplication::clipboard()->setText(data.toMarkdown());
+        const TableOcrData tableData = currentTable();
+        if (!tableData.isEmpty()) {
+            QApplication::clipboard()->setText(tableData.toMarkdown());
             m_statusLabel->setText(qtTrId("已复制 Markdown 表格到剪贴板。"));
         }
     });
@@ -191,7 +192,10 @@ TableOcrDialog::TableOcrDialog(const QImage& image, Options options, QWidget* pa
 }
 
 TableOcrDialog::~TableOcrDialog() {
-    if (m_request) m_request->cancel();
+    if (m_request) {
+        m_request->disconnect(this);
+        m_request->cancel();
+    }
 }
 
 void TableOcrDialog::closeEvent(QCloseEvent* event) {
@@ -205,11 +209,11 @@ void TableOcrDialog::reject() {
 }
 
 TableOcrData TableOcrDialog::currentTable() const {
-    TableOcrData data;
+    TableOcrData tableData;
     const int rows = m_table->rowCount();
     const int cols = m_table->columnCount();
-    if (rows <= 0 || cols <= 0) return data;
-    data.rows.reserve(rows);
+    if (rows <= 0 || cols <= 0) return tableData;
+    tableData.rows.reserve(rows);
     for (int r = 0; r < rows; ++r) {
         QStringList line;
         line.reserve(cols);
@@ -217,15 +221,20 @@ TableOcrData TableOcrDialog::currentTable() const {
             const QTableWidgetItem* it = m_table->item(r, c);
             line.push_back(it ? it->text() : QString());
         }
-        data.rows.push_back(std::move(line));
+        tableData.rows.push_back(std::move(line));
     }
-    return data;
+    return tableData;
 }
 
 void TableOcrDialog::startRecognition() {
     if (m_request->isRunning()) return;
     if (m_image.isNull()) {
         m_statusLabel->setText(qtTrId("没有可识别的图片。"));
+        return;
+    }
+    if (m_image.width() > kMaxUploadSide || m_image.height() > kMaxUploadSide
+        || qint64(m_image.width()) * m_image.height() > kMaxUploadPixels) {
+        m_statusLabel->setText(qtTrId("图片尺寸超出在线表格识别限制（最大 8192 px / 1600 万像素）。"));
         return;
     }
 
@@ -235,10 +244,10 @@ void TableOcrDialog::startRecognition() {
         m_statusLabel->setText(err);
         return;
     }
-
-    if (m_options.config) {
-        m_options.config->set(QString::fromLatin1(kEndpointConfigKey), m_endpointEdit->text().trimmed());
-        m_options.config->set(QString::fromLatin1(kTokenConfigKey), m_tokenEdit->text().trimmed());
+    const QString token = m_tokenEdit->text();
+    if (!validateTableOcrToken(token, &err)) {
+        m_statusLabel->setText(err);
+        return;
     }
 
     QByteArray pngBytes;
@@ -250,14 +259,21 @@ void TableOcrDialog::startRecognition() {
             return;
         }
     }
+    if (pngBytes.size() > kMaxUploadPngBytes) {
+        m_statusLabel->setText(qtTrId("编码后的图片体积超过上传上限（12 MB）。"));
+        return;
+    }
 
     // Mandatory per-upload confirmation: never send image bytes without explicit user consent.
+    QPointer<TableOcrDialog> self(this);
     bool confirmed = false;
     const QString targetHost = endpoint.host() + (endpoint.port() > 0
                                                       ? QStringLiteral(":%1").arg(endpoint.port())
                                                       : QString());
     if (m_options.confirmUpload) {
-        confirmed = m_options.confirmUpload(targetHost, m_image.size(), pngBytes.size());
+        // Copy callable onto the stack so destroying this dialog inside the callback stays defined.
+        const auto confirmFn = m_options.confirmUpload;
+        confirmed = confirmFn(targetHost, m_image.size(), pngBytes.size());
     } else {
         const QString prompt = qtTrId(
             "即将把当前图片（%1 × %2，%3）上传至外部服务：%4。")
@@ -273,13 +289,20 @@ void TableOcrDialog::startRecognition() {
         confirmed = (ans == QMessageBox::Yes);
     }
 
+    if (!self || m_request->isRunning()) return;
+
     if (!confirmed) {
         m_statusLabel->setText(qtTrId("已取消上传，未发送任何图片数据。"));
         return;
     }
 
+    // Persist endpoint URL only after explicit confirmation; never write Bearer token to plaintext INI.
+    if (m_options.config) {
+        m_options.config->set(QString::fromLatin1(kEndpointConfigKey), m_endpointEdit->text().trimmed());
+    }
+
     m_statusLabel->setText(qtTrId("正在上传并识别表格（%1）…").arg(targetHost));
-    m_request->start(endpoint, m_tokenEdit->text(), pngBytes, m_image.size(), m_options.timeoutMs);
+    m_request->start(endpoint, token, pngBytes, m_image.size(), m_options.timeoutMs);
     updateControls();
 }
 
@@ -299,8 +322,8 @@ void TableOcrDialog::applyTable(const TableOcrData& table) {
 }
 
 void TableOcrDialog::exportWithDialog(TableExportFormat format) {
-    const TableOcrData data = currentTable();
-    if (data.isEmpty()) return;
+    const TableOcrData tableData = currentTable();
+    if (tableData.isEmpty()) return;
 
     QString defaultName;
     QString filter;
@@ -323,7 +346,7 @@ void TableOcrDialog::exportWithDialog(TableExportFormat format) {
     if (path.isEmpty()) return;
 
     QString err;
-    if (!exportTableToFile(path, format, data, &err)) {
+    if (!exportTableToFile(path, format, tableData, &err)) {
         QMessageBox::warning(this, qtTrId("导出识别表格"), err);
         return;
     }

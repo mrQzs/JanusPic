@@ -7,6 +7,8 @@
 #include <QImage>
 #include <QString>
 
+class QScreen;
+
 namespace janus::core {
 
 enum class HdrTransfer {
@@ -30,6 +32,11 @@ struct JANUS_CORE_API DisplayProfileInfo {
     bool        customIcc = false;
     bool        fallback = false;
     QString     fallbackReason;
+
+    [[nodiscard]] bool sameDisplayTransform(const DisplayProfileInfo& other) const noexcept {
+        return customIcc == other.customIcc && fallback == other.fallback
+            && colorSpace == other.colorSpace;
+    }
 };
 
 struct DisplayColorSettings {
@@ -50,8 +57,10 @@ JANUS_CORE_API HdrImageInfo inspectHdrImage(const QImage& image) noexcept;
 JANUS_CORE_API DisplayProfileInfo loadDisplayProfileFromFile(const QString& iccPath,
                                                              const QString& screenName = {});
 
-// Probes the OS-assigned ICC profile for the given screen name (Windows GetICMProfileW).
+// Probes the OS-assigned ICC profile for the given QScreen (resolving the real
+// Windows HMONITOR -> GDI device name -> WCS/ICM profile) or screen/device name.
 // Uncalibrated/headless screens return clean standard sRGB (fallback = false).
+JANUS_CORE_API DisplayProfileInfo detectMonitorProfile(const QScreen* screen);
 JANUS_CORE_API DisplayProfileInfo detectMonitorProfile(const QString& screenName);
 
 // Single-step display rendering: applies controlled HDR->SDR tone mapping (when

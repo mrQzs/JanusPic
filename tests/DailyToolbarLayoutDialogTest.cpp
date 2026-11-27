@@ -615,6 +615,15 @@ void DailyToolbarLayoutDialogTest::jsonImportRejectsInvalidPayloadsAndPreservesD
     QVERIFY(!dialog.exportToFile(temp.filePath(QStringLiteral("no-such-dir/sub/out.json")), &ioErr));
     QVERIFY(!ioErr.isEmpty());
     QVERIFY(!ioNotice->isHidden());
+
+    // Regression: JSON import MUST reject grouping an ungroupable tool (e.g. rating).
+    auto ungroupSpec = janus::ui::ToolbarEditorSpec::daily();
+    ungroupSpec.ungroupable.append(QStringLiteral("browse"));
+    DailyToolbarLayoutDialog ungroupDialog(ungroupSpec, Model::defaults(ungroupSpec.catalog));
+    const QByteArray groupedUngroupable = R"({"format":"janus-toolbar-layout","schemaVersion":2,"positions":[["open","browse"]]})";
+    QString groupErr;
+    QVERIFY(!ungroupDialog.importJsonBytes(groupedUngroupable, &groupErr));
+    QVERIFY(!groupErr.isEmpty());
 }
 
 QTEST_MAIN(DailyToolbarLayoutDialogTest)

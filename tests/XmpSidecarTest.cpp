@@ -309,6 +309,131 @@ private slots:
         QVERIFY(!roTitle->isEnabled());
         QVERIFY(!roSave->isEnabled());
     }
+
+    // 6. Audit regressions: non-default namespace prefixes, prefix collision, C0 control char
+    //    sanitization, multi-rdf:Description, non-x-default preservation, FileInfoPanel UAF & rating.
+    void auditRegressionsNamespacesControlCharsAndPanelSafety() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString imgPath = writePng(tmp.filePath(QStringLiteral("legacy_ns.png")));
+        const QString xmpPath = janus::core::sidecarPathForImage(imgPath);
+
+        // Non-default prefixes (xap, dc1, r) + colliding custom xmlns:lr + ja-JP variant + 2nd Description
+        const QByteArray legacyXml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+            "  <r:RDF xmlns:r=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n"
+            "    <r:Description r:about=\"\"\n"
+            "        xmlns:xap=\"http://ns.adobe.com/xap/1.0/\"\n"
+            "        xmlns:dc1=\"http://purl.org/dc/elements/1.1/\"\n"
+            "        xmlns:lr=\"http://example.com/custom-lr/\"\n"
+            "        xap:Rating=\"5\"\n"
+            "        lr:CustomTag=\"KeepMe\">\n"
+            "      <dc1:title>\n"
+            "        <r:Alt>\n"
+            "          <r:li xml:lang=\"x-default\">Old Title</r:li>\n"
+            "          <r:li xml:lang=\"ja-JP\">古いタイトル</r:li>\n"
+            "        </r:Alt>\n"
+            "      </dc1:title>\n"
+            "    </r:Description>\n"
+            "    <r:Description r:about=\"\" xmlns:dc2=\"http://purl.org/dc/elements/1.1/\">\n"
+            "      <dc2:description>\n"
+            "        <r:Alt><r:li xml:lang=\"x-default\">Block2 Desc</r:li></r:Alt>\n"
+            "      </dc2:description>\n"
+            "    </r:Description>\n"
+            "  </r:RDF>\n"
+            "</x:xmpmeta>";
+        {
+            QFile f(xmpPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(legacyXml), legacyXml.size());
+        }
+
+        const auto r0 = janus::core::readXmpSidecar(imgPath);
+        QCOMPARE(r0.status, XmpReadStatus::Ok);
+        QCOMPARE(r0.metadata.rating, 5);
+        QCOMPARE(r0.metadata.title, QStringLiteral("Old Title"));
+        QCOMPARE(r0.metadata.description, QStringLiteral("Block2 Desc"));
+
+        // Write back including illegal XML 1.0 C0 control chars (\x0B, \x01) + hierarchical keyword
+        XmpMetadata updated = r0.metadata;
+        updated.title = QStringLiteral("Clean\x0BTitle\x01");
+        updated.hierarchicalKeywords = {QStringLiteral("地点|日本|京都")};
+        const auto w1 = janus::core::writeXmpSidecar(imgPath, updated, r0.snapshot);
+        QVERIFY2(w1.ok(), qPrintable(w1.error));
+
+        // Output MUST remain well-formed XML, keep custom lr:CustomTag, keep ja-JP alt, strip C0 chars!
+        const QByteArray rawOut = readAll(xmpPath);
+        QVERIFY(rawOut.contains("CustomTag=\"KeepMe\""));
+        QVERIFY(rawOut.contains("古いタイトル"));
+        const auto r1 = janus::core::readXmpSidecar(imgPath);
+        QCOMPARE(r1.status, XmpReadStatus::Ok);
+        QCOMPARE(r1.metadata.title, QStringLiteral("CleanTitle"));
+        QCOMPARE(r1.metadata.rating, 5);
+        QVERIFY(r1.metadata.hierarchicalKeywords.contains(QStringLiteral("地点|日本|京都")));
+
+        // FileInfoPanel regression 1: editing title when CullStore has rating 0 preserves XMP rating 5!
+        janus::ui::BrowseModel::Entry entry;
+        entry.path = imgPath; entry.name = QStringLiteral("legacy_ns.png");
+        entry.ext = QStringLiteral("PNG"); entry.kind = janus::ui::BrowseModel::Kind::Image;
+        entry.pixelSize = QSize(24, 24); entry.bytes = QFileInfo(imgPath).size();
+        entry.mtime = QFileInfo(imgPath).lastModified();
+
+        janus::ui::CullStore cull(nullptr); // rating is 0 in CullStore!
+        janus::ui::FileInfoPanel panel;
+        panel.setCullStore(&cull);
+        panel.showEntry(entry);
+
+        auto* title = panel.findChild<QLineEdit*>(QStringLiteral("infoMetaTitle"));
+        auto* saveBtn = panel.findChild<QPushButton*>(QStringLiteral("infoMetaSave"));
+        QVERIFY(title && saveBtn);
+        title->setText(QStringLiteral("Edited Without Touching Stars"));
+        saveBtn->click();
+        const auto r2 = janus::core::readXmpSidecar(imgPath);
+        QCOMPARE(r2.status, XmpReadStatus::Ok);
+        QCOMPARE(r2.metadata.rating, 5);
+        QCOMPARE(r2.metadata.title, QStringLiteral("Edited Without Touching Stars"));
+
+        // FileInfoPanel regression 2: switching/clearing panel mid-conflict dialog does not UAF!
+        XmpMetadata extEdit = r2.metadata;
+        extEdit.title = QStringLiteral("External Change");
+        QVERIFY(janus::core::writeXmpSidecar(imgPath, extEdit, r2.snapshot).ok());
+        panel.setConflictResolver([&](const QString&) {
+            panel.clear(); // Destroys title/desc/kw/status widgets mid-save!
+            return janus::ui::FileInfoPanel::ConflictDecision::Reload;
+        });
+        saveBtn->click(); // Must return safely without crashing!
+
+        // Regression 3: Ancestor <rdf:RDF> binding xmlns:xmp to custom URI must not be hijacked
+        // or cause duplicate xmp:Rating attributes on <rdf:Description>.
+        const QString ancImg = writePng(tmp.filePath(QStringLiteral("anc_ns.png")));
+        const QString ancXmp = janus::core::sidecarPathForImage(ancImg);
+        const QByteArray ancXml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+            "  <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"\n"
+            "           xmlns:xmp=\"http://example.com/custom-xmp/\">\n"
+            "    <rdf:Description rdf:about=\"\" xmp:Rating=\"custom\"/>\n"
+            "  </rdf:RDF>\n"
+            "</x:xmpmeta>";
+        {
+            QFile f(ancXmp);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(ancXml), ancXml.size());
+        }
+        const auto ar0 = janus::core::readXmpSidecar(ancImg);
+        QCOMPARE(ar0.status, XmpReadStatus::Ok);
+        XmpMetadata am;
+        am.rating = 4;
+        am.title = QStringLiteral("Ancestor Safe");
+        const auto aw = janus::core::writeXmpSidecar(ancImg, am, ar0.snapshot);
+        QVERIFY2(aw.ok(), qPrintable(aw.error));
+        const auto ar1 = janus::core::readXmpSidecar(ancImg);
+        QCOMPARE(ar1.status, XmpReadStatus::Ok);
+        QCOMPARE(ar1.metadata.rating, 4);
+        QCOMPARE(ar1.metadata.title, QStringLiteral("Ancestor Safe"));
+        QVERIFY(readAll(ancXmp).contains("xmp:Rating=\"custom\""));
+    }
 };
 
 QTEST_MAIN(XmpSidecarTest)

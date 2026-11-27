@@ -154,6 +154,10 @@ ActionPlan plan(const Entry& entry, const Snapshot& snapshot, const QList<Plugin
         result.reason = qtTrId("此插件版本已被撤回：%1").arg(entry.revocationReason);
         return result;
     }
+    if (!installedRevokeReason.isEmpty()) {
+        result.revoked = true;
+        result.revocationReason = installedRevokeReason;
+    }
     if (!sameHost(entry.host, host) || entry.metadata.abi != host.abi || !versionValid(entry.metadata.version)) {
         result.reason = qtTrId("此插件版本与当前应用、Qt 或架构不兼容。"); return result;
     }
@@ -250,6 +254,12 @@ Catalog Store::loadCatalog(const QString& localCatalogPath, const std::atomic_bo
     if (!makeDirectory(m_root)) { result.error = qtTrId("插件存储路径不安全或不可写。"); return result; }
     QLockFile lock(QDir(m_root).filePath(QStringLiteral("store.lock")));
     if (!acquire(lock, cancel, result)) return result;
+    const auto existingCatalog = verifiedCatalogForRevocation(m_root, m_verifier, cancel);
+    if (existingCatalog.generatedAt.isValid() && result.generatedAt.isValid()
+        && result.generatedAt < existingCatalog.generatedAt) {
+        result.error = qtTrId("拒绝加载早于当前已验证版本的旧插件目录（防回滚保护）。");
+        return result;
+    }
     const QString digest = hash(bytes);
     const QString path = QDir(m_root).filePath(QStringLiteral("catalogs/%1/catalog.json").arg(digest));
     if (!writeFile(path, bytes, result.error) || !writeFile(path + QStringLiteral(".p7s"), signature, result.error)) return result;
@@ -310,7 +320,9 @@ Result Store::install(const Entry& entry, const QString& localPackagePath, const
         result.error = qtTrId("用户插件数量已达上限，请先移除不再使用的插件。"); return result;
     }
     for (const auto& previous : selected) if (previous.id == entry.metadata.id
-        && previous.hostFingerprint == hostFingerprint(currentHost()) && newer(previous.version, entry.metadata.version)) {
+        && previous.hostFingerprint == hostFingerprint(currentHost())
+        && newer(previous.version, entry.metadata.version)
+        && revocationReason(catalog, previous.id, previous.version).isEmpty()) {
         result.error = qtTrId("不能用旧版本覆盖已选择的新插件版本。"); return result;
     }
     const Installed installed{entry.metadata.id, entry.metadata.version, entry.packageSha256, hostFingerprint(currentHost())};

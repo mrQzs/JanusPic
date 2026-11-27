@@ -159,8 +159,10 @@ bool LibraryIndexStore::open(QString* errorOut) {
             q.exec(QStringLiteral("PRAGMA busy_timeout=5000"));
             q.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
             if (!q.exec(QStringLiteral("PRAGMA quick_check"))) {
-                m_corrupt = true;
-                setErr(errorOut, qtTrId("图库索引数据库已损坏，需要重建。"));
+                m_corrupt = isSqlCorruptionError(q.lastError());
+                setErr(errorOut, m_corrupt
+                    ? qtTrId("图库索引数据库已损坏，需要重建。")
+                    : sqlErr(q.lastError(), qtTrId("无法检查图库索引数据库状态。")));
             } else if (!q.next()
                        || q.value(0).toString().compare(QLatin1String("ok"), Qt::CaseInsensitive) != 0) {
                 m_corrupt = true;
@@ -215,6 +217,9 @@ bool LibraryIndexStore::ensureSchema(QString* errorOut) {
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_root ON indexed_files(root_id)",
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_ext ON indexed_files(ext)",
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_rating ON indexed_files(rating)",
+#ifdef Q_OS_WIN
+        "CREATE INDEX IF NOT EXISTS idx_indexed_files_abs_nocase ON indexed_files(abs_path COLLATE NOCASE)",
+#endif
 
         "CREATE TABLE IF NOT EXISTS keywords ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -465,6 +470,18 @@ bool LibraryIndexStore::relocateRoot(qint64 rootId, const QString& newPath,
     while (sel.next())
         rows.push_back({sel.value(0).toLongLong(), sel.value(1).toString()});
 
+    // Two-phase abs_path rewrite prevents UNIQUE(abs_path) collisions when relocating
+    // a root into an ancestor or descendant of its own previous path.
+    QSqlQuery park(db);
+    park.prepare(QStringLiteral(
+        "UPDATE indexed_files SET abs_path = '__janus_reloc__' || id WHERE root_id = ?"));
+    park.addBindValue(rootId);
+    if (!park.exec()) {
+        db.rollback();
+        setErr(errorOut, sqlErr(park.lastError(), qtTrId("暂存待重定位索引路径失败。")));
+        return false;
+    }
+
     QSqlQuery updFile(db);
     updFile.prepare(QStringLiteral("UPDATE indexed_files SET abs_path = ? WHERE id = ?"));
     for (const auto& row : rows) {
@@ -569,10 +586,17 @@ std::optional<IndexedFileRecord> LibraryIndexStore::fileByPath(const QString& ab
     if (norm.isEmpty()) return std::nullopt;
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
     QSqlQuery q(db);
+#ifdef Q_OS_WIN
     q.prepare(QStringLiteral(
         "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
         " rating, verdict, title, description"
         " FROM indexed_files WHERE abs_path = ? COLLATE NOCASE LIMIT 1"));
+#else
+    q.prepare(QStringLiteral(
+        "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
+        " rating, verdict, title, description"
+        " FROM indexed_files WHERE abs_path = ? LIMIT 1"));
+#endif
     q.addBindValue(norm);
     if (!q.exec() || !q.next()) return std::nullopt;
     IndexedFileRecord f;
@@ -631,12 +655,20 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         supportedExtsUpper.isEmpty() ? defaultImageExtensionsUpper() : supportedExtsUpper;
 
     struct ExistingMeta {
-        qint64 id = 0;
-        qint64 fileSize = 0;
-        qint64 mtimeMs = 0;
-        bool   seen = false;
+        qint64  id = 0;
+        QString relPath;
+        qint64  fileSize = 0;
+        qint64  mtimeMs = 0;
+        bool    seen = false;
     };
     QHash<QString, ExistingMeta> existing;
+    auto existingKey = [](const QString& rel) -> QString {
+#ifdef Q_OS_WIN
+        return rel.toLower();
+#else
+        return rel;
+#endif
+    };
 
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
     {
@@ -652,9 +684,10 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         while (sel.next()) {
             ExistingMeta m;
             m.id = sel.value(0).toLongLong();
+            m.relPath = sel.value(1).toString();
             m.fileSize = sel.value(2).toLongLong();
             m.mtimeMs = sel.value(3).toLongLong();
-            existing.insert(sel.value(1).toString(), m);
+            existing.insert(existingKey(m.relPath), m);
         }
     }
 
@@ -669,7 +702,7 @@ LibraryScanResult LibraryIndexStore::scanRoot(
 
     QSqlQuery upd(db);
     upd.prepare(QStringLiteral(
-        "UPDATE indexed_files SET abs_path = ?, file_name = ?, ext = ?, file_size = ?, mtime_ms = ?"
+        "UPDATE indexed_files SET rel_path = ?, abs_path = ?, file_name = ?, ext = ?, file_size = ?, mtime_ms = ?"
         " WHERE id = ?"));
 
     bool inTx = false;
@@ -739,13 +772,15 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
         ++res.scanned;
 
-        auto found = existing.find(relPath);
+        auto found = existing.find(existingKey(relPath));
         if (found != existing.end()) {
             found->seen = true;
-            if (found->fileSize == fsize && found->mtimeMs == mtimeMs) {
+            if (found->fileSize == fsize && found->mtimeMs == mtimeMs
+                && found->relPath == relPath) {
                 ++res.skipped;
             } else {
                 if (!beginTxIfNeeded()) return res;
+                upd.addBindValue(relPath);
                 upd.addBindValue(normAbs);
                 upd.addBindValue(fi.fileName());
                 upd.addBindValue(ext);
@@ -758,6 +793,7 @@ LibraryScanResult LibraryIndexStore::scanRoot(
                     res.error = sqlErr(upd.lastError(), qtTrId("更新索引文件记录失败。"));
                     return res;
                 }
+                found->relPath = relPath;
                 ++res.updated;
                 ++pendingWrites;
             }
@@ -876,10 +912,12 @@ std::optional<LibraryFilter> LibraryFilter::fromJson(const QByteArray& json,
         return std::nullopt;
     }
     const QJsonObject obj = doc.object();
-    const int schema = obj.value(QStringLiteral("schema")).toInt(1);
-    if (schema != 1) {
-        setErr(errorOut, qtTrId("不支持的筛选视图版本。"));
-        return std::nullopt;
+    if (obj.contains(QStringLiteral("schema"))) {
+        const QJsonValue sv = obj.value(QStringLiteral("schema"));
+        if (!sv.isDouble() || sv.toDouble() != 1.0) {
+            setErr(errorOut, qtTrId("不支持的筛选视图版本。"));
+            return std::nullopt;
+        }
     }
 
     LibraryFilter f;
@@ -970,7 +1008,7 @@ bool validateKeywordName(const QString& raw, QString& cleaned, QString* errorOut
         return false;
     }
     for (QChar ch : cleaned) {
-        if (ch == QLatin1Char('|') || ch.isNull() || ch == QLatin1Char('\r') || ch == QLatin1Char('\n')) {
+        if (ch == QLatin1Char('|') || ch.unicode() < 0x20 || ch.unicode() == 0x7F) {
             setErr(errorOut, qtTrId("关键词名称不能包含“|”或换行符。"));
             return false;
         }
@@ -1141,7 +1179,7 @@ bool LibraryIndexStore::isKeywordDescendant(qint64 candidateId, qint64 ancestorI
     q.prepare(QStringLiteral(
         "WITH RECURSIVE tree(id) AS ("
         " SELECT id FROM keywords WHERE parent_id = ?"
-        " UNION ALL"
+        " UNION"
         " SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
         ") SELECT 1 FROM tree WHERE id = ? LIMIT 1"));
     q.addBindValue(ancestorId);
@@ -1164,7 +1202,20 @@ bool LibraryIndexStore::mergeKeywordInTx(qint64 sourceId, qint64 targetId, QStri
         return false;
     }
 
-    // 2. Reparent children of sourceId to targetId, recursively merging sibling name collisions.
+    // 2. Vacate sourceId's sibling name unconditionally before reparenting children so no
+    // deeper recursive merge can ever collide with and merge back into the soon-to-be-deleted sourceId.
+    {
+        QSqlQuery vacate(db);
+        vacate.prepare(QStringLiteral("UPDATE keywords SET name = ? WHERE id = ?"));
+        vacate.addBindValue(QStringLiteral("\x01__janus_merge_%1").arg(sourceId));
+        vacate.addBindValue(sourceId);
+        if (!vacate.exec()) {
+            setErr(errorOut, sqlErr(vacate.lastError(), qtTrId("准备合并子关键词失败。")));
+            return false;
+        }
+    }
+
+    // Reparent children of sourceId to targetId, recursively merging sibling name collisions.
     QSqlQuery children(db);
     children.prepare(QStringLiteral("SELECT id, name FROM keywords WHERE parent_id = ?"));
     children.addBindValue(sourceId);
@@ -1179,8 +1230,9 @@ bool LibraryIndexStore::mergeKeywordInTx(qint64 sourceId, qint64 targetId, QStri
     for (const auto& ch : childRows) {
         QSqlQuery existing(db);
         existing.prepare(QStringLiteral(
-            "SELECT id FROM keywords WHERE parent_id = ? AND name = ? COLLATE NOCASE LIMIT 1"));
+            "SELECT id FROM keywords WHERE parent_id = ? AND id != ? AND name = ? COLLATE NOCASE LIMIT 1"));
         existing.addBindValue(targetId);
+        existing.addBindValue(sourceId);
         existing.addBindValue(ch.second);
         if (existing.exec() && existing.next()) {
             const qint64 collidingTargetId = existing.value(0).toLongLong();
@@ -1323,7 +1375,7 @@ QVector<qint64> LibraryIndexStore::descendantKeywordIds(qint64 keywordId) const 
     q.prepare(QStringLiteral(
         "WITH RECURSIVE tree(id) AS ("
         " SELECT id FROM keywords WHERE id = ?"
-        " UNION ALL"
+        " UNION"
         " SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
         ") SELECT id FROM tree"));
     q.addBindValue(keywordId);
@@ -1645,7 +1697,7 @@ QVector<IndexedFileRecord> LibraryIndexStore::queryFiles(const LibraryFilter& fi
             " AND fk.keyword_id IN ("
             "  WITH RECURSIVE tree(id) AS ("
             "   SELECT id FROM keywords WHERE id = ?"
-            "   UNION ALL"
+            "   UNION"
             "   SELECT k.id FROM keywords k JOIN tree t ON k.parent_id = t.id"
             "  ) SELECT id FROM tree))");
         binds.push_back(kid);

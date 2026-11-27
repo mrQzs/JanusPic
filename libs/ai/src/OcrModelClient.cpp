@@ -114,8 +114,11 @@ Result downloadVerifiedAsset(const Asset& asset,
 
     QNetworkAccessManager manager;
     QNetworkRequest request(url);
+    // Disallow redirects on loopback HTTP mirrors so they cannot redirect to external HTTP.
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
+                         url.scheme() == QLatin1String("http")
+                             ? QNetworkRequest::ManualRedirectPolicy
+                             : QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(30000);
     auto* reply = manager.get(request);
     reply->setReadBufferSize(1024 * 1024);
@@ -349,9 +352,10 @@ Result installOcrModel(const QString& languageTag,
     const QString storeRoot = rootPath(root);
     if (!QDir().mkpath(storeRoot)) return {qtTrId("无法创建模型目录。")};
 
+    const qint64 totalPending = pendingOcrDownloadBytes(pkg->languageTag, root);
     if (progress) {
         progress->done.store(0, std::memory_order_relaxed);
-        progress->total.store(pendingOcrDownloadBytes(pkg->languageTag, root), std::memory_order_relaxed);
+        progress->total.store(totalPending, std::memory_order_relaxed);
     }
 
     // Ensure shared ONNX Runtime is installed (unless already present on disk).
@@ -365,6 +369,11 @@ Result installOcrModel(const QString& languageTag,
     if (runtimeMissing) {
         const Result rtRes = installRuntime(cancel, root, progress);
         if (!rtRes.succeeded()) return rtRes;
+        // installRuntime overwrites progress->total with archive.size; restore overall total.
+        if (progress) {
+            progress->total.store(totalPending, std::memory_order_relaxed);
+            progress->done.store(runtimeSpec().archive.size, std::memory_order_relaxed);
+        }
     }
 
     QLockFile lock(storeRoot + QStringLiteral("/ocr-install.lock"));
@@ -375,7 +384,7 @@ Result installOcrModel(const QString& languageTag,
         QThread::msleep(50);
     }
 
-    qint64 base = progress ? progress->done.load(std::memory_order_relaxed) : 0;
+    qint64 base = runtimeMissing ? runtimeSpec().archive.size : 0;
     const Result detRes = downloadVerifiedAsset(
         pkg->detAsset, ocrDetModelPath(pkg->languageTag, root), cancel, progress, base, mirrorBaseUrl);
     if (!detRes.succeeded()) return detRes;
@@ -391,6 +400,10 @@ Result installOcrModel(const QString& languageTag,
 bool removeOcrModel(const QString& languageTag, const QString& root) {
     const auto pkg = ocrModelPackage(languageTag);
     if (!pkg) return false;
+    const QString storeRoot = rootPath(root);
+    QLockFile lock(storeRoot + QStringLiteral("/ocr-install.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(5000)) return false;
     bool ok = true;
     const QString recPath = ocrRecModelPath(pkg->languageTag, root);
     if (QFileInfo::exists(recPath)) ok = QFile::remove(recPath) && ok;

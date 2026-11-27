@@ -29,7 +29,7 @@ void PyramidRenderer::resetSource() {
     if (m_cancel) m_cancel->store(true);
     ++m_generation;
     m_cancel = std::make_shared<std::atomic_bool>(false);
-    m_provider.reset(); m_sizes.clear(); m_overview = {};
+    m_provider.reset(); m_sizes.clear(); m_rawOverview = {}; m_overview = {};
     m_cache.clear(); m_cacheBytes = 0;
     m_perfVisibleComplete = false;
     perf::counter(this, "perfCacheBytes", "ui.pyramid.cache_unique_bytes", 0, m_perfContext);
@@ -57,15 +57,43 @@ void PyramidRenderer::setSource(std::shared_ptr<const core::IImagePyramid> provi
         m_provider = std::move(provider); m_sizes = sizes;
         // Preview inputs are also bounded defensively; never convert a full deep
         // raster before scaling it down.
-        if (!overview.isNull())
-            m_overview = overview.scaled(1024, 1024, Qt::KeepAspectRatio,
-                                         Qt::SmoothTransformation)
-                                      .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (!overview.isNull()) {
+            m_rawOverview = overview.scaled(1024, 1024, Qt::KeepAspectRatio,
+                                            Qt::SmoothTransformation);
+            m_overview = core::convertImageForDisplay(m_rawOverview, m_displayProfile, m_displayColorSettings)
+                             .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        }
         return true;
     }();
     const quint64 generation = m_generation;
     emit sourceChanged(generation);
     if (installed && generation == m_generation) emit updated();
+}
+void PyramidRenderer::setDisplayColor(const core::DisplayProfileInfo& profile,
+                                      const core::DisplayColorSettings& settings) {
+    if (m_displayProfile.sameDisplayTransform(profile) && m_displayColorSettings == settings)
+        return;
+    m_displayProfile = profile;
+    m_displayColorSettings = settings;
+    if (!m_provider) return;
+    if (m_cancel) m_cancel->store(true);
+    ++m_generation;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    m_cache.clear(); m_cacheBytes = 0;
+    m_perfVisibleComplete = false;
+    perf::counter(this, "perfCacheBytes", "ui.pyramid.cache_unique_bytes", 0, m_perfContext);
+    if (perf::observing()) setProperty("perfVisibleComplete", false);
+    m_inflight.clear(); m_failed.clear(); m_attempted.clear();
+    if (!m_rawOverview.isNull()) {
+        m_overview = core::convertImageForDisplay(m_rawOverview, m_displayProfile, m_displayColorSettings)
+                         .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    }
+    const quint64 generation = m_generation;
+    emit sourceChanged(generation);
+    if (generation == m_generation) {
+        emit updated();
+        pump();
+    }
 }
 QSize PyramidRenderer::sourceSize() const { return m_sizes.isEmpty() ? QSize() : m_sizes.first(); }
 void PyramidRenderer::setCacheBudget(qint64 bytes) {
@@ -318,12 +346,14 @@ void PyramidRenderer::pump() {
         const auto provider = m_provider;
         const auto cancel = m_cancel;
         const quint64 generation = m_generation;
+        const auto profile = m_displayProfile;
+        const auto settings = m_displayColorSettings;
         const auto trace = base::perfNewContext(m_perfContext);
         base::perfInstant("ui.pyramid.tile_submit", trace, qint64(generation));
         base::perfCounter("ui.pyramid.tile_level", key.level, trace);
         m_inflight.insert(key); m_attempted.insert(key); ++m_running;
         perf::counter(this, "perfInFlight", "ui.pyramid.inflight", m_running, m_perfContext);
-        m_pool.start(QRunnable::create([this, provider, cancel, generation, key, region, trace] {
+        m_pool.start(QRunnable::create([this, provider, cancel, generation, key, region, profile, settings, trace] {
             base::perfInstant("ui.pyramid.tile_worker_start", trace);
             base::PerfScope work("ui.pyramid.tile_work", trace);
             QImage raw, display;
@@ -336,7 +366,8 @@ void PyramidRenderer::pump() {
                 }
                 if (!cancel->load() && raw.size() == region.size()) {
                     base::PerfScope convert("ui.pyramid.display_convert", trace, raw.sizeInBytes());
-                    display = raw.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    display = core::convertImageForDisplay(raw, profile, settings)
+                                  .convertToFormat(QImage::Format_ARGB32_Premultiplied);
                     if (display.isNull()) convert.outcome("failed");
                 } else raw = {};
             } catch (...) { raw = {}; }

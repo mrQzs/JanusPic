@@ -927,6 +927,19 @@ bool DailyToolbarLayoutDialog::importJsonBytes(const QByteArray& bytes, QString*
         setIoNotice(parsed.error);
         return false;
     }
+    if (!m_spec.ungroupable.isEmpty()) {
+        for (const QStringList& pos : parsed.layout.positions) {
+            if (pos.size() < 2) continue;
+            for (const QString& id : pos) {
+                if (m_spec.ungroupable.contains(id)) {
+                    const QString err = qtTrId("导入的布局包含不可编组的控件，无法应用。");
+                    if (errorOut) *errorOut = err;
+                    setIoNotice(err);
+                    return false;
+                }
+            }
+        }
+    }
     if (errorOut) errorOut->clear();
     setIoNotice({});
     m_layout = parsed.layout;
@@ -936,19 +949,20 @@ bool DailyToolbarLayoutDialog::importJsonBytes(const QByteArray& bytes, QString*
 
 bool DailyToolbarLayoutDialog::importFromFile(const QString& path, QString* errorOut) {
     QFile file(path);
-    if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         const QString err = qtTrId("无法读取布局文件：%1").arg(file.errorString());
         if (errorOut) *errorOut = err;
         setIoNotice(err);
         return false;
     }
-    if (file.size() > DailyToolbarLayoutModel::kMaxJsonBytes) {
+    const QByteArray bytes = file.read(DailyToolbarLayoutModel::kMaxJsonBytes + 1);
+    if (bytes.size() > DailyToolbarLayoutModel::kMaxJsonBytes) {
         const QString err = qtTrId("布局文件过大，无法导入。");
         if (errorOut) *errorOut = err;
         setIoNotice(err);
         return false;
     }
-    return importJsonBytes(file.readAll(), errorOut);
+    return importJsonBytes(bytes, errorOut);
 }
 
 bool DailyToolbarLayoutDialog::exportToFile(const QString& path, QString* errorOut) {

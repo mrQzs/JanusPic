@@ -19,7 +19,7 @@ enum class TableExportFormat { Csv, Tsv, Markdown };
 struct TableOcrData {
     QVector<QStringList> rows;
 
-    bool isEmpty() const noexcept { return rows.isEmpty(); }
+    bool isEmpty() const noexcept { return rows.isEmpty() || columnCount() == 0; }
     int  rowCount() const noexcept { return rows.size(); }
     int  columnCount() const noexcept;
 
@@ -42,6 +42,10 @@ struct TableOcrResult {
 bool validateTableOcrEndpoint(const QString& rawUrl,
                               QUrl* parsedOut = nullptr,
                               QString* errorOut = nullptr);
+
+// Rejects control characters (CR/LF/NUL) in optional Bearer tokens to prevent HTTP header injection.
+bool validateTableOcrToken(const QString& rawToken,
+                           QString* errorOut = nullptr);
 
 // Strictly validates and parses JSON table payloads:
 // {"rows": [["A","B"], ...]} or {"tables": [{"rows": [["A","B"], ...]}]}.
@@ -78,8 +82,10 @@ private:
     QNetworkAccessManager* m_nam = nullptr;
     QNetworkReply*         m_reply = nullptr;
     QTimer*                m_timer = nullptr;
+    QByteArray             m_buffer;
     bool                   m_cancelled = false;
     bool                   m_timedOut = false;
+    bool                   m_tooLarge = false;
 };
 
 }  // namespace janus::ocr

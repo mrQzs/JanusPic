@@ -30,23 +30,25 @@ QWidget* mainWindowParent() {
 class OcrPlugin final : public janus::plugin::IPlugin {
 public:
     janus::plugin::PluginMetadata metadata() const override {
-        janus::plugin::PluginMetadata metadata;
-        metadata.id = QStringLiteral("com.janus.ocr");
-        metadata.name = QStringLiteral("Offline OCR");
-        metadata.version = QStringLiteral("1.0.0");
-        metadata.author = QStringLiteral("JanusPic");
-        metadata.license = QStringLiteral("Apache-2.0");
-        metadata.abi = QStringLiteral("janus-plugin-2.3");
-        metadata.category = QStringLiteral("tool");
-        metadata.tier = 7;
-        metadata.lazy = false;
-        metadata.load_mode = QStringLiteral("in-process");
-        metadata.third_party = {QStringLiteral("Windows.Media.Ocr")};
-        metadata.ui_anchors = {QStringLiteral("main_menu/plugins")};
-        metadata.permissions = {QStringLiteral("current-image-read"),
-                                QStringLiteral("clipboard-write"),
-                                QStringLiteral("file-write")};
-        return metadata;
+        janus::plugin::PluginMetadata meta;
+        meta.id = QStringLiteral("com.janus.ocr");
+        meta.name = QStringLiteral("OCR & Table Recognition");
+        meta.version = QStringLiteral("1.0.0");
+        meta.author = QStringLiteral("JanusPic");
+        meta.license = QStringLiteral("Apache-2.0");
+        meta.abi = QStringLiteral("janus-plugin-2.3");
+        meta.category = QStringLiteral("tool");
+        meta.tier = 7;
+        meta.lazy = false;
+        meta.load_mode = QStringLiteral("in-process");
+        meta.third_party = {QStringLiteral("Windows.Media.Ocr"),
+                            QStringLiteral("PaddleOCR PP-OCRv4 ONNX")};
+        meta.ui_anchors = {QStringLiteral("main_menu/plugins")};
+        meta.permissions = {QStringLiteral("current-image-read"),
+                            QStringLiteral("clipboard-write"),
+                            QStringLiteral("file-write"),
+                            QStringLiteral("network-opt-in")};
+        return meta;
     }
 
     bool initialize(janus::core::ICoreContext* context) override {
@@ -72,7 +74,11 @@ public:
         tableCmd.title = qtTrId("表格识别（联网）…");
         tableCmd.anchor = QStringLiteral("main_menu/plugins");
         tableCmd.trigger = [this]() { openTableDialog(); };
-        return m_context->commands()->registerCommand(std::move(tableCmd));
+        if (!m_context->commands()->registerCommand(std::move(tableCmd))) {
+            m_context->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
+            return false;
+        }
+        return true;
     }
 
     void shutdown() override {

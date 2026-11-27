@@ -10,6 +10,7 @@
 #include <QColorSpace>
 #include <QComboBox>
 #include <QFile>
+#include <QGuiApplication>
 #include <QImage>
 #include <QLabel>
 #include <QRgb>
@@ -335,6 +336,34 @@ void DisplayColorTest::mainWindowStatusBarAndSettingsIntegration() {
     QVERIFY(!sbColor->text().contains(QStringLiteral("SDR")));
     QCOMPARE(qRed(view->displayedImageForTest().pixel(0, 0)), 255);
     QVERIFY(mappedR < 255);
+
+    // 5. Regression: Display-P3 HLG preserves P3 primaries vs sRGB stamp (distinct color output).
+    QImage p3Hlg(1, 1, QImage::Format_RGBA64);
+    p3Hlg.setColorSpace(QColorSpace(QColorSpace::Primaries::DciP3D65, QColorSpace::TransferFunction::Hlg));
+    reinterpret_cast<QRgba64*>(p3Hlg.scanLine(0))[0] = qRgba64(45000, 12000, 12000, 65535);
+    QImage srgbHlg = p3Hlg;
+    srgbHlg.setColorSpace(QColorSpace(QColorSpace::Primaries::SRgb, QColorSpace::TransferFunction::Hlg));
+    const QImage p3Out = core::convertImageForDisplay(p3Hlg, srgbMon, {true, true, core::ToneMapMode::Aces});
+    const QImage srgbOut = core::convertImageForDisplay(srgbHlg, srgbMon, {true, true, core::ToneMapMode::Aces});
+    QVERIFY(p3Out.pixel(0, 0) != srgbOut.pixel(0, 0));
+
+    // 6. Regression: pyramid-backed (>=16 MP) image must NOT allocate a full-size raster pixmap
+    //    when switching display ICC profiles!
+    QImage bigSdr(4096, 4096, QImage::Format_ARGB32);
+    bigSdr.fill(QColor(255, 0, 0));
+    bigSdr.setColorSpace(QColorSpace::SRgb);
+    ui::ImageView pyrView;
+    pyrView.setImage(bigSdr);
+    QVERIFY(pyrView.hasPyramid());
+    QVERIFY(!pyrView.rasterPixmapAllocatedForTest());
+    pyrView.setDisplayColorProfile(p3Mon);
+    QVERIFY(!pyrView.rasterPixmapAllocatedForTest());
+    pyrView.setDisplayColorSettings({false, true, core::ToneMapMode::Aces});
+    QVERIFY(!pyrView.rasterPixmapAllocatedForTest());
+
+    // 7. Regression: QScreen* overload of detectMonitorProfile runs safely on primary screen.
+    const auto primaryMon = core::detectMonitorProfile(QGuiApplication::primaryScreen());
+    QVERIFY(primaryMon.colorSpace.isValid());
 }
 
 QTEST_MAIN(DisplayColorTest)

@@ -3,6 +3,7 @@
 #include "BrowseModel.h"
 #include "janus/core/XmpSidecar.h"
 
+#include <QPointer>
 #include <QString>
 #include <QWidget>
 
@@ -84,7 +85,8 @@ private:
     std::function<janus::core::XmpMetadata(const QString&)> m_metaFallback;
     std::function<ConflictDecision(const QString&)> m_conflictResolver;
     janus::core::XmpSnapshot m_xmpSnapshot;
-    int m_loadedXmpRating = 0;
+    int  m_loadedXmpRating = 0;
+    bool m_ratingEdited = false;
 };
 
 }  // namespace janus::ui

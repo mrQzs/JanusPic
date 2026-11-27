@@ -12,8 +12,9 @@ namespace janus::core {
 namespace {
 
 inline float sanitizePositive(float v) noexcept {
-    if (!std::isfinite(v) || v <= 0.0f) return 0.0f;
-    return v;
+    if (std::isnan(v) || v <= 0.0f) return 0.0f;
+    if (std::isinf(v)) return 1e6f;
+    return std::min(v, 1e6f);
 }
 
 inline float sanitizeAlpha(float a) noexcept {
@@ -22,7 +23,11 @@ inline float sanitizeAlpha(float a) noexcept {
 }
 
 inline float applyToneMap(float x, ToneMapMode mode) noexcept {
-    x = sanitizePositive(x);
+    if (std::isnan(x) || x <= 0.0f) return 0.0f;
+    if (std::isinf(x)) return 1.0f;
+    // Clamp before quadratic curve so extreme finite float highlights saturate to white
+    // rather than overflowing to Inf / Inf = NaN.
+    x = std::min(x, 1e6f);
     switch (mode) {
     case ToneMapMode::Aces: {
         // Narkowicz 2015 fitted ACES filmic curve.
