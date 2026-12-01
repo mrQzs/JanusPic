@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "ConvertEngine.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/Precision.h"   // 16f:位深分派 + 行级归一化读写
 
 #if JANUS_CONVERT_HAS_LIBRAW
@@ -19,70 +20,128 @@
 #include <QSet>
 #include <algorithm>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 namespace convert_engine {
 
 namespace {
 
-inline double clamp01(double v) { return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v); }
-
-inline double smoothstepd(double a, double b, double x) {
-    const double t = clamp01((x - a) / (b - a));
-    return t * t * (3.0 - 2.0 * t);
+inline float clamp01f(float v) noexcept {
+    if (!(v >= 0.0f)) return 0.0f;
+    return v > 1.0f ? 1.0f : v;
 }
 
-inline double lumaOf(double r, double g, double b) {
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+inline float smoothstepf(float a, float invSpan, float x) noexcept {
+    const float t = clamp01f((x - a) * invSpan);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+inline float lumaOfF(float r, float g, float b) noexcept {
+    return 0.2126f * r + 0.7152f * g + 0.0722f * b;
+}
+
+inline int plannedConvertChunks(int w, int h) noexcept {
+    if (w < 1 || h < 1) return 1;
+    const int hw = std::clamp(janus::base::nestedWorkerLimit(), 1, 64);
+    if (hw <= 1 || qint64(w) * h < (qint64(1) << 18)) return 1;
+    return std::clamp(std::min(hw, std::max(w, h) / 16), 1, hw);
+}
+
+template <typename Fn>
+void parallelBands(int total, int chunks, Fn&& fn) {
+    if (total < 1) return;
+    const int k = std::clamp(chunks, 1, total);
+    if (k == 1) {
+        fn(0, total);
+        return;
+    }
+    std::vector<std::thread> pool;
+    pool.reserve(size_t(k - 1));
+    struct Joiner {
+        std::vector<std::thread>& t;
+        ~Joiner() {
+            for (auto& th : t)
+                if (th.joinable()) th.join();
+        }
+    } joiner{pool};
+    const int base = total / k;
+    const int rem  = total % k;
+    int pos = 0;
+    for (int i = 0; i < k - 1; ++i) {
+        const int len = base + (i < rem ? 1 : 0);
+        pool.emplace_back(fn, pos, pos + len);
+        pos += len;
+    }
+    fn(pos, total);
 }
 
 // 单趟水平 + 垂直滑动窗口盒式模糊；重复三次近似高斯。radius<1 原样返回。
+// 垂直阶段改为按列条带行主序遍历 + 预分配累加行，消除 12.6MP 跨行跳跃缓存抖动，
+// 与原逐列实现逐位一致。
 QImage boxBlur(const QImage& src, int radius) {
     if (radius < 1 || src.isNull()) return src;
     QImage img = src.convertToFormat(QImage::Format_ARGB32);
     const int w = img.width(), h = img.height();
     QImage tmp(w, h, QImage::Format_ARGB32);
+    uchar* imgBase = img.bits();
+    uchar* tmpBase = tmp.bits();
+    const qsizetype imgBpl = img.bytesPerLine();
+    const qsizetype tmpBpl = tmp.bytesPerLine();
+    const int chunks = plannedConvertChunks(w, h);
+    const quint32 win = quint32(2 * radius + 1);
+    std::vector<quint32> sums(size_t(w) * 3);
+
     for (int pass = 0; pass < 3; ++pass) {
-        // 水平
-        for (int y = 0; y < h; ++y) {
-            const QRgb* in = reinterpret_cast<const QRgb*>(img.constScanLine(y));
-            QRgb* out = reinterpret_cast<QRgb*>(tmp.scanLine(y));
-            int sr = 0, sg = 0, sb = 0;
-            const int win = 2 * radius + 1;
-            for (int x = -radius; x <= radius; ++x) {
-                const QRgb p = in[std::clamp(x, 0, w - 1)];
-                sr += qRed(p); sg += qGreen(p); sb += qBlue(p);
+        // 水平：按行条带并行
+        parallelBands(h, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, radius, win](int y0, int y1) noexcept {
+            for (int y = y0; y < y1; ++y) {
+                const QRgb* in = reinterpret_cast<const QRgb*>(imgBase + qsizetype(y) * imgBpl);
+                QRgb* out = reinterpret_cast<QRgb*>(tmpBase + qsizetype(y) * tmpBpl);
+                quint32 sr = 0, sg = 0, sb = 0;
+                for (int x = -radius; x <= radius; ++x) {
+                    const QRgb p = in[std::clamp(x, 0, w - 1)];
+                    sr += quint32(qRed(p)); sg += quint32(qGreen(p)); sb += quint32(qBlue(p));
+                }
+                for (int x = 0; x < w; ++x) {
+                    out[x] = qRgb(int(sr / win), int(sg / win), int(sb / win));
+                    const QRgb add = in[std::clamp(x + radius + 1, 0, w - 1)];
+                    const QRgb sub = in[std::clamp(x - radius, 0, w - 1)];
+                    sr += quint32(qRed(add))   - quint32(qRed(sub));
+                    sg += quint32(qGreen(add)) - quint32(qGreen(sub));
+                    sb += quint32(qBlue(add))  - quint32(qBlue(sub));
+                }
             }
-            for (int x = 0; x < w; ++x) {
-                out[x] = qRgb(sr / win, sg / win, sb / win);
-                const QRgb add = in[std::clamp(x + radius + 1, 0, w - 1)];
-                const QRgb sub = in[std::clamp(x - radius, 0, w - 1)];
-                sr += qRed(add) - qRed(sub);
-                sg += qGreen(add) - qGreen(sub);
-                sb += qBlue(add) - qBlue(sub);
-            }
-        }
-        // 垂直
-        for (int x = 0; x < w; ++x) {
-            int sr = 0, sg = 0, sb = 0;
-            const int win = 2 * radius + 1;
+        });
+        // 垂直：按列条带并行，条带内行主序顺序访问（L1/L2 友好）
+        quint32* sumR = sums.data();
+        quint32* sumG = sumR + w;
+        quint32* sumB = sumG + w;
+        parallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, win, sumR, sumG, sumB](int x0, int x1) noexcept {
+            for (int x = x0; x < x1; ++x) { sumR[x] = 0; sumG[x] = 0; sumB[x] = 0; }
             for (int y = -radius; y <= radius; ++y) {
-                const QRgb p = reinterpret_cast<const QRgb*>(
-                    tmp.constScanLine(std::clamp(y, 0, h - 1)))[x];
-                sr += qRed(p); sg += qGreen(p); sb += qBlue(p);
+                const QRgb* row = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
+                for (int x = x0; x < x1; ++x) {
+                    const QRgb p = row[x];
+                    sumR[x] += quint32(qRed(p));
+                    sumG[x] += quint32(qGreen(p));
+                    sumB[x] += quint32(qBlue(p));
+                }
             }
             for (int y = 0; y < h; ++y) {
-                reinterpret_cast<QRgb*>(img.scanLine(y))[x] =
-                    qRgb(sr / win, sg / win, sb / win);
-                const QRgb add = reinterpret_cast<const QRgb*>(
-                    tmp.constScanLine(std::clamp(y + radius + 1, 0, h - 1)))[x];
-                const QRgb sub = reinterpret_cast<const QRgb*>(
-                    tmp.constScanLine(std::clamp(y - radius, 0, h - 1)))[x];
-                sr += qRed(add) - qRed(sub);
-                sg += qGreen(add) - qGreen(sub);
-                sb += qBlue(add) - qBlue(sub);
+                QRgb* out = reinterpret_cast<QRgb*>(imgBase + qsizetype(y) * imgBpl);
+                const QRgb* addRow = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y + radius + 1, 0, h - 1)) * tmpBpl);
+                const QRgb* subRow = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y - radius, 0, h - 1)) * tmpBpl);
+                for (int x = x0; x < x1; ++x) {
+                    out[x] = qRgb(int(sumR[x] / win), int(sumG[x] / win), int(sumB[x] / win));
+                    const QRgb add = addRow[x];
+                    const QRgb sub = subRow[x];
+                    sumR[x] += quint32(qRed(add))   - quint32(qRed(sub));
+                    sumG[x] += quint32(qGreen(add)) - quint32(qGreen(sub));
+                    sumB[x] += quint32(qBlue(add))  - quint32(qBlue(sub));
+                }
             }
-        }
+        });
     }
     return img;
 }
@@ -96,47 +155,64 @@ QImage boxBlurDeep(const QImage& src, int radius) {
     QImage img = src;
     const int w = img.width(), h = img.height();
     QImage tmp(w, h, QImage::Format_RGBA64);
+    uchar* imgBase = img.bits();
+    uchar* tmpBase = tmp.bits();
+    const qsizetype imgBpl = img.bytesPerLine();
+    const qsizetype tmpBpl = tmp.bytesPerLine();
+    const int chunks = plannedConvertChunks(w, h);
+    const quint32 win = quint32(2 * radius + 1);
+    std::vector<quint32> sums(size_t(w) * 3);
+
     for (int pass = 0; pass < 3; ++pass) {
-        for (int y = 0; y < h; ++y) {
-            const auto* in = reinterpret_cast<const QRgba64*>(img.constScanLine(y));
-            auto* out = reinterpret_cast<QRgba64*>(tmp.scanLine(y));
-            quint32 sr = 0, sg = 0, sb = 0;
-            const int win = 2 * radius + 1;
-            for (int x = -radius; x <= radius; ++x) {
-                const QRgba64 p = in[std::clamp(x, 0, w - 1)];
-                sr += p.red(); sg += p.green(); sb += p.blue();
+        parallelBands(h, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, radius, win](int y0, int y1) noexcept {
+            for (int y = y0; y < y1; ++y) {
+                const auto* in = reinterpret_cast<const QRgba64*>(imgBase + qsizetype(y) * imgBpl);
+                auto* out = reinterpret_cast<QRgba64*>(tmpBase + qsizetype(y) * tmpBpl);
+                quint32 sr = 0, sg = 0, sb = 0;
+                for (int x = -radius; x <= radius; ++x) {
+                    const QRgba64 p = in[std::clamp(x, 0, w - 1)];
+                    sr += p.red(); sg += p.green(); sb += p.blue();
+                }
+                for (int x = 0; x < w; ++x) {
+                    out[x] = qRgba64(quint16(sr / win), quint16(sg / win),
+                                     quint16(sb / win), 65535);
+                    const QRgba64 add = in[std::clamp(x + radius + 1, 0, w - 1)];
+                    const QRgba64 sub = in[std::clamp(x - radius, 0, w - 1)];
+                    sr += add.red()   - sub.red();
+                    sg += add.green() - sub.green();
+                    sb += add.blue()  - sub.blue();
+                }
             }
-            for (int x = 0; x < w; ++x) {
-                out[x] = qRgba64(quint16(sr / win), quint16(sg / win),
-                                 quint16(sb / win), 65535);
-                const QRgba64 add = in[std::clamp(x + radius + 1, 0, w - 1)];
-                const QRgba64 sub = in[std::clamp(x - radius, 0, w - 1)];
-                sr += add.red()   - sub.red();
-                sg += add.green() - sub.green();
-                sb += add.blue()  - sub.blue();
-            }
-        }
-        for (int x = 0; x < w; ++x) {
-            quint32 sr = 0, sg = 0, sb = 0;
-            const int win = 2 * radius + 1;
+        });
+        quint32* sumR = sums.data();
+        quint32* sumG = sumR + w;
+        quint32* sumB = sumG + w;
+        parallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, win, sumR, sumG, sumB](int x0, int x1) noexcept {
+            for (int x = x0; x < x1; ++x) { sumR[x] = 0; sumG[x] = 0; sumB[x] = 0; }
             for (int y = -radius; y <= radius; ++y) {
-                const QRgba64 p = reinterpret_cast<const QRgba64*>(
-                    tmp.constScanLine(std::clamp(y, 0, h - 1)))[x];
-                sr += p.red(); sg += p.green(); sb += p.blue();
+                const auto* row = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
+                for (int x = x0; x < x1; ++x) {
+                    const QRgba64 p = row[x];
+                    sumR[x] += p.red();
+                    sumG[x] += p.green();
+                    sumB[x] += p.blue();
+                }
             }
             for (int y = 0; y < h; ++y) {
-                reinterpret_cast<QRgba64*>(img.scanLine(y))[x] =
-                    qRgba64(quint16(sr / win), quint16(sg / win),
-                            quint16(sb / win), 65535);
-                const QRgba64 add = reinterpret_cast<const QRgba64*>(
-                    tmp.constScanLine(std::clamp(y + radius + 1, 0, h - 1)))[x];
-                const QRgba64 sub = reinterpret_cast<const QRgba64*>(
-                    tmp.constScanLine(std::clamp(y - radius, 0, h - 1)))[x];
-                sr += add.red()   - sub.red();
-                sg += add.green() - sub.green();
-                sb += add.blue()  - sub.blue();
+                auto* out = reinterpret_cast<QRgba64*>(imgBase + qsizetype(y) * imgBpl);
+                const auto* addRow = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y + radius + 1, 0, h - 1)) * tmpBpl);
+                const auto* subRow = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y - radius, 0, h - 1)) * tmpBpl);
+                for (int x = x0; x < x1; ++x) {
+                    out[x] = qRgba64(quint16(sumR[x] / win), quint16(sumG[x] / win),
+                                     quint16(sumB[x] / win), 65535);
+                    const QRgba64 add = addRow[x];
+                    const QRgba64 sub = subRow[x];
+                    sumR[x] += add.red()   - sub.red();
+                    sumG[x] += add.green() - sub.green();
+                    sumB[x] += add.blue()  - sub.blue();
+                }
             }
-        }
+        });
     }
     return img;
 }
@@ -149,24 +225,54 @@ QImage blurFor(const QImage& src, int radius) {
 }
 
 // USM：out = base + (base − blur(base, radius)) × amount。amount 可负（柔化）。
-// 16f:行级归一化读写统一 8/16 位深——数学只有一份,位深适配在两端(D3)。
+// 16f/H2: 8/16 共用同一 float 核，主线程先 detach 指针后行块并行。
 void unsharpInPlace(QImage& base, int radius, double amount) {
     if (radius < 1 || qFuzzyIsNull(amount)) return;
     const QImage blurred = blurFor(base, radius);
     const int w = base.width(), h = base.height();
-    std::vector<float> rowP(size_t(w) * 4), rowQ(size_t(w) * 4);
-    for (int y = 0; y < h; ++y) {
-        janus::core::readNormalizedRow(base, y, rowP.data());
-        janus::core::readNormalizedRow(blurred, y, rowQ.data());
-        for (int x = 0; x < w; ++x) {
-            for (int c = 0; c < 3; ++c) {   // alpha(c=3)原样
-                const float p = rowP[size_t(x) * 4 + size_t(c)];
-                const float q = rowQ[size_t(x) * 4 + size_t(c)];
-                rowP[size_t(x) * 4 + size_t(c)] = float(p + (p - q) * amount);
+    const bool deep = (base.format() == QImage::Format_RGBA64);
+    uchar* dstBase = base.bits();
+    const uchar* blurBase = blurred.constBits();
+    const qsizetype dstBpl = base.bytesPerLine();
+    const qsizetype blurBpl = blurred.bytesPerLine();
+    const float amt = float(amount);
+    const int chunks = plannedConvertChunks(w, h);
+
+    parallelBands(h, chunks, [dstBase, blurBase, dstBpl, blurBpl, w, deep, amt](int y0, int y1) noexcept {
+        constexpr float kInv8  = 1.0f / 255.0f;
+        constexpr float kInv16 = 1.0f / 65535.0f;
+        for (int y = y0; y < y1; ++y) {
+            if (deep) {
+                auto* dst = reinterpret_cast<QRgba64*>(dstBase + qsizetype(y) * dstBpl);
+                const auto* blr = reinterpret_cast<const QRgba64*>(blurBase + qsizetype(y) * blurBpl);
+                for (int x = 0; x < w; ++x) {
+                    const QRgba64 p = dst[x];
+                    const QRgba64 q = blr[x];
+                    const float pr = p.red()   * kInv16, qr = q.red()   * kInv16;
+                    const float pg = p.green() * kInv16, qg = q.green() * kInv16;
+                    const float pb = p.blue()  * kInv16, qb = q.blue()  * kInv16;
+                    dst[x] = qRgba64(quint16(clamp01f(pr + (pr - qr) * amt) * 65535.0f + 0.5f),
+                                     quint16(clamp01f(pg + (pg - qg) * amt) * 65535.0f + 0.5f),
+                                     quint16(clamp01f(pb + (pb - qb) * amt) * 65535.0f + 0.5f),
+                                     p.alpha());
+                }
+            } else {
+                auto* dst = reinterpret_cast<QRgb*>(dstBase + qsizetype(y) * dstBpl);
+                const auto* blr = reinterpret_cast<const QRgb*>(blurBase + qsizetype(y) * blurBpl);
+                for (int x = 0; x < w; ++x) {
+                    const QRgb p = dst[x];
+                    const QRgb q = blr[x];
+                    const float pr = qRed(p)   * kInv8, qr = qRed(q)   * kInv8;
+                    const float pg = qGreen(p) * kInv8, qg = qGreen(q) * kInv8;
+                    const float pb = qBlue(p)  * kInv8, qb = qBlue(q)  * kInv8;
+                    dst[x] = qRgba(int(clamp01f(pr + (pr - qr) * amt) * 255.0f + 0.5f),
+                                   int(clamp01f(pg + (pg - qg) * amt) * 255.0f + 0.5f),
+                                   int(clamp01f(pb + (pb - qb) * amt) * 255.0f + 0.5f),
+                                   qAlpha(p));
+                }
             }
         }
-        janus::core::writeNormalizedRow(base, y, rowP.data());   // 写入端钳制
-    }
+    });
 }
 
 // RAW 扩展名（与内核 RawImageSource::rawExtensions 同表；插件不可达其私有源，
@@ -292,7 +398,7 @@ QImage develop(const QImage& src, const DevelopParams& params) {
     const DevelopParams p = sanitized(params);
     if (p.isNeutral()) return img;
 
-    // 预计算各阶段系数。
+    // 预计算各阶段 float 系数（H2：合并乘数、去内层除零分支，8/16 共用唯一 float 核）。
     const double td = (p.temperature - 5200.0) / 5200.0;   // 暖正冷负（raw.js 同式）
     const double rGain = 1.0 + 0.30 * td;
     const double bGain = 1.0 - 0.30 * td;
@@ -302,58 +408,95 @@ QImage develop(const QImage& src, const DevelopParams& params) {
     const double expMul = std::pow(2.0, p.exposure / 100.0 * 1.5);
     const double dz = p.dehaze / 100.0;
     const double dzBlack = 0.05 * dz;                       // 去雾：黑点下压
-    const double contrastF =
-        1.0 + p.contrast / 100.0 * 0.85 + std::max(0.0, dz) * 0.15;
-    const double satBase = std::max(0.0, 1.0 + p.saturation / 100.0)
-        * (1.0 + std::max(0.0, dz) * 0.10);
-    const double vib = p.vibrance / 100.0;
+    const bool hasDehaze = !qFuzzyIsNull(dzBlack);
+    const float rMul = float(rGain * rbTint * expMul);
+    const float gMul = float(gGain * expMul);
+    const float bMul = float(bGain * rbTint * expMul);
+    const float dzOff = float(dzBlack);
+    const float dzInv = hasDehaze ? float(1.0 / (1.0 - dzBlack)) : 1.0f;
+    const float hiK = float(p.highlights / 100.0 * 0.35);
+    const float shK = float(p.shadows    / 100.0 * 0.35);
+    const float whK = float(p.whites     / 100.0 * 0.15);
+    const float blK = float(p.blacks     / 100.0 * 0.15);
+    const float contrastF = float(
+        1.0 + p.contrast / 100.0 * 0.85 + std::max(0.0, dz) * 0.15);
+    const float contrastBias = 0.5f - 0.5f * contrastF;
+    const float satBase = float(std::max(0.0, 1.0 + p.saturation / 100.0)
+        * (1.0 + std::max(0.0, dz) * 0.10));
+    const float vib = float(p.vibrance / 100.0);
+    const bool mono = p.monochrome;
 
     const int w = img.width(), h = img.height();
-    std::vector<float> rowBuf(size_t(w) * 4);
-    for (int y = 0; y < h; ++y) {
-        janus::core::readNormalizedRow(img, y, rowBuf.data());
-        for (int x = 0; x < w; ++x) {
-            float* px = rowBuf.data() + size_t(x) * 4;   // RGBA;alpha 原样回写
-            double r = px[0], g = px[1], b = px[2];
-            // 1. 白平衡
-            r *= rGain * rbTint; g *= gGain; b *= bGain * rbTint;
-            // 2. 曝光
-            r *= expMul; g *= expMul; b *= expMul;
-            // 3. 去雾黑点
-            if (!qFuzzyIsNull(dzBlack)) {
-                const double d = 1.0 - dzBlack;
-                r = (r - dzBlack) / d; g = (g - dzBlack) / d; b = (b - dzBlack) / d;
-            }
-            // 4. 影调还原（按亮度权重整体平移，保色相）
-            const double luma = clamp01(lumaOf(r, g, b));
-            const double hiW = smoothstepd(0.45, 0.95, luma);
-            const double shW = 1.0 - smoothstepd(0.05, 0.55, luma);
-            const double whW = luma * luma * luma;
-            const double blW = (1.0 - luma) * (1.0 - luma) * (1.0 - luma);
-            const double delta = p.highlights / 100.0 * 0.35 * hiW
-                               + p.shadows    / 100.0 * 0.35 * shW
-                               + p.whites     / 100.0 * 0.15 * whW
-                               + p.blacks     / 100.0 * 0.15 * blW;
-            r += delta; g += delta; b += delta;
-            // 5. 对比度（围绕中灰）
-            r = (r - 0.5) * contrastF + 0.5;
-            g = (g - 0.5) * contrastF + 0.5;
-            b = (b - 0.5) * contrastF + 0.5;
-            // 6. 饱和度 / 自然饱和度（低饱和像素受 vibrance 加权更强）
-            const double l2 = lumaOf(r, g, b);
-            const double satLevel = clamp01(std::max({r, g, b}) - std::min({r, g, b}));
-            const double f = satBase * std::max(0.0, 1.0 + vib * (1.0 - satLevel));
-            r = l2 + (r - l2) * f;
-            g = l2 + (g - l2) * f;
-            b = l2 + (b - l2) * f;
-            // 7. 单色（相机配置）
-            if (p.monochrome) { const double m = lumaOf(r, g, b); r = g = b = m; }
-            px[0] = float(clamp01(r));
-            px[1] = float(clamp01(g));
-            px[2] = float(clamp01(b));
+    const bool deep = (img.format() == QImage::Format_RGBA64);
+    uchar* imgBase = img.bits();
+    const qsizetype imgBpl = img.bytesPerLine();
+    const int chunks = plannedConvertChunks(w, h);
+
+    // 7 阶段共享 float 核（D3 唯一浮点核：8/16 共用同一算子，位深适配仅在两端）。
+    const auto processPixel = [=](float& r, float& g, float& b) noexcept {
+        // 1+2. 白平衡 + 曝光
+        r *= rMul; g *= gMul; b *= bMul;
+        // 3. 去雾黑点
+        if (hasDehaze) {
+            r = (r - dzOff) * dzInv;
+            g = (g - dzOff) * dzInv;
+            b = (b - dzOff) * dzInv;
         }
-        janus::core::writeNormalizedRow(img, y, rowBuf.data());
-    }
+        // 4. 影调还原（按亮度权重整体平移，保色相）
+        const float luma = clamp01f(lumaOfF(r, g, b));
+        const float hiW = smoothstepf(0.45f, 2.0f, luma);
+        const float shW = 1.0f - smoothstepf(0.05f, 2.0f, luma);
+        const float whW = luma * luma * luma;
+        const float invL = 1.0f - luma;
+        const float blW = invL * invL * invL;
+        const float delta = hiK * hiW + shK * shW + whK * whW + blK * blW;
+        r += delta; g += delta; b += delta;
+        // 5. 对比度（围绕中灰）
+        r = r * contrastF + contrastBias;
+        g = g * contrastF + contrastBias;
+        b = b * contrastF + contrastBias;
+        // 6. 饱和度 / 自然饱和度（低饱和像素受 vibrance 加权更强）
+        const float l2 = lumaOfF(r, g, b);
+        const float maxC = std::max(r, std::max(g, b));
+        const float minC = std::min(r, std::min(g, b));
+        const float satLevel = clamp01f(maxC - minC);
+        const float f = satBase * std::max(0.0f, 1.0f + vib * (1.0f - satLevel));
+        r = l2 + (r - l2) * f;
+        g = l2 + (g - l2) * f;
+        b = l2 + (b - l2) * f;
+        // 7. 单色（相机配置）
+        if (mono) { const float m = lumaOfF(r, g, b); r = g = b = m; }
+    };
+
+    parallelBands(h, chunks, [imgBase, imgBpl, w, deep, processPixel](int y0, int y1) noexcept {
+        constexpr float kInv8  = 1.0f / 255.0f;
+        constexpr float kInv16 = 1.0f / 65535.0f;
+        for (int y = y0; y < y1; ++y) {
+            if (deep) {
+                auto* row = reinterpret_cast<QRgba64*>(imgBase + qsizetype(y) * imgBpl);
+                for (int x = 0; x < w; ++x) {
+                    const QRgba64 px = row[x];
+                    float r = px.red() * kInv16, g = px.green() * kInv16, b = px.blue() * kInv16;
+                    processPixel(r, g, b);
+                    row[x] = qRgba64(quint16(clamp01f(r) * 65535.0f + 0.5f),
+                                     quint16(clamp01f(g) * 65535.0f + 0.5f),
+                                     quint16(clamp01f(b) * 65535.0f + 0.5f),
+                                     px.alpha());
+                }
+            } else {
+                auto* row = reinterpret_cast<QRgb*>(imgBase + qsizetype(y) * imgBpl);
+                for (int x = 0; x < w; ++x) {
+                    const QRgb px = row[x];
+                    float r = qRed(px) * kInv8, g = qGreen(px) * kInv8, b = qBlue(px) * kInv8;
+                    processPixel(r, g, b);
+                    row[x] = qRgba(int(clamp01f(r) * 255.0f + 0.5f),
+                                   int(clamp01f(g) * 255.0f + 0.5f),
+                                   int(clamp01f(b) * 255.0f + 0.5f),
+                                   qAlpha(px));
+                }
+            }
+        }
+    });
 
     // 细节多趟（参数非零才做，避免无谓卷积）。
     const int clarityR = std::max(2, std::min(w, h) / 48);
@@ -365,43 +508,87 @@ QImage develop(const QImage& src, const DevelopParams& params) {
         unsharpInPlace(img, 1, p.sharpen / 100.0 * 0.8);
     if (p.lumaNR > 0.0 || p.chromaNR > 0.0) {
         // 降噪：往模糊图回混。明度/色度分离的简化实现——明度用小半径、
-        // 色度用大半径分别混合。行级归一化读写,位深无关。
+        // 色度用大半径分别混合。8/16 共用同一 float 核并行混合。
         const QImage soft1 = blurFor(img, 1);
         const QImage soft2 = (p.chromaNR > 0.0) ? blurFor(img, 3) : QImage();
-        const double lm = p.lumaNR / 100.0 * 0.6;
-        const double cm = p.chromaNR / 100.0 * 0.8;
-        std::vector<float> rowS1(size_t(w) * 4), rowS2(size_t(w) * 4);
-        for (int y = 0; y < h; ++y) {
-            janus::core::readNormalizedRow(img, y, rowBuf.data());
-            janus::core::readNormalizedRow(soft1, y, rowS1.data());
-            if (!soft2.isNull()) janus::core::readNormalizedRow(soft2, y, rowS2.data());
-            for (int x = 0; x < w; ++x) {
-                float* px = rowBuf.data() + size_t(x) * 4;
-                double r = px[0], g = px[1], b = px[2];
-                if (lm > 0.0) {
-                    const float* s1 = rowS1.data() + size_t(x) * 4;
-                    const double ln = lumaOf(s1[0], s1[1], s1[2]);
-                    const double lc = lumaOf(r, g, b);
-                    const double dl = (ln - lc) * lm;
+        const float lm = float(p.lumaNR / 100.0 * 0.6);
+        const float cm = float(p.chromaNR / 100.0 * 0.8);
+        const bool hasLuma = lm > 0.0f;
+        const bool hasChroma = !soft2.isNull() && cm > 0.0f;
+        uchar* dstBase = img.bits();
+        const uchar* s1Base = soft1.constBits();
+        const uchar* s2Base = hasChroma ? soft2.constBits() : nullptr;
+        const qsizetype dstBpl = img.bytesPerLine();
+        const qsizetype s1Bpl = soft1.bytesPerLine();
+        const qsizetype s2Bpl = hasChroma ? soft2.bytesPerLine() : 0;
+
+        parallelBands(h, chunks, [dstBase, s1Base, s2Base, dstBpl, s1Bpl, s2Bpl, w, deep, lm, cm, hasLuma, hasChroma](int y0, int y1) noexcept {
+            constexpr float kInv8  = 1.0f / 255.0f;
+            constexpr float kInv16 = 1.0f / 65535.0f;
+            const auto blendNr = [lm, cm, hasLuma, hasChroma](
+                float& r, float& g, float& b,
+                float s1r, float s1g, float s1b,
+                float s2r, float s2g, float s2b) noexcept {
+                if (hasLuma) {
+                    const float ln = lumaOfF(s1r, s1g, s1b);
+                    const float lc = lumaOfF(r, g, b);
+                    const float dl = (ln - lc) * lm;
                     r += dl; g += dl; b += dl;
                 }
-                if (!soft2.isNull() && cm > 0.0) {
-                    const float* s2 = rowS2.data() + size_t(x) * 4;
-                    const double lc = lumaOf(r, g, b);
-                    const double l2s = lumaOf(s2[0], s2[1], s2[2]);
-                    const double nr = s2[0] - l2s;
-                    const double ng = s2[1] - l2s;
-                    const double nb = s2[2] - l2s;
-                    r = lc + ((r - lc) * (1.0 - cm) + nr * cm);
-                    g = lc + ((g - lc) * (1.0 - cm) + ng * cm);
-                    b = lc + ((b - lc) * (1.0 - cm) + nb * cm);
+                if (hasChroma) {
+                    const float lc = lumaOfF(r, g, b);
+                    const float l2s = lumaOfF(s2r, s2g, s2b);
+                    const float nr = s2r - l2s;
+                    const float ng = s2g - l2s;
+                    const float nb = s2b - l2s;
+                    const float keep = 1.0f - cm;
+                    r = lc + ((r - lc) * keep + nr * cm);
+                    g = lc + ((g - lc) * keep + ng * cm);
+                    b = lc + ((b - lc) * keep + nb * cm);
                 }
-                px[0] = float(clamp01(r));
-                px[1] = float(clamp01(g));
-                px[2] = float(clamp01(b));
+            };
+            for (int y = y0; y < y1; ++y) {
+                if (deep) {
+                    auto* dst = reinterpret_cast<QRgba64*>(dstBase + qsizetype(y) * dstBpl);
+                    const auto* s1 = reinterpret_cast<const QRgba64*>(s1Base + qsizetype(y) * s1Bpl);
+                    const auto* s2 = hasChroma ? reinterpret_cast<const QRgba64*>(s2Base + qsizetype(y) * s2Bpl) : nullptr;
+                    for (int x = 0; x < w; ++x) {
+                        const QRgba64 px = dst[x];
+                        const QRgba64 p1 = s1[x];
+                        float r = px.red() * kInv16, g = px.green() * kInv16, b = px.blue() * kInv16;
+                        float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
+                        if (s2) {
+                            const QRgba64 p2 = s2[x];
+                            s2r = p2.red() * kInv16; s2g = p2.green() * kInv16; s2b = p2.blue() * kInv16;
+                        }
+                        blendNr(r, g, b, p1.red() * kInv16, p1.green() * kInv16, p1.blue() * kInv16, s2r, s2g, s2b);
+                        dst[x] = qRgba64(quint16(clamp01f(r) * 65535.0f + 0.5f),
+                                         quint16(clamp01f(g) * 65535.0f + 0.5f),
+                                         quint16(clamp01f(b) * 65535.0f + 0.5f),
+                                         px.alpha());
+                    }
+                } else {
+                    auto* dst = reinterpret_cast<QRgb*>(dstBase + qsizetype(y) * dstBpl);
+                    const auto* s1 = reinterpret_cast<const QRgb*>(s1Base + qsizetype(y) * s1Bpl);
+                    const auto* s2 = hasChroma ? reinterpret_cast<const QRgb*>(s2Base + qsizetype(y) * s2Bpl) : nullptr;
+                    for (int x = 0; x < w; ++x) {
+                        const QRgb px = dst[x];
+                        const QRgb p1 = s1[x];
+                        float r = qRed(px) * kInv8, g = qGreen(px) * kInv8, b = qBlue(px) * kInv8;
+                        float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
+                        if (s2) {
+                            const QRgb p2 = s2[x];
+                            s2r = qRed(p2) * kInv8; s2g = qGreen(p2) * kInv8; s2b = qBlue(p2) * kInv8;
+                        }
+                        blendNr(r, g, b, qRed(p1) * kInv8, qGreen(p1) * kInv8, qBlue(p1) * kInv8, s2r, s2g, s2b);
+                        dst[x] = qRgba(int(clamp01f(r) * 255.0f + 0.5f),
+                                       int(clamp01f(g) * 255.0f + 0.5f),
+                                       int(clamp01f(b) * 255.0f + 0.5f),
+                                       qAlpha(px));
+                    }
+                }
             }
-            janus::core::writeNormalizedRow(img, y, rowBuf.data());
-        }
+        });
     }
     return img;
 }

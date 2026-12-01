@@ -5,6 +5,7 @@
 #include "janus/core/ImageExportSafety.h"
 
 #include <QtTest>
+#include <QColorSpace>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -48,6 +49,7 @@ private slots:
     void resolveReturnsPlainPathWhenFree();
     void resolveAppendsCounterOnConflict();
     void savePngRoundTripsLosslessly();
+    void savePng16HighEntropyRoundTripsLosslessly();
     void saveJpgReadableBack();
     void saveWebpReadableBack();
     void saveTiffReadableBack();
@@ -91,6 +93,36 @@ void QuickSaverTest::savePngRoundTripsLosslessly() {
     QVERIFY(QFile::exists(saved));
     const QImage back = QImage(saved).convertToFormat(src.format());
     QCOMPARE(back, src);   // PNG 无损：像素必须一致
+}
+
+void QuickSaverTest::savePng16HighEntropyRoundTripsLosslessly() {
+    // H1 回归：fast lossless (zlib level 1) 必须保持 16-bit 高熵像素、alpha、
+    // ICC 色彩空间与 DPI 逐位无损往返。
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QImage src(128, 96, QImage::Format_RGBA64);
+    src.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
+    src.setDotsPerMeterX(3780);
+    src.setDotsPerMeterY(5669);
+    quint32 s = 0x9E3779B9u;
+    const auto next = [&s] { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; };
+    for (int y = 0; y < src.height(); ++y) {
+        auto* row = reinterpret_cast<QRgba64*>(src.scanLine(y));
+        for (int x = 0; x < src.width(); ++x) {
+            const quint32 a = next(), b = next();
+            row[x] = qRgba64(quint16(a & 0xFFFF), quint16(a >> 16),
+                             quint16(b & 0xFFFF), quint16(b >> 16));
+        }
+    }
+    const QString saved = core::QuickSaver::save(
+        src, tmp.path(), QStringLiteral("deep_noise"), QStringLiteral("png"));
+    QVERIFY(!saved.isEmpty());
+    QImageReader reader(saved, "png");
+    const QImage back = reader.read();
+    QCOMPARE(back.format(), QImage::Format_RGBA64);
+    QCOMPARE(back, src);
+    QCOMPARE(back.colorSpace(), src.colorSpace());
+    QCOMPARE(back.dotsPerMeterX(), src.dotsPerMeterX());
+    QCOMPARE(back.dotsPerMeterY(), src.dotsPerMeterY());
 }
 
 void QuickSaverTest::saveJpgReadableBack() {

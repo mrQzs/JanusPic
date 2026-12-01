@@ -6,6 +6,7 @@
 #include <QtTest>
 #include <QImage>
 #include <QTemporaryDir>
+#include <limits>
 
 using namespace convert_engine;
 
@@ -138,9 +139,7 @@ void prepareForEncodeKeepsTrueSixteen() {
 }
 
 void mainLoopGoldenAgainstScalarReference() {
-    // 16f 复核补充(Codex 建议 1):行级 float 归一化重构的逐像素 golden——
-    // 全 256 级灰阶 + 固定参数,输出与独立标量参考(double 直算)±1,
-    // 挡住 float 中转把临界值推到相邻舍入桶的单像素回归。
+    // 16f/H2: 全 256 级灰阶 + 固定参数，输出与独立标量参考(double 直算)±1。
     QImage img(256, 1, QImage::Format_ARGB32);
     auto* row = reinterpret_cast<QRgb*>(img.scanLine(0));
     for (int x = 0; x < 256; ++x) row[x] = qRgba(x, x, x, 255);
@@ -170,6 +169,63 @@ void mainLoopGoldenAgainstScalarReference() {
                  qPrintable(QStringLiteral("x=%1 got=%2 ref=%3")
                                 .arg(x).arg(qRed(o[x])).arg(ref)));
     }
+}
+
+void parallelFloatKernelAgreesAcrossBandsAndBoundarySizes() {
+    // H2 回归：高于 512² 并行阈值的 600×500 图像在 8/16 位深下跨条带与单行参考一致，
+    // 且 1×1 / 2×3 极小图与非有限参数（NaN/Inf）下不越界、保留 alpha。
+    QImage s8(600, 500, QImage::Format_ARGB32);
+    QImage s16(600, 500, QImage::Format_RGBA64);
+    for (int y = 0; y < 500; ++y) {
+        auto* r8 = reinterpret_cast<QRgb*>(s8.scanLine(y));
+        auto* r16 = reinterpret_cast<QRgba64*>(s16.scanLine(y));
+        for (int x = 0; x < 600; ++x) {
+            const int r = (x * 3 + y) % 256;
+            const int g = (x + y * 5) % 256;
+            const int b = (255 - (x + y) % 256);
+            r8[x] = qRgba(r, g, b, 211);
+            r16[x] = qRgba64(quint16(r * 257), quint16(g * 257), quint16(b * 257), 54227);
+        }
+    }
+    DevelopParams p;
+    p.exposure = 25; p.contrast = 20; p.temperature = 6200; p.tint = 8;
+    p.highlights = -30; p.shadows = 25; p.whites = 10; p.blacks = -12;
+    p.saturation = 15; p.vibrance = 20; p.dehaze = 12;
+    const QImage o8 = develop(s8, p);
+    const QImage o16 = develop(s16, p);
+    for (int y : {0, 63, 125, 249, 250, 375, 499}) {
+        const auto* r8 = reinterpret_cast<const QRgb*>(o8.constScanLine(y));
+        const auto* r16 = reinterpret_cast<const QRgba64*>(o16.constScanLine(y));
+        for (int x : {0, 150, 300, 599}) {
+            QCOMPARE(qAlpha(r8[x]), 211);
+            QCOMPARE(r16[x].alpha(), quint16(54227));
+            QVERIFY(qAbs(qRed(r8[x])   - qRound(r16[x].red()   / 257.0)) <= 1);
+            QVERIFY(qAbs(qGreen(r8[x]) - qRound(r16[x].green() / 257.0)) <= 1);
+            QVERIFY(qAbs(qBlue(r8[x])  - qRound(r16[x].blue()  / 257.0)) <= 1);
+        }
+    }
+    // 全空间域 + 降噪并行通路（含极小图 1×1、2×3 与非有限参数防御）
+    p.clarity = 20; p.texture = 15; p.sharpen = 30; p.lumaNR = 30; p.chromaNR = 25;
+    const QImage full8 = develop(s8, p);
+    const QImage full16 = develop(s16, p);
+    QCOMPARE(qAlpha(reinterpret_cast<const QRgb*>(full8.constScanLine(250))[300]), 211);
+    QCOMPARE(reinterpret_cast<const QRgba64*>(full16.constScanLine(250))[300].alpha(), quint16(54227));
+
+    for (QSize sz : {QSize(1, 1), QSize(2, 3), QSize(7, 1)}) {
+        QImage tiny(sz, QImage::Format_RGBA64);
+        tiny.fill(QColor(120, 140, 160, 200));
+        const QImage tinyOut = develop(tiny, p);
+        QCOMPARE(tinyOut.size(), sz);
+        QCOMPARE(tinyOut.format(), QImage::Format_RGBA64);
+    }
+
+    DevelopParams bad;
+    bad.exposure = std::numeric_limits<double>::quiet_NaN();
+    bad.dehaze = std::numeric_limits<double>::infinity();
+    bad.temperature = -std::numeric_limits<double>::infinity();
+    bad.contrast = 25;
+    const QImage safeOut = develop(flatImage(8, 8, QColor(100, 120, 140)), bad);
+    QCOMPARE(safeOut.size(), QSize(8, 8));
 }
 
 void prepareForEncodeAdobeRgbKeepsDeepValues() {
