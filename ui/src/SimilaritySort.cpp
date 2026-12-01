@@ -1,26 +1,15 @@
 #include "SimilaritySort.h"
 
+#include "janus/core/DuplicateFinder.h"
+
 namespace janus::ui {
 
 quint64 dHash64(const QImage& image) {
-    if (image.isNull()) return 0;
-    const QImage g = image.convertToFormat(QImage::Format_Grayscale8)
-                         .scaled(9, 8, Qt::IgnoreAspectRatio,
-                                 Qt::SmoothTransformation);
-    if (g.isNull() || g.width() < 9 || g.height() < 8) return 0;
-    quint64 h = 0;
-    for (int y = 0; y < 8; ++y) {
-        const uchar* line = g.constScanLine(y);
-        for (int x = 0; x < 8; ++x) {
-            h <<= 1;
-            if (line[x + 1] > line[x]) h |= 1;
-        }
-    }
-    return h;
+    return janus::core::computeDHash64(image);
 }
 
 int hammingDistance(quint64 a, quint64 b) {
-    return qPopulationCount(a ^ b);
+    return janus::core::hammingDistance64(a, b);
 }
 
 QVector<int> greedyOrderBySimilarity(const QVector<quint64>& hashes,

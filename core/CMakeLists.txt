@@ -19,6 +19,7 @@ set(_public_headers
     include/janus/core/LibraryIndexStore.h
     include/janus/core/XmpSidecar.h
     include/janus/core/DisplayColor.h
+    include/janus/core/DuplicateFinder.h
     include/janus/core/ExrDisplay.h
     include/janus/core/Precision.h
     include/janus/core/QuickSaver.h
@@ -68,11 +69,16 @@ set(_sources
     src/ImageSourceRegistry.h
     src/Precision.cpp
     src/DisplayColor.cpp
+    src/DuplicateFinder.cpp
     src/ExrDisplay.cpp
     src/PsdImageSource.cpp
     src/PsdImageSource.h
     src/ExrImageSource.cpp
     src/ExrImageSource.h
+    src/TgaImageSource.cpp
+    src/TgaImageSource.h
+    src/DdsImageSource.cpp
+    src/DdsImageSource.h
     src/QtImageSource.cpp
     src/QtImageSource.h
     src/SvgImageSource.cpp

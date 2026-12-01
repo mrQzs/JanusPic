@@ -27,7 +27,7 @@ private slots:
         core::QtImageSource src;
         const QStringList exts = src.supportedExtensions();
         for (const char* guarded :
-             {"svg", "svgz", "heic", "heif", "hif", "avif", "jxl"})
+             {"svg", "svgz", "heic", "heif", "hif", "avif", "jxl", "tga"})
             QVERIFY2(!exts.contains(QLatin1String(guarded)),
                      qPrintable(QStringLiteral("护栏格式 %1 泄漏进 Qt 兜底面")
                                     .arg(QLatin1String(guarded))));

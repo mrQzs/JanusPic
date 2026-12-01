@@ -145,7 +145,7 @@ QStringList QtImageSource::supportedExtensions() const {
         // 绕护栏(先例 P37 svg;tQtImageSource 锁契约)。
         if (ext == QStringLiteral("heic") || ext == QStringLiteral("heif") ||
             ext == QStringLiteral("hif") || ext == QStringLiteral("avif") ||
-            ext == QStringLiteral("jxl"))
+            ext == QStringLiteral("jxl") || ext == QStringLiteral("tga"))
             continue;
         out << ext;
     }

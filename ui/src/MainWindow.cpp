@@ -84,6 +84,7 @@
 #include "StateView.h"
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
+#include "DuplicateCleanerWindow.h"
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
 #include "PrintPreviewDialog.h"
@@ -2941,11 +2942,15 @@ void MainWindow::buildMenus() {
     auto* compareAct = m_viewMenu->addAction(qtTrId("对比选片"));
     compareAct->setObjectName(QStringLiteral("actCompare"));
     connect(compareAct, &QAction::triggered, this, &MainWindow::onCompare);
+    auto* dupCleanerAct = m_viewMenu->addAction(qtTrId("重复与相似图片清理…"));
+    dupCleanerAct->setObjectName(QStringLiteral("actDuplicateCleaner"));
+    connect(dupCleanerAct, &QAction::triggered, this, &MainWindow::onDuplicateCleaner);
     auto* dualPageAct = m_viewMenu->addAction(qtTrId("双页阅读"));
     dualPageAct->setObjectName(QStringLiteral("actDualPage"));
     connect(dualPageAct, &QAction::triggered, this, &MainWindow::onDualPage);
     // 使用模式的专属工具按键名复用这些动作(UsageModes.h),不另建同快捷键副本。
     m_dailyActions.insert(QStringLiteral("compare"), compareAct);
+    m_dailyActions.insert(QStringLiteral("duplicates"), dupCleanerAct);
     m_dailyActions.insert(QStringLiteral("dualPage"), dualPageAct);
     m_dailyActions.insert(QStringLiteral("paste"), m_pasteAct);
     m_dailyActions.insert(QStringLiteral("copyImage"), m_copyImageAct);
@@ -6902,6 +6907,7 @@ QList<PaletteCommand> MainWindow::paletteCommands() {
         {"theme", "主题 深色 浅色 theme dark light"},
         {"saveCopy", "保存 副本 安全另存 save copy export"},
         {"properties", "属性 信息 拍摄参数 properties info exif metadata"},
+        {"duplicates", "重复 相似 清理 去重 duplicate similar cleaner dedupe"},
         {"restoreDaily", "日常看图 恢复布局 daily view restore layout"},
     };
     QList<PaletteAction> extra;
@@ -7173,6 +7179,39 @@ void MainWindow::onCompare() {
     if (nav && nav->isArchiveContext())              // F21:持会话 lease(片3复审高3)
         m_derivedArchiveLeases.insert(createdCmp, nav->archiveSessionHandle());
     m_compare->show();
+}
+
+void MainWindow::onDuplicateCleaner() {
+    if (m_quitting) return;
+    QString initialDir;
+    if (auto* doc = m_ctx ? m_ctx->document() : nullptr; doc && doc->isOpen()) {
+        auto* nav = m_ctx->navigator();
+        if (!nav || !nav->isArchiveContext()) {
+            const QFileInfo fi(doc->currentPath());
+            if (fi.exists()) initialDir = fi.absolutePath();
+        }
+    }
+    if (m_duplicateCleaner) {
+        if (!initialDir.isEmpty() && !m_duplicateCleaner->isScanning()) {
+            m_duplicateCleaner->setDirectory(initialDir);
+        }
+        m_duplicateCleaner->raise();
+        m_duplicateCleaner->activateWindow();
+        return;
+    }
+
+    m_duplicateCleaner = new DuplicateCleanerWindow(m_ctx, initialDir, this);
+    m_duplicateCleaner->setAttribute(Qt::WA_DeleteOnClose);
+    DuplicateCleanerWindow* created = m_duplicateCleaner;
+    connect(created, &QObject::destroyed, this, [this, created] {
+        if (m_duplicateCleaner == created) m_duplicateCleaner = nullptr;
+    });
+    connect(created, &DuplicateCleanerWindow::openImageRequested, this, [this](const QString& path) {
+        openImage(path);
+        raise();
+        activateWindow();
+    });
+    m_duplicateCleaner->show();
 }
 
 void MainWindow::onDualPage() {

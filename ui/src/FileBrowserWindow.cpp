@@ -6,6 +6,7 @@
 #include "BreadcrumbBar.h"
 #include "BrowseStatePage.h"
 #include "ConfirmDialog.h"
+#include "DuplicateCleanerWindow.h"
 #include "FileOpDialogs.h"
 #include "ProgressDialog.h"
 #include "BrowseDetailsView.h"
@@ -168,6 +169,7 @@ struct FileBrowserWindow::Impl {
     QThreadPool fileOpPool;
     QFutureWatcher<BrowserFileOpResult>* fileOpWatcher = nullptr;
     QPointer<ProgressDialog> fileOpProgressDialog;
+    QPointer<DuplicateCleanerWindow> duplicateCleaner;
     std::shared_ptr<std::atomic_bool> fileOpCancel;
     std::shared_ptr<std::atomic_int> fileOpProgress;
     bool fileOpRunning = false;
@@ -693,6 +695,32 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->openInViewerAct = openInViewerAct;
     connect(openInViewerAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
+    });
+    QAction* dupCleanerAct = fileMenu->addAction(qtTrId("重复与相似图片清理…"));
+    dupCleanerAct->setObjectName(QStringLiteral("fbDuplicateCleaner"));
+    connect(dupCleanerAct, &QAction::triggered, this, [this] {
+        const QString dir = (d->model && !d->model->isArchiveMode())
+                                ? d->model->currentDir()
+                                : QString();
+        if (d->duplicateCleaner) {
+            if (!dir.isEmpty() && !d->duplicateCleaner->isScanning()) {
+                d->duplicateCleaner->setDirectory(dir);
+            }
+            d->duplicateCleaner->raise();
+            d->duplicateCleaner->activateWindow();
+            return;
+        }
+        auto* win = new DuplicateCleanerWindow(d->ctx, dir, this);
+        win->setAttribute(Qt::WA_DeleteOnClose);
+        d->duplicateCleaner = win;
+        connect(win, &DuplicateCleanerWindow::openImageRequested, this,
+                &FileBrowserWindow::openImageRequested);
+        connect(win, &DuplicateCleanerWindow::filesMovedToTrash, this, [this] {
+            if (d->model && !d->model->isArchiveMode() && !d->model->currentDir().isEmpty()) {
+                d->model->setDirectory(d->model->currentDir());
+            }
+        });
+        win->show();
     });
     fileMenu->addSeparator();
 

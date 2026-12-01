@@ -371,6 +371,24 @@ if(JANUS_HAS_ZLIB)
 endif()
 add_test(NAME SvgImageSource COMMAND tSvgImageSource)
 
+# F26: 游戏贴图预览(完整 TGA 含 RLE/灰度/索引 + DX9/DX10 DDS 含 BC1-BC5/浮点)
+add_executable(tTextureFormat TextureFormatTest.cpp)
+target_link_libraries(tTextureFormat PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+target_include_directories(tTextureFormat PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+add_test(NAME TextureFormat COMMAND tTextureFormat)
+
+# F29: 重复与相似图片清理(dHash/SHA-256 分组、保留策略、每组>=1保护、安全移入回收站)
+add_executable(tDuplicateFinder DuplicateFinderTest.cpp)
+target_link_libraries(tDuplicateFinder PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME DuplicateFinder COMMAND tDuplicateFinder)
+
+add_executable(tDuplicateCleanerWindow DuplicateCleanerWindowTest.cpp)
+target_link_libraries(tDuplicateCleanerWindow PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_include_directories(tDuplicateCleanerWindow PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+add_test(NAME DuplicateCleanerWindow COMMAND tDuplicateCleanerWindow)
+set_tests_properties(DuplicateCleanerWindow PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # B3-T2/R30: 专业格式预览(PSD/PSB 合成预览 + OpenEXR 浮点通道与曝光 + MainWindow 浮条)
 add_executable(tProFormatPreview ProFormatPreviewTest.cpp)
 target_link_libraries(tProFormatPreview PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
@@ -914,7 +932,7 @@ add_executable(tSimilaritySort
     ${CMAKE_SOURCE_DIR}/ui/src/SimilaritySort.h
 )
 target_include_directories(tSimilaritySort PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
-target_link_libraries(tSimilaritySort PRIVATE Qt6::Gui Qt6::Test)
+target_link_libraries(tSimilaritySort PRIVATE janus::janus-core Qt6::Gui Qt6::Test)
 add_test(NAME SimilaritySort COMMAND tSimilaritySort)
 
 # A4 检查更新:file:// 清单模拟端点(更高版本/同低版本/损坏与缺失)。
@@ -2622,6 +2640,8 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp       # B2-11 品牌对话框骨架
     ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp     # B2-11 删除确认
+    ${CMAKE_SOURCE_DIR}/ui/src/DuplicateCleanerWindow.cpp   # F29 重复与相似图片清理
+    ${CMAKE_SOURCE_DIR}/ui/src/DuplicateCleanerWindow.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.cpp     # B2-11 重命名 / 同名冲突
     ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h

@@ -368,3 +368,9 @@
 ### 76. 对无 ICC 标签的 8 位 QImage 无条件 `setColorSpace(SRgb)` 触发 COW 深拷贝
 - **错误**:`applyMonitorIccSinglePass` 在比较源/目标色彩空间前先对 `!colorSpace().isValid()` 的图调用 `sdrImage.setColorSpace(QColorSpace::SRgb)`。这会触发 `QImage::detach()` 深拷贝像素，破坏 `PyramidRenderer` 的 `raw.constBits() == display.constBits()` 零拷贝共享假设，让单块瓦片计费翻倍并击穿 `RhiResidencyWidgetD3D11` 的 300 KB 缓存预算；同时仅在本地 `vs-x64`（启用 LibRaw）跑测试漏掉了 CI 无 LibRaw 基线下 `RawDevelopDialog` 首帧未立绘的问题。
 - **更优**:先计算逻辑源色彩空间 `srcCs` 并与 `targetCs` 比较，仅在 `srcCs != targetCs` 真正需要转换时才调用 `setColorSpace`；涉及可选第三方库或像素共享路径的改动，同时在 `ci-vs-x64`（`JANUS_ENABLE_THIRDPARTY=OFF`）下回归测试并补充 `constBits()` 共享断言。
+
+## 2026-12-01 · F29 重复/相似图片清理
+
+### 77. `changeEvent(PaletteChange)` 内无条件 `setStyleSheet()` 触发递归栈溢出
+- **错误**:`DuplicateCleanerWindow::changeEvent` 监听 `QEvent::PaletteChange` 并调用 `applyTheme()` → `setStyleSheet(...)`。Qt 样式表引擎在 `setStyleSheet` 时会调用 `QWidget::setPalette()` 并同步派发 `PaletteChange`，形成无限递归并在测试中直接栈溢出（`0xc00000fd`）。
+- **更优**:在 `applyTheme()` 内加布尔重入守卫（`m_applyingTheme`）并仅在 `styleSheet() != qss` 时调用 `setStyleSheet(qss)`；涉及新建窗口类务必在 `show()` 后用真实测试跑过完整交互链。

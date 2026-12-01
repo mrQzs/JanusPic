@@ -19,6 +19,8 @@
 #include "SvgImageSource.h"
 #include "PsdImageSource.h"
 #include "ExrImageSource.h"
+#include "TgaImageSource.h"
+#include "DdsImageSource.h"
 #include "WicImageSource.h"
 #if JANUS_HAS_LIBRAW
 #include "RawImageSource.h"
@@ -76,6 +78,9 @@ void CoreContext::registerBuiltinImageSources() {
     // B3-T2/R30:专业格式预览(PSD/PSB 合成预览 + OpenEXR 浮点通道/曝光)。
     m_impl->imageSources.registerSource(std::make_shared<PsdImageSource>());
     m_impl->imageSources.registerSource(std::make_shared<ExrImageSource>());
+    // F26:游戏贴图预览(完整 TGA 含 RLE/灰度/索引 + DX9/DX10 DDS 含 BC1-BC5/浮点)。
+    m_impl->imageSources.registerSource(std::make_shared<TgaImageSource>());
+    m_impl->imageSources.registerSource(std::make_shared<DdsImageSource>());
 #if JANUS_HAS_TIFF
     m_impl->imageSources.registerSource(std::make_shared<TiffImageSource>());
 #endif
