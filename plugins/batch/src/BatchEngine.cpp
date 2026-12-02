@@ -541,13 +541,13 @@ QString writeOutput(const QImage& img, const QString& sourcePath,
         return target;
     }
 
-    QSaveFile file(target);
-    if (!file.open(QIODevice::WriteOnly)) return {};
-    QImageWriter writer(&file, writerFormatFor(spec.format));
-    if (spec.format != QLatin1String("png"))
-        writer.setQuality(std::clamp(spec.quality, 1, 100));
-    if (!writer.write(out)) return {};
-    if (!file.commit()) return {};
+    // 其余导出同样经 SafeSaver(EraseAll) 原子写盘，避免 QImage::text() 中的隐式文本/XMP 元数据泄漏。
+    using janus::core::SafeSaver;
+    const int q = (spec.format == QLatin1String("png")) ? -1 : std::clamp(spec.quality, 1, 100);
+    if (SafeSaver::save(out, sourcePath, target, SafeSaver::Strategy::EraseAll, q)
+        == SafeSaver::Result::Failed) {
+        return {};
+    }
     return target;
 }
 

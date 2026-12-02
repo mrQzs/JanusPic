@@ -203,7 +203,8 @@ SafeSaver::Result SafeSaver::save(const QImage& image, const QString& sourcePath
         QBuffer buffer(&encoded);
         buffer.open(QIODevice::WriteOnly);
         QImageWriter writer(&buffer, format);
-        if (quality > 0) writer.setQuality(std::clamp(quality, 1, 100));
+        if (format == "png") writer.setCompression(11);
+        else if (quality > 0) writer.setQuality(std::clamp(quality, 1, 100));
         if (!writer.write(clean)) return Result::Failed;
     }
 

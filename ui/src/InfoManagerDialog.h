@@ -54,6 +54,7 @@ signals:
     void revealRequested(const QString& path);          // B5-11 在文件夹中显示(历史行)
     void openFileRequested();                           // B5-10 无打开图像页的「打开文件…」
     void showInFolderRequested();   // P10 属性页脚:在文件夹中显示              // 历史页清空
+    void metadataPrivacyRequested(); // F30 属性页脚:隐私擦除与 EXIF 编辑
     void manageInHubRequested();    // S17 插件页「在插件中心管理…」:对话框随即关闭,由调用方在 exec 返回后打开插件中心
 
 private:

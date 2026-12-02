@@ -240,6 +240,7 @@ private slots:
     void onMagnifierToggled(bool on);   // 片G1(F04):画中画放大面板开关
     void onDirectoryChanged();
     void onSafeSaveAs();
+    void onMetadataPrivacy();   // F30：无损隐私元数据擦除与 EXIF 编辑
     void onPrint();             // File ▸ 打印…
     void onShareCurrent();      // Windows Share contract
     void onOpenWithCurrent();   // Windows Shell app chooser
@@ -618,6 +619,7 @@ private:
     QAction*                                  m_magnifierGridAct = nullptr;   // F04 片3:G 像素网格
     QAction*                                  m_propertiesAct = nullptr;
     QAction*                                  m_safeSaveAct   = nullptr;
+    QAction*                                  m_metadataPrivacyAct = nullptr; // F30 File ▸ 隐私擦除与 EXIF 编辑…
     QAction*                                  m_printAct      = nullptr;   // File ▸ 打印…（有图时启用）
     QAction*                                  m_shareAct      = nullptr;   // 日常看图 ▸ 分享（Windows）
     QAction*                                  m_openWithAct   = nullptr;   // 文件 ▸ 打开方式（Windows）

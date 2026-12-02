@@ -389,6 +389,18 @@ add_test(NAME DuplicateCleanerWindow COMMAND tDuplicateCleanerWindow)
 set_tests_properties(DuplicateCleanerWindow PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
 
+# F30: 无损隐私元数据擦除与 EXIF 编辑(JPEG/PNG/WebP 零三方依赖容器改写 + 对话框与主窗集成)
+add_executable(tMetadataPrivacy MetadataPrivacyTest.cpp)
+target_link_libraries(tMetadataPrivacy PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test)
+add_test(NAME MetadataPrivacy COMMAND tMetadataPrivacy)
+
+add_executable(tMetadataPrivacyDialog MetadataPrivacyDialogTest.cpp)
+target_link_libraries(tMetadataPrivacyDialog PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
+target_include_directories(tMetadataPrivacyDialog PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+add_test(NAME MetadataPrivacyDialog COMMAND tMetadataPrivacyDialog)
+set_tests_properties(MetadataPrivacyDialog PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-base>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-ui>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # B3-T2/R30: 专业格式预览(PSD/PSB 合成预览 + OpenEXR 浮点通道与曝光 + MainWindow 浮条)
 add_executable(tProFormatPreview ProFormatPreviewTest.cpp)
 target_link_libraries(tProFormatPreview PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
@@ -2642,6 +2654,8 @@ add_executable(tFileBrowserWindowE2E
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.cpp     # B2-11 删除确认
     ${CMAKE_SOURCE_DIR}/ui/src/DuplicateCleanerWindow.cpp   # F29 重复与相似图片清理
     ${CMAKE_SOURCE_DIR}/ui/src/DuplicateCleanerWindow.h
+    ${CMAKE_SOURCE_DIR}/ui/src/MetadataPrivacyDialog.cpp    # F30 隐私元数据擦除与 EXIF 编辑
+    ${CMAKE_SOURCE_DIR}/ui/src/MetadataPrivacyDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.cpp     # B2-11 重命名 / 同名冲突
     ${CMAKE_SOURCE_DIR}/ui/src/FileOpDialogs.h
     ${CMAKE_SOURCE_DIR}/ui/src/ConfirmDialog.h

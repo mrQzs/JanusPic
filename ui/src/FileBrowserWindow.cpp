@@ -7,6 +7,7 @@
 #include "BrowseStatePage.h"
 #include "ConfirmDialog.h"
 #include "DuplicateCleanerWindow.h"
+#include "MetadataPrivacyDialog.h"
 #include "FileOpDialogs.h"
 #include "ProgressDialog.h"
 #include "BrowseDetailsView.h"
@@ -695,6 +696,19 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     d->openInViewerAct = openInViewerAct;
     connect(openInViewerAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
+    });
+    QAction* metadataPrivacyAct = fileMenu->addAction(qtTrId("隐私擦除与 EXIF 编辑…"));
+    metadataPrivacyAct->setObjectName(QStringLiteral("fbMetadataPrivacy"));
+    connect(metadataPrivacyAct, &QAction::triggered, this, [this] {
+        if (!d->model || d->model->isArchiveMode() || d->focusPath.isEmpty()) return;
+        const QFileInfo fi(d->focusPath);
+        if (!fi.isFile()) return;
+        MetadataPrivacyDialog dlg(d->focusPath, this);
+        dlg.exec();
+        if (dlg.modifiedInPlace()) {
+            if (d->ctx && d->ctx->document()) d->ctx->document()->invalidate(d->focusPath);
+            if (d->refreshFocusedEntry) d->refreshFocusedEntry();
+        }
     });
     QAction* dupCleanerAct = fileMenu->addAction(qtTrId("重复与相似图片清理…"));
     dupCleanerAct->setObjectName(QStringLiteral("fbDuplicateCleaner"));

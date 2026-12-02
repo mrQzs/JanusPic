@@ -50,6 +50,8 @@ set(_sources
     src/DiagnosticsDialog.h
     src/DuplicateCleanerWindow.cpp
     src/DuplicateCleanerWindow.h
+    src/MetadataPrivacyDialog.cpp
+    src/MetadataPrivacyDialog.h
     src/RawDevelopDialog.cpp
     src/RawDevelopDialog.h
     src/EditHistory.cpp

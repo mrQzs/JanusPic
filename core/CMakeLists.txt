@@ -15,6 +15,7 @@ set(_public_headers
     include/janus/core/IImagePyramid.h
     include/janus/core/ImageExportSafety.h
     include/janus/core/ImageMetadata.h
+    include/janus/core/MetadataPrivacy.h
     include/janus/core/ImageAttributes.h
     include/janus/core/LibraryIndexStore.h
     include/janus/core/XmpSidecar.h
@@ -62,6 +63,7 @@ set(_sources
     src/EditUndoStack.h
     src/ImageExportSafety.cpp
     src/ImageMetadata.cpp
+    src/MetadataPrivacy.cpp
     src/ImageAttributes.cpp
     src/LibraryIndexStore.cpp
     src/XmpSidecar.cpp

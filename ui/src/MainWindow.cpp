@@ -85,6 +85,8 @@
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
 #include "DuplicateCleanerWindow.h"
+#include "MetadataPrivacyDialog.h"
+#include "janus/core/MetadataPrivacy.h"
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
 #include "PrintPreviewDialog.h"
@@ -2506,6 +2508,15 @@ void MainWindow::buildMenus() {
         qtTrId("另存为新文件，清除文本、EXIF/GPS 等隐私信息，保留色彩与分辨率信息（策略可在设置菜单配置）"));
     m_safeSaveAct->setEnabled(false);
     connect(m_safeSaveAct, &QAction::triggered, this, &MainWindow::onSafeSaveAs);
+
+    // F30：无损隐私元数据擦除与 EXIF 编辑（JPEG/PNG/WebP 不重编码像素）。
+    m_metadataPrivacyAct = m_fileMenu->addAction(qtTrId("隐私擦除与 EXIF 编辑…"));
+    m_metadataPrivacyAct->setObjectName(QStringLiteral("actMetadataPrivacy"));
+    m_metadataPrivacyAct->setStatusTip(
+        qtTrId("无损抹除 GPS/隐私元数据，或修改拍摄时间、方向、作者与版权信息"));
+    m_metadataPrivacyAct->setEnabled(false);
+    connect(m_metadataPrivacyAct, &QAction::triggered, this, &MainWindow::onMetadataPrivacy);
+    m_dailyActions.insert(QStringLiteral("metadataPrivacy"), m_metadataPrivacyAct);
 
     // P10：免对话框快速另存为。QImage 写盘不带元数据；命名冲突自动追加 "(n)"。
     m_quickSaveMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("快速另存为(&Q)"));
@@ -6907,6 +6918,7 @@ QList<PaletteCommand> MainWindow::paletteCommands() {
         {"theme", "主题 深色 浅色 theme dark light"},
         {"saveCopy", "保存 副本 安全另存 save copy export"},
         {"properties", "属性 信息 拍摄参数 properties info exif metadata"},
+        {"metadataPrivacy", "隐私 擦除 GPS EXIF 元数据 编辑 privacy strip metadata gps exif"},
         {"duplicates", "重复 相似 清理 去重 duplicate similar cleaner dedupe"},
         {"restoreDaily", "日常看图 恢复布局 daily view restore layout"},
     };
@@ -7553,6 +7565,9 @@ void MainWindow::openInfoManager(int initialPage) {
     connect(&dlg, &InfoManagerDialog::openFileRequested, this, [&openFileAfter] { openFileAfter = true; });
     bool openHubAfter = false;   // S17:模态循环里开插件中心会被压在对话框后面
     connect(&dlg, &InfoManagerDialog::manageInHubRequested, this, [&openHubAfter] { openHubAfter = true; });
+    bool openPrivacyAfter = false;
+    connect(&dlg, &InfoManagerDialog::metadataPrivacyRequested, this,
+            [&openPrivacyAfter] { openPrivacyAfter = true; });
     connect(&dlg, &InfoManagerDialog::clearHistoryRequested, this, [this]() {
         if (m_recent) m_recent->clear();
         rebuildRecentMenu();
@@ -7562,6 +7577,38 @@ void MainWindow::openInfoManager(int initialPage) {
     dlg.exec();
     if (openFileAfter) onActionOpen();   // B5-10 无打开图像页的「打开文件…」
     if (openHubAfter) onPluginHub();
+    if (openPrivacyAfter) onMetadataPrivacy();
+}
+
+void MainWindow::onMetadataPrivacy() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen()) return;
+    auto* nav = m_ctx->navigator();
+    if (nav && nav->isArchiveContext()) {
+        statusBar()->showMessage(qtTrId("压缩包内图片不支持原位元数据编辑，请先另存或导出"), 3500);
+        return;
+    }
+    const QString path = doc->currentPath();
+    if (path.isEmpty() || !QFileInfo::exists(path)) return;
+    if (!janus::core::isLosslessMetadataFormat(path)) {
+        statusBar()->showMessage(qtTrId("当前格式不支持无损元数据编辑（支持 JPEG / PNG / WebP）"), 3500);
+        return;
+    }
+    if (m_editorSession && m_editorSession->isModified()) {
+        statusBar()->showMessage(qtTrId("当前图片有未保存的像素编辑，请先保存后再执行无损元数据修改"), 3500);
+        return;
+    }
+
+    MetadataPrivacyDialog dlg(path, this);
+    dlg.exec();
+    if (dlg.modifiedInPlace()) {
+        doc->invalidate(path);
+        openPath(path);
+        statusBar()->showMessage(qtTrId("已无损更新元数据并重新加载当前图片"), 3000);
+    } else if (!dlg.lastSavedPath().isEmpty()) {
+        statusBar()->showMessage(
+            qtTrId("已无损保存副本：%1").arg(QFileInfo(dlg.lastSavedPath()).fileName()), 3000);
+    }
 }
 
 bool MainWindow::beginUpdateInstall() {
@@ -8826,6 +8873,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // (新文件)/复制文件/设壁纸仍允许。inArchive 已于上文最近文件处求得。
         if (m_propertiesAct)  m_propertiesAct->setEnabled(true);
         if (m_safeSaveAct)    m_safeSaveAct->setEnabled(true);
+        if (m_metadataPrivacyAct)
+            m_metadataPrivacyAct->setEnabled(!inArchive && janus::core::isLosslessMetadataFormat(path));
         if (m_quickSaveMenu)  m_quickSaveMenu->setEnabled(!inArchive);
         if (m_printAct)       m_printAct->setEnabled(true);
         if (m_shareAct)       m_shareAct->setEnabled(true);
@@ -8873,6 +8922,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         if (payload.contains(QStringLiteral("page"))) {
             if (m_propertiesAct) m_propertiesAct->setEnabled(false);
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+            if (m_metadataPrivacyAct) m_metadataPrivacyAct->setEnabled(false);
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
             if (m_printAct)      m_printAct->setEnabled(false);
             if (m_shareAct)      m_shareAct->setEnabled(false);
@@ -8899,6 +8949,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_metadataPrivacyAct) m_metadataPrivacyAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);
@@ -8949,6 +9000,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         refreshUndoActions();
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_metadataPrivacyAct) m_metadataPrivacyAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);
@@ -9007,6 +9059,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 m_ctx && m_ctx->navigator() && m_ctx->navigator()->isArchiveContext();
             if (m_propertiesAct) m_propertiesAct->setEnabled(true);
             if (m_safeSaveAct)   m_safeSaveAct->setEnabled(true);
+            if (m_metadataPrivacyAct) {
+                const QString curP = (m_ctx && m_ctx->document()) ? m_ctx->document()->currentPath() : QString();
+                m_metadataPrivacyAct->setEnabled(!pageInArchive && janus::core::isLosslessMetadataFormat(curP));
+            }
             if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(!pageInArchive);
             if (m_printAct)      m_printAct->setEnabled(true);
             if (m_shareAct)      m_shareAct->setEnabled(true);
@@ -9052,6 +9108,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         m_currentMeta = janus::core::ImageMetadata{};
         if (m_propertiesAct) m_propertiesAct->setEnabled(false);
         if (m_safeSaveAct)   m_safeSaveAct->setEnabled(false);
+        if (m_metadataPrivacyAct) m_metadataPrivacyAct->setEnabled(false);
         if (m_quickSaveMenu) m_quickSaveMenu->setEnabled(false);
         if (m_printAct)      m_printAct->setEnabled(false);
         if (m_shareAct)      m_shareAct->setEnabled(false);

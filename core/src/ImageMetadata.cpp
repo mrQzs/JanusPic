@@ -1,5 +1,7 @@
 #include "janus/core/ImageMetadata.h"
 
+#include "janus/core/MetadataPrivacy.h"
+
 #if JANUS_HAS_LIBEXIF
 #include <libexif/exif-content.h>
 #include <libexif/exif-data.h>
@@ -112,7 +114,7 @@ ImageMetadata readImageMetadata(const QString& filePath) {
 #if JANUS_HAS_LIBEXIF
     if (filePath.isEmpty()) return meta;
     ExifData* data = loadExif(filePath);
-    if (!data) return meta;
+    if (!data) return readContainerImageMetadata(filePath);
 
     // 先收集全部条目：exif_loader_get_data 可能返回一个非空 ExifData，但因数据
     // 截断/非法 TIFF 头而没有任何有效条目。据实际条目判定 hasExif，避免把残缺
@@ -149,10 +151,10 @@ ImageMetadata readImageMetadata(const QString& filePath) {
     }
 
     exif_data_unref(data);
-#else
-    Q_UNUSED(filePath);
-#endif
     return meta;
+#else
+    return readContainerImageMetadata(filePath);
+#endif
 }
 
 QString exposureSummary(const ImageMetadata& meta) {

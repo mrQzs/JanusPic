@@ -374,3 +374,9 @@
 ### 77. `changeEvent(PaletteChange)` 内无条件 `setStyleSheet()` 触发递归栈溢出
 - **错误**:`DuplicateCleanerWindow::changeEvent` 监听 `QEvent::PaletteChange` 并调用 `applyTheme()` → `setStyleSheet(...)`。Qt 样式表引擎在 `setStyleSheet` 时会调用 `QWidget::setPalette()` 并同步派发 `PaletteChange`，形成无限递归并在测试中直接栈溢出（`0xc00000fd`）。
 - **更优**:在 `applyTheme()` 内加布尔重入守卫（`m_applyingTheme`）并仅在 `styleSheet() != qss` 时调用 `setStyleSheet(qss)`；涉及新建窗口类务必在 `show()` 后用真实测试跑过完整交互链。
+
+## 2026-12-02 · CI 安装器生命周期修复与 F30
+
+### 78. Inno Setup `ValueType: none` 会忽略 `ValueName`，且 `finally` 抛错会掩盖 `catch` 的原始失败
+- **错误**:`packaging/JanusPic.iss` 为 `OpenWithProgids` 写了 `ValueType: none; ValueName: "{#ProgId}"`，Inno Setup 对 `none` 仅建键不建值，导致 `.jpg\OpenWithProgids` 从未写入 `JanusPic.Image`；同时 `test-installer-lifecycle.ps1` 的 `finally` 中 `Remove-DisposableDirectory` 未对 Inno 卸载子进程短暂占用 `uninstall-lifecycle.log` 做重试，抛出 `IOException` 直接覆盖了 `catch` 里的真实断言失败。
+- **更优**:Inno Setup 注册 `OpenWithProgids` 必须用 `ValueType: string; ValueName: "..."; ValueData: ""`；PowerShell 清理块对瞬态文件句柄锁做有限重试，并在已有 `$lifecycleFailure` 时降级为 `Write-Warning`，绝不掩盖主测试断言。

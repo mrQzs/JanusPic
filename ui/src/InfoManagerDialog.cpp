@@ -2,6 +2,7 @@
 #include "InfoManagerDialog.h"
 #include "ImageHistogram.h"
 #include "InfoManagerModel.h"
+#include "janus/core/MetadataPrivacy.h"
 #include "ConfirmDialog.h"
 #include "PluginHubModel.h"
 #include "PluginStatusPill.h"
@@ -458,6 +459,17 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
     connect(showIn, &QPushButton::clicked, this,
             [this] { emit showInFolderRequested(); });
     footRow->addWidget(showIn);
+    if (!filePath.isEmpty() && janus::core::isLosslessMetadataFormat(filePath)) {
+        auto* privacyBtn = new QPushButton(qtTrId("隐私擦除与编辑…"), page);
+        privacyBtn->setObjectName(QStringLiteral("propMetadataPrivacy"));
+        privacyBtn->setAccessibleName(qtTrId("隐私擦除与 EXIF 编辑"));
+        privacyBtn->setAutoDefault(false);
+        connect(privacyBtn, &QPushButton::clicked, this, [this] {
+            emit metadataPrivacyRequested();
+            accept();
+        });
+        footRow->addWidget(privacyBtn);
+    }
     footRow->addStretch(1);
     rightCol->addLayout(footRow);
     body->addLayout(rightCol, 1);
