@@ -57,5 +57,17 @@ function Remove-DisposableDirectory([string]$RootPath, [string]$TargetPath) {
     if (-not (Test-Path -LiteralPath $TargetPath -PathType Container)) {
         throw "Refusing to recursively remove a non-directory disposable path: $TargetPath"
     }
-    Remove-Item -LiteralPath $TargetPath -Recurse -Force
+    $maxAttempts = 20
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $TargetPath -Recurse -Force -ErrorAction Stop
+            return
+        }
+        catch {
+            if ($attempt -ge $maxAttempts -or -not (Test-Path -LiteralPath $TargetPath)) {
+                throw
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    }
 }

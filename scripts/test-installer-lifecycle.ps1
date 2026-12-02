@@ -250,6 +250,22 @@ function Invoke-Uninstall {
             if (Test-Path -LiteralPath $logPath) { Get-Content -LiteralPath $logPath -Tail 60 | Write-Host }
             throw "uninstaller exited with code $($process.ExitCode)"
         }
+        # Inno Setup spawns a detached helper copy in %TEMP% to finish deleting unins000.exe
+        # and closing its log file after the parent exits; wait briefly for handles to settle.
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $dirGone = -not (Test-Path -LiteralPath $installDir)
+            $logFree = $true
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+                try {
+                    $fs = [IO.File]::Open($logPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                    $fs.Dispose()
+                }
+                catch { $logFree = $false }
+            }
+            if ($dirGone -and $logFree) { break }
+            Start-Sleep -Milliseconds 200
+        }
     }
 }
 
@@ -312,6 +328,7 @@ $foreignPathChain = @(
 $foreignClsid = '{A17E93AC-CF08-4B6B-8C2D-1699A937BC11}'
 $installed = $false
 $foreignRegistryTouched = $false
+$lifecycleFailure = $null
 try {
     if (Test-Path -LiteralPath $sentinelDir) {
         throw "Refusing to overwrite an existing user data sentinel directory: $sentinelDir"
@@ -413,6 +430,8 @@ try {
     Write-Host "PASS: same-payload production installer baseline/upgrade/task-toggle/uninstall ($($installerVersions -join ' -> ')); EXE payload stayed at $exeVersion."
 }
 catch {
+    $lifecycleFailure = $_
+    Write-Host "INSTALLER LIFECYCLE FAILURE: $($_.Exception.Message)"
     if (Test-Path -LiteralPath $testRoot) {
         Get-ChildItem -LiteralPath $testRoot -Filter '*-lifecycle.log' -Recurse -File -ErrorAction SilentlyContinue |
             ForEach-Object {
@@ -465,6 +484,12 @@ finally {
         if ($sentinelChildren.Count -eq 0) { Remove-Item -LiteralPath $sentinelDir -Force }
     }
     if (Test-Path -LiteralPath $testRoot) {
-        Remove-DisposableDirectory $runnerTemp $testRoot
+        try { Remove-DisposableDirectory $runnerTemp $testRoot }
+        catch {
+            if ($null -ne $lifecycleFailure) {
+                Write-Warning "Best-effort disposable cleanup failed after earlier assertion failure: $_"
+            }
+            else { throw }
+        }
     }
 }
