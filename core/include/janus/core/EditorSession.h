@@ -176,6 +176,13 @@ public:
     EditorStateRequest prepareRedo(quint64 documentRevision) const;
     bool commitHistoryMove(const EditorStateResult& result, quint64 documentRevision);
 
+    // Multi-tab state handoff (F45): swaps internal state while keeping the
+    // EditorSession pointer address stable for observers such as PixelResidencyController.
+    void swapState(EditorSession& other);
+    // Rebinds a restored ready session to a newer document stateRevision after
+    // reopening the tab's backing file, advancing the editor version monotonically.
+    bool adoptDocumentRevision(quint64 documentRevision);
+
 private:
     EditorStateRequest prepareState(EditorStateRequest::Kind kind, quint64 stateId,
                                     quint64 documentRevision) const;

@@ -98,6 +98,8 @@ class WindowsFileExplorerController;
 struct WindowsLockScreenResult;
 class WindowsLockScreenController;
 class GestureMap;      // F35 片5:手势映射(ui/src 私有,unique_ptr 持有)
+class ViewerTabModel;  // F45:多标签页状态模型(ui/src 私有,unique_ptr 持有)
+class ViewerTabBar;    // F45:多标签页栏(ui/src 私有)
 enum class WallpaperStyle : int;   // 片F4:壁纸样式(定义在 ui/src/WallpaperSetter.h)
 
 class JANUS_UI_API MainWindow final : public QMainWindow {
@@ -112,6 +114,9 @@ public:
     ~MainWindow() override;
 
     void openImage(const QString& path);   // 供浏览窗请求在看图窗打开
+    // F45: open a file/folder/archive in a new tab (activates existing tab if already open,
+    // or reuses the current tab when it is blank).
+    Q_INVOKABLE void openImageInNewTab(const QString& path);
     // F21 浏览器片4:以 archive 上下文打开压缩包并定位到逻辑条目(id+
     // displayPath 双凭,设计 §3.2/§4.4;失败回退首图)。Q_INVOKABLE 供 E2E。
     Q_INVOKABLE void openPathInArchive(const QString& archivePath, int naturalId,
@@ -198,6 +203,14 @@ public:
     QList<QAction*> modeContextActionsForTest() const { return modeContextActions(); }
     int     shownPageForTest() const { return m_editorSession->page(); }
     bool    pagePendingForTest() const { return m_editorSession->pagePending(); }
+    // F45 multi-tab test probes & direct tab switching helpers.
+    Q_INVOKABLE int     tabCountForTest() const;
+    Q_INVOKABLE int     activeTabIndexForTest() const;
+    Q_INVOKABLE QString tabTitleForTest(int index) const;
+    Q_INVOKABLE bool    tabDirtyForTest(int index) const;
+    Q_INVOKABLE bool    tabBarVisibleForTest() const;
+    Q_INVOKABLE void    activateTabForTest(int index);
+    Q_INVOKABLE bool    closeTabForTest(int index);
 
 signals:
     void browseRequested();   // 文件▸浏览… 触发
@@ -223,6 +236,12 @@ protected:
 
 private slots:
     void onActionOpen();
+    void onNewTab();             // F45: create blank tab (Ctrl+N)
+    void onOpenInNewTab();       // F45: pick file/archive to open in new tab (Ctrl+Shift+N)
+    void onCloseCurrentTab();    // F45: close active tab or document (Ctrl+W)
+    void onCloseOtherTabs();     // F45: close all tabs except active
+    void onNextTab();            // F45: switch to next tab (Ctrl+Tab)
+    void onPrevTab();            // F45: switch to previous tab (Ctrl+Shift+Tab)
     void applyDeferredLoadingVisuals();   // R1/T3.1:清屏+加载指示(150ms 到期或首开立即)
     void updateViewportHint();            // R1/T2.3:喂解码视口物理像素
     void onActionOpenFolder();
@@ -352,6 +371,16 @@ private:
     void prefetchNeighbors();                    // T9.2:邻居预读(opened/完成事件两挂点)
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
     void buildMenus();
+    void buildTabBar();                   // F45: compact multi-tab strip below quickBar
+    void syncTabBarUi();                  // F45: sync titles/tooltips/visibility/actions
+    void captureActiveTabState(bool stashEditor);
+    void restoreActiveTabState();
+    void activateTab(int index);
+    bool closeTabAt(int index);
+    bool confirmDiscardBackgroundTab(int index);
+    void closeOtherTabs(int keepIndex);
+    void closeTabsToRight(int pivotIndex);
+    void switchToTabNumber(int oneBased);
     QWidget* buildQuickBar();         // 菜单栏右角高频动作条(对齐设计稿 .qbar）
     void restoreDailyLayout();
     // 使用模式(设计稿 B2-01 / B2-03 / B2-09):切换只重建主工具栏的专属工具段,
@@ -779,6 +808,20 @@ private:
     int                                       m_pendingRotation = 0;
     bool                                      m_pendingFlipH    = false;
     bool                                      m_pendingFlipV    = false;
+
+    // F45 multi-tab workspace state.
+    std::unique_ptr<ViewerTabModel>           m_tabModel;
+    QToolBar*                                 m_tabToolbar       = nullptr;
+    ViewerTabBar*                             m_tabBar           = nullptr;
+    QAction*                                  m_newTabAct        = nullptr;
+    QAction*                                  m_openInNewTabAct  = nullptr;
+    QAction*                                  m_closeTabAct      = nullptr;
+    QAction*                                  m_closeOtherTabsAct = nullptr;
+    QAction*                                  m_nextTabAct       = nullptr;
+    QAction*                                  m_prevTabAct       = nullptr;
+    quint64                                   m_pendingTabRestoreId = 0;
+    int                                       m_pendingTabTargetPage = -1;
+    bool                                      m_switchingTabs    = false;
 };
 
 }  // namespace janus::ui

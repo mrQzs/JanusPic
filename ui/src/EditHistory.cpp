@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 
 namespace janus::ui {
 
@@ -302,6 +303,39 @@ void EditHistory::persistNow(bool closing) {
 void EditHistory::flush() {
     persistNow();
     m_io.waitForDone();
+}
+
+EditHistory::TabSnapshot EditHistory::takeTabSnapshot() {
+    flush();
+    TabSnapshot out;
+    out.states = std::move(m_states);
+    out.rasterPixels = std::move(m_rasterPixels);
+    out.record = std::move(m_record);
+    out.current = std::exchange(m_current, 0);
+    out.persistable = std::exchange(m_persistable, false);
+    out.stale = std::exchange(m_stale, false);
+    out.dirty = std::exchange(m_dirty, false);
+    out.hasStored = std::exchange(m_hasStored, false);
+    m_cache.clear();
+    m_cacheOrder.clear();
+    emit changed();
+    return out;
+}
+
+void EditHistory::restoreTabSnapshot(TabSnapshot snapshot) {
+    persistNow(true);
+    m_io.waitForDone();
+    m_cache.clear();
+    m_cacheOrder.clear();
+    m_states = std::move(snapshot.states);
+    m_rasterPixels = std::move(snapshot.rasterPixels);
+    m_record = std::move(snapshot.record);
+    m_current = snapshot.current;
+    m_persistable = snapshot.persistable && bool(m_store);
+    m_stale = snapshot.stale;
+    m_dirty = snapshot.dirty;
+    m_hasStored = snapshot.hasStored;
+    emit changed();
 }
 
 }  // namespace janus::ui

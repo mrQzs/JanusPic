@@ -203,6 +203,10 @@ set(_sources
     src/SlideshowImageLoader.h
     src/ImageLoadCoordinator.cpp
     src/ImageLoadCoordinator.h
+    src/ViewerTabModel.cpp
+    src/ViewerTabModel.h
+    src/ViewerTabBar.cpp
+    src/ViewerTabBar.h
     src/MainWindow.cpp
     src/ThemeService.cpp
     src/BrowseModel.cpp

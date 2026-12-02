@@ -969,6 +969,61 @@ QFrame[janusInputFrame="true"] QPlainTextEdit {
 QFrame[janusInputFrame="true"] QPlainTextEdit > QWidget { background: transparent; }
 )");
 
+    // F45 multi-tab bar hosted below the daily toolbar (hidden when <= 1 tab).
+    qss += QStringLiteral(R"(
+QToolBar#viewerTabToolbar {
+    background-color: %chrome%;
+    border: none;
+    border-bottom: 1px solid %hairline%;
+    spacing: 0px;
+    padding: 0px;
+}
+QWidget#viewerTabStrip { background: transparent; }
+QTabBar#viewerTabBar {
+    background: transparent;
+    border: none;
+}
+QTabBar#viewerTabBar::tab {
+    background-color: transparent;
+    color: %text-muted%;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    padding: 5px 10px 5px 12px;
+    margin-right: 2px;
+    min-width: 84px;
+    max-width: 210px;
+    font-size: %font-size-sm%;
+}
+QTabBar#viewerTabBar::tab:hover:!selected {
+    background-color: %hover-wash%;
+    color: %text%;
+}
+QTabBar#viewerTabBar::tab:selected {
+    background-color: %surface-raised%;
+    color: %accent-ink%;
+    border-color: %hairline%;
+    font-weight: 600;
+}
+QTabBar#viewerTabBar::scroller { width: 22px; }
+QTabBar#viewerTabBar QToolButton {
+    background-color: %chrome%;
+    border: 1px solid %hairline%;
+    border-radius: 4px;
+    color: %text%;
+}
+QTabBar#viewerTabBar QToolButton:hover { background-color: %surface-hover%; }
+QToolButton#tabBarAddButton {
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 4px;
+}
+QToolButton#tabBarAddButton:hover { background-color: %hover-wash%; }
+QToolButton#tabBarAddButton:pressed { background-color: %press-wash%; }
+)");
+
     for (auto it = v.cbegin(); it != v.cend(); ++it)
         qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
     return qss;

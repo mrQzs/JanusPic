@@ -4,6 +4,7 @@
 
 #include <QThread>
 #include <limits>
+#include <utility>
 
 namespace janus::core {
 
@@ -431,6 +432,21 @@ bool EditorSession::commitHistoryMove(const EditorStateResult& result, quint64 r
     if (!d->history.commitMove(ticket.currentStateId, ticket.snapshot.stateId, result.d->image)) return false;
     d->adoptCurrentStorage();
     d->advance(revision);
+    return true;
+}
+
+void EditorSession::swapState(EditorSession& other) {
+    if (this == &other) return;
+    if (!d->onOwnerThread() || !other.d->onOwnerThread()) return;
+    std::swap(d, other.d);
+}
+
+bool EditorSession::adoptDocumentRevision(quint64 documentRevision) {
+    if (!d->onOwnerThread()) return false;
+    if (documentRevision == 0 || documentRevision < d->version.document) return false;
+    if (d->state != State::Ready || !d->hasPixels()) return false;
+    d->advance(documentRevision);
+    d->pagePending = false;
     return true;
 }
 

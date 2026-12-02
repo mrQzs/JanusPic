@@ -86,6 +86,8 @@
 #include "CompareWindow.h"
 #include "DuplicateCleanerWindow.h"
 #include "MetadataPrivacyDialog.h"
+#include "ViewerTabBar.h"
+#include "ViewerTabModel.h"
 #include "janus/core/MetadataPrivacy.h"
 #include "PluginHubWindow.h"
 #include "DualPageWindow.h"
@@ -178,7 +180,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <cmath>
 #include <QShowEvent>
 #include <QMoveEvent>
 #include <QMimeData>
@@ -231,6 +236,7 @@ constexpr auto kLastZoomKey = "session/lastZoom";
 constexpr auto kLastRotationKey = "session/lastRotation";
 constexpr auto kLastFlipHKey = "session/lastFlipH";
 constexpr auto kLastFlipVKey = "session/lastFlipV";
+constexpr auto kOpenTabsKey  = "session/openTabs";
 constexpr int kThumbSizeDefault = 96;
 constexpr int kThumbSizeMin     = 32;
 constexpr int kThumbSizeMax     = 256;
@@ -816,6 +822,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     }
     setAcceptDrops(true);
     m_editorSession = std::make_unique<janus::core::EditorSession>();
+    m_tabModel = std::make_unique<ViewerTabModel>();
 
     const bool gpuCanvas = m_ctx && m_ctx->config()
         && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool();
@@ -1592,6 +1599,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     });
 
     buildMenus();
+    buildTabBar();
     rebuildRecentMenu();
     wireBusSubscriptions();
     wireCommandRegistry();
@@ -2082,6 +2090,7 @@ MainWindow::~MainWindow() {
         m_thumbDock->disconnect(this);
         m_thumbDock->removeEventFilter(this);
     }
+    if (m_tabBar) m_tabBar->disconnect(this);
     if (centralWidget()) centralWidget()->removeEventFilter(this);
     m_dockHandle = nullptr;
     if (m_ctx && m_ctx->services()) {
@@ -2109,9 +2118,20 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         e->ignore();
         return;
     }
-    if (!(m_quitting && m_updateExitApproved) && !confirmLeaveEditedImage()) {
-        e->ignore();
-        return;
+    if (!(m_quitting && m_updateExitApproved)) {
+        if (!confirmLeaveEditedImage()) {
+            e->ignore();
+            return;
+        }
+        if (m_tabModel) {
+            const QList<int> dirtyBg = m_tabModel->dirtyTabIndices(m_tabModel->activeIndex());
+            for (const int idx : dirtyBg) {
+                if (!confirmDiscardBackgroundTab(idx)) {
+                    e->ignore();
+                    return;
+                }
+            }
+        }
     }
     m_compareReopenRequested = false;
     saveWindowSession();
@@ -2478,6 +2498,49 @@ void MainWindow::buildMenus() {
     openUrlAct->setStatusTip(qtTrId("输入或粘贴图片网址，下载后直接查看"));
     connect(openUrlAct, &QAction::triggered, this, &MainWindow::onOpenFromUrl);
     addAction(openUrlAct);
+
+    // F45: multi-tab menu actions (MenuBarMenu submenu keeps File menu compact
+    // while exposing every tab action to shortcuts and Command Palette).
+    QMenu* tabMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("标签页(&B)"));
+    tabMenu->setObjectName(QStringLiteral("menuFileTabs"));
+    m_newTabAct = tabMenu->addAction(qtTrId("新建标签页"));
+    m_newTabAct->setObjectName(QStringLiteral("actTabNew"));
+    m_newTabAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
+    connect(m_newTabAct, &QAction::triggered, this, &MainWindow::onNewTab);
+    addAction(m_newTabAct);
+
+    m_openInNewTabAct = tabMenu->addAction(qtTrId("在新标签页中打开…"));
+    m_openInNewTabAct->setObjectName(QStringLiteral("actTabOpenNew"));
+    m_openInNewTabAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    connect(m_openInNewTabAct, &QAction::triggered, this, &MainWindow::onOpenInNewTab);
+    addAction(m_openInNewTabAct);
+
+    m_closeTabAct = tabMenu->addAction(qtTrId("关闭标签页"));
+    m_closeTabAct->setObjectName(QStringLiteral("actTabClose"));
+    m_closeTabAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
+    m_closeTabAct->setEnabled(false);
+    connect(m_closeTabAct, &QAction::triggered, this, &MainWindow::onCloseCurrentTab);
+    addAction(m_closeTabAct);
+
+    m_closeOtherTabsAct = tabMenu->addAction(qtTrId("关闭其他标签页"));
+    m_closeOtherTabsAct->setObjectName(QStringLiteral("actTabCloseOthers"));
+    m_closeOtherTabsAct->setEnabled(false);
+    connect(m_closeOtherTabsAct, &QAction::triggered, this, &MainWindow::onCloseOtherTabs);
+
+    tabMenu->addSeparator();
+    m_prevTabAct = tabMenu->addAction(qtTrId("上一个标签页"));
+    m_prevTabAct->setObjectName(QStringLiteral("actTabPrev"));
+    m_prevTabAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab));
+    m_prevTabAct->setEnabled(false);
+    connect(m_prevTabAct, &QAction::triggered, this, &MainWindow::onPrevTab);
+    addAction(m_prevTabAct);
+
+    m_nextTabAct = tabMenu->addAction(qtTrId("下一个标签页"));
+    m_nextTabAct->setObjectName(QStringLiteral("actTabNext"));
+    m_nextTabAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab));
+    m_nextTabAct->setEnabled(false);
+    connect(m_nextTabAct, &QAction::triggered, this, &MainWindow::onNextTab);
+    addAction(m_nextTabAct);
 
     // 文件浏览窗：发 browseRequested 让 main 唤起/前置 FileBrowserWindow。
     auto* browseAct = m_fileMenu->addAction(qtTrId("浏览…"));
@@ -3113,7 +3176,12 @@ QWidget* MainWindow::buildQuickBar() {
     bar->setFloatable(false);
     bar->setContextMenuPolicy(Qt::PreventContextMenu);
     bar->setIconSize(QSize(18, 18));
-    addToolBar(Qt::TopToolBarArea, bar);
+    if (m_tabToolbar) {
+        insertToolBar(m_tabToolbar, bar);
+        insertToolBarBreak(m_tabToolbar);
+    } else {
+        addToolBar(Qt::TopToolBarArea, bar);
+    }
     // QToolBarLayout 在构造时(尚无 objectName)就取了边距 / 间距,`QToolBar#quickBar`
     // 的 padding / spacing 要到下一次 StyleChange(换主题)才生效:启动时工具栏偏矮,
     // 切一次主题又变高。命名后先 polish(刷新 QSS 规则缓存)再补发一次 StyleChange。
@@ -4534,6 +4602,7 @@ void MainWindow::retintQuickBar() {
                 action->setIcon(IconRepository::icon(QString::fromLatin1(tool.icon), textColor, 18));
         }
     }
+    if (m_tabBar) m_tabBar->retintIcons(c, devicePixelRatioF());
 }
 
 void MainWindow::retintFloatToolbar() {
@@ -5450,6 +5519,428 @@ void MainWindow::rebuildRecentMenu() {
 
 void MainWindow::onRecentHistory() { openInfoManager(1); }
 
+void MainWindow::buildTabBar() {
+    m_tabToolbar = new QToolBar(qtTrId("标签页"), this);
+    m_tabToolbar->setObjectName(QStringLiteral("viewerTabToolbar"));
+    m_tabToolbar->setMovable(false);
+    m_tabToolbar->setFloatable(false);
+    m_tabToolbar->setContextMenuPolicy(Qt::PreventContextMenu);
+    m_tabBar = new ViewerTabBar(m_tabToolbar);
+    m_tabToolbar->addWidget(m_tabBar);
+    addToolBarBreak(Qt::TopToolBarArea);
+    addToolBar(Qt::TopToolBarArea, m_tabToolbar);
+    m_tabToolbar->ensurePolished();
+    QEvent styleChange(QEvent::StyleChange);
+    QCoreApplication::sendEvent(m_tabToolbar, &styleChange);
+    m_tabToolbar->hide();
+
+    connect(m_tabBar, &ViewerTabBar::tabSelected, this, &MainWindow::activateTab);
+    connect(m_tabBar, &ViewerTabBar::tabCloseRequested, this, [this](int index) {
+        closeTabAt(index);
+    });
+    connect(m_tabBar, &ViewerTabBar::tabMoved, this, [this](int from, int to) {
+        if (m_tabModel && m_tabModel->moveTab(from, to)) syncTabBarUi();
+    });
+    connect(m_tabBar, &ViewerTabBar::newTabRequested, this, &MainWindow::onNewTab);
+    connect(m_tabBar, &ViewerTabBar::closeOtherTabsRequested, this, &MainWindow::closeOtherTabs);
+    connect(m_tabBar, &ViewerTabBar::closeTabsToRightRequested, this, &MainWindow::closeTabsToRight);
+    connect(m_tabBar, &ViewerTabBar::copyTabPathRequested, this, [this](int index) {
+        const auto* tab = m_tabModel ? m_tabModel->tabAt(index) : nullptr;
+        if (!tab) return;
+        const QString p = tab->isArchive ? tab->archivePath : tab->path;
+        if (p.isEmpty()) return;
+        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(p));
+        notify(qtTrId("已复制路径"));
+    });
+
+    for (int n = 1; n <= 9; ++n) {
+        auto* sc = new QShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_0 + n)), this);
+        connect(sc, &QShortcut::activated, this, [this, n] { switchToTabNumber(n); });
+    }
+
+    retintQuickBar();
+    syncTabBarUi();
+}
+
+void MainWindow::syncTabBarUi() {
+    if (!m_tabModel) return;
+    const int count = m_tabModel->count();
+    const int active = m_tabModel->activeIndex();
+    if (m_tabBar) {
+        QStringList titles;
+        QStringList tooltips;
+        QStringList paths;
+        titles.reserve(count);
+        tooltips.reserve(count);
+        paths.reserve(count);
+        for (int i = 0; i < count; ++i) {
+            const auto* tab = m_tabModel->tabAt(i);
+            titles << ViewerTabModel::displayTitleFor(*tab);
+            tooltips << ViewerTabModel::tooltipFor(*tab);
+            paths << (tab->isArchive ? tab->archivePath : tab->path);
+        }
+        m_tabBar->syncTabs(titles, tooltips, paths, active);
+    }
+    if (m_tabToolbar) m_tabToolbar->setVisible(count > 1 && !isFullScreen());
+
+    const bool docOpen = m_ctx && m_ctx->document() && m_ctx->document()->isOpen();
+    if (m_closeTabAct) m_closeTabAct->setEnabled(count > 1 || docOpen);
+    if (m_closeOtherTabsAct) m_closeOtherTabsAct->setEnabled(count > 1);
+    if (m_nextTabAct) m_nextTabAct->setEnabled(count > 1);
+    if (m_prevTabAct) m_prevTabAct->setEnabled(count > 1);
+}
+
+void MainWindow::captureActiveTabState(bool stashEditor) {
+    if (!m_tabModel) return;
+    auto& tab = m_tabModel->activeTab();
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
+    const bool inArchive = nav && nav->isArchiveContext();
+    const bool docOpen = doc && doc->isOpen();
+
+    if (inArchive) {
+        tab.isArchive = true;
+        if (!m_lastOpenPath.isEmpty()) tab.archivePath = m_lastOpenPath;
+        tab.path = tab.archivePath;
+        if (docOpen) tab.activeFilePath = doc->currentPath();
+        if (auto lease = nav->archiveSessionHandle()) tab.archiveLease = std::move(lease);
+        QString entryName = QFileInfo(tab.activeFilePath).fileName();
+        static const QRegularExpression kIdxPrefix(QStringLiteral("^(\\d{5})_"));
+        const auto match = kIdxPrefix.match(entryName);
+        if (match.hasMatch()) {
+            tab.archiveNaturalId = match.captured(1).toInt();
+            entryName.remove(0, match.capturedLength());
+        } else if (nav->index() >= 0) {
+            tab.archiveNaturalId = nav->index();
+        }
+        tab.archiveEntryDisplayPath = entryName;
+        const QString pkgName = nav->archiveDisplayName().isEmpty()
+            ? QFileInfo(tab.archivePath).fileName() : nav->archiveDisplayName();
+        tab.title = entryName.isEmpty()
+            ? pkgName : QStringLiteral("%1 — %2").arg(pkgName, entryName);
+    } else if (docOpen) {
+        tab.isArchive = false;
+        tab.archivePath.clear();
+        tab.archiveEntryDisplayPath.clear();
+        tab.archiveNaturalId = -1;
+        tab.archiveLease.reset();
+        tab.path = doc->currentPath();
+        tab.activeFilePath = tab.path;
+        tab.title = QFileInfo(tab.path).fileName();
+    } else if (!tab.path.isEmpty() && nav && nav->isScanning()) {
+        // Keep in-flight scan target so switching away mid-scan does not blank the tab.
+    }
+
+    if (nav) {
+        tab.sortMode = nav->sortMode();
+        tab.sortDescending = nav->sortDescending();
+        tab.nameFilter = nav->nameFilter();
+        tab.nameFilterMode = static_cast<int>(nav->nameFilterMode());
+    }
+
+    if (docOpen && !doc->currentImage().isNull() && m_view && !m_view->imageSize().isEmpty()) {
+        tab.page = doc->currentPage();
+        tab.hasViewState = true;
+        tab.zoom = m_view->zoom();
+        tab.rotation = m_view->rotation();
+        tab.flipH = m_view->flippedH();
+        tab.flipV = m_view->flippedV();
+        tab.floatPreview = m_view->floatPreviewOptions();
+        const QRectF sr = m_view->sceneRect();
+        if (sr.width() > 0.0 && sr.height() > 0.0) {
+            const QPointF c = m_view->center();
+            tab.normalizedCenter = QPointF(
+                std::clamp((c.x() - sr.left()) / sr.width(), 0.0, 1.0),
+                std::clamp((c.y() - sr.top()) / sr.height(), 0.0, 1.0));
+        }
+    }
+
+    if (!tab.stashedEditor) {
+        const bool unpersistedDirty = m_editorSession && m_editorSession->isModified()
+            && !(m_editHistory && m_editHistory->persisting());
+        tab.dirty = unpersistedDirty;
+        if (stashEditor) {
+            if (m_pixelResidency) m_pixelResidency->cancel();
+            const bool hasLiveHistory = m_editorSession
+                && (m_editorSession->isModified()
+                    || m_editorSession->canUndo()
+                    || m_editorSession->canRedo());
+            if (hasLiveHistory) {
+                const auto stats = m_editorSession->storageStats();
+                auto fresh = std::make_unique<janus::core::EditorSession>(
+                    stats.historyBudgetBytes > 0 ? stats.historyBudgetBytes : 512LL * 1024 * 1024);
+                if (stats.backingBudgetBytes > 0) fresh->setBackingBudget(stats.backingBudgetBytes);
+                m_editorSession->swapState(*fresh);
+                tab.stashedEditor = std::move(fresh);
+                if (m_editHistory) tab.stashedHistory = m_editHistory->takeTabSnapshot();
+                const QFileInfo fi(tab.activeFilePath);
+                tab.stashedFileSize = fi.exists() ? fi.size() : -1;
+                tab.stashedFileMtime = fi.exists() ? fi.lastModified() : QDateTime();
+            } else {
+                if (m_editHistory) m_editHistory->flush();
+            }
+        }
+    }
+}
+
+void MainWindow::restoreActiveTabState() {
+    if (!m_tabModel) return;
+    const QScopedValueRollback switching(m_switchingTabs, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
+    invalidateApngCandidate();
+    m_pendingScanActions.clear();
+    m_pendingArchiveLocateId = -1;
+    m_pendingArchiveLocateDp.clear();
+    if (m_loadingDelayTimer) m_loadingDelayTimer->stop();
+    if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+    if (m_view) m_view->cancelGesture();
+
+    auto& tab = m_tabModel->activeTab();
+    if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) {
+        if (!tab.sortMode.isEmpty()) nav->setSortMode(tab.sortMode, tab.sortDescending);
+        const auto filterMode = static_cast<janus::core::IDirectoryNavigator::NameFilterMode>(
+            std::clamp(tab.nameFilterMode, 0, 2));
+        nav->setNameFilter(tab.nameFilter, filterMode);
+    }
+    if (m_findEdit) {
+        QSignalBlocker b(m_findEdit);
+        m_findEdit->setText(tab.nameFilter);
+    }
+    if (m_findModeSeg) {
+        QSignalBlocker b(m_findModeSeg);
+        m_findModeSeg->setCurrentIndex(std::clamp(tab.nameFilterMode, 0, 2));
+    }
+    if (m_findBar && tab.nameFilter.isEmpty()) m_findBar->hide();
+
+    if (tab.isBlank()) {
+        m_pendingTabRestoreId = 0;
+        m_pendingTabTargetPage = -1;
+        m_lastOpenPath.clear();
+        if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) nav->reset();
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (doc && doc->isOpen()) {
+            doc->close();
+        } else {
+            if (m_view) m_view->clearImage();
+            if (m_proFormatBar) m_proFormatBar->hide();
+            clearThumbnails();
+            m_currentMeta = janus::core::ImageMetadata{};
+            if (m_editHistory) m_editHistory->documentClosed();
+            refreshUndoActions();
+            setWindowTitle(QStringLiteral("JanusPic[*]"));
+            setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
+            if (m_stateView) m_stateView->showWelcome();
+        }
+        syncTabBarUi();
+        return;
+    }
+
+    m_pendingTabRestoreId = tab.id;
+    m_pendingTabTargetPage = tab.page > 0 ? tab.page : -1;
+    if (tab.isArchive && !tab.archivePath.isEmpty()) {
+        // Locate by naturalId only (temp filename omits inner archive subfolder path).
+        openPathInArchive(tab.archivePath, tab.archiveNaturalId, QString());
+    } else if (!tab.path.isEmpty()) {
+        openPath(tab.path, /*knownDirIntent=*/QFileInfo(tab.path).isDir(), /*leaveConfirmed=*/true);
+    }
+    syncTabBarUi();
+}
+
+void MainWindow::activateTab(int index) {
+    if (!m_tabModel || m_switchingTabs || m_editPromptActive || m_saveInProgress) return;
+    if (index < 0 || index >= m_tabModel->count() || index == m_tabModel->activeIndex()) return;
+    captureActiveTabState(/*stashEditor=*/true);
+    m_tabModel->setActiveIndex(index);
+    restoreActiveTabState();
+}
+
+bool MainWindow::confirmDiscardBackgroundTab(int index) {
+    const auto* tab = m_tabModel ? m_tabModel->tabAt(index) : nullptr;
+    if (!tab || !tab->dirty) return true;
+    if (m_editPromptActive || m_saveInProgress) return false;
+    const QPointer<MainWindow> self(this);
+    const bool previous = std::exchange(m_editPromptActive, true);
+    if (m_pixelResidency) m_pixelResidency->cancel();
+    const auto promptGuard = qScopeGuard([self, previous] {
+        if (self) {
+            self->m_editPromptActive = previous;
+            self->updatePixelResidency();
+        }
+    });
+
+    enum { Cancel = 0, SwitchToView = 1, Discard = 2 };
+    BrandDialog::Frame frame;
+    frame.title = qtTrId("保留编辑结果");
+    frame.heading = qtTrId("标签页「%1」有未保存的编辑。关闭前要切换到该标签页查看吗？")
+                        .arg(tab->title.isEmpty() ? QFileInfo(tab->path).fileName() : tab->title);
+    frame.iconId = QStringLiteral("save");
+    frame.tone = BrandDialog::Tone::Accent;
+    frame.width = 500;
+    frame.part = QStringLiteral("unsavedTabEdits");
+    QPointer<ChoiceDialog> box = new ChoiceDialog(
+        frame,
+        {{qtTrId("放弃编辑"), BrandDialog::ButtonKind::Danger, QStringLiteral("discardTabEdits"),
+          Discard, true},
+         {qtTrId("取消"), BrandDialog::ButtonKind::Secondary, QStringLiteral("cancelTabClose"),
+          Cancel},
+         {qtTrId("切换查看"), BrandDialog::ButtonKind::Primary, QStringLiteral("switchToDirtyTab"),
+          SwitchToView}},
+        chromeThemeMode(), this,
+        QFileInfo(tab->isArchive ? tab->archivePath : tab->path).fileName());
+    const auto deleteBox = qScopeGuard([box] { if (box) delete box.data(); });
+    box->setObjectName(QStringLiteral("unsavedTabEditsBox"));
+    const int choice = box->exec();
+    if (!self || !box) return false;
+    if (choice == Discard) return true;
+    if (choice == SwitchToView) {
+        QTimer::singleShot(0, this, [this, index] { activateTab(index); });
+    }
+    return false;
+}
+
+bool MainWindow::closeTabAt(int index) {
+    if (!m_tabModel || m_editPromptActive || m_saveInProgress) return false;
+    if (index < 0 || index >= m_tabModel->count()) return false;
+
+    if (m_tabModel->count() == 1) {
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (doc && doc->isOpen()) {
+            if (!confirmLeaveEditedImage()) return false;
+            doc->close();
+            if (auto* nav = m_ctx ? m_ctx->navigator() : nullptr) nav->reset();
+            m_tabModel->removeTab(0);
+            syncTabBarUi();
+        }
+        return true;
+    }
+
+    const bool closingActive = (index == m_tabModel->activeIndex());
+    if (closingActive) {
+        if (!confirmLeaveEditedImage()) return false;
+        if (m_pixelResidency) m_pixelResidency->cancel();
+        m_tabModel->removeTab(index);
+        restoreActiveTabState();
+        return true;
+    }
+
+    if (!confirmDiscardBackgroundTab(index)) return false;
+    m_tabModel->removeTab(index);
+    syncTabBarUi();
+    return true;
+}
+
+void MainWindow::closeOtherTabs(int keepIndex) {
+    if (!m_tabModel || keepIndex < 0 || keepIndex >= m_tabModel->count()) return;
+    const quint64 keepId = m_tabModel->tabAt(keepIndex)->id;
+    for (int i = m_tabModel->count() - 1; i >= 0; --i) {
+        if (m_tabModel->tabAt(i)->id == keepId) continue;
+        if (!closeTabAt(i)) break;
+    }
+}
+
+void MainWindow::closeTabsToRight(int pivotIndex) {
+    if (!m_tabModel || pivotIndex < 0 || pivotIndex + 1 >= m_tabModel->count()) return;
+    for (int i = m_tabModel->count() - 1; i > pivotIndex; --i) {
+        if (!closeTabAt(i)) break;
+    }
+}
+
+void MainWindow::switchToTabNumber(int oneBased) {
+    if (!m_tabModel || m_tabModel->count() <= 1 || oneBased < 1) return;
+    const int target = (oneBased == 9)
+        ? (m_tabModel->count() - 1)
+        : std::min(oneBased - 1, m_tabModel->count() - 1);
+    activateTab(target);
+}
+
+void MainWindow::onNewTab() {
+    if (!m_tabModel || m_editPromptActive || m_saveInProgress) return;
+    if (m_tabModel->atCapacity()) {
+        notify(qtTrId("最多同时打开 %1 个标签页").arg(ViewerTabModel::kMaxTabs));
+        return;
+    }
+    captureActiveTabState(/*stashEditor=*/true);
+    m_tabModel->addTab({}, /*activate=*/true);
+    restoreActiveTabState();
+}
+
+void MainWindow::onOpenInNewTab() {
+    if (!m_ctx || m_editPromptActive || m_saveInProgress) return;
+    QStringList pats;
+    if (auto* reg = m_ctx->imageSources())
+        for (const QString& e : reg->supportedExtensions())
+            pats << (QStringLiteral("*.") + e);
+    pats.removeDuplicates();
+    const QString filter =
+        qtTrId("图片 (%1);;压缩包 (*.zip *.cbz *.rar *.cbr *.7z *.cb7);;所有文件 (*)")
+            .arg(pats.join(' '));
+    const QString path = QFileDialog::getOpenFileName(this, qtTrId("在新标签页中打开"), {}, filter);
+    if (!path.isEmpty()) openImageInNewTab(path);
+}
+
+void MainWindow::onCloseCurrentTab() {
+    if (!m_tabModel) return;
+    closeTabAt(m_tabModel->activeIndex());
+}
+
+void MainWindow::onCloseOtherTabs() {
+    if (!m_tabModel) return;
+    closeOtherTabs(m_tabModel->activeIndex());
+}
+
+void MainWindow::onNextTab() {
+    if (!m_tabModel || m_tabModel->count() <= 1) return;
+    activateTab((m_tabModel->activeIndex() + 1) % m_tabModel->count());
+}
+
+void MainWindow::onPrevTab() {
+    if (!m_tabModel || m_tabModel->count() <= 1) return;
+    activateTab((m_tabModel->activeIndex() - 1 + m_tabModel->count()) % m_tabModel->count());
+}
+
+void MainWindow::openImageInNewTab(const QString& path) {
+    if (path.isEmpty() || !m_ctx || !m_tabModel || m_editPromptActive || m_saveInProgress) return;
+    const int existing = m_tabModel->findByPath(path);
+    if (existing >= 0) {
+        if (existing != m_tabModel->activeIndex()) activateTab(existing);
+        return;
+    }
+    const bool activeBlank = m_tabModel->activeTab().isBlank()
+        && !(m_ctx->document() && m_ctx->document()->isOpen())
+        && !(m_ctx->navigator() && m_ctx->navigator()->isScanning());
+    if (activeBlank) {
+        openPath(path);
+        return;
+    }
+    if (m_tabModel->atCapacity()) {
+        notify(qtTrId("最多同时打开 %1 个标签页").arg(ViewerTabModel::kMaxTabs));
+        return;
+    }
+    captureActiveTabState(/*stashEditor=*/true);
+    ViewerTabState next;
+    next.path = path;
+    next.activeFilePath = path;
+    next.title = QFileInfo(path).fileName();
+    m_tabModel->addTab(std::move(next), /*activate=*/true);
+    restoreActiveTabState();
+}
+
+int MainWindow::tabCountForTest() const { return m_tabModel ? m_tabModel->count() : 0; }
+int MainWindow::activeTabIndexForTest() const { return m_tabModel ? m_tabModel->activeIndex() : -1; }
+QString MainWindow::tabTitleForTest(int index) const {
+    const auto* tab = m_tabModel ? m_tabModel->tabAt(index) : nullptr;
+    return tab ? ViewerTabModel::displayTitleFor(*tab) : QString();
+}
+bool MainWindow::tabDirtyForTest(int index) const {
+    const auto* tab = m_tabModel ? m_tabModel->tabAt(index) : nullptr;
+    return tab && tab->dirty;
+}
+bool MainWindow::tabBarVisibleForTest() const {
+    return m_tabToolbar && m_tabToolbar->isVisible();
+}
+void MainWindow::activateTabForTest(int index) { activateTab(index); }
+bool MainWindow::closeTabForTest(int index) { return closeTabAt(index); }
+
 void MainWindow::openImage(const QString& path) { openPath(path); }
 
 void MainWindow::openPath(const QString& path, bool knownDirIntent, bool leaveConfirmed) {
@@ -5484,6 +5975,14 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent, bool leaveCo
             // 关旧文档 + 清缩略图(否则抽取窗口内旧图仍开着,其删除/改名/移动作用于
             // 上一张**真实文件**,片3复审高1);首图/错误由 onDirectoryScanCompleted 接管。
             m_lastOpenPath = path;
+            if (m_tabModel) {
+                auto& tab = m_tabModel->activeTab();
+                tab.path = path;
+                tab.isArchive = true;
+                tab.archivePath = path;
+                tab.title = QFileInfo(path).fileName();
+                syncTabBarUi();
+            }
             if (auto* d = m_ctx->document(); d && d->isOpen()) {
                 // 五轮修正(低):先登记再 close()——closed 同步发布,插件订阅
                 // 者嵌套事件循环时 queued closed 可能在 close() 返回前被消费。
@@ -5537,6 +6036,14 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent, bool leaveCo
             return;
         }
         m_lastOpenPath = path;
+        if (m_tabModel) {
+            auto& tab = m_tabModel->activeTab();
+            tab.path = path;
+            tab.activeFilePath = path;
+            tab.isArchive = false;
+            tab.title = QFileInfo(path).fileName();
+            syncTabBarUi();
+        }
         if (auto* d = m_ctx->document(); d && d->isOpen()) {
             ++m_seedClosesInFlight;   // 五轮修正(低):登记先于 close()
             d->close();
@@ -5546,6 +6053,14 @@ void MainWindow::openPath(const QString& path, bool knownDirIntent, bool leaveCo
         return;
     }
     m_lastOpenPath = path;   // 普通打开:记路径(错误态「重试」复用)
+    if (m_tabModel) {
+        auto& tab = m_tabModel->activeTab();
+        tab.path = path;
+        tab.activeFilePath = path;
+        tab.isArchive = false;
+        tab.title = QFileInfo(path).fileName();
+        syncTabBarUi();
+    }
     if (nav && !accepted) clearThumbnails();
     auto* doc = m_ctx->document();
     if (doc && !doc->open(path)) {
@@ -6123,6 +6638,15 @@ void MainWindow::refreshUndoActions() {
     refreshQuickEditActions();
     refreshDailyActions();
     updatePixelResidency();
+    if (m_tabModel) {
+        const bool unpersistedDirty = m_editorSession && m_editorSession->isModified()
+            && !(m_editHistory && m_editHistory->persisting());
+        auto& active = m_tabModel->activeTab();
+        if (active.dirty != unpersistedDirty) {
+            active.dirty = unpersistedDirty;
+            syncTabBarUi();
+        }
+    }
 }
 
 void MainWindow::configurePixelResidency(qint64 minimumSourceBytes, int idleDelayMs) {
@@ -6260,6 +6784,7 @@ void MainWindow::onActionFullScreen() {
         }
         menuBar()->show();
         if (m_dailyToolbar) m_dailyToolbar->show();
+        syncTabBarUi();
         statusBar()->show();
         // 还原进入前的坞(全屏中 Ctrl+T 的临时切换不持久:退出=恢复进入前布局)。
         if (m_thumbDock && m_dockBeforeFs) m_thumbDock->show();
@@ -6276,6 +6801,7 @@ void MainWindow::onActionFullScreen() {
     } else {
         menuBar()->hide();
         if (m_dailyToolbar) m_dailyToolbar->hide();
+        if (m_tabToolbar) m_tabToolbar->hide();
         statusBar()->hide();
         // 设计稿 .app.fs:chrome(菜单/状态/缩略图坞)全部让位沉浸。
         m_dockBeforeFs = m_thumbDock && m_thumbDock->isVisible();
@@ -6588,6 +7114,7 @@ void MainWindow::restoreWindowSession() {
         m_thumbDock->setVisible(
             cfg->get(QStringLiteral("ui/thumbStripVisible"), true).toBool());
     }
+    syncTabBarUi();
 }
 
 void MainWindow::showEvent(QShowEvent* e) {
@@ -6629,6 +7156,57 @@ bool MainWindow::restoreLastDocument() {
     // singleShot(0) 在后)必须让位——否则上次会话盖掉用户双击的文件。
     // 返回 true:文档已在,不落欢迎屏。
     if (m_ctx->document() && m_ctx->document()->isOpen()) return true;
+
+    // F45: restore multi-tab session when >= 2 valid files were persisted.
+    // Background tabs stay lazy (zero eager decode on startup); only the active tab decodes.
+    if (m_tabModel) {
+        const QByteArray tabsBytes = cfg->get(QString::fromLatin1(kOpenTabsKey)).toByteArray();
+        if (!tabsBytes.isEmpty()) {
+            const QJsonDocument tabsDoc = QJsonDocument::fromJson(tabsBytes);
+            if (tabsDoc.isObject()) {
+                const PersistedTabSession parsed = ViewerTabModel::fromSessionJson(tabsDoc.object());
+                QList<PersistedTabEntry> existing;
+                int mappedActive = 0;
+                bool activeFound = false;
+                for (int i = 0; i < parsed.tabs.size(); ++i) {
+                    const auto& entry = parsed.tabs.at(i);
+                    if (!QFileInfo(entry.path).isFile()) continue;
+                    if (i == parsed.activeIndex) {
+                        mappedActive = existing.size();
+                        activeFound = true;
+                    }
+                    existing.append(entry);
+                }
+                if (existing.size() >= 2) {
+                    m_tabModel = std::make_unique<ViewerTabModel>();
+                    for (int i = 0; i < existing.size(); ++i) {
+                        const auto& entry = existing.at(i);
+                        ViewerTabState state;
+                        state.path = entry.path;
+                        state.activeFilePath = entry.path;
+                        state.title = QFileInfo(entry.path).fileName();
+                        state.page = entry.page;
+                        if (entry.zoom > 0.0) {
+                            state.hasViewState = true;
+                            state.zoom = entry.zoom;
+                            state.rotation = entry.rotation;
+                            state.flipH = entry.flipH;
+                            state.flipV = entry.flipV;
+                        }
+                        if (i == 0) {
+                            state.id = m_tabModel->activeId();
+                            m_tabModel->activeTab() = std::move(state);
+                        } else {
+                            m_tabModel->addTab(std::move(state), false);
+                        }
+                    }
+                    m_tabModel->setActiveIndex(activeFound ? mappedActive : 0);
+                    restoreActiveTabState();
+                    return true;
+                }
+            }
+        }
+    }
 
     const QString path = cfg->get(QString::fromLatin1(kLastDocumentKey)).toString();
     if (path.isEmpty()) return false;
@@ -6676,7 +7254,19 @@ void MainWindow::saveWindowSession() {
                      .toJson(QJsonDocument::Compact));
         cfg->set(QString::fromLatin1(kWindowStateKey), saveState(kWindowStateVersion));
     }
+    captureActiveTabState(/*stashEditor=*/false);
     saveCurrentViewState();
+    if (m_tabModel && m_tabModel->count() > 1) {
+        const QJsonObject tabsObj = m_tabModel->toSessionJson();
+        if (tabsObj.value(QStringLiteral("tabs")).toArray().size() >= 2) {
+            cfg->set(QString::fromLatin1(kOpenTabsKey),
+                     QJsonDocument(tabsObj).toJson(QJsonDocument::Compact));
+        } else {
+            cfg->remove(QString::fromLatin1(kOpenTabsKey));
+        }
+    } else {
+        cfg->remove(QString::fromLatin1(kOpenTabsKey));
+    }
     cfg->sync();
 }
 
@@ -8778,6 +9368,8 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // AnimationProbe.cpp;qgif 去 imageCount 全文件扫描)。
         const AnimProbe probe = probeAnimation(path);
         const bool animated = probe == AnimProbe::QMovieBacked;
+        bool restoredFromStash = false;
+        int deferredTabPage = -1;
         {
             // Playback destruction and view replacement emit synchronous Qt
             // callbacks. Do not expose an editable half-installed source there.
@@ -8798,40 +9390,91 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 }
                 m_view->setImage(doc->currentImage(), !doc->currentIsDownscaled());
             };
-            if (animated) {
-                auto* movie = new QMovie(path);
-                if (movie->isValid())
-                    m_view->setMovie(movie);
-                else {
-                    delete movie;
+
+            const bool restoringActiveTab =
+                m_tabModel && m_pendingTabRestoreId != 0
+                && m_tabModel->activeId() == m_pendingTabRestoreId;
+            if (restoringActiveTab && m_pendingTabTargetPage > 0
+                && doc->pageCount() > m_pendingTabTargetPage
+                && doc->currentPage() != m_pendingTabTargetPage) {
+                deferredTabPage = std::exchange(m_pendingTabTargetPage, -1);
+            } else if (restoringActiveTab && m_pendingTabTargetPage >= 0) {
+                m_pendingTabTargetPage = -1;
+            }
+
+            if (restoringActiveTab && deferredTabPage < 0) {
+                auto& tab = m_tabModel->activeTab();
+                if (tab.stashedEditor) {
+                    const bool samePage = tab.stashedEditor->page() == doc->currentPage();
+                    const bool sameFile = ViewerTabModel::normalizedPathKey(tab.stashedEditor->path())
+                        == ViewerTabModel::normalizedPathKey(path);
+                    const QFileInfo fi(path);
+                    const bool diskUnchanged = tab.stashedEditor->isModified()
+                        || (fi.exists() && fi.size() == tab.stashedFileSize
+                            && fi.lastModified() == tab.stashedFileMtime);
+                    if (samePage && sameFile && diskUnchanged
+                        && tab.stashedEditor->adoptDocumentRevision(revision)) {
+                        const auto snap = tab.stashedEditor->recoverableSnapshot(revision);
+                        QImage restoredPixels = snap.image;
+                        if (restoredPixels.isNull() && snap.backing) {
+                            const auto mat = snap.materialize();
+                            if (mat.succeeded()) restoredPixels = mat.image;
+                        }
+                        if (!restoredPixels.isNull()) {
+                            m_editorSession->swapState(*tab.stashedEditor);
+                            tab.stashedEditor.reset();
+                            m_view->setImage(restoredPixels, snap.fullResolution);
+                            if (tab.stashedHistory) {
+                                if (m_editHistory) m_editHistory->restoreTabSnapshot(std::move(*tab.stashedHistory));
+                                tab.stashedHistory.reset();
+                            }
+                            restoredFromStash = true;
+                        }
+                    }
+                    if (!restoredFromStash) {
+                        tab.stashedEditor.reset();
+                        tab.stashedHistory.reset();
+                    }
+                }
+            }
+
+            if (!restoredFromStash) {
+                if (animated) {
+                    auto* movie = new QMovie(path);
+                    if (movie->isValid())
+                        m_view->setMovie(movie);
+                    else {
+                        delete movie;
+                        presentDecoded();
+                    }
+                } else {
                     presentDecoded();
                 }
-            } else {
-                presentDecoded();
-            }
-            m_editorSession->opened(path, doc->currentPage(), doc->currentImage(),
-                                    !doc->currentIsDownscaled(), revision);
-            // Animation frames are tracked, but playback has no pixel history.
-            if (animated && m_view->animPlayback())
-                m_editorSession->startAnimation(m_view->currentSourceImage(),
-                                                m_editorSession->version(), revision);
-            // B7-T4:找上次的编辑记录。压缩包里的页是临时文件、动图没有像素编辑,只在本次会话里记。
-            if (m_editHistory) {
-                const bool persistable = !animated
-                    && !(m_ctx->navigator() && m_ctx->navigator()->isArchiveContext());
-                if (m_editRestoreCancel) m_editRestoreCancel->store(true);
-                if (const auto record = m_editHistory->documentOpened(path, doc->currentPage(),
-                                                                       currentEditorStateId(), persistable))
-                    restoreEditRecord(*record);
-                else if (m_editHistory->staleRecord())
-                    notify(qtTrId("这张图在外部被修改过，上次的编辑记录没有套用"));
+                m_editorSession->opened(path, doc->currentPage(), doc->currentImage(),
+                                        !doc->currentIsDownscaled(), revision);
+                // Animation frames are tracked, but playback has no pixel history.
+                if (animated && m_view->animPlayback())
+                    m_editorSession->startAnimation(m_view->currentSourceImage(),
+                                                    m_editorSession->version(), revision);
+                // B7-T4:找上次的编辑记录。压缩包里的页是临时文件、动图没有像素编辑,只在本次会话里记。
+                if (m_editHistory && deferredTabPage < 0) {
+                    const bool persistable = !animated
+                        && !(m_ctx->navigator() && m_ctx->navigator()->isArchiveContext());
+                    if (m_editRestoreCancel) m_editRestoreCancel->store(true);
+                    if (const auto record = m_editHistory->documentOpened(path, doc->currentPage(),
+                                                                           currentEditorStateId(), persistable))
+                        restoreEditRecord(*record);
+                    else if (m_editHistory->staleRecord())
+                        notify(qtTrId("这张图在外部被修改过，上次的编辑记录没有套用"));
+                }
             }
         }
         refreshUndoActions();
         // F18 片3c:APNG 候选——静态首帧已显示(qpng 解默认图,无视觉
         // 空窗),全帧组帧投递 worker;完成按世代+文件快照复核后安装。
         // 安装前该图与普通静态图同语义(可编辑;编辑冻结会失效本候选)。
-        if (probe == AnimProbe::ApngBacked) startApngDecode(path);
+        if (probe == AnimProbe::ApngBacked && !restoredFromStash && deferredTabPage < 0)
+            startApngDecode(path);
         if (m_stateView) m_stateView->clear();   // 露出画布
         // 会话恢复：仅当这是启动时记录的"最后文档"时施加一次。setOrientation 必须
         // 在 setZoom 之前——非 Fit 模式下 applyOrientation 会用当前缩放重排，先定朝向
@@ -8844,6 +9487,38 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // P13d:回看时还原该图记录的视图状态(优先于锁定沿用;无记录则维持
         // setImage 的锁定/默认结果)。启动首图记忆为空,不与会话恢复冲突。
         if (m_view) m_view->restoreViewState(path);
+        if (m_tabModel && m_pendingTabRestoreId != 0
+            && m_tabModel->activeId() == m_pendingTabRestoreId
+            && deferredTabPage < 0) {
+            m_pendingTabRestoreId = 0;
+            const auto& tab = m_tabModel->activeTab();
+            if (m_view && tab.hasViewState) {
+                m_view->setOrientation(tab.rotation, tab.flipH, tab.flipV);
+                if (tab.zoom > 0.0) m_view->setZoom(tab.zoom);
+                const QRectF sr = m_view->sceneRect();
+                if (sr.width() > 0.0 && sr.height() > 0.0) {
+                    m_view->setCenter(QPointF(
+                        sr.left() + tab.normalizedCenter.x() * sr.width(),
+                        sr.top() + tab.normalizedCenter.y() * sr.height()));
+                }
+                if (tab.floatPreview.channel != PreviewChannel::Rgb
+                    || std::abs(tab.floatPreview.exposureEv) > 1e-6) {
+                    if (m_proChannelCombo) {
+                        QSignalBlocker b(m_proChannelCombo);
+                        const int cidx = m_proChannelCombo->findData(int(tab.floatPreview.channel));
+                        if (cidx >= 0) m_proChannelCombo->setCurrentIndex(cidx);
+                    }
+                    if (m_proExposureSlider) {
+                        QSignalBlocker b(m_proExposureSlider);
+                        m_proExposureSlider->setValue(qRound(tab.floatPreview.exposureEv * 10.0));
+                    }
+                    if (m_proExposureLabel)
+                        m_proExposureLabel->setText(
+                            QStringLiteral("%1 EV").arg(tab.floatPreview.exposureEv, 0, 'f', 1));
+                    m_view->setFloatPreviewOptions(tab.floatPreview, true);
+                }
+            }
+        }
         // F35(§6-6):换图取消在途手势(清态不派发;派发侧快照比对是第二道)。
         if (m_view && previouslyShown != path) m_view->cancelGesture();
         updatePageUi();
@@ -8904,6 +9579,13 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                                .arg(m_ctx->navigator()->archiveDisplayName(), entryName));
         } else {
             setWindowTitle(QStringLiteral("%1[*] — JanusPic").arg(QFileInfo(path).fileName()));
+        }
+        if (deferredTabPage >= 0 && doc->isOpen()) {
+            syncTabBarUi();
+            doc->setCurrentPage(deferredTabPage);
+        } else {
+            captureActiveTabState(/*stashEditor=*/false);
+            syncTabBarUi();
         }
         // 预读相邻帧，使后续 ←/→ 翻页瞬间显示。T9.2:扫描窗口 entries()
         // 只含 seed,预读无意义——跳过,scanCompleted 事件补做(一审高2
@@ -9037,6 +9719,23 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 m_stateView->clear();
             }
         }
+        if (m_tabModel && !m_switchingTabs && !seedClosed) {
+            auto& tab = m_tabModel->activeTab();
+            tab.path.clear();
+            tab.activeFilePath.clear();
+            tab.title.clear();
+            tab.isArchive = false;
+            tab.archivePath.clear();
+            tab.archiveEntryDisplayPath.clear();
+            tab.archiveNaturalId = -1;
+            tab.archiveLease.reset();
+            tab.page = 0;
+            tab.dirty = false;
+            tab.hasViewState = false;
+            tab.stashedEditor.reset();
+            tab.stashedHistory.reset();
+            syncTabBarUi();
+        }
     } else if (topic == QString::fromUtf8(topics::kDocumentError)) {
         // F18 片3c:世代失效点(防御:错误态不安装任何在途动画)。
         invalidateApngCandidate();
@@ -9138,6 +9837,19 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         setStatusInfo(QStringLiteral("%1 — %2").arg(
             QFileInfo(errPath).fileName(),
             unsupported ? qtTrId("格式不受支持") : qtTrId("无法解码")));
+        m_pendingTabRestoreId = 0;
+        m_pendingTabTargetPage = -1;
+        if (m_tabModel) {
+            if (!errPath.isEmpty()) {
+                auto& tab = m_tabModel->activeTab();
+                if (!tab.isArchive) {
+                    tab.path = errPath;
+                    tab.activeFilePath = errPath;
+                    tab.title = QFileInfo(errPath).fileName();
+                }
+            }
+            syncTabBarUi();
+        }
     }
 }
 
@@ -9713,8 +10425,26 @@ void MainWindow::dropEvent(QDropEvent* e) {
     if (m_stateView) m_stateView->setDropHover(false);   // 片4:落下即恢复
     const auto urls = e->mimeData()->urls();
     if (urls.isEmpty()) return;
-    const QString local = urls.first().toLocalFile();
-    if (!local.isEmpty()) openIncomingTarget(local);
+    QStringList localPaths;
+    for (const QUrl& url : urls) {
+        const QString local = url.toLocalFile();
+        if (!local.isEmpty()) localPaths << local;
+    }
+    if (localPaths.isEmpty()) return;
+    if (localPaths.size() == 1) {
+        openIncomingTarget(localPaths.first());
+        return;
+    }
+    const bool activeBlank = m_tabModel && m_tabModel->activeTab().isBlank()
+        && !(m_ctx && m_ctx->document() && m_ctx->document()->isOpen())
+        && !(m_ctx && m_ctx->navigator() && m_ctx->navigator()->isScanning());
+    qsizetype startIdx = 0;
+    if (activeBlank) {
+        openIncomingTarget(localPaths.first());
+        startIdx = 1;
+    }
+    for (qsizetype i = startIdx; i < localPaths.size(); ++i)
+        openImageInNewTab(localPaths.at(i));
 }
 
 // 片F3:拖放与粘贴共用的落地入口——目录建浏览上下文开首图,文件直开。

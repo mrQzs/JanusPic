@@ -129,6 +129,7 @@ struct FileBrowserWindow::Impl {
     QAction*           copyAct     = nullptr;
     QAction*           moveAct     = nullptr;
     QAction*           openInViewerAct = nullptr;
+    QAction*           openInNewTabAct = nullptr;
     QAction*           slideshowAct = nullptr;
     QPushButton*       newFolderBtn = nullptr;
     QString            treeArchivePath;          // 已建树的档(防每 reset 重建)
@@ -697,6 +698,14 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     connect(openInViewerAct, &QAction::triggered, this, [this] {
         if (!d->focusPath.isEmpty()) d->activate(d->focusPath);
     });
+    QAction* openInNewTabAct = fileMenu->addAction(qtTrId("在新标签页中打开"));
+    openInNewTabAct->setObjectName(QStringLiteral("fbOpenInNewTab"));
+    d->openInNewTabAct = openInNewTabAct;
+    connect(openInNewTabAct, &QAction::triggered, this, [this] {
+        if (!d->model || d->model->isArchiveMode() || d->focusPath.isEmpty()) return;
+        const QFileInfo fi(d->focusPath);
+        if (fi.isFile()) emit openImageInNewTabRequested(d->focusPath);
+    });
     QAction* metadataPrivacyAct = fileMenu->addAction(qtTrId("隐私擦除与 EXIF 编辑…"));
     metadataPrivacyAct->setObjectName(QStringLiteral("fbMetadataPrivacy"));
     connect(metadataPrivacyAct, &QAction::triggered, this, [this] {
@@ -1077,11 +1086,12 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
     });
 
     const auto showFileContextMenu =
-        [this, openInViewerAct, renameAct, copyAct, moveAct, deleteAct]
+        [this, openInViewerAct, openInNewTabAct, renameAct, copyAct, moveAct, deleteAct]
         (const QPoint& globalPos, const QString& path) {
         if (path.isEmpty()) return;
         QMenu menu(this);
         menu.addAction(openInViewerAct);
+        if (openInNewTabAct && openInNewTabAct->isEnabled()) menu.addAction(openInNewTabAct);
         // B5-04:多选时右键也能直接放映选中。
         if (d->selectedPaths.size() > 1 && d->slideshowAct) menu.addAction(d->slideshowAct);
         menu.addSeparator();
@@ -1575,6 +1585,7 @@ FileBrowserWindow::FileBrowserWindow(janus::core::ICoreContext* ctx, QWidget* pa
         const bool oneEntry = entries.size() == 1;
         const bool oneFile = oneEntry && files == 1;
         if (d->openInViewerAct) d->openInViewerAct->setEnabled(idle && oneEntry);
+        if (d->openInNewTabAct) d->openInNewTabAct->setEnabled(idle && !archive && oneFile);
         if (d->renameAct) d->renameAct->setEnabled(idle && !archive && oneFile);
         if (d->copyAct) d->copyAct->setEnabled(idle && !archive && files > 0);
         if (d->moveAct) d->moveAct->setEnabled(idle && !archive && files > 0);

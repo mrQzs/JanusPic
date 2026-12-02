@@ -87,6 +87,21 @@ public:
     void flush();   // 立即把当前记录写盘并等写完(关文档 / 退出前)
     void setCapBytes(qint64 bytes) { m_capBytes = bytes; }   // 记录总量上限;关图落盘后按最近使用清理
 
+    // Multi-tab state handoff (F45): preserves per-tab edit steps and raster pixels
+    // without pruning undo blobs while the tab is backgrounded.
+    struct TabSnapshot {
+        QHash<quint64, QVector<core::EditStep>> states;
+        QHash<QUuid, QImage> rasterPixels;
+        core::EditRecord record;
+        quint64 current = 0;
+        bool persistable = false;
+        bool stale = false;
+        bool dirty = false;
+        bool hasStored = false;
+    };
+    TabSnapshot takeTabSnapshot();
+    void restoreTabSnapshot(TabSnapshot snapshot);
+
 signals:
     void changed();   // 当前步骤变了(面板刷新)
 

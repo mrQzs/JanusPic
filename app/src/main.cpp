@@ -276,6 +276,14 @@ int main(int argc, char** argv) {
                              window.raise();
                              window.activateWindow();
                          });
+        QObject::connect(browser.get(),
+                         &janus::ui::FileBrowserWindow::openImageInNewTabRequested,
+                         &window, [&window](const QString& path) {
+                             window.openImageInNewTab(path);
+                             window.show();
+                             window.raise();
+                             window.activateWindow();
+                         });
         // F21 浏览器片4:归档内图片 → 看图窗以 archive 上下文打开并定位
         // (id+displayPath 双凭;两窗会话物理隔离,看图窗自抽自管)。
         QObject::connect(
@@ -342,7 +350,13 @@ int main(int argc, char** argv) {
                                                   ? nav->sortMode()
                                                   : request.sortMode,
                                               request.descending);
-                         for (const QString& p : request.paths) window.openImage(p);
+                         const bool externalNewTab = !ctx.config()
+                             || ctx.config()->get(QStringLiteral("ui/tabs/openExternalInNewTab"), true).toBool();
+                         if (externalNewTab || request.paths.size() > 1) {
+                             for (const QString& p : request.paths) window.openImageInNewTab(p);
+                         } else {
+                             for (const QString& p : request.paths) window.openImage(p);
+                         }
                          if (request.slideshow)
                              QMetaObject::invokeMethod(&window, "onSlideshow",
                                                        Qt::QueuedConnection);
@@ -360,7 +374,13 @@ int main(int argc, char** argv) {
     // 最后一个目标成为最终的前台文档。
     if (!cli.browse) {
         window.noteLaunchPaths(cliPaths);   // B12 / U02:未选模式时图片先开,再弹不挡操作的模式提示
-        for (const QString& path : cliPaths) window.openImage(path);
+        if (cliPaths.size() == 1) {
+            window.openImage(cliPaths.first());
+        } else if (cliPaths.size() > 1) {
+            window.openImage(cliPaths.first());
+            for (qsizetype i = 1; i < cliPaths.size(); ++i)
+                window.openImageInNewTab(cliPaths.at(i));
+        }
     }
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/

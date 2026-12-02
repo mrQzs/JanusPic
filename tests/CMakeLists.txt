@@ -4093,6 +4093,33 @@ add_test(NAME MainWindowDailyEditChain COMMAND tMainWindowDailyEditChain)
 set_tests_properties(MainWindowDailyEditChain PROPERTIES TIMEOUT 60
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
 
+# F45: multi-tab viewing (pure tab model + EditorSession handoff & MainWindow E2E).
+add_executable(tViewerTabModel
+    ViewerTabModelTest.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ViewerTabModel.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/ViewerTabModel.h
+    ${CMAKE_SOURCE_DIR}/ui/src/EditHistory.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/EditHistory.h
+)
+target_compile_definitions(tViewerTabModel PRIVATE JANUS_UI_API_STATIC_DEFINE)
+target_include_directories(tViewerTabModel PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+    ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
+target_link_libraries(tViewerTabModel PRIVATE
+    janus::janus-core janus::janus-base Qt6::Widgets Qt6::Concurrent Qt6::Test)
+add_test(NAME ViewerTabModel COMMAND tViewerTabModel)
+set_tests_properties(ViewerTabModel PROPERTIES TIMEOUT 60
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
+add_executable(tMainWindowTabs MainWindowTabsTest.cpp)
+target_include_directories(tMainWindowTabs PRIVATE ${CMAKE_SOURCE_DIR}/ui/src)
+target_link_libraries(tMainWindowTabs PRIVATE
+    janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk
+    Qt6::Widgets Qt6::Test)
+add_test(NAME MainWindowTabs COMMAND tMainWindowTabs)
+set_tests_properties(MainWindowTabs PROPERTIES TIMEOUT 90
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JANUS_QT_ROOT}/bin;QT_QPA_PLATFORM=set:offscreen;QT_PLUGIN_PATH=set:${JANUS_QT_ROOT}/plugins;PATH=path_list_prepend:$<TARGET_FILE_DIR:janus-core>;QT_FORCE_STDERR_LOGGING=set:1")
+
 # Test windows are often launched directly while reviewing a feature.  Give
 # them the same product icon so a runner is not mistaken for an old build or
 # an unrelated generic Qt application.  This only affects Windows test
