@@ -7,6 +7,7 @@
 #include "janus/base/Logger.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 #include "ImageView.h"
 
 #include <QtTest>
@@ -238,7 +239,7 @@ struct ExrChannelSpec {
 QByteArray buildExrBytes(int w, int h, quint8 compression,
                          const std::vector<ExrChannelSpec>& channels,
                          bool tiled = false, quint32 tileW = 0, quint32 tileH = 0,
-                         quint32 extraFlags = 0) {
+                         quint32 extraFlags = 0, qint32 xMin = 0, qint32 yMin = 0) {
     QByteArray out;
     appendLe32(out, 0x01312F76U);
     quint32 ver = 2U | extraFlags;
@@ -260,10 +261,10 @@ QByteArray buildExrBytes(int w, int h, quint8 compression,
     appendExrAttr(out, "compression", "compression", QByteArray(1, char(compression)));
 
     QByteArray box;
-    appendLe32(box, 0);
-    appendLe32(box, 0);
-    appendLe32(box, quint32(w - 1));
-    appendLe32(box, quint32(h - 1));
+    appendLe32(box, quint32(xMin));
+    appendLe32(box, quint32(yMin));
+    appendLe32(box, quint32(xMin + w - 1));
+    appendLe32(box, quint32(yMin + h - 1));
     appendExrAttr(out, "dataWindow", "box2i", box);
     appendExrAttr(out, "displayWindow", "box2i", box);
 
@@ -310,7 +311,7 @@ QByteArray buildExrBytes(int w, int h, quint8 compression,
             const int bh = std::min(linesPerBlock, h - y0);
             const QByteArray payload = packRegion(0, y0, w, bh);
             QByteArray chunk;
-            appendLe32(chunk, quint32(y0));
+            appendLe32(chunk, quint32(yMin + y0));
             appendLe32(chunk, quint32(payload.size()));
             chunk.append(payload);
             chunks.append(chunk);
@@ -638,6 +639,86 @@ void ProFormatPreviewTest::exrPositiveScanlineTiledAndCompressions() {
         QVERIFY(std::abs(row5[9 * 4 + 0] - 8.0f) < 0.01f);
         QVERIFY(std::abs(row5[0 * 4 + 2] - 0.75f) < 0.01f);
     }
+
+    // 4. Y-channel grayscale EXR
+    {
+        std::vector<ExrChannelSpec> yCh = {{"Y", 1, {0.25f, 1.5f, 0.0f, 3.0f}}};
+        const QString path = writeFile(temp, QStringLiteral("gray-y.exr"), buildExrBytes(2, 2, 0, yCh));
+        auto stream = src.open(path);
+        QVERIFY(stream);
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        const auto* row0 = reinterpret_cast<const float*>(img.constScanLine(0));
+        QVERIFY(std::abs(row0[0] - 0.25f) < 0.01f);
+        QVERIFY(std::abs(row0[1] - 0.25f) < 0.01f);
+        QVERIFY(std::abs(row0[2] - 0.25f) < 0.01f);
+        QCOMPARE(row0[3], 1.0f);
+        QVERIFY(std::abs(row0[4] - 1.5f) < 0.01f);
+        QCOMPARE(img.text(QStringLiteral("janus:exrChannels")), QStringLiteral("Y"));
+        QCOMPARE(img.text(QStringLiteral("janus:exrHasAlpha")), QStringLiteral("false"));
+        QVERIFY(stream->readFrame(1).isNull());
+    }
+
+    // 5. UINT-channel EXR
+    {
+        std::vector<ExrChannelSpec> uintCh = {
+            {"B", 0, {0.0f, 1.0f}},
+            {"G", 0, {0.5f, 0.25f}},
+            {"R", 0, {1.0f, 0.0f}},
+        };
+        const QString path = writeFile(temp, QStringLiteral("uint.exr"), buildExrBytes(2, 1, 0, uintCh));
+        auto stream = src.open(path);
+        QVERIFY(stream);
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        const auto* row0 = reinterpret_cast<const float*>(img.constScanLine(0));
+        QVERIFY(std::abs(row0[0] - 1.0f) < 1e-4f);
+        QVERIFY(std::abs(row0[1] - 0.5f) < 1e-4f);
+        QVERIFY(std::abs(row0[2] - 0.0f) < 1e-4f);
+        QVERIFY(std::abs(row0[4] - 0.0f) < 1e-4f);
+        QVERIFY(std::abs(row0[5] - 0.25f) < 1e-4f);
+        QVERIFY(std::abs(row0[6] - 1.0f) < 1e-4f);
+        QCOMPARE(img.text(QStringLiteral("janus:exrPixelType")), QStringLiteral("UINT"));
+    }
+
+    // 6. ZIP-compressed tiled EXR (5x5, tile 3x3)
+    {
+        const int w = 5, h = 5;
+        const size_t n = size_t(w) * size_t(h);
+        std::vector<float> rv(n, 0.1f), gv(n, 0.2f), bv(n, 0.3f);
+        rv[size_t(4 * w + 4)] = 5.5f;
+        std::vector<ExrChannelSpec> chs = {{"B", 2, bv}, {"G", 2, gv}, {"R", 2, rv}};
+        const QString path = writeFile(temp, QStringLiteral("tiled-zip.exr"),
+                                       buildExrBytes(w, h, 3, chs, true, 3, 3));
+        auto stream = src.open(path);
+        QVERIFY(stream);
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        const auto* row4 = reinterpret_cast<const float*>(img.constScanLine(4));
+        QVERIFY(std::abs(row4[4 * 4 + 0] - 5.5f) < 1e-4f);
+        QVERIFY(std::abs(row4[4 * 4 + 1] - 0.2f) < 1e-4f);
+        QCOMPARE(img.text(QStringLiteral("janus:exrCompression")), QStringLiteral("ZIP"));
+    }
+
+    // 7. Non-zero dataWindow origin (xMin=4, yMin=8)
+    {
+        std::vector<ExrChannelSpec> chs = {
+            {"B", 2, {0.1f, 0.2f, 0.3f, 0.4f}},
+            {"G", 2, {0.5f, 0.6f, 0.7f, 0.8f}},
+            {"R", 2, {1.2f, 2.3f, 3.4f, 4.5f}},
+        };
+        const QString path = writeFile(temp, QStringLiteral("offset-origin.exr"),
+                                       buildExrBytes(2, 2, 0, chs, false, 0, 0, 0, 4, 8));
+        auto stream = src.open(path);
+        QVERIFY(stream);
+        QCOMPARE(stream->size(), QSize(2, 2));
+        const QImage img = stream->readFrame(0);
+        QVERIFY(!img.isNull());
+        const auto* row0 = reinterpret_cast<const float*>(img.constScanLine(0));
+        const auto* row1 = reinterpret_cast<const float*>(img.constScanLine(1));
+        QVERIFY(std::abs(row0[0] - 1.2f) < 1e-4f);
+        QVERIFY(std::abs(row1[4] - 4.5f) < 1e-4f);
+    }
 }
 
 void ProFormatPreviewTest::exrNegativeFailurePaths() {
@@ -694,6 +775,35 @@ void ProFormatPreviewTest::exrNegativeFailurePaths() {
         appendExrAttr(b, "dataWindow", "box2i", box);
         b.append('\0');
         expectFail(QStringLiteral("huge.exr"), b, QStringLiteral("内存预算"));
+    }
+
+    // 6. Out-of-bounds scanline offset table entry
+    {
+        QByteArray scan = buildExrBytes(2, 2, 0, {{"R", 1, std::vector<float>(4, 1.0f)}});
+        const int firstChunkOffsetPos = int(scan.size()) - (2 * (8 + 4)) - (2 * 8);
+        // Replace first 64-bit scanline offset with out-of-bounds value (>= fileSize)
+        const quint64 badOff = quint64(scan.size()) + 128ULL;
+        for (int i = 0; i < 8; ++i)
+            scan[firstChunkOffsetPos + i] = char((badOff >> (8 * i)) & 0xFFU);
+        expectFail(QStringLiteral("oob-scan-off.exr"), scan, QStringLiteral("偏移表"));
+    }
+
+    // 7. Out-of-bounds tile offset table entry
+    {
+        QByteArray tiled = buildExrBytes(4, 4, 0, {{"R", 1, std::vector<float>(16, 1.0f)}}, true, 2, 2);
+        // 4 tiles -> each tile chunk is 20B header + 8B data = 28B; 4 offsets (32B) immediately precede chunks
+        const int firstTileOffPos = int(tiled.size()) - (4 * 28) - (4 * 8);
+        const quint64 badOff = quint64(tiled.size()) + 64ULL;
+        for (int i = 0; i < 8; ++i)
+            tiled[firstTileOffPos + i] = char((badOff >> (8 * i)) & 0xFFU);
+        expectFail(QStringLiteral("oob-tile-off.exr"), tiled, QStringLiteral("偏移表"));
+    }
+
+    // 8. Truncated tile payload
+    {
+        QByteArray tiled = buildExrBytes(4, 4, 0, {{"R", 1, std::vector<float>(16, 1.0f)}}, true, 4, 4);
+        tiled.chop(6);
+        expectFail(QStringLiteral("trunc-tile.exr"), tiled);
     }
 }
 
@@ -873,5 +983,6 @@ void ProFormatPreviewTest::mainWindowProFormatBarForPsdAndExr() {
     QCOMPARE(scaledPsd.text(QStringLiteral("janus:proFormat")), QStringLiteral("PSD"));
 }
 
-QTEST_MAIN(ProFormatPreviewTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ProFormatPreview, ProFormatPreviewTest)
 #include "ProFormatPreviewTest.moc"

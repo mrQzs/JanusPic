@@ -2,7 +2,8 @@
 // history and safe-save UI. No mock command or direct applyImage substitutes
 // for the user-facing crop / annotation / mosaic operations.
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -219,7 +220,7 @@ void MainWindowDailyEditChainTest::realPluginsPreservePixelsHistoryAndSafeCopy()
         QVERIFY2(active, qPrintable(id));
     }
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     auto* undo = window.findChild<QAction*>(QStringLiteral("actEditUndo"));
     auto* redo = window.findChild<QAction*>(QStringLiteral("actEditRedo"));

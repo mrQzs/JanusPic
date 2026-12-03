@@ -1,17 +1,24 @@
 #include "janus/ui/ThemeService.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QtTest/QtTest>
 #include <QApplication>
 #include <QHash>
+#include <QLabel>
+#include <QScopeGuard>
+#include <QWidget>
 
 using janus::plugin::ThemeAccent;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
+namespace {
 // In-memory IConfigStore so the test never touches the registry.
 class FakeConfig final : public janus::base::IConfigStore {
 public:
@@ -23,6 +30,7 @@ public:
     void sync() override {}
     QHash<QString, QVariant> m;
 };
+}  // namespace
 
 class ThemeServiceTest : public QObject {
     Q_OBJECT
@@ -39,7 +47,7 @@ private slots:
         svc.apply();
         QVERIFY(!qApp->styleSheet().isEmpty());
         QVERIFY(qApp->styleSheet().contains(
-            janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Light).name()));
+            janus::uikit::tokenColor(ThemeToken::Surface, ThemeMode::Light).name()));
     }
     void setModePersistsAppliesAndPublishes() {
         FakeConfig cfg; janus::plugin::EventBus bus;
@@ -54,7 +62,7 @@ private slots:
         QCOMPARE(events, 1);
         QCOMPARE(last.value("mode").toInt(), 1);
         QVERIFY(qApp->styleSheet().contains(
-            janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
+            janus::uikit::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
     }
     void constructorReadsPersistedValues() {
         // mode 持久化恢复;accent 是运行时状态(一体两面:编辑对话框
@@ -85,7 +93,7 @@ private slots:
         janus::ui::ThemeService svc(&cfg, &bus);
         svc.setMode(ThemeMode::Dark);
         QCOMPARE(svc.color(ThemeToken::Surface),
-                 janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark));
+                 janus::uikit::tokenColor(ThemeToken::Surface, ThemeMode::Dark));
     }
     void applyScalesFontSizeFromConfig() {
         // P25 字号缩放:apply() 以 config 的 ui/appearance/fontScale 为单一
@@ -133,7 +141,63 @@ private slots:
         svc.setAccent(ThemeAccent::Viewer);
         QCOMPARE(events, 0);
     }
+    void themeModePrefersServiceAndIgnoresTransparentWidgetPalette() {
+        const QPalette origPal = qApp->palette();
+        const QString origQss = qApp->styleSheet();
+        const auto restoreApp = qScopeGuard([&] {
+            qApp->setPalette(origPal);
+            qApp->setStyleSheet(origQss);
+        });
+
+        FakeConfig cfg; janus::plugin::EventBus bus;
+        janus::ui::ThemeService svc(&cfg, &bus);
+        svc.apply();
+        QCOMPARE(janus::plugin::themeMode(), ThemeMode::Light);
+
+        // AGENT_LEARNINGS #55 negative regression: a translucent child widget styled
+        // with "background: transparent;" receives alpha=0 Window (lightness == 0),
+        // which previously fooled widget-palette lightness checks into Dark mode.
+        QWidget host;
+        host.setAttribute(Qt::WA_TranslucentBackground);
+        host.setStyleSheet(QStringLiteral("background: transparent;"));
+        host.ensurePolished();
+        QCOMPARE(host.palette().color(QPalette::Window).lightness(), 0);
+        QCOMPARE(janus::plugin::themeMode(), ThemeMode::Light);
+
+        janus::uikit::EditNote note(&host);
+        note.setMessage(QStringLiteral("W"), QStringLiteral("body"), janus::uikit::EditNote::Tone::Warn);
+        QLabel* iconLabel = nullptr;
+        for (QLabel* lbl : note.findChildren<QLabel*>()) {
+            if (lbl != note.textLabel()) { iconLabel = lbl; break; }
+        }
+        QVERIFY(iconLabel != nullptr);
+        QVERIFY(!iconLabel->pixmap().isNull());
+        QCOMPARE(janus::plugin::themeMode(&svc), ThemeMode::Light);
+
+        // Explicit IThemeService takes precedence over app palette.
+        qApp->setPalette(janus::uikit::buildPalette(ThemeMode::Dark, ThemeAccent::Viewer));
+        QCOMPARE(janus::plugin::themeMode(), ThemeMode::Dark);
+        QCOMPARE(janus::plugin::themeMode(&svc), ThemeMode::Light);
+    }
+    void monoFontBuildsAuthoritativeStack() {
+        const QFont def = janus::plugin::monoFont();
+        QCOMPARE(def.families(), janus::plugin::monoFontFamilies());
+        QCOMPARE(def.styleHint(), QFont::Monospace);
+
+        const QFont boldSized = janus::plugin::monoFont(12, QFont::Bold);
+        QCOMPARE(boldSized.families(), janus::plugin::monoFontFamilies());
+        QCOMPARE(boldSized.pixelSize(), 12);
+        QCOMPARE(boldSized.weight(), QFont::Bold);
+
+        QFont base;
+        base.setItalic(true);
+        const QFont derived = janus::plugin::monoFont(base, 11);
+        QCOMPARE(derived.families(), janus::plugin::monoFontFamilies());
+        QCOMPARE(derived.pixelSize(), 11);
+        QVERIFY(derived.italic());
+    }
 };
 
-QTEST_MAIN(ThemeServiceTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThemeService, ThemeServiceTest)
 #include "ThemeServiceTest.moc"

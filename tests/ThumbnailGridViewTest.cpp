@@ -869,7 +869,189 @@ private slots:
         // RAW/GIF 徽标共存的上移让位为纯布局偏移(dy -= 徽标高+4),
         // 像素级探测受品红徽标底干扰,以实现内定值为准不另行截图断言。
     }
+
+    void multiSelectionFocusRingRendersDistinctly() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        const QString p0 = d.filePath(QStringLiteral("a.png"));
+        const QString p1 = d.filePath(QStringLiteral("b.png"));
+        writePng(p0, 16, 16);
+        writePng(p1, 16, 16);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setModel(&model);
+        view.resize(800, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        QPalette pal = view.palette();
+        const QColor kAltBase(240, 240, 240);
+        const QColor kRing(220, 30, 140);
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::AlternateBase, kAltBase);
+        pal.setColor(QPalette::Highlight, QColor(30, 120, 220));
+        pal.setColor(QPalette::Accent, kRing);
+        view.setPalette(pal);
+
+        view.selectPaths({p0, p1}, p1);
+        const auto renderViewport = [&view] {
+            QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+            shot.fill(Qt::white);
+            view.viewport()->render(&shot);
+            return shot;
+        };
+
+        const QImage multiShot = renderViewport();
+        // Cell 0 is selected but not focused -> thumbRect top edge remains altBase.
+        QCOMPARE(multiShot.pixelColor(22 + 84, 34), kAltBase);
+        // Cell 1 is selected AND focused -> 1px inner ring in Accent color.
+        QCOMPARE(multiShot.pixelColor(204 + 84, 34), kRing);
+
+        // Single selection must not draw the multi-selection focus ring.
+        view.selectByPath(p1);
+        const QImage singleShot = renderViewport();
+        QCOMPARE(singleShot.pixelColor(204 + 84, 34), kAltBase);
+    }
+
+    void rawGifBadgesAndVideoFailurePlaceholderRender() {
+        class BadgeRegistry final : public janus::core::IImageSourceRegistry {
+        public:
+            void registerSource(std::shared_ptr<janus::core::IImageSource>) override {}
+            std::unique_ptr<janus::core::IImageStream> open(const QString&) override { return nullptr; }
+            QStringList supportedExtensions() const override {
+                return {QStringLiteral("arw"), QStringLiteral("gif"), QStringLiteral("png")};
+            }
+            QStringList sourceNames() const override { return {QStringLiteral("badge-test")}; }
+        };
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QDir d(tmp.path());
+        for (const char* name : {"a-shot.arw", "b-anim.gif", "c-clip.mp4"}) {
+            QFile f(d.filePath(QLatin1String(name)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("stub");
+        }
+        const QString mp4Path = d.filePath(QStringLiteral("c-clip.mp4"));
+
+        BadgeRegistry registry;
+        BrowseModel model(&registry);
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        ThumbnailGridView view;
+        view.setModel(&model);
+        view.resize(800, 400);
+        view.show();
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        auto* queue = janus::ui::VideoThumbQueue::instance();
+        const auto resetQueue = qScopeGuard([queue] { queue->invalidate(); });
+        QVERIFY(QMetaObject::invokeMethod(queue, "thumbFailed", Qt::DirectConnection,
+                                          Q_ARG(QString, mp4Path), Q_ARG(bool, false)));
+        QVERIFY(view.isVideoFailedForTest(mp4Path));
+
+        QPalette pal = view.palette();
+        pal.setColor(QPalette::Base, Qt::white);
+        pal.setColor(QPalette::AlternateBase, QColor(200, 200, 200));
+        view.setPalette(pal);
+
+        QImage shot(view.viewport()->size(), QImage::Format_ARGB32);
+        shot.fill(Qt::white);
+        view.viewport()->render(&shot);
+
+        const auto hasDarkAndLight = [&shot](const QRect& r) {
+            bool dark = false;
+            bool light = false;
+            for (int y = r.top(); y <= r.bottom(); ++y) {
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    const QColor c = shot.pixelColor(x, y);
+                    if (c.red() < 60 && c.green() < 60 && c.blue() < 60) dark = true;
+                    if (c.red() > 230 && c.green() > 230 && c.blue() > 230) light = true;
+                }
+            }
+            return dark && light;
+        };
+        QVERIFY2(hasDarkAndLight(QRect(22 + 7, 34 + 7, 48, 22)), "RAW badge missing");
+        QVERIFY2(hasDarkAndLight(QRect(204 + 7, 34 + 7, 48, 22)), "GIF badge missing");
+        QCOMPARE(shot.pixelColor(386 + 10, 34 + 10), QColor(30, 33, 40));
+    }
+
+    void partialDirtyPaintPreservesCacheRectsAndDefersCertification() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        for (int i = 0; i < 2; ++i)
+            writePng(QDir(tmp.path()).filePath(QStringLiteral("p%1.png").arg(i)), 32, 32);
+
+        BrowseModel model(m_ctx->imageSources());
+        model.setGroupMode(BrowseModel::GroupMode::Name);
+        model.setSort(BrowseModel::SortMode::Name, false);
+        GatedGridRegistry registry;
+        janus::ui::ThumbnailLoader loader(&registry);
+        ThumbnailGridView view;
+        const auto release = qScopeGuard([&] { registry.release.release(1000); });
+        view.setLoader(&loader);
+        view.setModel(&model);
+        view.resize(600, 300);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+        model.setDirectory(tmp.path());
+        QTRY_COMPARE(model.state(), BrowseModel::State::Ready);
+
+        // Initial paint requests both thumbnails; deliver only the first so
+        // perfVisibleComplete remains false and no full update is queued.
+        view.viewport()->repaint();
+        QVERIFY(registry.entered.tryAcquire(janus::base::heavyWorkLimit(), 5000));
+        registry.release.release(1);
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 1);
+        QCoreApplication::processEvents();
+        QVERIFY(!view.property("perfVisibleComplete").toBool());
+
+        PaintRegionObserver observer;
+        view.viewport()->installEventFilter(&observer);
+        const qint64 fullBefore = view.property("perfFullPaintCount").toLongLong();
+
+        // Repaint ONLY cell 0: must not certify full viewport completion, yet must still
+        // populate m_visibleCellRect for off-dirty cell 1.
+        view.viewport()->repaint(QRect(22, 34, 168, 218));
+        QCOMPARE(observer.fullPaints, 0);
+        QVERIFY(observer.partialPaints > 0);
+        QCOMPARE(view.property("perfFullPaintCount").toLongLong(), fullBefore);
+        QVERIFY(!view.property("perfVisibleComplete").toBool());
+
+        const int partialAfterDirty = observer.partialPaints;
+        const QPoint cell1Center(204 + 84, 34 + 84);
+        QMouseEvent mv(QEvent::MouseMove, QPointF(cell1Center), QPointF(cell1Center),
+                       view.viewport()->mapToGlobal(cell1Center), Qt::NoButton,
+                       Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view.viewport(), &mv);
+        QCoreApplication::processEvents();
+        QCOMPARE(observer.fullPaints, 0);
+        QVERIFY(observer.partialPaints > partialAfterDirty);
+
+        // Release the second thumbnail and run a full viewport paint to certify completion.
+        registry.release.release(1);
+        QTRY_COMPARE(view.cachedThumbnailCountForTest(), 2);
+        QTRY_VERIFY(!loader.busy());
+        view.viewport()->repaint();
+        QTRY_VERIFY(view.property("perfVisibleComplete").toBool());
+    }
+
+    void nullModelPaintIsSafe() {
+        ThumbnailGridView view;
+        view.resize(400, 300);
+        view.show();
+        view.viewport()->repaint();
+        QCOMPARE(view.contentHeight(), 0);
+        QVERIFY(view.entryPathAt(QPoint(50, 50)).isEmpty());
+    }
 };
 
-QTEST_MAIN(ThumbnailGridViewTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThumbnailGridView, ThumbnailGridViewTest)
 #include "ThumbnailGridViewTest.moc"

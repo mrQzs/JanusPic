@@ -258,5 +258,6 @@ void FullScreenBarTest::enteringBeforeTheWindowExistsStillRecalls() {
     bar.leaveFullScreen();
 }
 
-QTEST_MAIN(FullScreenBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FullScreenBar, FullScreenBarTest)
 #include "FullScreenBarTest.moc"

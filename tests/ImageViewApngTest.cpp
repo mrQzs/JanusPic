@@ -183,5 +183,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ImageViewApngTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewApng, ImageViewApngTest)
 #include "ImageViewApngTest.moc"

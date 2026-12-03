@@ -100,5 +100,6 @@ void ArchiveSmokeTest::writeThenReadRoundTrip() {
     QCOMPARE(firstData, QByteArray("hello-jpeg-bytes"));
 }
 
-QTEST_APPLESS_MAIN(ArchiveSmokeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(ArchiveSmoke, ArchiveSmokeTest)
 #include "ArchiveSmokeTest.moc"

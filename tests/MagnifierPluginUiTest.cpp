@@ -12,7 +12,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -84,7 +84,7 @@ void MagnifierPluginUiTest::toggleAndHoldShowsMagnifier() {
     }
     QVERIFY2(active, "magnifier 插件未激活");
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -162,7 +162,7 @@ void MagnifierPluginUiTest::magnifierFollowsDisplayedOrientation() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -240,7 +240,7 @@ void MagnifierPluginUiTest::unloadDeletesWidgetNoLeak() {
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
 
@@ -266,7 +266,8 @@ void MagnifierPluginUiTest::unloadDeletesWidgetNoLeak() {
     QVERIFY2(magnifierWidget(&window) == nullptr, "卸载后放大镜 widget 应被删除");
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MagnifierPluginUi) {
     QApplication app(argc, argv);
     MagnifierPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

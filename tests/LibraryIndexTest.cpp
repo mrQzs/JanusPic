@@ -4,6 +4,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
+#include <QBuffer>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -690,7 +691,249 @@ private slots:
         }
         QVERIFY2(p2HasDeepC, "File tag on DeepC must survive depth-2 merge");
     }
+
+    // 10. M6: Batched addKeywordsToFiles atomicity/rollback + targeted keywordsForFile ancestor resolution
+    void addKeywordsToFilesRollsBackAtomicallyAndResolvesAncestors() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("kw_batch.sqlite"));
+        const QString rootDir = tmp.filePath(QStringLiteral("photos"));
+        const QString p1 = rootDir + QStringLiteral("/one.png");
+        const QString p2 = rootDir + QStringLiteral("/two.png");
+        const QString p3 = rootDir + QStringLiteral("/three.png");
+        const QString outside = tmp.filePath(QStringLiteral("outside.png"));
+        writeTinyPng(p1);
+        writeTinyPng(p2);
+        writeTinyPng(p3);
+        writeTinyPng(outside);
+
+        LibraryIndexStore store(dbPath);
+        QString err;
+        QVERIFY2(store.open(&err), qPrintable(err));
+        const qint64 rid = store.addRoot(rootDir, QString(), &err);
+        QVERIFY2(rid > 0, qPrintable(err));
+
+        const qint64 kRoot = store.createKeyword(QStringLiteral("Nature"), 0, &err);
+        const qint64 kSub = store.createKeyword(QStringLiteral("Mountain"), kRoot, &err);
+        const qint64 kLeaf = store.createKeyword(QStringLiteral("Alps"), kSub, &err);
+        const qint64 kUnrelated = store.createKeyword(QStringLiteral("Portrait"), 0, &err);
+        QVERIFY(kRoot > 0 && kSub > 0 && kLeaf > 0 && kUnrelated > 0);
+
+        // Mixed batch: unindexed valid files p1, p2 + outside path -> indexes & tags p1, p2 and reports error.
+        err.clear();
+        QCOMPARE(store.addKeywordsToFiles({p1, outside, p2}, {kLeaf}, &err), 2);
+        QVERIFY(!err.isEmpty());
+        QVERIFY(store.fileByPath(p1).has_value());
+        QVERIFY(store.fileByPath(p2).has_value());
+
+        const auto p1Kws = store.keywordsForFile(p1);
+        QCOMPARE(p1Kws.size(), 1);
+        QCOMPARE(p1Kws.first().id, kLeaf);
+        QCOMPARE(p1Kws.first().fullPath, QStringLiteral("Nature|Mountain|Alps"));
+        QCOMPARE(p1Kws.first().directFileCount, 2);
+
+        // Simulated SQL failure during file_keywords insert must roll back newly inserted p3 in indexed_files.
+        {
+            const QString connName = QStringLiteral("abort_trigger_probe");
+            {
+                QSqlDatabase probeDb = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
+                probeDb.setDatabaseName(dbPath);
+                QVERIFY(probeDb.open());
+                QSqlQuery trig(probeDb);
+                QVERIFY(trig.exec(QStringLiteral(
+                    "CREATE TRIGGER abort_fk_insert BEFORE INSERT ON file_keywords "
+                    "BEGIN SELECT RAISE(ABORT, 'forced fk failure'); END;")));
+                probeDb.close();
+            }
+            QSqlDatabase::removeDatabase(connName);
+
+            err.clear();
+            QCOMPARE(store.addKeywordsToFiles({p3}, {kUnrelated}, &err), 0);
+            QVERIFY(!err.isEmpty());
+            QVERIFY2(!store.fileByPath(p3).has_value(),
+                     "Unindexed file must not leak into indexed_files when transaction rolls back");
+        }
+    }
+
+#ifdef Q_OS_WIN
+    // 11. Windows case-insensitive path matching in batched addKeywordsToFiles & keywordsForFile
+    void addKeywordsToFilesMatchesWindowsCaseVariants() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("case_variants.sqlite"));
+        const QString rootDir = tmp.filePath(QStringLiteral("RootAlpha"));
+        const QString origPath = rootDir + QStringLiteral("/SubPhotos/CaseTest/MixedCase_Photo.PNG");
+        const QString unindexed = rootDir + QStringLiteral("/SubPhotos/CaseTest/Unindexed_Mix.PNG");
+        writeTinyPng(origPath);
+
+        LibraryIndexStore store(dbPath);
+        QString err;
+        QVERIFY2(store.open(&err), qPrintable(err));
+        const qint64 rid = store.addRoot(rootDir, QString(), &err);
+        QVERIFY2(rid > 0, qPrintable(err));
+
+        const LibraryScanResult scanRes = store.scanRoot(rid, {QStringLiteral("PNG")});
+        QCOMPARE(scanRes.status, LibraryScanResult::Status::Ok);
+        QCOMPARE(store.totalIndexedFiles(), 1);
+
+        const qint64 kw1 = store.createKeyword(QStringLiteral("CaseTagOne"), 0, &err);
+        const qint64 kw2 = store.createKeyword(QStringLiteral("CaseTagTwo"), 0, &err);
+        QVERIFY(kw1 > 0 && kw2 > 0);
+
+        err.clear();
+        QCOMPARE(store.addKeywordsToFiles({origPath.toLower()}, {kw1}, &err), 1);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(store.totalIndexedFiles(), 1);
+        QCOMPARE(store.roots().size(), 1);
+        QCOMPARE(store.roots().first().fileCount, 1);
+        QCOMPARE(store.keywordsForFile(origPath).size(), 1);
+        QCOMPARE(store.keywordsForFile(origPath.toUpper()).size(), 1);
+
+        // Tagging an unindexed file via lower-case then upper-case variants must not create a duplicate row.
+        writeTinyPng(unindexed);
+        err.clear();
+        QCOMPARE(store.addKeywordsToFiles({unindexed.toLower()}, {kw1}, &err), 1);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(store.addKeywordsToFiles({unindexed.toUpper()}, {kw2}, &err), 1);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(store.totalIndexedFiles(), 2);
+        QCOMPARE(store.keywordsForFile(unindexed).size(), 2);
+    }
+#endif
+
+    // 12. M8: >256-file batch commit & 32-file progress, mid-scan vanish Offline guard,
+    //     cancel-while-paused preserving committed rows, RootNotFound, closed-store DbError,
+    //     and empty supportedExtsUpper fallback.
+    void scanRootBatchProgressMidScanVanishCancelAndBoundaryPaths() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString dbPath = tmp.filePath(QStringLiteral("m8_scan.sqlite"));
+
+        // Closed-store DbError
+        {
+            LibraryIndexStore closed(dbPath);
+            const LibraryScanResult rClosed = closed.scanRoot(1, {});
+            QCOMPARE(rClosed.status, LibraryScanResult::Status::DbError);
+            QVERIFY(!rClosed.error.isEmpty());
+        }
+
+        LibraryIndexStore store(dbPath);
+        QString err;
+        QVERIFY2(store.open(&err), qPrintable(err));
+
+        // RootNotFound (999999)
+        {
+            const LibraryScanResult rMissing = store.scanRoot(999999, {});
+            QCOMPARE(rMissing.status, LibraryScanResult::Status::RootNotFound);
+            QVERIFY(!rMissing.error.isEmpty());
+        }
+
+        // Empty supportedExtsUpper falls back to defaultImageExtensionsUpper()
+        const QString fallbackDir = tmp.filePath(QStringLiteral("fallback"));
+        writeTinyPng(fallbackDir + QStringLiteral("/sample.png"));
+        writeTextFile(fallbackDir + QStringLiteral("/ignore.txt"), "text");
+        const qint64 fallbackRoot = store.addRoot(fallbackDir, {}, &err);
+        QVERIFY2(fallbackRoot > 0, qPrintable(err));
+        const LibraryScanResult rFallback = store.scanRoot(fallbackRoot, {});
+        QCOMPARE(rFallback.status, LibraryScanResult::Status::Ok);
+        QCOMPARE(rFallback.added, 1);
+        QCOMPARE(rFallback.scanned, 1);
+
+        // Build minimal valid 1x1 PNG bytes once for fast 265-file batch creation
+        QByteArray tinyPngBytes;
+        {
+            QImage img(1, 1, QImage::Format_RGB32);
+            img.fill(Qt::green);
+            QBuffer buf(&tinyPngBytes);
+            QVERIFY(buf.open(QIODevice::WriteOnly));
+            QVERIFY(img.save(&buf, "PNG"));
+        }
+
+        // >256-file batch (265 PNGs): verify 256-write batch commits & 32-file progress callbacks
+        const QString batchDir = tmp.filePath(QStringLiteral("batch265"));
+        QVERIFY(QDir().mkpath(batchDir));
+        for (int i = 0; i < 265; ++i) {
+            writeTextFile(batchDir + QStringLiteral("/f_%1.png").arg(i, 4, 10, QLatin1Char('0')),
+                          tinyPngBytes);
+        }
+        const qint64 batchRoot = store.addRoot(batchDir, {}, &err);
+        QVERIFY2(batchRoot > 0, qPrintable(err));
+
+        QVector<int> progressScanned;
+        const LibraryScanResult rBatch = store.scanRoot(
+            batchRoot, {QStringLiteral("PNG")}, nullptr,
+            [&](const LibraryScanProgress& p) { progressScanned.push_back(p.scanned); });
+        QCOMPARE(rBatch.status, LibraryScanResult::Status::Ok);
+        QCOMPARE(rBatch.scanned, 265);
+        QCOMPARE(rBatch.added, 265);
+        QCOMPARE(rBatch.removed, 0);
+        // Expected progress at 32, 64, 96, 128, 160, 192, 224, 256, and final 265
+        QCOMPARE(progressScanned, QVector<int>({32, 64, 96, 128, 160, 192, 224, 256, 265}));
+        QCOMPARE(store.filesInRoot(batchRoot).size(), 265);
+
+        // Cancel-while-paused on >256-file scan preserves committed rows without pruning
+        const QString cancelDir = tmp.filePath(QStringLiteral("cancel270"));
+        QVERIFY(QDir().mkpath(cancelDir));
+        for (int i = 0; i < 270; ++i) {
+            writeTextFile(cancelDir + QStringLiteral("/c_%1.png").arg(i, 4, 10, QLatin1Char('0')),
+                          tinyPngBytes);
+        }
+        const qint64 cancelRoot = store.addRoot(cancelDir, {}, &err);
+        QVERIFY2(cancelRoot > 0, qPrintable(err));
+
+        LibraryScanControl ctrl;
+        std::atomic_bool sawPaused{false};
+        auto fut = QtConcurrent::run([&] {
+            LibraryIndexStore worker(dbPath);
+            if (!worker.open()) return LibraryScanResult{LibraryScanResult::Status::DbError};
+            return worker.scanRoot(
+                cancelRoot, {QStringLiteral("PNG")}, &ctrl,
+                [&](const LibraryScanProgress& p) {
+                    if (!p.paused && p.scanned == 256) {
+                        ctrl.pause();
+                    }
+                    if (p.paused) {
+                        sawPaused.store(true, std::memory_order_release);
+                    }
+                });
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(sawPaused.load(std::memory_order_acquire), 5000);
+        ctrl.cancel();
+        fut.waitForFinished();
+        const LibraryScanResult rCancelled = fut.result();
+        QCOMPARE(rCancelled.status, LibraryScanResult::Status::Cancelled);
+        QCOMPARE(rCancelled.removed, 0);
+        QVERIFY(store.filesInRoot(cancelRoot).size() >= 256);
+
+        // Mid-scan vanish: QDir().rename inside onProgress returns Status::Offline with 0 pruned rows
+        const QString vanishDir = tmp.filePath(QStringLiteral("vanish_src"));
+        const QString movedDir = tmp.filePath(QStringLiteral("vanish_moved"));
+        QVERIFY(QDir().mkpath(vanishDir));
+        for (int i = 0; i < 48; ++i) {
+            writeTextFile(vanishDir + QStringLiteral("/v_%1.png").arg(i, 3, 10, QLatin1Char('0')),
+                          tinyPngBytes);
+        }
+        const qint64 vanishRoot = store.addRoot(vanishDir, {}, &err);
+        QVERIFY2(vanishRoot > 0, qPrintable(err));
+        const LibraryScanResult rSeedVanish = store.scanRoot(vanishRoot, {QStringLiteral("PNG")});
+        QCOMPARE(rSeedVanish.status, LibraryScanResult::Status::Ok);
+        QCOMPARE(rSeedVanish.added, 48);
+
+        bool renamed = false;
+        const LibraryScanResult rVanished = store.scanRoot(
+            vanishRoot, {QStringLiteral("PNG")}, nullptr,
+            [&](const LibraryScanProgress& p) {
+                if (!renamed && p.scanned >= 32) {
+                    renamed = QDir().rename(vanishDir, movedDir);
+                }
+            });
+        QVERIFY(renamed);
+        QCOMPARE(rVanished.status, LibraryScanResult::Status::Offline);
+        QCOMPARE(rVanished.removed, 0);
+        QCOMPARE(store.filesInRoot(vanishRoot).size(), 48);
+    }
 };
 
-QTEST_MAIN(LibraryIndexTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(LibraryIndex, LibraryIndexTest)
 #include "LibraryIndexTest.moc"

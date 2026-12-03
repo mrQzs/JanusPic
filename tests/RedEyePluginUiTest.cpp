@@ -12,7 +12,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -80,7 +80,7 @@ void RedEyePluginUiTest::fixViaSelectionWithUndo() {
     }
     QVERIFY2(active, "redeye 插件未激活");
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -128,7 +128,8 @@ void RedEyePluginUiTest::fixViaSelectionWithUndo() {
     QTRY_VERIFY_WITH_TIMEOUT(isRedish(edit->currentImage().pixelColor(30, 30)), 5000);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(RedEyePluginUi) {
     QApplication app(argc, argv);
     RedEyePluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

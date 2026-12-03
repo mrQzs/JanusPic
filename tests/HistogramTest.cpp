@@ -102,5 +102,6 @@ void HistogramTest::alphaIgnoredCountsAllPixels() {
     QCOMPARE(h.r[80], 16u);            // alpha 不影响计数
 }
 
-QTEST_MAIN(HistogramTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(Histogram, HistogramTest)
 #include "HistogramTest.moc"

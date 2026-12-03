@@ -179,5 +179,6 @@ void CropRotateModelTest::resetRestoresDefaults() {
     QCOMPARE(m.box(), CropRotateModel::defaultBox());
 }
 
-QTEST_MAIN(CropRotateModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(CropRotateModel, CropRotateModelTest)
 #include "CropRotateModelTest.moc"

@@ -161,7 +161,8 @@ void GestureMapTest::defaultsMatchDesign() {
     QCOMPARE(byId.value(QStringLiteral("RU")), QStringLiteral("rotate-cw"));
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(GestureMap) {
     QCoreApplication app(argc, argv);
     GestureMapTest tc;
     return QTest::qExec(&tc, argc, argv);

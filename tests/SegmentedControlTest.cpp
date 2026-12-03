@@ -152,5 +152,6 @@ void SegmentedControlTest::widthScalesWithFont() {
     QVERIFY2(wLarge > wSmall, "分段宽度应随字号增大(按文本自适应,非写死)");
 }
 
-QTEST_MAIN(SegmentedControlTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SegmentedControl, SegmentedControlTest)
 #include "SegmentedControlTest.moc"

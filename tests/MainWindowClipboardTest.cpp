@@ -4,6 +4,7 @@
 // 注意:用例读写的是进程可见的真实剪贴板(Windows 桌面/offscreen 均为
 // 全局或进程内单例),cleanup 统一清空避免跨用例串扰。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -11,7 +12,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -139,7 +140,7 @@ void MainWindowClipboardTest::copyImageReflectsAppliedEdit() {
     QVERIFY(ctx.document()->open(pathA));
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
 
-    auto* editSvc = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editSvc = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY2(editSvc, "ServiceLocator 缺少 IImageEditUiService");
     QImage edited(80, 60, QImage::Format_RGB32);
     edited.fill(QColor(200, 40, 40));
@@ -541,5 +542,6 @@ void MainWindowClipboardTest::pasteSkipsMissingUrlAndOpensNext() {
     QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
 }
 
-QTEST_MAIN(MainWindowClipboardTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowClipboard, MainWindowClipboardTest)
 #include "MainWindowClipboardTest.moc"

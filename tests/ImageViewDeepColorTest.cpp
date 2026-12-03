@@ -52,5 +52,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ImageViewDeepColorTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewDeepColor, ImageViewDeepColorTest)
 #include "ImageViewDeepColorTest.moc"

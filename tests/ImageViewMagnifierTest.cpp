@@ -347,5 +347,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ImageViewMagnifierTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewMagnifier, ImageViewMagnifierTest)
 #include "ImageViewMagnifierTest.moc"

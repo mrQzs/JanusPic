@@ -4,7 +4,10 @@
 
 namespace {
 
-constexpr auto kServiceName = "janus.test.dependency-service";
+struct DependencyTestService {
+    static constexpr const char* kInterfaceId = "janus.test.dependency-service";
+    int value = 42;
+};
 
 class DependencyConsumerPlugin final : public janus::plugin::IPlugin {
 public:
@@ -21,7 +24,7 @@ public:
 
     bool initialize(janus::core::ICoreContext* ctx) override {
         return ctx && ctx->services() &&
-               ctx->services()->getServiceVoid(QString::fromLatin1(kServiceName)) != nullptr;
+               ctx->services()->get<DependencyTestService>() != nullptr;
     }
 
     void shutdown() override {}

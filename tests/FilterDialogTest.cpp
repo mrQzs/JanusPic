@@ -154,5 +154,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(FilterDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FilterDialog, FilterDialogTest)
 #include "FilterDialogTest.moc"

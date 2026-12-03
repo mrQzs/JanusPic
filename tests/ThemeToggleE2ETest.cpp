@@ -1,7 +1,8 @@
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
 #include "janus/ui/ThemeService.h"
 #include "janus/core/CoreContext.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -16,6 +17,7 @@
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
+namespace {
 class FakeConfig final : public janus::base::IConfigStore {
 public:
     QVariant get(const QString& k, const QVariant& d = {}) const override { return m.value(k, d); }
@@ -24,6 +26,7 @@ public:
     void sync() override {}
     QHash<QString, QVariant> m;
 };
+}  // namespace
 
 class ThemeToggleE2ETest : public QObject {
     Q_OBJECT
@@ -43,10 +46,11 @@ private slots:
         // 主题入口已迁入 SettingsDialog;此处直接验证 IThemeService→app 样式表基建仍工作。
         theme.setMode(ThemeMode::Dark);
         QVERIFY(qApp->styleSheet().contains(
-            janus::core::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
+            janus::uikit::tokenColor(ThemeToken::Surface, ThemeMode::Dark).name()));
         QCOMPARE(cfg.get("theme/mode", 0).toInt(), 1);
     }
 };
 
-QTEST_MAIN(ThemeToggleE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThemeToggleE2E, ThemeToggleE2ETest)
 #include "ThemeToggleE2ETest.moc"

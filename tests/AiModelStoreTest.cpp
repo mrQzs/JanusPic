@@ -152,5 +152,6 @@ private slots:
         QVERIFY(!verify(id, nullptr, root.path()).succeeded());
     }
 };
-QTEST_GUILESS_MAIN(AiModelStoreTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiModelStore, AiModelStoreTest)
 #include "AiModelStoreTest.moc"

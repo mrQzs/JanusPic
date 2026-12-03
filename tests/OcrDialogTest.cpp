@@ -360,5 +360,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(OcrDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(OcrDialog, OcrDialogTest)
 #include "OcrDialogTest.moc"

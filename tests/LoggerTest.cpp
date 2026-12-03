@@ -30,5 +30,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(LoggerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(Logger, LoggerTest)
 #include "LoggerTest.moc"

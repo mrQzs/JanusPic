@@ -207,5 +207,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(SlideshowControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SlideshowController, SlideshowControllerTest)
 #include "SlideshowControllerTest.moc"

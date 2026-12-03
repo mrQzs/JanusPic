@@ -348,5 +348,6 @@ void SuperResolutionTest::cancellationReapsWorkerAndReleasesPermit() {
     QTRY_COMPARE_WITH_TIMEOUT(childWorkers(), workersBefore, 5000);
 }
 
-QTEST_GUILESS_MAIN(SuperResolutionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SuperResolution, SuperResolutionTest)
 #include "SuperResolutionTest.moc"

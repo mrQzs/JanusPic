@@ -132,5 +132,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ImageToPdfDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageToPdfDialog, ImageToPdfDialogTest)
 #include "ImageToPdfDialogTest.moc"

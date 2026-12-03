@@ -92,6 +92,7 @@ add_subdirectory(plugin-sdk)
 add_subdirectory(core)
 add_subdirectory(libs/imgkernel)   # T11:自研算法核静态库(OpenCV 退场)
 add_subdirectory(libs/ai)          # Optional model packages; inference only in a child process.
+add_subdirectory(ui-kit)
 add_subdirectory(ui)
 add_subdirectory(app)
 add_subdirectory(plugins)
@@ -104,7 +105,7 @@ add_subdirectory(tests)
 # plugins.  It is embedded into both the product and the translation smoke
 # test, while update_translations remains available for maintainers.
 set(_janus_translation_sources
-    JanusPic janus-base janus-plugin-sdk janus-core janus-ui janus-ai
+    JanusPic janus-base janus-plugin-sdk janus-core janus-ui-kit janus-ui janus-ai
     sorting favorites keybindings geometry resize color-adjust auto-enhance ai-matting ai-upscale ai-inpaint ai-models lens-correction
     mosaic watermark annotation frame filters redeye magnifier convert batch
     palette image-to-pdf long-image-split collage screenshot qrcode)
@@ -123,7 +124,7 @@ else()
         "${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrDialog.cpp")
 endif()
 qt_add_translations(
-    TARGETS JanusPic tTranslationManager tSettingsDialog
+    TARGETS JanusPic tTranslationManager tUiDialogs
     SOURCE_TARGETS ${_janus_translation_sources}
     SOURCES ${_janus_translation_extra_sources}
     TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"

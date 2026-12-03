@@ -1,4 +1,6 @@
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
+#include <QHash>
 #include "janus/ui/UsageModes.h"
 #include "janus/ui/DailyToolbarLayout.h"
 #include "janus/ui/ThemeService.h"
@@ -1113,5 +1115,6 @@ void MainWindowUsageModeTest::snapshotEditorWithPlugins() {
     dialog->reject();
 }
 
-QTEST_MAIN(MainWindowUsageModeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowUsageMode, MainWindowUsageModeTest)
 #include "MainWindowUsageModeTest.moc"

@@ -143,5 +143,6 @@ void ImageViewOrientationTest::orientationOnEmptyViewIsSafe() {
     QCOMPARE(view.imageSize(), QSize(200, 100));
 }
 
-QTEST_MAIN(ImageViewOrientationTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewOrientation, ImageViewOrientationTest)
 #include "ImageViewOrientationTest.moc"

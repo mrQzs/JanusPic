@@ -204,7 +204,8 @@ void GestureRecognizerTest::actionCatalogCoversDefaults() {
     QVERIFY(GestureActions::all().size() >= 7);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(GestureRecognizer) {
     QCoreApplication app(argc, argv);
     GestureRecognizerTest tc;
     return QTest::qExec(&tc, argc, argv);

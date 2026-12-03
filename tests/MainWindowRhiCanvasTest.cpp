@@ -1,5 +1,7 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <atomic>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -11,6 +13,7 @@
 #include "RhiResidencyWidget.h"
 #include "PyramidRenderer.h"
 #include "AnimFixtures.h"
+#include "NativeWindowCapture.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -117,11 +120,7 @@ struct Env {
         }, 5000);
     }
     QImage captureWindow() const {
-        // GetDC(hwnd) can retain stale raster pixels over the DXGI surface.
-        // Capture actual desktop composition, with coordinates relative to the
-        // selected screen (not global, which doubles the secondary-screen offset).
-        const QPoint topLeft = window->mapToGlobal(QPoint()) - window->screen()->geometry().topLeft();
-        return window->screen()->grabWindow(0, topLeft.x(), topLeft.y(), window->width(), window->height()).toImage();
+        return janus::test::captureNativeWindowClient(*window);
     }
     QColor sampleWindow(const QImage& capture, QPoint viewportPoint) const {
         const QPoint windowPoint = view->viewport()->mapTo(window.get(), viewportPoint);
@@ -437,7 +436,7 @@ private slots:
         if (!nativeEnabled()) QSKIP("Requires native Windows D3D11 (hardware or WARP).");
         Env e;
         QVERIFY(e.open(overview(Qt::black))); QVERIFY(e.rhi);
-        auto* edit = e.ctx.services()->get<ui::IImageEditUiService>(); QVERIFY(edit);
+        auto* edit = e.ctx.services()->get<uikit::IImageEditUiService>(); QVERIFY(edit);
         const QImage edited = pattern(); QVERIFY(edit->applyImage(edited));
         const QImage displayOnly = overview(Qt::yellow);
         e.view->setPyramidImage(displayOnly, core::makeMemoryPyramid(displayOnly));
@@ -453,5 +452,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowRhiCanvasTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowRhiCanvas, MainWindowRhiCanvasTest)
 #include "MainWindowRhiCanvasTest.moc"

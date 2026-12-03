@@ -2,7 +2,7 @@
 // .slider 双族)。契约:继承 QSlider(range/value/信号/键盘 API 不变,
 // findChild<QSlider*> 兼容);点击即跳值+拖拽;双极中点填充;两族滑钮;
 // 自绘随调色板(离屏渲染取样验证,勿目测)。
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QImage>
 #include <QPainter>
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <climits>
 
-using janus::ui::JanusSlider;
+using janus::uikit::JanusSlider;
 
 namespace {
 // 复核修正 M3:确定性调色板——环境调色板下 Highlight 可能贴近轨道混色
@@ -309,5 +309,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(JanusSliderTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(JanusSlider, JanusSliderTest)
 #include "JanusSliderTest.moc"

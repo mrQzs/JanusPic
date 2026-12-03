@@ -342,5 +342,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(DailyToolbarLayoutTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(DailyToolbarLayout, DailyToolbarLayoutTest)
 #include "DailyToolbarLayoutTest.moc"

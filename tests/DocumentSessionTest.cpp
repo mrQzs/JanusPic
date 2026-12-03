@@ -1382,7 +1382,8 @@ void DocumentSessionTest::prefetchedOpenHitsCacheNoLoading() {
     QVERIFY(!ctx.document()->currentImage().isNull());
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(DocumentSession) {
     QCoreApplication app(argc, argv);
     DocumentSessionTest tc;
     return QTest::qExec(&tc, argc, argv);

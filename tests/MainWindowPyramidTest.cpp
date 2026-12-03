@@ -1,5 +1,7 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <atomic>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -150,7 +152,7 @@ private slots:
         Env e; const auto path = e.open(); QVERIFY(!path.isEmpty());
         QTRY_COMPARE_WITH_TIMEOUT(e.window.shownPathForTest(), path, 8000);
         auto* view = e.view(); QVERIFY(view); QVERIFY(view->hasPyramid());
-        auto* edit = e.context.services()->get<ui::IImageEditUiService>(); QVERIFY(edit);
+        auto* edit = e.context.services()->get<uikit::IImageEditUiService>(); QVERIFY(edit);
         QVERIFY(edit->currentImage().isNull());
         QVERIFY(!edit->captureSnapshot().isValid());
         QVERIFY(view->currentSourceImage().isNull());
@@ -166,5 +168,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowPyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowPyramid, MainWindowPyramidTest)
 #include "MainWindowPyramidTest.moc"

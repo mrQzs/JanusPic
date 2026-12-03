@@ -121,7 +121,8 @@ void RecentFilesTest::legacyEntriesHaveNoTime() {
     QVERIFY(!es.first().lastOpened.isValid());
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(RecentFiles) {
     QCoreApplication app(argc, argv);
     RecentFilesTest tc;
     return QTest::qExec(&tc, argc, argv);

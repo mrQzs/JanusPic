@@ -98,5 +98,6 @@ private slots:
         for (int count : reads) QVERIFY(count <= 1); // Sliding rows are reused.
     }
 };
-QTEST_GUILESS_MAIN(AiUpscalePostprocessTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiUpscalePostprocess, AiUpscalePostprocessTest)
 #include "AiUpscalePostprocessTest.moc"

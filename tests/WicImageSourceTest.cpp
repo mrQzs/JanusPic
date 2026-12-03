@@ -234,5 +234,6 @@ void WicImageSourceTest::supportedExtensionsScope() {
     QVERIFY(!exts.contains(QStringLiteral("heic")));
 }
 
-QTEST_GUILESS_MAIN(WicImageSourceTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WicImageSource, WicImageSourceTest)
 #include "WicImageSourceTest.moc"

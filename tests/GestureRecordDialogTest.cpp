@@ -145,5 +145,6 @@ void GestureRecordDialogTest::realMouseEventsIncludeReleasePoint() {
     QCOMPARE(dlg.recordedSequence(), QStringLiteral("R"));
 }
 
-QTEST_MAIN(GestureRecordDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(GestureRecordDialog, GestureRecordDialogTest)
 #include "GestureRecordDialogTest.moc"

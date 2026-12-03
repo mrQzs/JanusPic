@@ -1,6 +1,9 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include <QHash>
+#include <QElapsedTimer>
+#include <QPointer>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -33,7 +36,7 @@ struct ScreenshotPluginTestAccess {
                                                 const QImage& image) {
         auto* session = plugin.m_capture.data();
         if (!session || !session->isActive()) return false;
-        const QPointer<ui::ScreenshotSession> lifetime(session);
+        const QPointer<uikit::ScreenshotSession> lifetime(session);
         // Called synchronously after the real command returns, before the
         // acquisition timer can run. Deliver through the real Qt connection,
         // then destroy the session to cancel its timer and restore its owner.
@@ -83,7 +86,7 @@ struct Env {
     Config cfg;
     core::CoreContext ctx{&base::Logger::instance(), &cfg};
     ui::MainWindow window{&ctx};
-    ui::IImageEditUiService* edit = ctx.services()->get<ui::IImageEditUiService>();
+    uikit::IImageEditUiService* edit = ctx.services()->get<uikit::IImageEditUiService>();
     Env() {
         ctx.registerBuiltinImageSources();
         ctx.imageSources()->registerSource(std::make_shared<PageSource>());
@@ -361,7 +364,7 @@ private slots:
     void documentChangeServiceGuardsPluginsAndRejectsWorkerThread() {
         Env e; const auto a = e.image("a.png");
         e.window.openImage(a); QVERIFY(e.ready(a)); QVERIFY(e.modify());
-        auto* guard = e.ctx.services()->get<ui::IDocumentChangeUiService>(); QVERIFY(guard);
+        auto* guard = e.ctx.services()->get<uikit::IDocumentChangeUiService>(); QVERIFY(guard);
         QVERIFY(!std::async(std::launch::async, [guard] { return guard->confirmDocumentChange(); }).get());
         DialogDriver driver([](QWidget* d) { press(d, "cancelLeaveEditedImage"); });
         QVERIFY(!guard->confirmDocumentChange());
@@ -498,5 +501,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowUnsavedTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowUnsaved, MainWindowUnsavedTest)
 #include "MainWindowUnsavedTest.moc"

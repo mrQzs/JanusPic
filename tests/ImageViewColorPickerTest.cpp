@@ -185,5 +185,6 @@ void ImageViewColorPickerTest::hoveredColorCorrectAfterFlipH() {
     QCOMPARE(hovered.blue(),    0);
 }
 
-QTEST_MAIN(ImageViewColorPickerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewColorPicker, ImageViewColorPickerTest)
 #include "ImageViewColorPickerTest.moc"

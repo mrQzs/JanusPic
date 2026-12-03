@@ -429,7 +429,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(ThreadPoolTuning) {
     QCoreApplication app(argc, argv);
     ThreadPoolTuningTest tc;
     return QTest::qExec(&tc, argc, argv);

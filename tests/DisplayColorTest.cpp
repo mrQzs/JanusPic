@@ -3,6 +3,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 #include "ImageView.h"
 
 #include <QtTest>
@@ -97,6 +98,7 @@ private slots:
     void singlePassDisplayTransformAndNoDoubleConversion();
     void pqAndHlgControlledSdrToneMapping();
     void mainWindowStatusBarAndSettingsIntegration();
+    void displayProfileUpdateSharesZeroCopyBitsWhenIdentity();
 };
 
 void DisplayColorTest::hdrInspectionDistinguishesTrueHdrFrom16BitSdr() {
@@ -376,5 +378,39 @@ void DisplayColorTest::mainWindowStatusBarAndSettingsIntegration() {
     QVERIFY(primaryMon.colorSpace.isValid());
 }
 
-QTEST_MAIN(DisplayColorTest)
+void DisplayColorTest::displayProfileUpdateSharesZeroCopyBitsWhenIdentity() {
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString p3Path = writeBytes(temp, QStringLiteral("p3.icc"),
+                                      QColorSpace(QColorSpace::DisplayP3).iccProfile());
+    const auto p3Mon = core::loadDisplayProfileFromFile(p3Path);
+    const auto srgbMon = core::detectMonitorProfile(QString());
+
+    QImage src(64, 48, QImage::Format_ARGB32_Premultiplied);
+    src.fill(QColor(220, 40, 40));
+    src.setColorSpace(QColorSpace::SRgb);
+    const uchar* const rawBits = src.constBits();
+
+    const auto settings = core::DisplayColorSettings{true, true, core::ToneMapMode::Aces};
+    const QImage passthrough = core::convertImageForDisplay(src, srgbMon, settings);
+    QCOMPARE(passthrough.constBits(), rawBits);
+
+    ui::ImageView view;
+    view.setDisplayColorSettings(settings);
+    view.setDisplayColorProfile(srgbMon);
+    view.setImage(src);
+
+    QCOMPARE(view.currentSourceImage().constBits(), rawBits);
+    QCOMPARE(view.displayedImageForTest().pixelColor(0, 0), QColor(220, 40, 40));
+
+    view.setDisplayColorProfile(p3Mon);
+    QVERIFY(qRed(view.displayedImageForTest().pixel(0, 0)) < 220);
+
+    view.setDisplayColorProfile(srgbMon);
+    QCOMPARE(view.displayedImageForTest().pixelColor(0, 0), QColor(220, 40, 40));
+    QCOMPARE(view.currentSourceImage().constBits(), rawBits);
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DisplayColor, DisplayColorTest)
 #include "DisplayColorTest.moc"

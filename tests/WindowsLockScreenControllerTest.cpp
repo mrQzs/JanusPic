@@ -36,5 +36,6 @@ void WindowsLockScreenControllerTest::nonWindowsReportsUnavailableForValidImage(
 #endif
 }
 
-QTEST_GUILESS_MAIN(WindowsLockScreenControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WindowsLockScreenController, WindowsLockScreenControllerTest)
 #include "WindowsLockScreenControllerTest.moc"

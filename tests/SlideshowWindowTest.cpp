@@ -4,7 +4,7 @@
 #include "SlideshowMusicController.h"
 #include "SegmentedControl.h"        // 片2:顺序/转场段选
 #include "SlowImageSource.h"
-#include "janus/ui/JanusSlider.h"    // 片2:药丸滑杆实体断言
+#include "janus/uikit/JanusSlider.h"    // 片2:药丸滑杆实体断言
 
 #include "janus/core/CoreContext.h"
 #include "janus/core/IImagePyramid.h"
@@ -1319,7 +1319,7 @@ private slots:
         // 间隔滑杆:objectName/QSlider 契约保持,实体为 JanusSlider。
         auto* slider = w.findChild<QSlider*>(QStringLiteral("ssIntervalSlider"));
         QVERIFY(slider);
-        QVERIFY(qobject_cast<janus::ui::JanusSlider*>(slider));
+        QVERIFY(qobject_cast<janus::uikit::JanusSlider*>(slider));
         // Ken Burns:JanusSwitch(QCheckBox 契约)。
         auto* kb = w.findChild<QCheckBox*>(QStringLiteral("ssKenBurns"));
         QVERIFY(kb);
@@ -1510,5 +1510,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(SlideshowWindowTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SlideshowWindow, SlideshowWindowTest)
 #include "SlideshowWindowTest.moc"

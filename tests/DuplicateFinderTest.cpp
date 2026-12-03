@@ -270,5 +270,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(DuplicateFinderTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(DuplicateFinder, DuplicateFinderTest)
 #include "DuplicateFinderTest.moc"

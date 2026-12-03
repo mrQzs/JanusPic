@@ -110,5 +110,6 @@ void ColorAdjustDialogTest::operationParamsRoundTripIncludingCurvesAndHsl() {
     QVERIFY(!detail.contains(qtTrId("锐化")));
 }
 
-QTEST_MAIN(ColorAdjustDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ColorAdjustDialog, ColorAdjustDialogTest)
 #include "ColorAdjustDialogTest.moc"

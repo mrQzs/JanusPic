@@ -3,6 +3,7 @@
 // 验:openImage(.cbz)→archive 模式→首图显示;破坏性动作禁用;标题带包名;
 // 无图档报错不开。offscreen 离线可测(先例 MainWindowUrlOpen)。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"

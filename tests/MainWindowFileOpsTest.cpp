@@ -2,6 +2,7 @@
 // 真实 MainWindow + 临时目录真实文件;模态对话框用 QTimer 驱动器在 exec 嵌套
 // 事件循环里代点(先例 QuickSaveE2ETest::overwriteConfirmOffersThreeChoices)。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -863,7 +864,8 @@ void MainWindowFileOpsTest::wallpaperDryRunBindsEachStyle() {
     }
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowFileOps) {
     QApplication app(argc, argv);
     // 片F4a:隔离 AppDataLocation 到测试目录,壁纸产物不落用户真实数据目录。
     QStandardPaths::setTestModeEnabled(true);

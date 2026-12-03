@@ -217,5 +217,6 @@ void ImageViewAnimationTest::setMovieAnimatesFrames() {
     probe.stop();
 }
 
-QTEST_MAIN(ImageViewAnimationTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewAnimation, ImageViewAnimationTest)
 #include "ImageViewAnimationTest.moc"

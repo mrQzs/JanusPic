@@ -536,7 +536,8 @@ void TiffImageSourceTest::rejectsUnconfiguredCodecAtOpen() {
              "未配置压缩的 TIFF 必须在 open 期被拒(回退链前提)");
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(TiffImageSource) {
     QCoreApplication app(argc, argv);
     TiffImageSourceTest tc;
     return QTest::qExec(&tc, argc, argv);

@@ -1,7 +1,7 @@
 #include "FileOpDialogs.h"
 
 #include "janus/base/ConfigStore.h"
-#include "janus/core/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeStyleSheet.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -296,8 +296,8 @@ private slots:
         const QString existing = writePng(QDir(root.absoluteFilePath(QStringLiteral("精选"))),
                                           QStringLiteral("IMG_20261012_073518.png"), {480, 640});
         for (ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
-            qApp->setStyleSheet(janus::core::generateStyleSheet(mode, ThemeAccent::Viewer));
-            qApp->setPalette(janus::core::buildPalette(mode, ThemeAccent::Viewer));
+            qApp->setStyleSheet(janus::uikit::generateStyleSheet(mode, ThemeAccent::Viewer));
+            qApp->setPalette(janus::uikit::buildPalette(mode, ThemeAccent::Viewer));
             const QString suffix = mode == ThemeMode::Light ? QStringLiteral("light")
                                                             : QStringLiteral("dark");
             const auto save = [&](QDialog& dialog, const QString& name) {
@@ -329,9 +329,10 @@ private slots:
             ConflictDialog box(conflict, mode);
             save(box, QStringLiteral("conflict"));
         }
-        qApp->setStyleSheet(janus::core::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
     }
 };
 
-QTEST_MAIN(FileOpDialogsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FileOpDialogs, FileOpDialogsTest)
 #include "FileOpDialogsTest.moc"

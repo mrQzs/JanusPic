@@ -76,7 +76,8 @@ void CrashHandlerTest::writesDiagnosticMinidumpWhenAvailable() {
     QVERIFY(dumpCount(dumpDir) > before);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(CrashHandler) {
     QCoreApplication app(argc, argv);
     CrashHandlerTest tc;
     return QTest::qExec(&tc, argc, argv);

@@ -736,5 +736,6 @@ void PluginMarketplaceTest::maintainerCompatibilityNotesAndRevocationRecovery() 
     QVERIFY(fixture.store.snapshot().installed.isEmpty());
 }
 
-QTEST_GUILESS_MAIN(PluginMarketplaceTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(PluginMarketplace, PluginMarketplaceTest)
 #include "PluginMarketplaceTest.moc"

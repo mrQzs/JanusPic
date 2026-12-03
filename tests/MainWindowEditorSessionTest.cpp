@@ -1,5 +1,6 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -65,7 +66,7 @@ struct Env {
     Config cfg;
     core::CoreContext ctx{&base::Logger::instance(), &cfg};
     ui::MainWindow window{&ctx};
-    ui::IImageEditUiService* edit = ctx.services()->get<ui::IImageEditUiService>();
+    uikit::IImageEditUiService* edit = ctx.services()->get<uikit::IImageEditUiService>();
     Env() {
         ctx.registerBuiltinImageSources();
         ctx.imageSources()->registerSource(std::make_shared<PageSource>());
@@ -219,5 +220,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowEditorSessionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowEditorSession, MainWindowEditorSessionTest)
 #include "MainWindowEditorSessionTest.moc"

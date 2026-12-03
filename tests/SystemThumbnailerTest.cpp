@@ -29,7 +29,8 @@ void SystemThumbnailerTest::loadsShellThumbnailWhenAvailable() {
 }
 #endif
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(SystemThumbnailer) {
     QCoreApplication app(argc, argv);
     SystemThumbnailerTest tc;
     return QTest::qExec(&tc, argc, argv);

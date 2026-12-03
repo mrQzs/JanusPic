@@ -114,5 +114,6 @@ void CullStoreTest::twoInstances_interleavedWrites_merge() {
     QCOMPARE(b.record(QStringLiteral("fromA")).rating, 5);
 }
 
-QTEST_GUILESS_MAIN(CullStoreTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(CullStore, CullStoreTest)
 #include "CullStoreTest.moc"

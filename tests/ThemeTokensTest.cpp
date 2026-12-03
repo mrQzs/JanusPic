@@ -1,13 +1,13 @@
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QtTest/QtTest>
 
-using janus::core::ChromeToken;
-using janus::core::MetalBar;
-using janus::core::chromeColor;
-using janus::core::contrastRatio;
-using janus::core::metalBarPalette;
-using janus::core::tokenColor;
+using janus::uikit::ChromeToken;
+using janus::uikit::MetalBar;
+using janus::uikit::chromeColor;
+using janus::uikit::contrastRatio;
+using janus::uikit::metalBarPalette;
+using janus::uikit::tokenColor;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
@@ -242,5 +242,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(ThemeTokensTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(ThemeTokens, ThemeTokensTest)
 #include "ThemeTokensTest.moc"

@@ -746,7 +746,8 @@ void DirectoryNavigatorTest::resetClearsContextAndDropsInFlightScan() {
     QCOMPARE(h.nav.count(), 2);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(DirectoryNavigator) {
     QCoreApplication app(argc, argv);
     DirectoryNavigatorTest tc;
     return QTest::qExec(&tc, argc, argv);

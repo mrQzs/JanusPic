@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 
 using namespace janus;
@@ -31,6 +32,7 @@ private slots:
     void registersRawSource();
     void advertisesCommonRawExtensions();
     void rejectsCorruptRawWithoutFallback();
+    void rejectsCorruptRawWithTiffMagicWithoutFallback();
     void fullDecodeModeRejectsCorruptToo();   // A6:完整解码模式回退链
     void realRawPreviewOpensViaRegistry();    // 5DS CR2 回归(JANUS_REAL_RAW_DIR 门控)
 };
@@ -75,6 +77,40 @@ void RawImageSourceTest::rejectsCorruptRawWithoutFallback() {
     ctx.registerBuiltinImageSources();
 
     QVERIFY(!ctx.imageSources()->open(path));
+}
+
+void RawImageSourceTest::rejectsCorruptRawWithTiffMagicWithoutFallback() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("broken.pef"));
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray payload = QByteArray::fromHex("49492A0008000000");
+        QCOMPARE(file.write(payload), payload.size());
+    }
+
+    static QtMessageHandler prevHandler = nullptr;
+    static QStringList tiffCriticals;
+    tiffCriticals.clear();
+    prevHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+        if (type >= QtCriticalMsg && ctx.category
+            && QLatin1String(ctx.category).startsWith(QLatin1String("qt.imageformats.tiff"))) {
+            tiffCriticals.append(msg);
+        }
+        if (prevHandler) prevHandler(type, ctx, msg);
+    });
+    const auto restoreHandler = qScopeGuard([] {
+        qInstallMessageHandler(prevHandler);
+        prevHandler = nullptr;
+    });
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawTiffMagicCorrupt"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    QVERIFY(!ctx.imageSources()->open(path));
+    QVERIFY2(tiffCriticals.isEmpty(), qPrintable(tiffCriticals.join(QLatin1Char('\n'))));
 }
 
 // A6:perf/rawFullDecode=true 时注册完整解码模式,损坏文件在

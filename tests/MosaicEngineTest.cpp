@@ -538,5 +538,6 @@ void MosaicEngineTest::blurCostIndependentOfRadius() {
                             .arg(tLarge).arg(tSmall)));
 }
 
-QTEST_MAIN(MosaicEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(MosaicEngine, MosaicEngineTest)
 #include "MosaicEngineTest.moc"

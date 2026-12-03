@@ -356,5 +356,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(FrameSequencePlayerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(FrameSequencePlayer, FrameSequencePlayerTest)
 #include "FrameSequencePlayerTest.moc"

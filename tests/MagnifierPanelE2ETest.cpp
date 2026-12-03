@@ -2,6 +2,7 @@
 // 面板显隐(经 objectName magnifierPanel 观察,不依赖导出符号)。仿 AerialOverlayE2E。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -195,7 +196,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MagnifierPanelE2E) {
     QApplication app(argc, argv);
     MagnifierPanelE2ETest tc;
     return QTest::qExec(&tc, argc, argv);

@@ -190,5 +190,6 @@ void MainWindowStatusBarTest::zoomClearedOnDecodeError() {
     QVERIFY(zoom->text().isEmpty());                     // 解码失败后缩放%清空
 }
 
-QTEST_MAIN(MainWindowStatusBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowStatusBar, MainWindowStatusBarTest)
 #include "MainWindowStatusBarTest.moc"

@@ -3,6 +3,7 @@
 #include "PyramidRenderer.h"
 #include "MagnifierPanel.h"
 #include "AnimFixtures.h"
+#include "NativeWindowCapture.h"
 #include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/ExactImagePyramid.h"
 #include <QtTest>
@@ -273,14 +274,14 @@ private slots:
         image = {}; proof = {};
         QTRY_COMPARE(presented.size(), 1); QTRY_COMPARE(owner->live.load(), 0);
         QVERIFY(rhi->cpuTile().isNull()); QCOMPARE(rhi->sourceTextureBytes(), 0);
-        // Read actual desktop composition, not GetDC(hwnd)'s stale GDI surface.
-        const QPoint origin = view.mapToGlobal(QPoint()) - view.screen()->geometry().topLeft();
-        const QImage capture = view.screen()->grabWindow(0, origin.x(), origin.y(), view.width(), view.height()).toImage();
+        // Read actual OS-composited native window client area, not GetDC(hwnd)'s stale GDI surface.
+        const QImage capture = janus::test::captureNativeWindowClient(view);
         QVERIFY(!capture.isNull());
         const auto point = view.viewport()->mapTo(&view, view.mapFromScene(QPoint(200, 150)));
         const QPoint pixel(qRound(point.x() * capture.devicePixelRatio()), qRound(point.y() * capture.devicePixelRatio()));
         QVERIFY(capture.valid(pixel)); QVERIFY(closeColor(capture.pixelColor(pixel), Qt::red));
     }
 };
-QTEST_MAIN(ImageViewBackingTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewBacking, ImageViewBackingTest)
 #include "ImageViewBackingTest.moc"

@@ -96,7 +96,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(DecodePolicy) {
     QCoreApplication app(argc, argv);
     DecodePolicyTest tc;
     return QTest::qExec(&tc, argc, argv);

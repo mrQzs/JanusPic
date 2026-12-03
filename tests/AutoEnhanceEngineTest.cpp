@@ -142,5 +142,6 @@ void AutoEnhanceEngineTest::nullInputFailsSafely() {
     QVERIFY(enhance(QImage(), Strategy::Retinex).isNull());   // 片6+7 复核低4
 }
 
-QTEST_MAIN(AutoEnhanceEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(AutoEnhanceEngine, AutoEnhanceEngineTest)
 #include "AutoEnhanceEngineTest.moc"

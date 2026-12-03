@@ -12,7 +12,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -77,7 +77,7 @@ private slots:
                 active = e.state == plugin::PluginState::Active;
         QVERIFY2(active, "palette 插件未激活");
 
-        auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+        auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QVERIFY(ctx.navigator()->setCurrent(img));
         QVERIFY(ctx.document()->open(img));
@@ -145,7 +145,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(PalettePluginUi) {
     QApplication app(argc, argv);
     PalettePluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

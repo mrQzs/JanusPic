@@ -14,8 +14,8 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -35,7 +35,7 @@ using namespace janus;
 
 namespace {
 
-class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+class DocumentChangeGuard final : public uikit::IDocumentChangeUiService {
 public:
     bool allow = false;
     int calls = 0;
@@ -98,7 +98,7 @@ void GeometryPluginUiTest::rotateFlipUndoRedoRoundTrip() {
     }
     QVERIFY2(active, "geometry 插件未激活");
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY2(edit, "IImageEditUiService 未注册");
 
     QVERIFY(ctx.navigator()->setCurrent(img));
@@ -162,7 +162,7 @@ void GeometryPluginUiTest::cropViaRubberBandAppliesWithUndo() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -228,7 +228,7 @@ void GeometryPluginUiTest::cropRotateWorkbenchAppliesWithUndo() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -289,7 +289,7 @@ void GeometryPluginUiTest::cropRotateWorkbenchApplySaveAsPublishes() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -379,7 +379,7 @@ void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(jpg));
     QVERIFY(ctx.document()->open(jpg));
@@ -389,11 +389,11 @@ void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
     QTRY_VERIFY_WITH_TIMEOUT(
         (losslessAct = findPluginActionByText(
              &window, QStringLiteral("无损旋转 JPEG 90°"))) != nullptr, 5000);
-    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    auto* originalGuard = ctx.services()->get<uikit::IDocumentChangeUiService>();
     DocumentChangeGuard guard;
-    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    ctx.services()->registerService<uikit::IDocumentChangeUiService>(&guard);
     const auto restoreGuard = qScopeGuard([&] {
-        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+        ctx.services()->registerService<uikit::IDocumentChangeUiService>(originalGuard);
     });
     const quint64 beforeRevision = ctx.document()->stateRevision();
     losslessAct->trigger();
@@ -411,7 +411,8 @@ void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(48, 64), 10000);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(GeometryPluginUi) {
     QApplication app(argc, argv);
     GeometryPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

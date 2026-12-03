@@ -147,5 +147,6 @@ void ResizeEngineTest::transparentEdgesDontBleedHiddenColor() {
     }
 }
 
-QTEST_MAIN(ResizeEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(ResizeEngine, ResizeEngineTest)
 #include "ResizeEngineTest.moc"

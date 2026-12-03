@@ -5,7 +5,9 @@
 // 确定性窗口);静态 PNG 不受影响且保持可编辑。
 
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <QElapsedTimer>
+#include "janus/uikit/IImageEditUiService.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -82,7 +84,7 @@ class MainWindowApngTest : public QObject {
         FakeConfig cfg;
         std::unique_ptr<core::CoreContext> ctx;
         std::unique_ptr<ui::MainWindow> window;
-        ui::IImageEditUiService* edit = nullptr;
+        uikit::IImageEditUiService* edit = nullptr;
         QAction* undoAct = nullptr;
         QAction* openedProbe = nullptr;
     };
@@ -91,7 +93,7 @@ class MainWindowApngTest : public QObject {
         e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
         e.ctx->registerBuiltinImageSources();
         e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
-        e.edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        e.edit = e.ctx->services()->get<uikit::IImageEditUiService>();
         e.undoAct = e.window->findChild<QAction*>(QStringLiteral("actEditUndo"));
         e.openedProbe = e.window->findChild<QAction*>(QStringLiteral("actFileRename"));
         if (!e.edit || !e.undoAct || !e.openedProbe) return false;
@@ -206,5 +208,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowApngTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowApng, MainWindowApngTest)
 #include "MainWindowApngTest.moc"

@@ -166,5 +166,6 @@ void WindowGeometryPolicyTest::safelyExpandsExtremeCoordinate() {
     QCOMPARE(fitted.normalGeometry, QRect(480, 360, 320, 240));
 }
 
-QTEST_GUILESS_MAIN(WindowGeometryPolicyTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WindowGeometryPolicy, WindowGeometryPolicyTest)
 #include "WindowGeometryPolicyTest.moc"

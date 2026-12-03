@@ -98,5 +98,6 @@ void RedEyeEngineTest::noChangeReturnsSourceUnchanged() {
     QCOMPARE(out, rgb32);
 }
 
-QTEST_MAIN(RedEyeEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(RedEyeEngine, RedEyeEngineTest)
 #include "RedEyeEngineTest.moc"

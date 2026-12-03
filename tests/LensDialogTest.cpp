@@ -1,7 +1,7 @@
 // B7-T6 镜头校正对话框:EXIF 能匹配上时三个开关都可用,参数带着镜头键;「调整…」能回填。
 #include "LensDialog.h"
 
-#include "janus/ui/EditToolKit.h"
+#include "janus/uikit/EditToolKit.h"
 
 #include <QtTest>
 #include <QComboBox>
@@ -22,7 +22,7 @@ private slots:
         lens::LensDialog dlg(img, shot);
         QVERIFY(dlg.property("lensMatched").toBool());
         for (const char* name : {"lensDistortion", "lensVignetting", "lensTca"})
-            QVERIFY(dlg.findChild<janus::ui::EditSegment*>(QString::fromLatin1(name))->isEnabled());
+            QVERIFY(dlg.findChild<janus::uikit::EditSegment*>(QString::fromLatin1(name))->isEnabled());
         const QVariantMap p = dlg.params();
         QCOMPARE(p.value(QStringLiteral("lensModel")).toString(), QStringLiteral("Canon RF 24-105mm F4L IS USM"));
         QCOMPARE(p.value(QStringLiteral("focal")).toDouble(), 70.0);
@@ -42,11 +42,12 @@ private slots:
         shot.lens = QStringLiteral("Mystery 35mm f/1.4");
         lens::LensDialog dlg(img, shot);
         QVERIFY(!dlg.property("lensMatched").toBool());
-        QVERIFY(!dlg.findChild<janus::ui::EditSegment*>(QStringLiteral("lensDistortion"))->isEnabled());
+        QVERIFY(!dlg.findChild<janus::uikit::EditSegment*>(QStringLiteral("lensDistortion"))->isEnabled());
         QVERIFY(dlg.params().value(QStringLiteral("manualVignette")).toDouble() > 0);
         QVERIFY(dlg.findChild<QComboBox*>(QStringLiteral("lensChoice"))->count() > 100);   // 能手动选
     }
 };
 
-QTEST_MAIN(LensDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(LensDialog, LensDialogTest)
 #include "LensDialogTest.moc"

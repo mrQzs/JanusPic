@@ -273,5 +273,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(OcrOnnxBackendTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(OcrOnnxBackend, OcrOnnxBackendTest)
 #include "OcrOnnxBackendTest.moc"

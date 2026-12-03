@@ -434,5 +434,6 @@ void prepareForEncodeEightBitTiff16StillUpscales() {
     }
 };
 
-QTEST_APPLESS_MAIN(ConvertEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(ConvertEngine, ConvertEngineTest)
 #include "ConvertEngineTest.moc"

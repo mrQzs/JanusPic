@@ -36,6 +36,41 @@ QColor px(const ApngResult& r, int frame, int x, int y) {
     return r.frames[frame].image.pixelColor(x, y);
 }
 
+struct FullPngParts {
+    QByteArray ihdr;
+    QByteArray plte;
+    QByteArray trns;
+    QByteArray idat;
+    bool ok = false;
+};
+
+FullPngParts extractFullPng(const QImage& img) {
+    FullPngParts parts;
+    QByteArray png;
+    {
+        QBuffer buf(&png);
+        buf.open(QIODevice::WriteOnly);
+        QImageWriter w(&buf, "png");
+        if (!w.write(img)) return parts;
+    }
+    for (int off = 8; off + 12 <= png.size();) {
+        const quint32 len = quint32(quint8(png[off])) << 24 |
+                            quint32(quint8(png[off + 1])) << 16 |
+                            quint32(quint8(png[off + 2])) << 8 |
+                            quint32(quint8(png[off + 3]));
+        const QByteArray type = png.mid(off + 4, 4);
+        if (off + 12 + int(len) > png.size()) return parts;
+        if (type == "IHDR") parts.ihdr = png.mid(off + 8, int(len));
+        else if (type == "PLTE") parts.plte = png.mid(off + 8, int(len));
+        else if (type == "tRNS") parts.trns = png.mid(off + 8, int(len));
+        else if (type == "IDAT") parts.idat += png.mid(off + 8, int(len));
+        else if (type == "IEND") break;
+        off += 12 + int(len);
+    }
+    parts.ok = !parts.ihdr.isEmpty() && !parts.idat.isEmpty();
+    return parts;
+}
+
 }  // namespace
 
 class ApngDecoderTest : public QObject {
@@ -153,11 +188,112 @@ private slots:
         f1.delayNum = 1; f1.delayDen = 0;              // den=0 → 按 100 分母
         FrameSpec f2{solid(1, 1, Qt::black)};
         f2.delayNum = 0; f2.delayDen = 10;             // 0 延时合法,原样保留
-        const QByteArray apng = apngfx::buildApng({1, 1}, {f1, f2}, true);
+        FrameSpec f3{solid(1, 1, Qt::red)};
+        f3.delayNum = 65535; f3.delayDen = 0;          // 65535/100s → 655350ms, 无溢出
+        const QByteArray apng = apngfx::buildApng({1, 1}, {f1, f2, f3}, true);
         const ApngResult r = decodeApng(apng);
         QVERIFY(r.valid());
         QCOMPARE(r.frames[0].delayMs, 10);             // 1/100s
         QCOMPARE(r.frames[1].delayMs, 0);
+        QCOMPARE(r.frames[2].delayMs, 655350);
+    }
+
+    void indexedPlteTrnsSemiTransparentOverAndMultiFdat() {
+        // 1. Indexed (colorType=3) APNG with PLTE + tRNS
+        QImage idx0(2, 1, QImage::Format_Indexed8);
+        idx0.setColorTable({qRgba(255, 0, 0, 255), qRgba(0, 255, 0, 0)});
+        idx0.setPixel(0, 0, 0);
+        idx0.setPixel(1, 0, 1);
+        QImage idx1(2, 1, QImage::Format_Indexed8);
+        idx1.setColorTable({qRgba(255, 0, 0, 255), qRgba(0, 255, 0, 0)});
+        idx1.setPixel(0, 0, 1);
+        idx1.setPixel(1, 0, 0);
+
+        const FullPngParts p0 = extractFullPng(idx0);
+        const FullPngParts p1 = extractFullPng(idx1);
+        QVERIFY(p0.ok && p1.ok);
+        QCOMPARE(quint8(p0.ihdr.at(9)), quint8(3));
+        QVERIFY(!p0.plte.isEmpty());
+        QVERIFY(!p0.trns.isEmpty());
+
+        QByteArray acTL;
+        apngfx::putBE32(acTL, 2); apngfx::putBE32(acTL, 0);
+        quint32 seq = 0;
+        const auto makeFctl = [&seq](quint32 w, quint32 h) {
+            QByteArray fc;
+            apngfx::putBE32(fc, seq++);
+            apngfx::putBE32(fc, w); apngfx::putBE32(fc, h);
+            apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+            apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+            fc += char(0); fc += char(0);
+            return apngfx::chunk("fcTL", fc);
+        };
+        QByteArray idxApng = apngfx::pngSignature();
+        idxApng += apngfx::chunk("IHDR", p0.ihdr);
+        idxApng += apngfx::chunk("acTL", acTL);
+        idxApng += apngfx::chunk("PLTE", p0.plte);
+        idxApng += apngfx::chunk("tRNS", p0.trns);
+        idxApng += makeFctl(2, 1);
+        idxApng += apngfx::chunk("IDAT", p0.idat);
+        idxApng += makeFctl(2, 1);
+        QByteArray fd;
+        apngfx::putBE32(fd, seq++);
+        fd += p1.idat;
+        idxApng += apngfx::chunk("fdAT", fd);
+        idxApng += apngfx::chunk("IEND", QByteArray());
+
+        const ApngResult ri = decodeApng(idxApng);
+        QVERIFY(ri.valid());
+        QCOMPARE(ri.frames.size(), 2);
+        QVERIFY(ri.anyFrameHasAlpha);
+        QCOMPARE(px(ri, 0, 0, 0), QColor(255, 0, 0, 255));
+        QCOMPARE(px(ri, 0, 1, 0).alpha(), 0);
+        QCOMPARE(px(ri, 1, 0, 0).alpha(), 0);
+        QCOMPARE(px(ri, 1, 1, 0), QColor(255, 0, 0, 255));
+
+        // 2. Semi-transparent blitOver (alpha=128 over opaque red)
+        FrameSpec base{solid(1, 1, QColor(255, 0, 0, 255))};
+        FrameSpec over{solid(1, 1, QColor(0, 255, 0, 128))};
+        over.blend = 1;
+        const QByteArray overApng = apngfx::buildApng({1, 1}, {base, over}, true);
+        const ApngResult ro = decodeApng(overApng);
+        QVERIFY(ro.valid());
+        QCOMPARE(px(ro, 1, 0, 0), QColor(127, 128, 0, 255));
+
+        // 3. Multi-fdAT-chunk single frame (split frame 1 IDAT into 2 fdAT chunks)
+        const auto s0 = apngfx::extractPng(solid(2, 2, Qt::white));
+        const auto s1 = apngfx::extractPng(solid(2, 2, Qt::blue));
+        QVERIFY(s0.ok && s1.ok && s1.idat.size() >= 4);
+        const int half = int(s1.idat.size()) / 2;
+        quint32 mseq = 0;
+        const auto makeFctlM = [&mseq](quint32 w, quint32 h) {
+            QByteArray fc;
+            apngfx::putBE32(fc, mseq++);
+            apngfx::putBE32(fc, w); apngfx::putBE32(fc, h);
+            apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+            apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+            fc += char(0); fc += char(0);
+            return apngfx::chunk("fcTL", fc);
+        };
+        QByteArray multiApng = apngfx::pngSignature();
+        multiApng += apngfx::chunk("IHDR", s0.ihdr);
+        multiApng += apngfx::chunk("acTL", acTL);
+        multiApng += makeFctlM(2, 2);
+        multiApng += apngfx::chunk("IDAT", s0.idat);
+        multiApng += makeFctlM(2, 2);
+        QByteArray fdA, fdB;
+        apngfx::putBE32(fdA, mseq++);
+        fdA += s1.idat.left(half);
+        apngfx::putBE32(fdB, mseq++);
+        fdB += s1.idat.mid(half);
+        multiApng += apngfx::chunk("fdAT", fdA);
+        multiApng += apngfx::chunk("fdAT", fdB);
+        multiApng += apngfx::chunk("IEND", QByteArray());
+
+        const ApngResult rm = decodeApng(multiApng);
+        QVERIFY(rm.valid());
+        QCOMPARE(rm.frames.size(), 2);
+        QCOMPARE(px(rm, 1, 1, 1), QColor(Qt::blue));
     }
 
     void loopCountRoundTrip() {
@@ -628,7 +764,115 @@ private slots:
         QVERIFY(buf.open(QIODevice::ReadOnly));
         QVERIFY(!isApng(buf));
     }
+
+    void additionalMalformedChunkAndWrapMatrixRejected() {
+        const QByteArray base = apngfx::buildApng(
+            {1, 1},
+            {FrameSpec{solid(1, 1, Qt::white)}, FrameSpec{solid(1, 1, Qt::black)}},
+            true);
+        const int afterIhdr = 8 + 12 + 13;
+
+        // 1. Invalid PLTE on grayscale (colorType=0)
+        {
+            QImage gray(1, 1, QImage::Format_Grayscale8);
+            gray.fill(128);
+            const auto gp = apngfx::extractPng(gray);
+            QVERIFY(gp.ok);
+            QCOMPARE(quint8(gp.ihdr.at(9)), quint8(0));
+            QByteArray acTL;
+            apngfx::putBE32(acTL, 1); apngfx::putBE32(acTL, 0);
+            QByteArray fc;
+            apngfx::putBE32(fc, 0);
+            apngfx::putBE32(fc, 1); apngfx::putBE32(fc, 1);
+            apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+            apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+            fc += char(0); fc += char(0);
+            QByteArray grayPlte = apngfx::pngSignature();
+            grayPlte += apngfx::chunk("IHDR", gp.ihdr);
+            grayPlte += apngfx::chunk("acTL", acTL);
+            grayPlte += apngfx::chunk("PLTE", QByteArray(3, '\0'));
+            grayPlte += apngfx::chunk("fcTL", fc);
+            grayPlte += apngfx::chunk("IDAT", gp.idat);
+            grayPlte += apngfx::chunk("IEND", QByteArray());
+            QVERIFY(!decodeApng(grayPlte).valid());
+        }
+
+        // 2. Invalid PLTE length not divisible by 3 (4 bytes)
+        {
+            QByteArray badPlteLen = base;
+            badPlteLen.insert(afterIhdr, apngfx::chunk("PLTE", QByteArray(4, '\0')));
+            QVERIFY(!decodeApng(badPlteLen).valid());
+        }
+
+        // 3. tRNS exceeding PLTE entry count on indexed colorType=3
+        {
+            QImage idx(1, 1, QImage::Format_Indexed8);
+            idx.setColorTable({qRgba(255, 0, 0, 255)});
+            idx.setPixel(0, 0, 0);
+            const auto ip = extractFullPng(idx);
+            QVERIFY(ip.ok);
+            QByteArray acTL;
+            apngfx::putBE32(acTL, 1); apngfx::putBE32(acTL, 0);
+            QByteArray fc;
+            apngfx::putBE32(fc, 0);
+            apngfx::putBE32(fc, 1); apngfx::putBE32(fc, 1);
+            apngfx::putBE32(fc, 0); apngfx::putBE32(fc, 0);
+            apngfx::putBE16(fc, 1); apngfx::putBE16(fc, 10);
+            fc += char(0); fc += char(0);
+            QByteArray badTrns = apngfx::pngSignature();
+            badTrns += apngfx::chunk("IHDR", ip.ihdr);
+            badTrns += apngfx::chunk("acTL", acTL);
+            badTrns += apngfx::chunk("PLTE", QByteArray(3, '\0')); // 1 entry
+            badTrns += apngfx::chunk("tRNS", QByteArray(2, '\x80')); // 2 entries > 1
+            badTrns += apngfx::chunk("fcTL", fc);
+            badTrns += apngfx::chunk("IDAT", ip.idat);
+            badTrns += apngfx::chunk("IEND", QByteArray());
+            QVERIFY(!decodeApng(badTrns).valid());
+        }
+
+        // 4. Invalid blend=2 enum
+        {
+            QByteArray badBlend = base;
+            const int p = badBlend.indexOf(QByteArrayLiteral("fcTL"));
+            QVERIFY(p > 0);
+            badBlend[p + 4 + 25] = char(2);
+            refreshChunkCrc(badBlend, p);
+            QVERIFY(!decodeApng(badBlend).valid());
+        }
+
+        // 5. fcTL x+w uint32 wrap (x=0xFFFFFFFF, w=2)
+        {
+            QByteArray wrapFctl = base;
+            const int p = wrapFctl.indexOf(QByteArrayLiteral("fcTL"));
+            QVERIFY(p > 0);
+            // w at p+4+4, x at p+4+12
+            wrapFctl[p + 4 + 4] = 0; wrapFctl[p + 4 + 5] = 0;
+            wrapFctl[p + 4 + 6] = 0; wrapFctl[p + 4 + 7] = 2;
+            wrapFctl[p + 4 + 12] = '\xFF'; wrapFctl[p + 4 + 13] = '\xFF';
+            wrapFctl[p + 4 + 14] = '\xFF'; wrapFctl[p + 4 + 15] = '\xFF';
+            refreshChunkCrc(wrapFctl, p);
+            QVERIFY(!decodeApng(wrapFctl).valid());
+        }
+
+        // 6. Duplicate acTL
+        {
+            QByteArray acTL;
+            apngfx::putBE32(acTL, 2); apngfx::putBE32(acTL, 0);
+            QByteArray dupActl = base;
+            dupActl.insert(afterIhdr, apngfx::chunk("acTL", acTL));
+            QVERIFY(!decodeApng(dupActl).valid());
+        }
+
+        // 7. Duplicate IHDR
+        {
+            QByteArray dupIhdr = base;
+            const QByteArray ihdrChunk = base.mid(8, 12 + 13);
+            dupIhdr.insert(afterIhdr, ihdrChunk);
+            QVERIFY(!decodeApng(dupIhdr).valid());
+        }
+    }
 };
 
-QTEST_GUILESS_MAIN(ApngDecoderTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ApngDecoder, ApngDecoderTest)
 #include "ApngDecoderTest.moc"

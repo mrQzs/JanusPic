@@ -144,5 +144,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowFontScaleTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowFontScale, MainWindowFontScaleTest)
 #include "MainWindowFontScaleTest.moc"

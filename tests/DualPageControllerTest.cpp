@@ -23,6 +23,7 @@ private slots:
     void progress_endIsOne();
     void splitVolumeSuffix_patterns();   // 片4:标题尾部卷号段拆分(顶栏 cyan 强调)
     void singlePage_eachPageAlone();     // B8-01:单页模式每页自成跨页,定位回当前页
+    void spreadForPage_matchesAndTracksModeChanges();
 };
 
 void DualPageControllerTest::buildSpreads_coverAlone() {
@@ -190,7 +191,8 @@ void DualPageControllerTest::splitVolumeSuffix_patterns() {
     QVERIFY(t.vol.isEmpty());
 }
 
-QTEST_GUILESS_MAIN(DualPageControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(DualPageController, DualPageControllerTest)
 void DualPageControllerTest::singlePage_eachPageAlone() {
     const auto spreads = janus::ui::buildSpreads(5, true, true);
     QCOMPARE(spreads.size(), 5);
@@ -211,6 +213,36 @@ void DualPageControllerTest::singlePage_eachPageAlone() {
     QCOMPARE(changed.count(), 1);        // 无变化不发
     c.setSinglePage(false);
     QCOMPARE(c.currentSpread().right, 4);
+}
+
+void DualPageControllerTest::spreadForPage_matchesAndTracksModeChanges() {
+    janus::ui::DualPageController c;
+    QCOMPARE(c.spreadForPage(0).left, -1);
+    QCOMPARE(c.spreadForPage(0).right, -1);
+
+    c.start(6, 0);
+    // Default coverAlone=true: [0], [1,2], [3,4], [5]
+    QCOMPARE(c.spreadForPage(0).left, 0);
+    QCOMPARE(c.spreadForPage(0).right, -1);
+    QCOMPARE(c.spreadForPage(2).left, 1);
+    QCOMPARE(c.spreadForPage(2).right, 2);
+    QCOMPARE(c.spreadForPage(5).left, 5);
+    QCOMPARE(c.spreadForPage(5).right, -1);
+    QCOMPARE(c.spreadForPage(-1).left, -1);
+    QCOMPARE(c.spreadForPage(6).left, -1);
+
+    c.setCoverAlone(false);
+    // [0,1], [2,3], [4,5]
+    QCOMPARE(c.spreadForPage(0).left, 0);
+    QCOMPARE(c.spreadForPage(0).right, 1);
+    QCOMPARE(c.spreadForPage(3).left, 2);
+    QCOMPARE(c.spreadForPage(3).right, 3);
+
+    c.setSinglePage(true);
+    for (int p = 0; p < 6; ++p) {
+        QCOMPARE(c.spreadForPage(p).left, p);
+        QCOMPARE(c.spreadForPage(p).right, -1);
+    }
 }
 
 #include "DualPageControllerTest.moc"

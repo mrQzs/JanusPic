@@ -3,10 +3,15 @@
 
 #include "MosaicDialog.h"
 
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
+
+#include <QApplication>
 #include <QButtonGroup>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSlider>
 #include <QListWidget>
 #include <QtTest>
@@ -40,6 +45,7 @@ private slots:
     void applyComposesResult();
     void clearRemovesAllRegions();
     void initialStrengthSyncsModelAndSlider();
+    void themeSwitchRefreshesPanelWithoutRecursion();
 
     // 片10c:三态段选——非结果态画布只读(拖拽不建区),回结果态恢复交互。
     void viewModesGateCanvasInteraction() {
@@ -259,5 +265,35 @@ void MosaicDialogTest::initialStrengthSyncsModelAndSlider() {
     QCOMPARE(dlg.findChild<QSlider*>(QStringLiteral("mzStrength"))->value(), 28);
 }
 
-QTEST_MAIN(MosaicDialogTest)
+void MosaicDialogTest::themeSwitchRefreshesPanelWithoutRecursion() {
+    const QPalette origPal = qApp->palette();
+    const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Light,
+                                               janus::plugin::ThemeAccent::Viewer));
+
+    MosaicDialog dlg(makeRed());
+    dlg.resize(960, 640);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    auto* panel = dlg.findChild<QWidget*>(QStringLiteral("mzPanel"));
+    QVERIFY(panel);
+    const QString lightHair = janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::Hairline, janus::plugin::ThemeMode::Light).name();
+    const QString darkHair = janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::Hairline, janus::plugin::ThemeMode::Dark).name();
+    QVERIFY(panel->styleSheet().contains(lightHair));
+
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Dark,
+                                               janus::plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(panel->styleSheet().contains(darkHair));
+
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Light,
+                                               janus::plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(panel->styleSheet().contains(lightHair));
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MosaicDialog, MosaicDialogTest)
 #include "MosaicDialogTest.moc"

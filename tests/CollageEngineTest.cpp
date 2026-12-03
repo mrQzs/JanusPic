@@ -141,5 +141,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(CollageEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(CollageEngine, CollageEngineTest)
 #include "CollageEngineTest.moc"

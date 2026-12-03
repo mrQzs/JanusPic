@@ -9,7 +9,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -58,7 +58,7 @@ private slots:
         plugins.scan(QDir(QCoreApplication::applicationDirPath())
                          .absoluteFilePath(QStringLiteral("plugins")));
         QVERIFY(plugins.loadAll() >= 1);
-        auto* edit = context.services()->get<ui::IImageEditUiService>();
+        auto* edit = context.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QVERIFY(context.navigator()->setCurrent(path));
         QVERIFY(context.document()->open(path));
@@ -97,7 +97,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(OcrPluginUi) {
     QApplication application(argc, argv);
     OcrPluginUiTest test;
     return QTest::qExec(&test, argc, argv);

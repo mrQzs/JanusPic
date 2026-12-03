@@ -219,5 +219,6 @@ void WallpaperSetterTest::cleanupKeepsOnlyLatestWallpaper() {
     QVERIFY(QFile::exists(dir.absoluteFilePath(QStringLiteral("unrelated.png"))));
 }
 
-QTEST_MAIN(WallpaperSetterTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(WallpaperSetter, WallpaperSetterTest)
 #include "WallpaperSetterTest.moc"

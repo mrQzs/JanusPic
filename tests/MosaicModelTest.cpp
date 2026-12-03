@@ -176,5 +176,6 @@ void MosaicModelTest::brushRegionAddMoveCompose() {
     QCOMPARE(out.pixelColor(50, 10), QColor(240, 240, 240)); // 远处原样
 }
 
-QTEST_MAIN(MosaicModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(MosaicModel, MosaicModelTest)
 #include "MosaicModelTest.moc"

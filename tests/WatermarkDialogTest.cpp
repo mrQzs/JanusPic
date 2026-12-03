@@ -152,5 +152,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(WatermarkDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(WatermarkDialog, WatermarkDialogTest)
 #include "WatermarkDialogTest.moc"

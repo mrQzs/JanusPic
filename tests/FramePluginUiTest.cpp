@@ -13,7 +13,7 @@
 #include "janus/plugin/IFrameService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -91,7 +91,7 @@ void FramePluginUiTest::serviceAndDialogAddBorder() {
     QCOMPARE(framed.pixelColor(2, 2), QColor(0, 0, 0));        // 边框黑
     QCOMPARE(framed.pixelColor(20, 20), QColor(255, 255, 255)); // 内部白
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -140,7 +140,8 @@ void FramePluginUiTest::serviceAndDialogAddBorder() {
     QTRY_COMPARE_WITH_TIMEOUT(edit->currentImage().size(), QSize(56, 46), 5000);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(FramePluginUi) {
     QApplication app(argc, argv);
     FramePluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

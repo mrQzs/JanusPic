@@ -13,7 +13,7 @@
 #include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -113,7 +113,7 @@ void WatermarkPluginUiTest::serviceImageWatermarkAndDialogTextApply() {
     QCOMPARE(composed.pixelColor(1, 1), QColor(0, 0, 0));
     QCOMPARE(composed.pixelColor(10, 10), QColor(255, 255, 255));
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -161,7 +161,8 @@ void WatermarkPluginUiTest::serviceImageWatermarkAndDialogTextApply() {
     QTRY_VERIFY(window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0")));
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(WatermarkPluginUi) {
     QApplication app(argc, argv);
     WatermarkPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

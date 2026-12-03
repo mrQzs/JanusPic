@@ -85,5 +85,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(GpuCanvasTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(GpuCanvas, GpuCanvasTest)
 #include "GpuCanvasTest.moc"

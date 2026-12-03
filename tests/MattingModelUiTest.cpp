@@ -13,7 +13,7 @@
 #include "janus/plugin/IMattingService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/ui/MainWindow.h"
 
 #include <QtTest>
@@ -197,7 +197,7 @@ void MattingModelUiTest::realModelsPreviewApplyAndUndo() {
     }
     QVERIFY2(mattingActive, "The real matting plugin must be active");
     QVERIFY(context.services()->get<plugin::IMattingService>());
-    auto* edit = context.services()->get<ui::IImageEditUiService>();
+    auto* edit = context.services()->get<uikit::IImageEditUiService>();
     auto* openedProbe = window.findChild<QAction*>(QStringLiteral("actFileRename"));
     auto* undo = window.findChild<QAction*>(QStringLiteral("actEditUndo"));
     QVERIFY(edit);
@@ -307,7 +307,8 @@ void MattingModelUiTest::realModelsPreviewApplyAndUndo() {
     QVERIFY(!deadline.hasExpired());
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MattingModelUi) {
     QApplication application(argc, argv);
     MattingModelUiTest testCase;
     return QTest::qExec(&testCase, argc, argv);

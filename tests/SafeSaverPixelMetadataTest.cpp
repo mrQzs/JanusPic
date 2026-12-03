@@ -226,5 +226,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SafeSaverPixelMetadataTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SafeSaverPixelMetadata, SafeSaverPixelMetadataTest)
 #include "SafeSaverPixelMetadataTest.moc"

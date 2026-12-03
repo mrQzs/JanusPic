@@ -85,5 +85,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(OcrEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(OcrEngine, OcrEngineTest)
 #include "OcrEngineTest.moc"

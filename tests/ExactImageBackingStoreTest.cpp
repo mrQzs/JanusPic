@@ -71,7 +71,12 @@ int child(const QString& root) {
     while (true) QThread::msleep(100);
 }
 QString startChild(QProcess& process, const QString& root) {
-    process.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--store-child"), root});
+    QStringList childArgs;
+#ifdef JANUS_SUITE_BUILD
+    childArgs << QStringLiteral("--suite") << QStringLiteral("ExactImageBackingStore");
+#endif
+    childArgs << QStringLiteral("--store-child") << root;
+    process.start(QCoreApplication::applicationFilePath(), childArgs);
     if (!process.waitForStarted(5000)) return {};
     QElapsedTimer timer; timer.start();
     while (!process.canReadLine() && timer.elapsed() < 5000) process.waitForReadyRead(100);
@@ -320,7 +325,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(ExactImageBackingStore) {
     QCoreApplication app(argc, argv);
     if (app.arguments().size() == 3 && app.arguments().at(1) == QStringLiteral("--store-child"))
         return child(app.arguments().at(2));

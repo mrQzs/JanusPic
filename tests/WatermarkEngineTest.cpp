@@ -334,5 +334,6 @@ void WatermarkEngineTest::degenerateInputsSafe() {
     QVERIFY(applyTextWatermark(QImage(), TextStyle{}, Placement{}).isNull());
 }
 
-QTEST_MAIN(WatermarkEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(WatermarkEngine, WatermarkEngineTest)
 #include "WatermarkEngineTest.moc"

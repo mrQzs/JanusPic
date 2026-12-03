@@ -110,5 +110,6 @@ void WicRuntimeTest::staThreadStillUsableAndIntact() {
     QVERIFY(staIntact.load());
 }
 
-QTEST_GUILESS_MAIN(WicRuntimeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WicRuntime, WicRuntimeTest)
 #include "WicRuntimeTest.moc"

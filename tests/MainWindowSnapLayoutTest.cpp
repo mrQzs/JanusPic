@@ -3,6 +3,7 @@
 // 点击切换最大化,以及最大化后坐标按客户区换算、全屏时不报最大化键。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"

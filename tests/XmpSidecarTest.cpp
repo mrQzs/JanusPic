@@ -1,8 +1,8 @@
 #include "janus/core/XmpSidecar.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/LibraryIndexStore.h"
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "FileInfoPanel.h"
@@ -329,7 +329,7 @@ private slots:
         });
         if (QStyleFactory::keys().contains(QStringLiteral("windows11"), Qt::CaseInsensitive))
             qApp->setStyle(QStringLiteral("windows11"));
-        qApp->setStyleSheet(janus::core::generateStyleSheet(
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(
             janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
         panel.setReadOnly(false);
         panel.resize(300, 760);
@@ -339,7 +339,7 @@ private slots:
         auto* descFrame = panel.findChild<QFrame*>(QStringLiteral("infoMetaDescFrame"));
         auto* styledDesc = panel.findChild<QPlainTextEdit*>(QStringLiteral("infoMetaDesc"));
         QVERIFY(descFrame && styledDesc);
-        const QColor expectedBorder = janus::core::tokenColor(
+        const QColor expectedBorder = janus::uikit::tokenColor(
             janus::plugin::ThemeToken::HairlineStrong, janus::plugin::ThemeMode::Light);
         const QImage unfocusShot = descFrame->grab().toImage();
         const QColor topPx = unfocusShot.pixelColor(unfocusShot.width() / 2, 0);
@@ -352,8 +352,8 @@ private slots:
         QFocusEvent focusIn(QEvent::FocusIn, Qt::MouseFocusReason);
         QCoreApplication::sendEvent(styledDesc, &focusIn);
         QVERIFY(descFrame->property("janusFocused").toBool());
-        const QColor expectedRing = janus::core::chromeColor(
-            janus::core::ChromeToken::AccentRing, janus::plugin::ThemeMode::Light);
+        const QColor expectedRing = janus::uikit::chromeColor(
+            janus::uikit::ChromeToken::AccentRing, janus::plugin::ThemeMode::Light);
         const QImage focusShot = descFrame->grab().toImage();
         const QColor focusTopPx = focusShot.pixelColor(focusShot.width() / 2, 0);
         QVERIFY2(qAbs(focusTopPx.red() - expectedRing.red()) <= 12
@@ -490,7 +490,126 @@ private slots:
         QCOMPARE(ar1.metadata.title, QStringLiteral("Ancestor Safe"));
         QVERIFY(readAll(ancXmp).contains("xmp:Rating=\"custom\""));
     }
+
+    // 7. M8: 4 MiB exact boundary pass + 4 MiB + 1 rejection, snapshot edge paths,
+    //    unpaired UTF-16 surrogate & 0xFFFF stripping vs valid emoji preservation, missing rdf:Description.
+    void sidecarSizeBoundsSnapshotEdgesSurrogatesAndMissingDescription() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        // 1) captureXmpSnapshot empty / missing / directory path
+        QString snapErr;
+        const XmpSnapshot emptySnap = janus::core::captureXmpSnapshot(QString(), &snapErr);
+        QVERIFY(!emptySnap.existed);
+        QVERIFY(snapErr.isEmpty());
+
+        const XmpSnapshot missingSnap = janus::core::captureXmpSnapshot(
+            tmp.filePath(QStringLiteral("absent.xmp")), &snapErr);
+        QVERIFY(!missingSnap.existed);
+        QVERIFY(snapErr.isEmpty());
+
+        const QString dirAsSidecar = tmp.filePath(QStringLiteral("dir_sidecar.xmp"));
+        QVERIFY(QDir().mkpath(dirAsSidecar));
+        snapErr.clear();
+        const XmpSnapshot dirSnap = janus::core::captureXmpSnapshot(dirAsSidecar, &snapErr);
+        QVERIFY(!dirSnap.existed);
+        QVERIFY(!snapErr.isEmpty());
+
+        // 2) Missing rdf:Description returns ParseError
+        const QString noDescImg = writePng(tmp.filePath(QStringLiteral("nodesc.png")));
+        const QString noDescXmp = janus::core::sidecarPathForImage(noDescImg);
+        writeUtf8(noDescXmp,
+                  "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+                  "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>"
+                  "</x:xmpmeta>");
+        const auto noDescRes = janus::core::readXmpSidecar(noDescImg);
+        QCOMPARE(noDescRes.status, XmpReadStatus::ParseError);
+        QVERIFY(!noDescRes.error.isEmpty());
+
+        // 3) Unpaired UTF-16 surrogates + 0xFFFF stripped while valid emoji surrogate pair preserved
+        const QString surrImg = writePng(tmp.filePath(QStringLiteral("surrogates.png")));
+        const QString validEmoji = QString::fromUtf16(u"\U0001F304"); // D83C DF04
+        QString dirtyTitle = QStringLiteral("Sun");
+        dirtyTitle.append(QChar(0xD800)); // unpaired high surrogate
+        dirtyTitle.append(validEmoji);
+        dirtyTitle.append(QChar(0xDC00)); // unpaired low surrogate
+        dirtyTitle.append(QChar(0xFFFF)); // XML 1.0 non-character
+        dirtyTitle.append(QStringLiteral("Rise"));
+
+        XmpMetadata surrMeta;
+        surrMeta.rating = 3;
+        surrMeta.title = dirtyTitle;
+        const auto wSurr = janus::core::writeXmpSidecar(surrImg, surrMeta, {});
+        QVERIFY2(wSurr.ok(), qPrintable(wSurr.error));
+        const auto rSurr = janus::core::readXmpSidecar(surrImg);
+        QCOMPARE(rSurr.status, XmpReadStatus::Ok);
+        QCOMPARE(rSurr.metadata.title, QStringLiteral("Sun") + validEmoji + QStringLiteral("Rise"));
+
+        // 4) Exact 4 MiB boundary pass + 4 MiB + 1 rejection across capture/read/write
+        constexpr qint64 kMaxBytes = 4LL * 1024 * 1024;
+        const QByteArray prefix = QByteArrayLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n"
+            "  <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
+        const QByteArray suffix = QByteArrayLiteral(
+            "    <rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"2\"/>\n"
+            "  </rdf:RDF>\n"
+            "</x:xmpmeta>");
+        const qint64 padExact = kMaxBytes - prefix.size() - suffix.size();
+        QVERIFY(padExact > 0);
+
+        const QString exactImg = writePng(tmp.filePath(QStringLiteral("exact_4m.png")));
+        const QString exactXmp = janus::core::sidecarPathForImage(exactImg);
+        const QByteArray exactBytes = prefix + QByteArray(int(padExact), ' ') + suffix;
+        QCOMPARE(exactBytes.size(), kMaxBytes);
+        writeUtf8(exactXmp, exactBytes);
+
+        snapErr.clear();
+        const XmpSnapshot exactSnap = janus::core::captureXmpSnapshot(exactXmp, &snapErr);
+        QVERIFY2(exactSnap.existed, qPrintable(snapErr));
+        QCOMPARE(exactSnap.size, kMaxBytes);
+
+        const auto exactRead = janus::core::readXmpSidecar(exactImg);
+        QCOMPARE(exactRead.status, XmpReadStatus::Ok);
+        QCOMPARE(exactRead.metadata.rating, 2);
+        QCOMPARE(exactRead.snapshot.size, kMaxBytes);
+
+        XmpMetadata exactUpdate = exactRead.metadata;
+        exactUpdate.rating = 5;
+        const auto exactWrite = janus::core::writeXmpSidecar(
+            exactImg, exactUpdate, exactRead.snapshot, XmpWritePolicy::CheckConflict);
+        QVERIFY2(exactWrite.ok(), qPrintable(exactWrite.error));
+        const auto afterExactWrite = janus::core::readXmpSidecar(exactImg);
+        QCOMPARE(afterExactWrite.status, XmpReadStatus::Ok);
+        QCOMPARE(afterExactWrite.metadata.rating, 5);
+
+        // 4 MiB + 1 byte rejected across captureXmpSnapshot, readXmpSidecar, and writeXmpSidecar
+        const QString overImg = writePng(tmp.filePath(QStringLiteral("over_4m.png")));
+        const QString overXmp = janus::core::sidecarPathForImage(overImg);
+        const QByteArray overBytes = prefix + QByteArray(int(padExact + 1), ' ') + suffix;
+        QCOMPARE(overBytes.size(), kMaxBytes + 1);
+        writeUtf8(overXmp, overBytes);
+
+        snapErr.clear();
+        const XmpSnapshot overSnap = janus::core::captureXmpSnapshot(overXmp, &snapErr);
+        QVERIFY(!overSnap.existed);
+        QVERIFY(!snapErr.isEmpty());
+
+        const auto overRead = janus::core::readXmpSidecar(overImg);
+        QCOMPARE(overRead.status, XmpReadStatus::IoError);
+        QVERIFY(!overRead.error.isEmpty());
+
+        XmpMetadata overwriteTry;
+        overwriteTry.rating = 1;
+        const auto overWrite = janus::core::writeXmpSidecar(
+            overImg, overwriteTry, {}, XmpWritePolicy::ForceOverwrite);
+        QCOMPARE(overWrite.status, XmpWriteStatus::IoError);
+        QVERIFY(!overWrite.error.isEmpty());
+        QCOMPARE(QFileInfo(overXmp).size(), kMaxBytes + 1);
+        QCOMPARE(readAll(overXmp).left(prefix.size()), prefix);
+    }
 };
 
-QTEST_MAIN(XmpSidecarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(XmpSidecar, XmpSidecarTest)
 #include "XmpSidecarTest.moc"

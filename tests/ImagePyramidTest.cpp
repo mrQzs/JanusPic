@@ -308,5 +308,6 @@ void ImagePyramidTest::frameCacheChargesRetainedStorage() {
     cache.put(QStringLiteral("overflow"), frame); QVERIFY(!cache.contains(QStringLiteral("overflow")));
 }
 
-QTEST_GUILESS_MAIN(ImagePyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ImagePyramid, ImagePyramidTest)
 #include "ImagePyramidTest.moc"

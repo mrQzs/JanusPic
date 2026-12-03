@@ -6,12 +6,14 @@
 // 本片测保护通道本身)。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
+#include <QElapsedTimer>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
@@ -84,7 +86,7 @@ private slots:
         QVERIFY(makeDownscaled(e, path));
         QCOMPARE(e.ctx->document()->currentImage().size(), QSize(400, 300));
 
-        auto* edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        auto* edit = e.ctx->services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         const QImage img = edit->currentImage();
         QCOMPARE(img.size(), QSize(1600, 1200));            // 全尺寸交付
@@ -149,7 +151,7 @@ private slots:
         // 单帧上限 4MB < 1600×1200 ARGB32(~7.3MB):全尺寸帧无法入缓存
         e.ctx->document()->setCacheBudget(64LL * 1024 * 1024, 4LL * 1024 * 1024);
 
-        auto* edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        auto* edit = e.ctx->services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QCOMPARE(edit->currentImage().size(), QSize(1600, 1200));
         QVERIFY2(!e.ctx->document()->currentIsDownscaled(),
@@ -207,7 +209,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowEnsureFull) {
     QApplication app(argc, argv);
     MainWindowEnsureFullTest tc;
     return QTest::qExec(&tc, argc, argv);

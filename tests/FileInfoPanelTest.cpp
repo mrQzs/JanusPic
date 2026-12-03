@@ -2,7 +2,7 @@
 #include "BrowseModel.h"
 #include "CullStore.h"
 
-#include "janus/core/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeStyleSheet.h"
 
 #include <QScopeGuard>
 #include <QtTest/QtTest>
@@ -40,7 +40,7 @@ private slots:
             qApp->setStyleSheet(savedQss);
             qApp->setPalette(savedPal);
         });
-        qApp->setStyleSheet(janus::core::generateStyleSheet(
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(
             janus::plugin::ThemeMode::Light,
             janus::plugin::ThemeAccent::Viewer, 100));
         FileInfoPanel panel;
@@ -259,5 +259,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(FileInfoPanelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FileInfoPanel, FileInfoPanelTest)
 #include "FileInfoPanelTest.moc"

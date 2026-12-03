@@ -311,5 +311,6 @@ void DocumentSessionPyramidTest::forceFullSuccessClearsProvider() {
     QVERIFY(!session.currentIsDownscaled()); QCOMPARE(registry.counters->fullReads.load(), 1);
 }
 
-QTEST_GUILESS_MAIN(DocumentSessionPyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(DocumentSessionPyramid, DocumentSessionPyramidTest)
 #include "DocumentSessionPyramidTest.moc"

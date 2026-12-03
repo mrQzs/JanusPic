@@ -91,5 +91,6 @@ private slots:
         QCOMPARE(source, before);
     }
 };
-QTEST_GUILESS_MAIN(UpscaleEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(UpscaleEngine, UpscaleEngineTest)
 #include "UpscaleEngineTest.moc"

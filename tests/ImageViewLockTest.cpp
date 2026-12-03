@@ -381,5 +381,6 @@ void ImageViewLockTest::longImageDoubleClickReturnsToWidth() {
     QVERIFY(view.verticalPosition() < 0.01);
 }
 
-QTEST_MAIN(ImageViewLockTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewLock, ImageViewLockTest)
 #include "ImageViewLockTest.moc"

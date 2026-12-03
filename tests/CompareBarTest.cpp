@@ -104,5 +104,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(CompareBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(CompareBar, CompareBarTest)
 #include "CompareBarTest.moc"

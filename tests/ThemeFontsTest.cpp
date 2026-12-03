@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QHash>
 
+namespace {
 class FakeConfig final : public janus::base::IConfigStore {
 public:
     QVariant get(const QString& k, const QVariant& d = {}) const override { return m.value(k, d); }
@@ -16,6 +17,7 @@ public:
     void sync() override {}
     QHash<QString, QVariant> m;
 };
+}  // namespace
 
 class ThemeFontsTest : public QObject {
     Q_OBJECT
@@ -58,5 +60,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ThemeFontsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThemeFonts, ThemeFontsTest)
 #include "ThemeFontsTest.moc"

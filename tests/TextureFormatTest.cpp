@@ -105,6 +105,26 @@ QByteArray buildDdsHeaderFourCc(quint32 w, quint32 h, const char fourCc[4],
     return dds;
 }
 
+QByteArray buildDdsHeaderNumericFourCc(quint32 w, quint32 h, quint32 d3dFmt) {
+    QByteArray dds;
+    dds.append("DDS ", 4);
+    appendLe32(dds, 124);
+    appendLe32(dds, 0x1 | 0x2 | 0x4 | 0x1000);
+    appendLe32(dds, h);
+    appendLe32(dds, w);
+    appendLe32(dds, 0);
+    appendLe32(dds, 0);
+    appendLe32(dds, 1);
+    for (int i = 0; i < 11; ++i) appendLe32(dds, 0);
+    appendLe32(dds, 32);
+    appendLe32(dds, 0x4);
+    appendLe32(dds, d3dFmt);
+    for (int i = 0; i < 5; ++i) appendLe32(dds, 0);
+    appendLe32(dds, 0x1000);
+    for (int i = 0; i < 4; ++i) appendLe32(dds, 0);
+    return dds;
+}
+
 QByteArray buildDdsHeaderBitMask(quint32 w, quint32 h, quint32 pfFlags,
                                  quint32 bitCount, quint32 rMask, quint32 gMask,
                                  quint32 bMask, quint32 aMask) {
@@ -432,6 +452,58 @@ private slots:
         QVERIFY(writeBytes(pAti2, ati2));
         const QImage imgAti2 = src.open(pAti2)->readFrame(0);
         QCOMPARE(imgAti2.pixelColor(0, 0), QColor(210, 150, 0, 255));
+
+        // BC4S (BC4_SNORM) 4x4: s0 = 127 (> s1 = -127), px0 idx=0 -> 255, px1 idx=1 -> 0
+        QByteArray bc4s = buildDdsHeaderFourCc(4, 4, "BC4S");
+        bc4s.append(static_cast<char>(qint8(127)));
+        bc4s.append(static_cast<char>(qint8(-127)));
+        bc4s.append(reinterpret_cast<const char*>(idx5), 6);
+        const QString pBc4s = tmp.filePath(QStringLiteral("bc4s.dds"));
+        QVERIFY(writeBytes(pBc4s, bc4s));
+        auto stBc4s = src.open(pBc4s);
+        QVERIFY(stBc4s != nullptr);
+        const QImage imgBc4s = stBc4s->readFrame(0);
+        QCOMPARE(imgBc4s.pixelColor(0, 0), QColor(255, 255, 255, 255));
+        QCOMPARE(imgBc4s.pixelColor(1, 0), QColor(0, 0, 0, 255));
+        QVERIFY(stBc4s->readFrame(1).isNull());
+
+        // BC5S (BC5_SNORM) 4x4: R=(127, -127) idx0->255, G=(-127, 127) idx0->0
+        QByteArray bc5s = buildDdsHeaderFourCc(4, 4, "BC5S");
+        bc5s.append(static_cast<char>(qint8(127)));
+        bc5s.append(static_cast<char>(qint8(-127)));
+        bc5s.append(QByteArray(6, '\0'));
+        bc5s.append(static_cast<char>(qint8(-127)));
+        bc5s.append(static_cast<char>(qint8(127)));
+        bc5s.append(QByteArray(6, '\0'));
+        const QString pBc5s = tmp.filePath(QStringLiteral("bc5s.dds"));
+        QVERIFY(writeBytes(pBc5s, bc5s));
+        const QImage imgBc5s = src.open(pBc5s)->readFrame(0);
+        QCOMPARE(imgBc5s.pixelColor(0, 0), QColor(255, 0, 0, 255));
+
+        // DXT2 & DXT4 premultiplied alpha -> Format_ARGB32_Premultiplied
+        QByteArray dxt2 = buildDdsHeaderFourCc(4, 4, "DXT2");
+        appendLe64(dxt2, 0x0000000000000088ULL); // 4-bit alpha = 8 -> 136
+        appendLe16(dxt2, packRgb565(128, 0, 0));
+        appendLe16(dxt2, blue565);
+        appendLe32(dxt2, 0U);
+        const QString pDxt2 = tmp.filePath(QStringLiteral("dxt2.dds"));
+        QVERIFY(writeBytes(pDxt2, dxt2));
+        const QImage imgDxt2 = src.open(pDxt2)->readFrame(0);
+        QCOMPARE(imgDxt2.format(), QImage::Format_ARGB32_Premultiplied);
+        QCOMPARE(qAlpha(imgDxt2.pixel(0, 0)), 136);
+
+        QByteArray dxt4 = buildDdsHeaderFourCc(4, 4, "DXT4");
+        dxt4.append(static_cast<char>(quint8(128U)));
+        dxt4.append(static_cast<char>(quint8(64U)));
+        dxt4.append(QByteArray(6, '\0'));
+        appendLe16(dxt4, packRgb565(0, 128, 0));
+        appendLe16(dxt4, blue565);
+        appendLe32(dxt4, 0U);
+        const QString pDxt4 = tmp.filePath(QStringLiteral("dxt4.dds"));
+        QVERIFY(writeBytes(pDxt4, dxt4));
+        const QImage imgDxt4 = src.open(pDxt4)->readFrame(0);
+        QCOMPARE(imgDxt4.format(), QImage::Format_ARGB32_Premultiplied);
+        QCOMPARE(qAlpha(imgDxt4.pixel(0, 0)), 128);
     }
 
     void ddsDx10UncompressedAndHdrFloatFormats() {
@@ -498,6 +570,85 @@ private slots:
         const QImage iL8 = src.open(pL8)->readFrame(0);
         QCOMPARE(iL8.pixelColor(0, 0), QColor(90, 90, 90, 255));
         QCOMPARE(iL8.pixelColor(1, 0), QColor(240, 240, 240, 255));
+
+        // Legacy D3DFMT numeric FourCC float formats: 111 (R16F), 113 (A16B16G16R16F), 114 (R32F), 116 (A32B32G32A32F)
+        {
+            QByteArray d111 = buildDdsHeaderNumericFourCc(1, 1, 111U);
+            appendLe16(d111, floatToHalfBits(1.5f));
+            const QString p111 = tmp.filePath(QStringLiteral("d3d_111.dds"));
+            QVERIFY(writeBytes(p111, d111));
+            const QImage i111 = src.open(p111)->readFrame(0);
+            QCOMPARE(i111.format(), QImage::Format_RGBA32FPx4);
+            const auto* f111 = reinterpret_cast<const float*>(i111.constScanLine(0));
+            QVERIFY(std::abs(f111[0] - 1.5f) < 1e-2f && std::abs(f111[1] - 1.5f) < 1e-2f);
+            QCOMPARE(f111[3], 1.0f);
+
+            QByteArray d113 = buildDdsHeaderNumericFourCc(1, 1, 113U);
+            appendLe16(d113, floatToHalfBits(2.0f));
+            appendLe16(d113, floatToHalfBits(0.5f));
+            appendLe16(d113, floatToHalfBits(0.25f));
+            appendLe16(d113, floatToHalfBits(0.75f));
+            const QString p113 = tmp.filePath(QStringLiteral("d3d_113.dds"));
+            QVERIFY(writeBytes(p113, d113));
+            const QImage i113 = src.open(p113)->readFrame(0);
+            const auto* f113 = reinterpret_cast<const float*>(i113.constScanLine(0));
+            QVERIFY(std::abs(f113[0] - 2.0f) < 1e-2f && std::abs(f113[3] - 0.75f) < 1e-2f);
+
+            const auto appendLeFloat = [](QByteArray& out, float fv) {
+                quint32 bits = 0;
+                std::memcpy(&bits, &fv, sizeof(bits));
+                appendLe32(out, bits);
+            };
+            QByteArray d114 = buildDdsHeaderNumericFourCc(1, 1, 114U);
+            appendLeFloat(d114, 3.25f);
+            const QString p114 = tmp.filePath(QStringLiteral("d3d_114.dds"));
+            QVERIFY(writeBytes(p114, d114));
+            const QImage i114 = src.open(p114)->readFrame(0);
+            const auto* f114 = reinterpret_cast<const float*>(i114.constScanLine(0));
+            QVERIFY(std::abs(f114[0] - 3.25f) < 1e-5f);
+            QVERIFY(std::abs(f114[2] - 3.25f) < 1e-5f);
+
+            QByteArray d116 = buildDdsHeaderNumericFourCc(1, 1, 116U);
+            appendLeFloat(d116, 4.5f);
+            appendLeFloat(d116, 0.5f);
+            appendLeFloat(d116, 0.25f);
+            appendLeFloat(d116, 0.8f);
+            const QString p116 = tmp.filePath(QStringLiteral("d3d_116.dds"));
+            QVERIFY(writeBytes(p116, d116));
+            const QImage i116 = src.open(p116)->readFrame(0);
+            const auto* f116 = reinterpret_cast<const float*>(i116.constScanLine(0));
+            QVERIFY(std::abs(f116[0] - 4.5f) < 1e-5f);
+            QVERIFY(std::abs(f116[1] - 0.5f) < 1e-5f);
+            QVERIFY(std::abs(f116[2] - 0.25f) < 1e-5f);
+            QVERIFY(std::abs(f116[3] - 0.8f) < 1e-5f);
+        }
+
+        // BitMask B5G6R5, B5G5R5A1, and alpha-only (DDPF_ALPHA)
+        {
+            QByteArray b565 = buildDdsHeaderBitMask(1, 1, 0x40, 16, 0xF800U, 0x07E0U, 0x001FU, 0);
+            appendLe16(b565, packRgb565(255, 0, 0));
+            const QString p565 = tmp.filePath(QStringLiteral("b5g6r5.dds"));
+            QVERIFY(writeBytes(p565, b565));
+            QCOMPARE(src.open(p565)->readFrame(0).pixelColor(0, 0), QColor(255, 0, 0, 255));
+
+            QByteArray b5551 = buildDdsHeaderBitMask(2, 1, 0x41, 16, 0x7C00U, 0x03E0U, 0x001FU, 0x8000U);
+            appendLe16(b5551, quint16(0x8000U | (31U << 5))); // opaque green
+            appendLe16(b5551, quint16(31U));                  // transparent blue
+            const QString p5551 = tmp.filePath(QStringLiteral("b5g5r5a1.dds"));
+            QVERIFY(writeBytes(p5551, b5551));
+            const QImage i5551 = src.open(p5551)->readFrame(0);
+            QCOMPARE(i5551.pixelColor(0, 0), QColor(0, 255, 0, 255));
+            QCOMPARE(i5551.pixelColor(1, 0), QColor(0, 0, 255, 0));
+
+            QByteArray alphaOnly = buildDdsHeaderBitMask(2, 1, 0x2, 8, 0, 0, 0, 0xFFU);
+            alphaOnly.append(static_cast<char>(quint8(64U)));
+            alphaOnly.append(static_cast<char>(quint8(255U)));
+            const QString pAlpha = tmp.filePath(QStringLiteral("alpha_only.dds"));
+            QVERIFY(writeBytes(pAlpha, alphaOnly));
+            const QImage iAlpha = src.open(pAlpha)->readFrame(0);
+            QCOMPARE(iAlpha.pixelColor(0, 0), QColor(255, 255, 255, 64));
+            QCOMPARE(iAlpha.pixelColor(1, 0), QColor(255, 255, 255, 255));
+        }
     }
 
     // ---------------- DDS Negative / Boundary Paths ----------------
@@ -546,6 +697,26 @@ private slots:
         auto stTrunc = src.open(pTruncData);
         QVERIFY(stTrunc != nullptr);
         QVERIFY(stTrunc->readFrame(0).isNull());
+
+        // 7) Truncated DX10 header (130 bytes < 148)
+        QByteArray truncDx10 = buildDdsHeaderFourCc(4, 4, "DX10", 28, 3).left(130);
+        const QString pTruncDx10 = tmp.filePath(QStringLiteral("trunc_dx10.dds"));
+        QVERIFY(writeBytes(pTruncDx10, truncDx10));
+        QVERIFY(src.open(pTruncDx10) == nullptr);
+
+        // 8) Invalid ddspf.dwSize (!= 32)
+        QByteArray badPfSize = buildDdsHeaderFourCc(4, 4, "DXT1");
+        badPfSize[76] = char(16);
+        const QString pBadPf = tmp.filePath(QStringLiteral("bad_pfsize.dds"));
+        QVERIFY(writeBytes(pBadPf, badPfSize));
+        QVERIFY(src.open(pBadPf) == nullptr);
+
+        // 9) Invalid BitMask bitCount (12)
+        QByteArray badBits = buildDdsHeaderBitMask(2, 2, 0x40, 12, 0xF00U, 0x0F0U, 0x00FU, 0);
+        badBits.append(QByteArray(16, '\0'));
+        const QString pBadBits = tmp.filePath(QStringLiteral("bad_bitcount.dds"));
+        QVERIFY(writeBytes(pBadBits, badBits));
+        QVERIFY(src.open(pBadBits) == nullptr);
     }
 
     // ---------------- CoreContext Registry E2E ----------------
@@ -596,5 +767,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TextureFormatTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(TextureFormat, TextureFormatTest)
 #include "TextureFormatTest.moc"

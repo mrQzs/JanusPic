@@ -333,5 +333,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SlideshowMusicTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SlideshowMusic, SlideshowMusicTest)
 #include "SlideshowMusicTest.moc"

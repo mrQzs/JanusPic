@@ -171,7 +171,8 @@ void GlobalHotkeyManagerTest::nonWinOrSmokeConstruct() {
     mgr.unregisterHotkey(42);   // 未注册 id 的注销是 no-op
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(GlobalHotkeyManager) {
     QCoreApplication app(argc, argv);
     GlobalHotkeyManagerTest tc;
     return QTest::qExec(&tc, argc, argv);

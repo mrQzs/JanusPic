@@ -302,5 +302,6 @@ void QuickSaveE2ETest::overwriteConfirmOffersThreeChoices() {
     QCOMPARE(QImage(p).pixelColor(5, 5), QColor(10, 200, 90));   // 覆盖后内容仍为当前图
 }
 
-QTEST_MAIN(QuickSaveE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(QuickSaveE2E, QuickSaveE2ETest)
 #include "QuickSaveE2ETest.moc"

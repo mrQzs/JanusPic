@@ -279,7 +279,61 @@ private slots:
         auto fb = std::async(std::launch::async, elect);
         QCOMPARE(int(fa.get()) + int(fb.get()), 1);   // 恰一个夺主
     }
+
+    void quitLaunchIntentDeliveredToPrimary() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy pathsSpy(&primary, &SingleInstanceGuard::pathsReceived);
+        QSignalSpy requestSpy(&primary, &SingleInstanceGuard::requestReceived);
+
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        LaunchRequest request;
+        request.quit = true;
+        auto sent = std::async(std::launch::async, [&second, request] {
+            return second.sendRequestToPrimary(request);
+        });
+
+        QTRY_COMPARE(requestSpy.count(), 1);
+        QVERIFY(sent.get());
+        QCOMPARE(pathsSpy.count(), 0);
+        const LaunchRequest received =
+            qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0));
+        QVERIFY(received.quit);
+        QVERIFY(!received.browse);
+        QVERIFY(received.paths.isEmpty());
+    }
+
+    void v3ProtocolFrameStillAcceptedWithDefaultQuitFalse() {
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY(primary.tryBecomePrimary());
+        QSignalSpy requestSpy(&primary, &SingleInstanceGuard::requestReceived);
+
+        QLocalSocket sender;
+        sender.connectToServer(primary.serverName());
+        QVERIFY(sender.waitForConnected(2000));
+        QByteArray blob;
+        {
+            QDataStream out(&blob, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_6_0);
+            out << quint32(0x4A505333)   // kProtocolMagicV3("JPS3")
+                << QStringList{QStringLiteral("C:/v3/dir")}
+                << QStringLiteral("name")
+                << false << false << false << true;
+        }
+        QCOMPARE(sender.write(blob), blob.size());
+        sender.flush();
+        QTRY_COMPARE(requestSpy.count(), 1);
+        const LaunchRequest received =
+            qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0));
+        QCOMPARE(received.paths, QStringList{QStringLiteral("C:/v3/dir")});
+        QVERIFY(received.browse);
+        QVERIFY(!received.quit);
+    }
 };
 
-QTEST_GUILESS_MAIN(SingleInstanceGuardTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SingleInstanceGuard, SingleInstanceGuardTest)
 #include "SingleInstanceGuardTest.moc"

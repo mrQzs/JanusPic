@@ -145,7 +145,8 @@ void KeybindingsPluginUiTest::managerRebindsAndDetectsConflicts() {
     QCOMPARE(panelAct->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+B")));
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(KeybindingsPluginUi) {
     QApplication app(argc, argv);
     KeybindingsPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

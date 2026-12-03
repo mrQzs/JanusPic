@@ -98,5 +98,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SimilaritySortTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SimilaritySort, SimilaritySortTest)
 #include "SimilaritySortTest.moc"

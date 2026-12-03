@@ -93,6 +93,12 @@ private slots:
     // ---- T12 片2:resample 三核行块并行 ----
     void resampleParallelBitExactAcrossWorkers();
     void resampleParallelAutoLargeAndDegenerate();
+    // ---- M9: 5-kernel boundary & negative matrix ----
+    void resampleBoundaryAndNegativeMatrix();
+    void warpBoundaryAndNegativeMatrix();
+    void claheBoundaryAndNegativeMatrix();
+    void ssrBoundaryAndNegativeMatrix();
+    void kmeansBoundaryAndNegativeMatrix();
 };
 
 void ImgKernelTest::supportRadiusPerKernel() {
@@ -877,5 +883,261 @@ void ImgKernelTest::resampleParallelAutoLargeAndDegenerate() {
     }
 }
 
-QTEST_MAIN(ImgKernelTest)
+void ImgKernelTest::resampleBoundaryAndNegativeMatrix() {
+    const std::initializer_list<Kernel> kernels{
+        Kernel::Nearest, Kernel::Bilinear, Kernel::Bicubic, Kernel::Lanczos4};
+
+    QImage valid8(8, 8, QImage::Format_ARGB32_Premultiplied);
+    valid8.fill(QColor(80, 140, 200, 220));
+    for (const Kernel k : kernels) {
+        QVERIFY(resample(QImage(), QSize(4, 4), k).isNull());
+        for (const QSize badSize : {QSize(0, 0), QSize(-4, 4), QSize(4, -4), QSize(0, 4), QSize(4, 0)})
+            QVERIFY(resample(valid8, badSize, k).isNull());
+        for (const auto badFmt : {QImage::Format_ARGB32, QImage::Format_RGBA64,
+                                  QImage::Format_RGB32, QImage::Format_Grayscale8}) {
+            QImage badImg(8, 8, badFmt);
+            badImg.fill(Qt::white);
+            QVERIFY(resample(badImg, QSize(4, 4), k).isNull());
+        }
+    }
+
+    for (const auto fmt : {QImage::Format_ARGB32_Premultiplied, QImage::Format_RGBA64_Premultiplied}) {
+        const QImage wide = makeNoiseImage(512, 1, fmt, 0x1111u);
+        const QImage tall = makeNoiseImage(1, 512, fmt, 0x2222u);
+        const QImage ultraWide = makeNoiseImage(1024, 1, fmt, 0x3333u);
+        const QImage sq = makeNoiseImage(32, 32, fmt, 0x4444u);
+
+        for (const Kernel k : kernels) {
+            const QImage wToT = resample(wide, QSize(1, 512), k);
+            QCOMPARE(wToT.size(), QSize(1, 512));
+            QCOMPARE(wToT.format(), fmt);
+
+            const QImage tToW = resample(tall, QSize(64, 1), k);
+            QCOMPARE(tToW.size(), QSize(64, 1));
+            QCOMPARE(tToW.format(), fmt);
+
+            const QImage uToS = resample(ultraWide, QSize(17, 1), k);
+            QCOMPARE(uToS.size(), QSize(17, 1));
+            QCOMPARE(uToS.format(), fmt);
+
+            const QImage one = resample(sq, QSize(1, 1), k);
+            QCOMPARE(one.size(), QSize(1, 1));
+            QCOMPARE(one.format(), fmt);
+        }
+    }
+
+    const QImage workerSrc = makeNoiseImage(97, 53, QImage::Format_ARGB32_Premultiplied, 0x5555u);
+    for (const Kernel k : kernels) {
+        const QImage base = resample(workerSrc, QSize(41, 29), k, 1);
+        QVERIFY(!base.isNull());
+        QCOMPARE(resample(workerSrc, QSize(41, 29), k, -2), base);
+        QCOMPARE(resample(workerSrc, QSize(41, 29), k, 10000), base);
+    }
+}
+
+void ImgKernelTest::warpBoundaryAndNegativeMatrix() {
+    using janus::imgkernel::rotateLanczos;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    QVERIFY(rotateLanczos(QImage(), 0.0, QSize(4, 4), {2, 2}, {0, 0}).isNull());
+
+    QImage valid(8, 8, QImage::Format_ARGB32);
+    valid.fill(QColor(40, 80, 120, 200));
+    for (const QSize badSize : {QSize(0, 6), QSize(8, 0), QSize(-2, -2), QSize(-1, 4)})
+        QVERIFY(rotateLanczos(valid, 15.0, badSize, {4, 4}, {0, 0}).isNull());
+
+    for (const auto badFmt : {QImage::Format_ARGB32_Premultiplied, QImage::Format_RGBA64_Premultiplied,
+                              QImage::Format_RGB32, QImage::Format_Grayscale8}) {
+        QImage badImg(8, 8, badFmt);
+        badImg.fill(Qt::white);
+        QVERIFY(rotateLanczos(badImg, 15.0, QSize(8, 8), {4, 4}, {0, 0}).isNull());
+    }
+
+    QVERIFY(rotateLanczos(valid, inf, {8, 8}, {4, 4}, {0, 0}).isNull());
+    QVERIFY(rotateLanczos(valid, -inf, {8, 8}, {4, 4}, {0, 0}).isNull());
+    QVERIFY(rotateLanczos(valid, 10.0, {8, 8}, {4, nan}, {0, 0}).isNull());
+    QVERIFY(rotateLanczos(valid, 10.0, {8, 8}, {4, 4}, {inf, 0}).isNull());
+    QVERIFY(rotateLanczos(valid, 10.0, {8, 8}, {4, 4}, {nan, 0}).isNull());
+
+    // Out-of-bounds and huge finite shifts must produce all-zero transparent pixels without signed int overflow UB.
+    for (const auto fmt : {QImage::Format_ARGB32, QImage::Format_RGBA64}) {
+        const QImage src = makeNoiseImage(12, 10, fmt, 0x6666u);
+        for (const QPointF shift : {QPointF(10000.0, 10000.0), QPointF(1e15, 1e15), QPointF(-1e15, -1e15)}) {
+            const QImage out = rotateLanczos(src, 25.0, QSize(8, 8), {6, 5}, shift);
+            QCOMPARE(out.size(), QSize(8, 8));
+            QCOMPARE(out.format(), fmt);
+            for (int y = 0; y < out.height(); ++y) {
+                if (fmt == QImage::Format_ARGB32) {
+                    const auto* row = reinterpret_cast<const quint32*>(out.constScanLine(y));
+                    for (int x = 0; x < out.width(); ++x) QCOMPARE(row[x], quint32(0));
+                } else {
+                    const auto* row = reinterpret_cast<const quint64*>(out.constScanLine(y));
+                    for (int x = 0; x < out.width(); ++x) QCOMPARE(row[x], quint64(0));
+                }
+            }
+        }
+    }
+
+    for (const auto fmt : {QImage::Format_ARGB32, QImage::Format_RGBA64}) {
+        for (const QSize sz : {QSize(1, 1), QSize(1, 200), QSize(200, 1)}) {
+            const QImage src = makeNoiseImage(sz.width(), sz.height(), fmt, 0x7777u);
+            const QPointF center(sz.width() / 2.0, sz.height() / 2.0);
+            for (const double deg : {0.0, 45.0, 360.0}) {
+                const QImage out = rotateLanczos(src, deg, sz, center, {0, 0});
+                QCOMPARE(out.size(), sz);
+                QCOMPARE(out.format(), fmt);
+            }
+        }
+    }
+}
+
+void ImgKernelTest::claheBoundaryAndNegativeMatrix() {
+    using janus::imgkernel::claheLab;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    QImage ok(16, 16, QImage::Format_ARGB32);
+    ok.fill(QColor(80, 120, 160, 180));
+
+    QVERIFY(claheLab(ok, nan, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, inf, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, -inf, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, -2.0, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, 0.0, QSize(8, 8)).isNull());
+    QVERIFY(claheLab(ok, 2.0, QSize(8, 0)).isNull());
+    QVERIFY(claheLab(ok, 2.0, QSize(0, 8)).isNull());
+    QVERIFY(claheLab(ok, 2.0, QSize(-1, -1)).isNull());
+
+    for (const auto badFmt : {QImage::Format_ARGB32_Premultiplied, QImage::Format_RGBA64,
+                              QImage::Format_Grayscale8}) {
+        QImage badImg(16, 16, badFmt);
+        badImg.fill(Qt::gray);
+        QVERIFY(claheLab(badImg, 2.0, QSize(8, 8)).isNull());
+    }
+
+    for (const auto& [sz, tiles] : std::initializer_list<std::pair<QSize, QSize>>{
+             {QSize(1, 1), QSize(8, 8)},
+             {QSize(1, 256), QSize(4, 4)},
+             {QSize(256, 1), QSize(4, 4)},
+             {QSize(16, 16), QSize(1, 1)}}) {
+        QImage src(sz, QImage::Format_ARGB32);
+        for (int y = 0; y < sz.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(src.scanLine(y));
+            for (int x = 0; x < sz.width(); ++x)
+                row[x] = qRgba((x * 13 + y * 7) % 256, 90, 140, (x + y) % 200 + 20);
+        }
+        const QImage out = claheLab(src, 2.0, tiles);
+        QCOMPARE(out.size(), sz);
+        QCOMPARE(out.format(), QImage::Format_ARGB32);
+        for (int y = 0; y < sz.height(); ++y)
+            for (int x = 0; x < sz.width(); ++x)
+                QCOMPARE(qAlpha(out.pixel(x, y)), qAlpha(src.pixel(x, y)));
+    }
+}
+
+void ImgKernelTest::ssrBoundaryAndNegativeMatrix() {
+    using janus::imgkernel::ssr;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    QImage ok(16, 16, QImage::Format_ARGB32);
+    ok.fill(QColor(50, 100, 150, 175));
+
+    QVERIFY(ssr(ok, -5.0).isNull());
+    QVERIFY(ssr(ok, 0.0).isNull());
+    QVERIFY(ssr(ok, inf).isNull());
+    QVERIFY(ssr(ok, -inf).isNull());
+    QVERIFY(ssr(ok, nan).isNull());
+
+    for (const auto badFmt : {QImage::Format_ARGB32_Premultiplied, QImage::Format_RGB32,
+                              QImage::Format_RGBA64, QImage::Format_Grayscale8}) {
+        QImage badImg(16, 16, badFmt);
+        badImg.fill(Qt::gray);
+        QVERIFY(ssr(badImg, 5.0).isNull());
+    }
+
+    for (const QSize sz : {QSize(1, 1), QSize(1, 256), QSize(256, 1)}) {
+        QImage src(sz, QImage::Format_ARGB32);
+        for (int y = 0; y < sz.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(src.scanLine(y));
+            for (int x = 0; x < sz.width(); ++x)
+                row[x] = qRgba((x * 5 + y * 3) % 200 + 20, 80, 130, 145);
+        }
+        for (const double sigma : {10.0, 1e12}) {
+            const QImage out = ssr(src, sigma);
+            QCOMPARE(out.size(), sz);
+            QCOMPARE(out.format(), QImage::Format_ARGB32);
+            for (int y = 0; y < sz.height(); ++y)
+                for (int x = 0; x < sz.width(); ++x)
+                    QCOMPARE(qAlpha(out.pixel(x, y)), 145);
+        }
+    }
+}
+
+void ImgKernelTest::kmeansBoundaryAndNegativeMatrix() {
+    using janus::imgkernel::kmeansPP;
+    const float nanF = std::numeric_limits<float>::quiet_NaN();
+    const float infF = std::numeric_limits<float>::infinity();
+    const double nanD = std::numeric_limits<double>::quiet_NaN();
+
+    std::vector<QVector3D> basePts{{1.0f, 2.0f, 3.0f}, {10.0f, 20.0f, 30.0f}, {40.0f, 50.0f, 60.0f}};
+    QVERIFY(kmeansPP({}, 2, 10, 1.0, 1, 1u).centers.isEmpty());
+    QVERIFY(kmeansPP({basePts.data(), basePts.size()}, -1, 10, 1.0, 1, 1u).centers.isEmpty());
+    QVERIFY(kmeansPP({basePts.data(), basePts.size()}, -10, 10, 1.0, 1, 1u).centers.isEmpty());
+
+    // iters <= 0, restarts <= 0 clamp to 1; eps <= 0 / NaN terminate cleanly.
+    for (const int iters : {0, -3}) {
+        for (const int restarts : {0, -2}) {
+            for (const double eps : {0.0, -1.0, nanD}) {
+                const auto res = kmeansPP({basePts.data(), basePts.size()}, 2, iters, eps, restarts, 7u);
+                QCOMPARE(res.centers.size(), 2);
+                QCOMPARE(res.counts.size(), 2);
+                QCOMPARE(res.counts[0] + res.counts[1], 3);
+            }
+        }
+    }
+
+    // seed == 0 is deterministic via fallback seed.
+    const auto s0a = kmeansPP({basePts.data(), basePts.size()}, 2, 10, 1.0, 3, 0u);
+    const auto s0b = kmeansPP({basePts.data(), basePts.size()}, 2, 10, 1.0, 3, 0u);
+    QCOMPARE(s0a.centers, s0b.centers);
+    QCOMPARE(s0a.counts, s0b.counts);
+
+    // N = 1 point (k = 1 and k = 5 clamped to 1).
+    std::vector<QVector3D> single{{12.0f, 34.0f, 56.0f}};
+    for (const int k : {1, 5}) {
+        const auto res = kmeansPP({single.data(), single.size()}, k, 10, 1.0, 2, 42u);
+        QCOMPARE(res.centers.size(), 1);
+        QCOMPARE(res.counts.size(), 1);
+        QCOMPARE(res.counts[0], 1);
+        QCOMPARE(res.centers[0], single[0]);
+    }
+
+    // N = 10 identical points with k = 3 (unbalanceable empty cluster remains finite and conservative).
+    std::vector<QVector3D> identical(10, QVector3D(42.0f, 42.0f, 42.0f));
+    const auto idRes = kmeansPP({identical.data(), identical.size()}, 3, 10, 1.0, 2, 9u);
+    QCOMPARE(idRes.centers.size(), 3);
+    int total = 0;
+    for (int i = 0; i < 3; ++i) {
+        total += idRes.counts[i];
+        QVERIFY(qIsFinite(idRes.centers[i].x()) && qIsFinite(idRes.centers[i].y()) &&
+                qIsFinite(idRes.centers[i].z()));
+    }
+    QCOMPARE(total, 10);
+
+    // Non-finite point coordinates must not hang or crash.
+    std::vector<QVector3D> nonFinite{
+        {nanF, 0.0f, 0.0f},
+        {0.0f, infF, 0.0f},
+        {1.0f, 2.0f, 3.0f},
+        {4.0f, 5.0f, 6.0f}};
+    const auto nfRes = kmeansPP({nonFinite.data(), nonFinite.size()}, 2, 5, 1.0, 1, 11u);
+    QCOMPARE(nfRes.centers.size(), 2);
+    QCOMPARE(nfRes.counts.size(), 2);
+    QCOMPARE(nfRes.counts[0] + nfRes.counts[1], 4);
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(ImgKernel, ImgKernelTest)
 #include "ImgKernelTest.moc"

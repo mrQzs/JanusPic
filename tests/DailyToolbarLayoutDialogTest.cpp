@@ -626,5 +626,6 @@ void DailyToolbarLayoutDialogTest::jsonImportRejectsInvalidPayloadsAndPreservesD
     QVERIFY(!groupErr.isEmpty());
 }
 
-QTEST_MAIN(DailyToolbarLayoutDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DailyToolbarLayoutDialog, DailyToolbarLayoutDialogTest)
 #include "DailyToolbarLayoutDialogTest.moc"

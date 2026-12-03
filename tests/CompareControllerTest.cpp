@@ -172,5 +172,6 @@ void CompareControllerTest::reorderCandidates_appliesPermutationAndRefills() {
     QCOMPARE(c.candidates(), before);
 }
 
-QTEST_GUILESS_MAIN(CompareControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(CompareController, CompareControllerTest)
 #include "CompareControllerTest.moc"

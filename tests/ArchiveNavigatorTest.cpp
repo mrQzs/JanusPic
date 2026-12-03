@@ -450,5 +450,6 @@ void ArchiveNavigatorTest::locateAcceptsBackslashExpected() {
     QCOMPARE(h.nav.index(), 1);
 }
 
-QTEST_GUILESS_MAIN(ArchiveNavigatorTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ArchiveNavigator, ArchiveNavigatorTest)
 #include "ArchiveNavigatorTest.moc"

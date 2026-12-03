@@ -13,7 +13,7 @@
 #include "janus/plugin/IFilterService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -89,7 +89,7 @@ void FiltersPluginUiTest::serviceAndDialogApplyGrayscale() {
     const int luma = qRound(0.299 * 200 + 0.587 * 50 + 0.114 * 10);   // ≈ 90
     QVERIFY(qAbs(gray.red() - luma) <= 3);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -146,7 +146,8 @@ void FiltersPluginUiTest::serviceAndDialogApplyGrayscale() {
     QTRY_VERIFY(window.findChild<QPushButton*>(QStringLiteral("editStepAdjust0")));
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(FiltersPluginUi) {
     QApplication app(argc, argv);
     FiltersPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

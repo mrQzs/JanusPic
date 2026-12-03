@@ -1,14 +1,15 @@
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
-#include "janus/core/ThemeStyleSheet.h"   // S-MAIN:真 QSS 像素级勾断言
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"   // S-MAIN:真 QSS 像素级勾断言
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
 
 #include <QtTest>
 #include <QAbstractItemModel>
@@ -34,7 +35,7 @@ using namespace janus;
 
 namespace {
 
-class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+class DocumentChangeGuard final : public uikit::IDocumentChangeUiService {
 public:
     bool allow = false;
     int calls = 0;
@@ -140,7 +141,7 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
     // ✓(data URI 曾全 DPR 出空图,只剩色块)。绿白青底配深青勾(白勾只有 1.5:1)。
     // 缩略条的降序改成图标开关后,用一枚独立勾选框验同一段 QSS(标注、确认框还在用)。
     {
-        const QString qss = janus::core::generateStyleSheet(
+        const QString qss = janus::uikit::generateStyleSheet(
             janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer);
         qApp->setStyleSheet(qss);
         QCheckBox check(QStringLiteral("降序"));
@@ -150,9 +151,9 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
         check.ensurePolished();
         QTest::qWait(30);
         const QImage shot = check.grab().toImage();
-        const QColor accent = janus::core::tokenColor(
+        const QColor accent = janus::uikit::tokenColor(
             janus::plugin::ThemeToken::AccentCyan, janus::plugin::ThemeMode::Light);
-        const QColor tick = janus::core::tokenColor(
+        const QColor tick = janus::uikit::tokenColor(
             janus::plugin::ThemeToken::TextOnAccent, janus::plugin::ThemeMode::Light);
         bool sawAccent = false, sawTick = false;
         const int side = qMin(shot.height(), 22);   // 指示器在左端
@@ -189,11 +190,11 @@ void SortingPluginUiTest::pluginAddsControlsAndDrivesNavigator() {
                           QStringLiteral("cat-small.png")}));
     QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 3, 2000);
 
-    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    auto* originalGuard = ctx.services()->get<uikit::IDocumentChangeUiService>();
     DocumentChangeGuard guard;
-    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    ctx.services()->registerService<uikit::IDocumentChangeUiService>(&guard);
     const auto restoreGuard = qScopeGuard([&] {
-        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+        ctx.services()->registerService<uikit::IDocumentChangeUiService>(originalGuard);
     });
     const QString previousPath = ctx.navigator()->currentPath();
     filter->setText(QStringLiteral("dog"));
@@ -249,7 +250,7 @@ void SortingPluginUiTest::unloadUnderGlobalStyleSheetDoesNotCrashWindowTeardown(
     // RetintHost::retint called into the already-destroyed SortingPlugin.
     const QString prevStyle = qApp->styleSheet();
     const auto restoreStyle = qScopeGuard([&] { qApp->setStyleSheet(prevStyle); });
-    qApp->setStyleSheet(janus::core::generateStyleSheet(
+    qApp->setStyleSheet(janus::uikit::generateStyleSheet(
         janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
 
     base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("SortingPluginShutdown"));

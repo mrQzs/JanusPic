@@ -2,6 +2,7 @@
 // 看图器常规预期。出厂默认 ui/general/wheelNavigates 由 true 翻转为 false;
 // 设置页仍可切回「滚轮切换图片」,该路径同测防退化。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -131,5 +132,6 @@ void MainWindowWheelTest::optInWheelStillNavigates() {
                               "切图模式下 Ctrl+滚轮应仍为缩放", 5000);
 }
 
-QTEST_MAIN(MainWindowWheelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowWheel, MainWindowWheelTest)
 #include "MainWindowWheelTest.moc"

@@ -39,12 +39,27 @@ public:
     bool throwBeforeRemove = false;
 };
 
+struct IFoo {
+    static constexpr const char* kInterfaceId = "janus.test.IFoo";
+};
+
+struct IBar {
+    static constexpr const char* kInterfaceId = "janus.test.IBar";
+};
+
 class FakeServices : public jp::IServiceLocator {
 public:
+    template <typename Iface>
+    void unregisterService() {
+        jp::IServiceLocator::unregisterService<Iface>();
+    }
+
+    QHash<QString, void*> m_svcs;
+
+protected:
     void  registerServiceVoid(const QString& iface, void* svc) override { m_svcs.insert(iface, svc); }
     void* getServiceVoid(const QString& iface) const override { return m_svcs.value(iface, nullptr); }
     void  unregisterService(const QString& iface) override { m_svcs.remove(iface); }
-    QHash<QString, void*> m_svcs;
 };
 
 class FakeEvents : public jp::IEventBus {
@@ -102,13 +117,13 @@ private slots:
 
         QVERIFY(ctx.commands()->registerCommand(cmd("cmd.a")));
         QVERIFY(ctx.commands()->registerCommand(cmd("cmd.b")));
-        int svcMarker = 0;
-        ctx.services()->registerServiceVoid(QStringLiteral("IFoo"), &svcMarker);
+        IFoo svcMarker;
+        ctx.services()->registerService<IFoo>(&svcMarker);
         const auto sub = ctx.eventBus()->subscribe(QStringLiteral("t"),
                                                    [](const QVariantMap&) {});
         QVERIFY(cmds.m_cmds.contains(QStringLiteral("cmd.a")));
         QVERIFY(cmds.m_cmds.contains(QStringLiteral("cmd.b")));
-        QVERIFY(svcs.m_svcs.contains(QStringLiteral("IFoo")));
+        QVERIFY(svcs.m_svcs.contains(QString::fromLatin1(IFoo::kInterfaceId)));
         QVERIFY(events.m_subs.contains(sub));
 
         ctx.rollback();
@@ -167,8 +182,8 @@ private slots:
         FakeContext parent(&cmds, &svcs, &events);
         ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
         QVERIFY(ctx.commands()->registerCommand(cmd("cmd.a")));
-        int marker = 0;
-        ctx.services()->registerServiceVoid(QStringLiteral("IFoo"), &marker);
+        IFoo marker;
+        ctx.services()->registerService<IFoo>(&marker);
 
         QVERIFY(ctx.rollback());          // 全部干净撤销→完整
         QVERIFY(cmds.m_cmds.isEmpty());
@@ -183,24 +198,25 @@ private slots:
         FakeContext parent(&cmds, &svcs, &events);
         ScopedPluginContext ctx(&parent, QStringLiteral("com.test"));
         QVERIFY(ctx.commands()->registerCommand(cmd("early.cmd")));   // seal 前:成功
-        int marker = 0;
-        ctx.services()->registerServiceVoid(QStringLiteral("IFoo"), &marker);
+        IFoo marker;
+        IBar barMarker;
+        ctx.services()->registerService<IFoo>(&marker);
 
         ctx.seal();
 
         // seal 后:register 家族一律拒绝、未写真实注册表。
         QVERIFY(!ctx.commands()->registerCommand(cmd("late.cmd")));
         QVERIFY(!cmds.m_cmds.contains(QStringLiteral("late.cmd")));
-        ctx.services()->registerServiceVoid(QStringLiteral("IBar"), &marker);
-        QVERIFY(!svcs.m_svcs.contains(QStringLiteral("IBar")));
+        ctx.services()->registerService<IBar>(&barMarker);
+        QVERIFY(!svcs.m_svcs.contains(QString::fromLatin1(IBar::kInterfaceId)));
         QCOMPARE(ctx.eventBus()->subscribe(QStringLiteral("t"), [](const QVariantMap&) {}),
                  jp::IEventBus::SubscriptionId{0});
 
         // unregister 仍可用:插件 shutdown 能注销自身早注册项。
         QVERIFY(ctx.commands()->unregisterCommand(QStringLiteral("early.cmd")));
         QVERIFY(!cmds.m_cmds.contains(QStringLiteral("early.cmd")));
-        ctx.services()->unregisterService(QStringLiteral("IFoo"));
-        QVERIFY(!svcs.m_svcs.contains(QStringLiteral("IFoo")));
+        ctx.services()->unregisterService<IFoo>();
+        QVERIFY(!svcs.m_svcs.contains(QString::fromLatin1(IFoo::kInterfaceId)));
     }
 
     // 复审六轮(高):imageSources() 经守卫代理——registerSource 一律封禁(无 unregister
@@ -245,5 +261,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(ScopedPluginContextTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(ScopedPluginContext, ScopedPluginContextTest)
 #include "ScopedPluginContextTest.moc"

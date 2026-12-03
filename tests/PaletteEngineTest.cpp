@@ -112,5 +112,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(PaletteEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(PaletteEngine, PaletteEngineTest)
 #include "PaletteEngineTest.moc"

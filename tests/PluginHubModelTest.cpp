@@ -271,5 +271,6 @@ void PluginHubModelTest::editToolFailureKeepsDiagnostic() {
     QVERIFY(fallback.detail.contains(QStringLiteral("插件中心")));
 }
 
-QTEST_GUILESS_MAIN(PluginHubModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(PluginHubModel, PluginHubModelTest)
 #include "PluginHubModelTest.moc"

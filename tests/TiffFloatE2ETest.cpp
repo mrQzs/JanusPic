@@ -152,5 +152,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TiffFloatE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(TiffFloatE2E, TiffFloatE2ETest)
 #include "TiffFloatE2ETest.moc"

@@ -3,7 +3,7 @@
 #include "RawDevelopDialog.h"
 #include "TestDng.h"
 
-#include "janus/ui/EditToolKit.h"
+#include "janus/uikit/EditToolKit.h"
 
 #include <QtTest>
 #include <QLabel>
@@ -34,11 +34,11 @@ private slots:
 #ifdef JANUS_TEST_HAS_LIBRAW
         QTRY_VERIFY_WITH_TIMEOUT(dlg.property("decodedPreview").toBool(), 5000);
         QCOMPARE(fullState->text(), QStringLiteral("使用中"));
-        QVERIFY(dlg.findChild<janus::ui::EditNote*>(QStringLiteral("rawFallbackNote"))->isHidden());
+        QVERIFY(dlg.findChild<janus::uikit::EditNote*>(QStringLiteral("rawFallbackNote"))->isHidden());
 #endif
         auto* temperature = dlg.findChild<QSlider*>(QStringLiteral("rawTemperature"));
         QVERIFY(temperature && !temperature->isVisibleTo(&dlg));
-        dlg.findChild<janus::ui::EditSegment*>(QStringLiteral("rawWhiteBalance"))->button(2)->click();   // 自定义
+        dlg.findChild<janus::uikit::EditSegment*>(QStringLiteral("rawWhiteBalance"))->button(2)->click();   // 自定义
         QVERIFY(temperature->isVisibleTo(&dlg));
         temperature->setValue(4200);
         dlg.findChild<QSlider*>(QStringLiteral("rawSharpen"))->setValue(30);
@@ -51,5 +51,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(RawDevelopDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(RawDevelopDialog, RawDevelopDialogTest)
 #include "RawDevelopDialogTest.moc"

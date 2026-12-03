@@ -363,5 +363,6 @@ void AnnotationDocTest::arrowCapNoneOmitsHead() {
     QVERIFY(flatSingle.pixelColor(53, 23) != QColor(Qt::white));
 }
 
-QTEST_MAIN(AnnotationDocTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(AnnotationDoc, AnnotationDocTest)
 #include "AnnotationDocTest.moc"

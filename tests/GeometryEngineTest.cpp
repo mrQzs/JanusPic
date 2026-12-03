@@ -183,5 +183,6 @@ void GeometryEngineTest::arbitraryRotationKeepsSizeWhenNotExpanding() {
     QVERIFY(geometry::rotateArbitrary(QImage(), 30.0, true).isNull());
 }
 
-QTEST_MAIN(GeometryEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(GeometryEngine, GeometryEngineTest)
 #include "GeometryEngineTest.moc"

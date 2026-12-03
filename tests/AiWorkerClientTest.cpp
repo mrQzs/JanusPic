@@ -1,15 +1,23 @@
+#include "AiFixtureSupport.h"
 #include "WorkerClient.h"
 #include "WorkerProcess.h"
 #include "WorkerProtocol.h"
 #include "PerfTraceBatch.h"
+#include "janus/ai/OcrModel.h"
 #include <janus/base/PerfTrace.h>
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <chrono>
+#include <cmath>
 #include <future>
 
 using namespace janus::ai;
@@ -21,6 +29,22 @@ QByteArray progressLine(int completed, int total) {
         {"completedTiles", completed}, {"totalTiles", total}}).toJson(QJsonDocument::Compact) + '\n';
 }
 const QByteArray upscaleSuccess = "{\"protocol\":2,\"type\":\"result\",\"ok\":true}\n";
+
+class ScopedEnvVar final {
+public:
+    ScopedEnvVar(const char* key, const QByteArray& value)
+        : m_key(key), m_wasSet(qEnvironmentVariableIsSet(key)), m_previous(qgetenv(key)) {
+        qputenv(key, value);
+    }
+    ~ScopedEnvVar() {
+        if (m_wasSet) qputenv(m_key.constData(), m_previous);
+        else qunsetenv(m_key.constData());
+    }
+private:
+    QByteArray m_key;
+    bool m_wasSet = false;
+    QByteArray m_previous;
+};
 } // namespace
 
 class AiWorkerClientTest : public QObject {
@@ -399,7 +423,253 @@ private slots:
         QCOMPARE(outcomes.value("ai.output_png_validate_decode"), QStringList({"failed"}));
         QCOMPARE(outcomes.value("cancel_propagation"), QStringList({"cancelled"}));
     }
+
+    void runWorkerRealOrtRoundTripAllProtocols() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+
+        // Protocol 1: Matting (modnet)
+        {
+            const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+            QVERIFY(QFileInfo::exists(modelPath));
+            QTemporaryDir job;
+            QVERIFY(job.isValid());
+            const QString inPath = job.filePath(QStringLiteral("in.png"));
+            const QString outPath = job.filePath(QStringLiteral("matte.png"));
+            QImage input(32, 32, QImage::Format_RGB888);
+            input.fill(Qt::black);
+            for (int y = 0; y < 32; ++y) {
+                auto* row = input.scanLine(y);
+                for (int x = 16; x < 32; ++x) {
+                    row[x * 3 + 0] = 255;
+                    row[x * 3 + 1] = 255;
+                    row[x * 3 + 2] = 255;
+                }
+            }
+            QVERIFY(input.save(inPath, "PNG"));
+
+            const QJsonObject req{
+                {QStringLiteral("protocol"), 1},
+                {QStringLiteral("modelId"), QStringLiteral("modnet")},
+                {QStringLiteral("modelPath"), modelPath},
+                {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(modelPath)},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inPath},
+                {QStringLiteral("outputPath"), outPath},
+                {QStringLiteral("threads"), 2},
+            };
+            const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                        QStringLiteral("timeout")};
+            const auto res = runWorker(req, job.path(), opts, nullptr);
+            QVERIFY2(res.succeeded(), qPrintable(res.error));
+            QImage alpha(outPath);
+            QCOMPARE(alpha.format(), QImage::Format_Grayscale16);
+            QCOMPARE(alpha.size(), QSize(512, 512));
+            const auto* row = reinterpret_cast<const quint16*>(alpha.constScanLine(256));
+            QVERIFY(row[64] < row[448]);
+        }
+
+        // Protocol 2: Super-Resolution (realesr-general-x4v3) + live progress callbacks + readRgbaOutput
+        {
+            const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-realesr-x4.onnx"));
+            QVERIFY(QFileInfo::exists(modelPath));
+            QTemporaryDir job;
+            QVERIFY(job.isValid());
+            const QString inPath = job.filePath(QStringLiteral("in.png"));
+            const QString outPath = job.filePath(QStringLiteral("sr.png"));
+            QImage input(16, 16, QImage::Format_ARGB32);
+            input.fill(qRgba(200, 40, 20, 128));
+            QVERIFY(input.save(inPath, "PNG"));
+
+            QList<QPair<int, int>> progressEvents;
+            const QJsonObject req{
+                {QStringLiteral("protocol"), 2},
+                {QStringLiteral("operation"), QStringLiteral("super-resolution")},
+                {QStringLiteral("modelId"), QStringLiteral("realesr-general-x4v3")},
+                {QStringLiteral("scale"), 4},
+                {QStringLiteral("bitDepth"), 8},
+                {QStringLiteral("modelPath"), modelPath},
+                {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(modelPath)},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inPath},
+                {QStringLiteral("outputPath"), outPath},
+                {QStringLiteral("threads"), 2},
+            };
+            const WorkerRunOptions opts{ModelId::SuperResolution, WorkerProtocol::SuperResolution, 30000,
+                                        QStringLiteral("timeout"), nullptr, 1,
+                                        [&](int done, int total) { progressEvents.append({done, total}); }};
+            const auto res = runWorker(req, job.path(), opts, nullptr);
+            QVERIFY2(res.succeeded(), qPrintable(res.error));
+            QCOMPARE(progressEvents, (QList<QPair<int, int>>{{0, 1}, {1, 1}}));
+            QImage decoded;
+            const auto readRes = readRgbaOutput(outPath, QSize(64, 64), QImage::Format_ARGB32,
+                                                16LL * 1024 * 1024, QStringLiteral("invalid"), decoded);
+            QVERIFY2(readRes.succeeded(), qPrintable(readRes.error));
+            QCOMPARE(decoded.size(), QSize(64, 64));
+        }
+
+        // Protocol 3: Inpainting (lama-fp32) + readRgbaOutput
+        {
+            const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-lama.onnx"));
+            QVERIFY(QFileInfo::exists(modelPath));
+            QTemporaryDir job;
+            QVERIFY(job.isValid());
+            const QString inPath = job.filePath(QStringLiteral("in.png"));
+            const QString maskPath = job.filePath(QStringLiteral("mask.png"));
+            const QString outPath = job.filePath(QStringLiteral("inpaint.png"));
+            QImage input(512, 512, QImage::Format_ARGB32);
+            const QRgb original = qRgba(30, 140, 210, 200);
+            input.fill(original);
+            QImage mask(512, 512, QImage::Format_Grayscale8);
+            mask.fill(0);
+            for (int y = 200; y < 300; ++y)
+                std::fill(mask.scanLine(y) + 200, mask.scanLine(y) + 300, uchar(255));
+            QVERIFY(input.save(inPath, "PNG"));
+            QVERIFY(mask.save(maskPath, "PNG"));
+
+            const QJsonObject req{
+                {QStringLiteral("protocol"), 3},
+                {QStringLiteral("operation"), QStringLiteral("inpaint")},
+                {QStringLiteral("modelId"), QStringLiteral("lama-fp32")},
+                {QStringLiteral("bitDepth"), 8},
+                {QStringLiteral("modelPath"), modelPath},
+                {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(modelPath)},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inPath},
+                {QStringLiteral("maskPath"), maskPath},
+                {QStringLiteral("outputPath"), outPath},
+                {QStringLiteral("threads"), 2},
+            };
+            const WorkerRunOptions opts{ModelId::Inpainting, WorkerProtocol::Inpainting, 30000,
+                                        QStringLiteral("timeout")};
+            const auto res = runWorker(req, job.path(), opts, nullptr);
+            QVERIFY2(res.succeeded(), qPrintable(res.error));
+            QImage decoded;
+            const auto readRes = readRgbaOutput(outPath, QSize(512, 512), QImage::Format_ARGB32,
+                                                16LL * 1024 * 1024, QStringLiteral("invalid"), decoded);
+            QVERIFY2(readRes.succeeded(), qPrintable(readRes.error));
+            QCOMPARE(decoded.pixel(10, 10), original);
+            const QRgb inpainted = decoded.pixel(250, 250);
+            QVERIFY(qAbs(qRed(inpainted) - 128) <= 1);
+            QCOMPARE(qAlpha(inpainted), 200);
+        }
+
+        // Protocol 4: OCR (ppocr-v4) + parseOcrWorkerOutput
+        {
+            const QString detPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-ocr-det.onnx"));
+            const QString recPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-ocr-rec.onnx"));
+            QVERIFY(QFileInfo::exists(detPath) && QFileInfo::exists(recPath));
+            QTemporaryDir job;
+            QVERIFY(job.isValid());
+            const QString inPath = job.filePath(QStringLiteral("in.png"));
+            const QString outPath = job.filePath(QStringLiteral("ocr.json"));
+            QImage input(64, 64, QImage::Format_RGB888);
+            input.fill(Qt::white);
+            QPainter painter(&input);
+            painter.fillRect(16, 16, 16, 16, Qt::black);
+            painter.end();
+            QVERIFY(input.save(inPath, "PNG"));
+
+            const QJsonObject req{
+                {QStringLiteral("protocol"), 4},
+                {QStringLiteral("operation"), QStringLiteral("ocr")},
+                {QStringLiteral("modelId"), QStringLiteral("ppocr-v4-zh-Hans")},
+                {QStringLiteral("modelPath"), detPath},
+                {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(detPath)},
+                {QStringLiteral("recModelPath"), recPath},
+                {QStringLiteral("recModelSha256"), janus::ai::test::sha256Hex(recPath)},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inPath},
+                {QStringLiteral("outputPath"), outPath},
+                {QStringLiteral("threads"), 2},
+            };
+            const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Ocr, 30000,
+                                        QStringLiteral("timeout")};
+            const auto res = runWorker(req, job.path(), opts, nullptr);
+            QVERIFY2(res.succeeded(), qPrintable(res.error));
+            QFile outFile(outPath);
+            QVERIFY(outFile.open(QIODevice::ReadOnly));
+            const auto ocr = janus::ai::parseOcrWorkerOutput(outFile.readAll(), input.size());
+            QVERIFY2(ocr.succeeded(), qPrintable(ocr.error));
+            QCOMPARE(ocr.text, QStringLiteral("aba"));
+            QCOMPARE(ocr.lines.size(), 1);
+            QVERIFY(std::abs(ocr.lines.first().score - 0.90) < 0.01);
+        }
+    }
+
+    void runWorkerRealOrtPerfSidecarCapture() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY(QFileInfo::exists(modelPath));
+
+        ScopedEnvVar enableEnv("JANUS_PERF_DISABLE", "0");
+        QTemporaryDir job;
+        QTemporaryDir traces;
+        QVERIFY(job.isValid() && traces.isValid());
+
+        janus::base::PerfOptions settings;
+        settings.outputDirectory = traces.path();
+        settings.sampleProcess = false;
+        janus::base::PerfSession capture(settings);
+        QVERIFY(capture.started());
+
+        const QString inPath = job.filePath(QStringLiteral("in.png"));
+        const QString outPath = job.filePath(QStringLiteral("matte.png"));
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::white);
+        QVERIFY(input.save(inPath, "PNG"));
+
+        const QJsonObject req{
+            {QStringLiteral("protocol"), 1},
+            {QStringLiteral("modelId"), QStringLiteral("modnet")},
+            {QStringLiteral("modelPath"), modelPath},
+            {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(modelPath)},
+            {QStringLiteral("runtimePath"), runtimePath},
+            {QStringLiteral("runtimeSha256"), janus::ai::test::sha256Hex(runtimePath)},
+            {QStringLiteral("inputPath"), inPath},
+            {QStringLiteral("outputPath"), outPath},
+            {QStringLiteral("threads"), 2},
+        };
+        const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                    QStringLiteral("timeout")};
+        const auto res = runWorker(req, job.path(), opts, nullptr);
+        QVERIFY2(res.succeeded(), qPrintable(res.error));
+
+        const auto report = capture.stop();
+        QVERIFY2(report.complete, qPrintable(report.error));
+
+        QDirIterator traceFiles(traces.path(), {QStringLiteral("trace.json")}, QDir::Files,
+                                QDirIterator::Subdirectories);
+        bool foundWorkerTrace = false;
+        while (traceFiles.hasNext()) {
+            QFile file(traceFiles.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto doc = QJsonDocument::fromJson(file.readAll()).object();
+            const auto events = doc.value(QStringLiteral("traceEvents")).toArray();
+            bool isAiWorker = false;
+            for (const auto& val : events) {
+                const auto ev = val.toObject();
+                if (ev.value(QStringLiteral("name")) == QLatin1String("process_name")
+                    && ev.value(QStringLiteral("args")).toObject().value(QStringLiteral("name"))
+                           == QLatin1String("ai-worker")) {
+                    isAiWorker = true;
+                    break;
+                }
+            }
+            if (!isAiWorker) continue;
+            foundWorkerTrace = true;
+            const auto janusMeta = doc.value(QStringLiteral("janus")).toObject();
+            QCOMPARE(janusMeta.value(QStringLiteral("complete")).toBool(false), true);
+            QCOMPARE(janusMeta.value(QStringLiteral("droppedEvents")).toString(), QStringLiteral("0"));
+        }
+        QVERIFY2(foundWorkerTrace, "Expected preserved ai-worker trace.json sidecar");
+    }
 };
 
-QTEST_GUILESS_MAIN(AiWorkerClientTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiWorkerClient, AiWorkerClientTest)
 #include "AiWorkerClientTest.moc"

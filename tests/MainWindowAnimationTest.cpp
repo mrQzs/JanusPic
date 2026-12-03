@@ -7,7 +7,9 @@
 // 静态可编辑(探测优化的行为兼容闸)。
 
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <QElapsedTimer>
+#include "janus/uikit/IImageEditUiService.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -74,7 +76,7 @@ class MainWindowAnimationTest : public QObject {
         FakeConfig cfg;
         std::unique_ptr<core::CoreContext> ctx;
         std::unique_ptr<ui::MainWindow> window;
-        ui::IImageEditUiService* edit = nullptr;
+        uikit::IImageEditUiService* edit = nullptr;
         QAction* undoAct = nullptr;
         QAction* redoAct = nullptr;
         QAction* openedProbe = nullptr;
@@ -84,7 +86,7 @@ class MainWindowAnimationTest : public QObject {
         e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
         e.ctx->registerBuiltinImageSources();
         e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
-        e.edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        e.edit = e.ctx->services()->get<uikit::IImageEditUiService>();
         e.undoAct = e.window->findChild<QAction*>(QStringLiteral("actEditUndo"));
         e.redoAct = e.window->findChild<QAction*>(QStringLiteral("actEditRedo"));
         e.openedProbe = e.window->findChild<QAction*>(QStringLiteral("actFileRename"));
@@ -146,8 +148,12 @@ private slots:
         auto environment = QProcessEnvironment::systemEnvironment();
         environment.insert(QStringLiteral("QT_FORCE_STDERR_LOGGING"), QStringLiteral("1"));
         child.setProcessEnvironment(environment);
-        child.start(QCoreApplication::applicationFilePath(),
-                    {QStringLiteral("openAnimatedGifPlaysAndDisablesUndo")});
+        QStringList childArgs;
+#ifdef JANUS_SUITE_BUILD
+        childArgs << QStringLiteral("--suite") << QStringLiteral("MainWindowAnimation");
+#endif
+        childArgs << QStringLiteral("openAnimatedGifPlaysAndDisablesUndo");
+        child.start(QCoreApplication::applicationFilePath(), childArgs);
         QVERIFY(child.waitForStarted(5000));
         QVERIFY(child.waitForFinished(15000));
         const QByteArray diagnostics = child.readAllStandardOutput() + child.readAllStandardError();
@@ -387,5 +393,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowAnimationTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowAnimation, MainWindowAnimationTest)
 #include "MainWindowAnimationTest.moc"

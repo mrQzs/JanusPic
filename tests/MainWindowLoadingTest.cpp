@@ -5,6 +5,8 @@
 // .slowpng/.slowbad 扩展认领,readFrame 睡 400ms 后出图/出空(失败)。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
+#include <QElapsedTimer>
 #include "HeavyWorkTestBudget.h"
 
 #include "janus/base/ConfigStore.h"   // 含 IConfigStore 接口
@@ -441,7 +443,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowLoading) {
     QApplication app(argc, argv);
     MainWindowLoadingTest tc;
     return QTest::qExec(&tc, argc, argv);

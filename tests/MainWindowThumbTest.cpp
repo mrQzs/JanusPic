@@ -1,9 +1,10 @@
 ﻿#include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
-#include "janus/core/ThemeStyleSheet.h"   // S-MAIN:真 QSS 字号命中断言
+#include "janus/uikit/ThemeStyleSheet.h"   // S-MAIN:真 QSS 字号命中断言
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 
@@ -322,7 +323,7 @@ void MainWindowThumbTest::dockControlsCarryMainChromeForm() {
     // 复核修正(中4/低4,真 QSS 命中而非属性字符串):领字与状态栏常驻段应
     // 落 xs,#sbMono 保等宽族(全局族名曾把它压掉)。offscreen 下像素口径
     // 依 DPI 解析,不锚常数——与同 QSS 下的基准字号标签作相对比较。
-    qApp->setStyleSheet(janus::core::generateStyleSheet(
+    qApp->setStyleSheet(janus::uikit::generateStyleSheet(
         janus::plugin::ThemeMode::Light, janus::plugin::ThemeAccent::Viewer));
     QTest::qWait(50);   // 全局 QSS repolish 级联收敛
     // B3-09:领字「缩略图栏」是 600 字重的正文色(不再是 xs 弱色);「缩略图大小」小字去掉,
@@ -346,7 +347,8 @@ void MainWindowThumbTest::dockControlsCarryMainChromeForm() {
     qApp->setStyleSheet(QString());      // 撤全局 QSS,不污染后续用例
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowThumb) {
     QApplication app(argc, argv);
     MainWindowThumbTest tc;
     return QTest::qExec(&tc, argc, argv);

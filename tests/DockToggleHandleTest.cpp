@@ -69,5 +69,6 @@ void DockToggleHandleTest::retintFillsSurface() {
     QVERIFY2(hasFill, "retint 后面板应以主题 surface 色填充");
 }
 
-QTEST_MAIN(DockToggleHandleTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DockToggleHandle, DockToggleHandleTest)
 #include "DockToggleHandleTest.moc"

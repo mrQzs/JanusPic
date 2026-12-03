@@ -358,5 +358,6 @@ void SafeSaverTest::opaqueArgbCanSaveJpegAndBmp() {
     }
 }
 
-QTEST_MAIN(SafeSaverTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SafeSaver, SafeSaverTest)
 #include "SafeSaverTest.moc"

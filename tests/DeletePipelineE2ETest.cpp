@@ -252,5 +252,6 @@ private slots:
 #endif
 };
 
-QTEST_MAIN(DeletePipelineE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DeletePipelineE2E, DeletePipelineE2ETest)
 #include "DeletePipelineE2ETest.moc"

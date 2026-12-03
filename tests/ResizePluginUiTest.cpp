@@ -13,7 +13,7 @@
 #include "janus/plugin/IResizeService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -98,7 +98,7 @@ void ResizePluginUiTest::serviceAndDialogResizeCurrentImage() {
                          plugin::IResizeService::Algorithm::Bilinear).size(),
              QSize(5, 5));
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -165,7 +165,7 @@ void ResizePluginUiTest::staleDialogDoesNotApplyToDifferentImage() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(a));
     QVERIFY(ctx.document()->open(a));
@@ -221,7 +221,7 @@ void ResizePluginUiTest::presetChipsAndScaleSlider() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -335,7 +335,7 @@ void ResizePluginUiTest::exactExportInvalidatesAndPreservesSource() {
     plugin::PluginManager plugins(&ctx);
     plugins.scan(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -413,7 +413,7 @@ void ResizePluginUiTest::repeatedCloseWhilePreparingAndPluginUnload() {
     plugin::PluginManager plugins(&ctx);
     plugins.scan(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -444,7 +444,8 @@ void ResizePluginUiTest::repeatedCloseWhilePreparingAndPluginUnload() {
     QCOMPARE(QImage(img).size(), QSize(64, 48));
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(ResizePluginUi) {
     QApplication app(argc, argv);
     ResizePluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

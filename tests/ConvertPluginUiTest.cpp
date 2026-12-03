@@ -14,7 +14,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -132,7 +132,7 @@ void ConvertPluginUiTest::batchRealRawKeepsGuiResponsive() {
     plugins.scan(QDir(QCoreApplication::applicationDirPath())
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     // 开框用第一张能打开的样张(稳健性保留;5DS CR2 曾因 TIFF 魔数被
     // TiffImageSource 抢单致预览打不开,RAW 源提级已修,样张应全数可开)。
@@ -298,7 +298,7 @@ void ConvertPluginUiTest::batchExportRunsAsyncAndJoinsOnClose() {
     plugins.scan(QDir(QCoreApplication::applicationDirPath())
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -385,7 +385,7 @@ void ConvertPluginUiTest::dialogPresetExportAndBitDepth() {
     }
     QVERIFY2(active, "convert 插件未激活");
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -483,7 +483,8 @@ void ConvertPluginUiTest::dialogPresetExportAndBitDepth() {
     }
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(ConvertPluginUi) {
     QApplication app(argc, argv);
     ConvertPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

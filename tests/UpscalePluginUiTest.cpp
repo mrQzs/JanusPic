@@ -8,7 +8,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/ui/MainWindow.h"
 
 #include <QtTest>
@@ -97,7 +97,7 @@ struct Host {
     core::CoreContext context;
     std::unique_ptr<ui::MainWindow> window;
     std::unique_ptr<plugin::PluginManager> plugins;
-    ui::IImageEditUiService* edit = nullptr;
+    uikit::IImageEditUiService* edit = nullptr;
     QAction* undo = nullptr;
     QAction* command = nullptr;
 
@@ -123,7 +123,7 @@ struct Host {
             if (entry.metadata.id == QStringLiteral("com.janus.ai-upscale"))
                 active = entry.state == plugin::PluginState::Active;
         if (!active) return false;
-        edit = context.services()->get<ui::IImageEditUiService>();
+        edit = context.services()->get<uikit::IImageEditUiService>();
         undo = window->findChild<QAction*>(QStringLiteral("actEditUndo"));
         auto* opened = window->findChild<QAction*>(QStringLiteral("actFileRename"));
         if (!edit || !undo || !opened || !context.navigator()->setCurrent(path)
@@ -370,7 +370,8 @@ void UpscalePluginUiTest::realPreviewApplyUndoStaleVersionAndCancel() {
     QVERIFY(!deadline.hasExpired());
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(UpscalePluginUi) {
     QApplication application(argc, argv);
     UpscalePluginUiTest testCase;
     return QTest::qExec(&testCase, argc, argv);

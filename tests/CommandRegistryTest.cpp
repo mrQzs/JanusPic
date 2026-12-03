@@ -128,5 +128,6 @@ void CommandRegistryTest::unregisterNotifyIsolatesListenerException() {
     QVERIFY(reg.all().isEmpty());
 }
 
-QTEST_MAIN(CommandRegistryTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(CommandRegistry, CommandRegistryTest)
 #include "CommandRegistryTest.moc"

@@ -61,11 +61,11 @@ private slots:
     // 金属栏实渲染:文字带(35%–65% 高)内逐列平均色,栏上文字与次要文字
     // 处处 ≥ 4.5:1——拉丝纹理、受光、镜面高光叠上去之后仍要可读。
     void metalBarTextBandStaysReadable() {
-        using janus::core::MetalBar;
+        using janus::uikit::MetalBar;
         using janus::plugin::ThemeMode;
         for (MetalBar bar : {MetalBar::Title, MetalBar::Status})
             for (ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
-                const auto pal = janus::core::metalBarPalette(bar, mode);
+                const auto pal = janus::uikit::metalBarPalette(bar, mode);
                 const int h = bar == MetalBar::Title ? 40 : 24;
                 QImage img(1400, h, QImage::Format_ARGB32_Premultiplied);
                 img.fill(Qt::black);
@@ -83,8 +83,8 @@ private slots:
                         r += qRed(px); g += qGreen(px); b += qBlue(px);
                     }
                     const QColor avg(int(r / n), int(g / n), int(b / n));
-                    worstInk = qMin(worstInk, janus::core::contrastRatio(pal.ink, avg));
-                    worstInk2 = qMin(worstInk2, janus::core::contrastRatio(pal.ink2, avg));
+                    worstInk = qMin(worstInk, janus::uikit::contrastRatio(pal.ink, avg));
+                    worstInk2 = qMin(worstInk2, janus::uikit::contrastRatio(pal.ink2, avg));
                 }
                 QVERIFY2(worstInk >= 4.5, qPrintable(QStringLiteral("ink %1").arg(worstInk)));
                 QVERIFY2(worstInk2 >= 4.5, qPrintable(QStringLiteral("ink2 %1").arg(worstInk2)));
@@ -248,5 +248,6 @@ void JanusStatusBarTest::swatchSideAdaptsToFont() {
     QVERIFY2(sLarge > sSmall, "色板边长应随字号增大而增大(自适应,非写死)");
 }
 
-QTEST_MAIN(JanusStatusBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(JanusStatusBar, JanusStatusBarTest)
 #include "JanusStatusBarTest.moc"

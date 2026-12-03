@@ -648,5 +648,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MagnifierPanelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MagnifierPanel, MagnifierPanelTest)
 #include "MagnifierPanelTest.moc"

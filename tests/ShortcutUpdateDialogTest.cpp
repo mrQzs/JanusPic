@@ -69,5 +69,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ShortcutUpdateDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ShortcutUpdateDialog, ShortcutUpdateDialogTest)
 #include "ShortcutUpdateDialogTest.moc"

@@ -182,7 +182,8 @@ void FrameCacheTest::setBudgetAdjustsLive() {
     QVERIFY(!c.contains(QStringLiteral("keep")));      // 旧条目被清
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(FrameCache) {
     QCoreApplication app(argc, argv);
     FrameCacheTest tc;
     return QTest::qExec(&tc, argc, argv);

@@ -579,5 +579,6 @@ void PluginMarketWidgetTest::sourceFilterCompatibilityNotesAndRevokedRecovery() 
     QVERIFY(orderWidget.detailText().contains(QStringLiteral("Just revoked in new catalog")));
 }
 
-QTEST_MAIN(PluginMarketWidgetTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PluginMarketWidget, PluginMarketWidgetTest)
 #include "PluginMarketWidgetTest.moc"

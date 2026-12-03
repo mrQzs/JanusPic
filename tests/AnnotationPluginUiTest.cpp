@@ -12,7 +12,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -88,7 +88,7 @@ void AnnotationPluginUiTest::rectAnnotationViaSelectionWithUndo() {
     }
     QVERIFY2(active, "annotation 插件未激活");
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -168,7 +168,7 @@ void AnnotationPluginUiTest::workbenchAppliesWithUndo() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -244,7 +244,7 @@ void AnnotationPluginUiTest::workbenchSurvivesLaterClassicAnnotation() {
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -334,7 +334,7 @@ void AnnotationPluginUiTest::repeatedWorkbenchCopyKeepsHostAndSourceUnchanged() 
     plugins.scan(QDir(QCoreApplication::applicationDirPath())
                      .absoluteFilePath(QStringLiteral("plugins")));
     QVERIFY(plugins.loadAll() >= 1);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(path));
     QVERIFY(ctx.document()->open(path));
@@ -427,7 +427,8 @@ void AnnotationPluginUiTest::repeatedWorkbenchCopyKeepsHostAndSourceUnchanged() 
     QCOMPARE(sourceFile.readAll(), sourceBytes);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(AnnotationPluginUi) {
     QApplication app(argc, argv);
     AnnotationPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

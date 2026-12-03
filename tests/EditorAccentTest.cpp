@@ -3,7 +3,7 @@
 // 显示、隐藏、销毁都不再切换主题强调族;空指针与重复登记仍安全。
 
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/ui/ThemeService.h"
 
 #include "janus/base/ConfigStore.h"
@@ -32,7 +32,7 @@ private slots:
         ctx.services()->registerService<plugin::IThemeService>(&theme);
         ui::MainWindow window(&ctx);
 
-        auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+        auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QCOMPARE(theme.accent(), ThemeAccent::Viewer);
 
@@ -61,7 +61,7 @@ private slots:
         ctx.services()->registerService<plugin::IThemeService>(&theme);
         ui::MainWindow window(&ctx);
 
-        auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+        auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
 
         auto* dlg = new QDialog(&window);
@@ -84,5 +84,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(EditorAccentTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(EditorAccent, EditorAccentTest)
 #include "EditorAccentTest.moc"

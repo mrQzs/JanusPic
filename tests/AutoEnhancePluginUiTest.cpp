@@ -13,16 +13,19 @@
 #include "janus/plugin/IAutoEnhanceService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFrame>
 #include <QImage>
+#include <QLabel>
 #include <QMenu>
 #include <QTemporaryDir>
+#include <QToolButton>
 
 using namespace janus;
 
@@ -44,6 +47,7 @@ class AutoEnhancePluginUiTest : public QObject {
     Q_OBJECT
 private slots:
     void serviceAndGrayWorldNeutralizeCast();
+    void editFeedbackErrorShowsAlertWithoutAppliedOrUndo();
 };
 
 void AutoEnhancePluginUiTest::serviceAndGrayWorldNeutralizeCast() {
@@ -85,7 +89,7 @@ void AutoEnhancePluginUiTest::serviceAndGrayWorldNeutralizeCast() {
         probeIn, plugin::IAutoEnhanceService::Strategy::GrayWorld);
     QVERIFY(qAbs(probe.pixelColor(0, 0).red() - 120) <= 2);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QVERIFY(ctx.navigator()->setCurrent(img));
     QVERIFY(ctx.document()->open(img));
@@ -112,7 +116,45 @@ void AutoEnhancePluginUiTest::serviceAndGrayWorldNeutralizeCast() {
     QVERIFY(!window.findChild<QWidget*>(QStringLiteral("editStepAdjust0")));
 }
 
-int main(int argc, char** argv) {
+void AutoEnhancePluginUiTest::editFeedbackErrorShowsAlertWithoutAppliedOrUndo() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("AutoEnhanceErrorToast"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"),
+            QDir(tmp.path()).absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(900, 640);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    window.showEditFeedback(QStringLiteral("error"),
+                            QStringLiteral("Test Op Failed"),
+                            QStringLiteral("out of memory"),
+                            QString());
+
+    QFrame* editToast = nullptr;
+    for (QFrame* f : window.findChildren<QFrame*>(QStringLiteral("canvasToast"))) {
+        if (f->property("editToast").toBool()) {
+            editToast = f;
+            break;
+        }
+    }
+    QVERIFY(editToast);
+    QTRY_VERIFY(editToast->isVisible());
+    auto* text = editToast->findChild<QLabel*>(QStringLiteral("canvasToastText"));
+    auto* action = editToast->findChild<QToolButton*>(QStringLiteral("canvasToastAction"));
+    QVERIFY(text);
+    QVERIFY(action);
+    QVERIFY(text->text().contains(QStringLiteral("Test Op Failed")));
+    QVERIFY(text->text().contains(QStringLiteral("out of memory")));
+    QVERIFY(!text->text().contains(QStringLiteral("已应用")));
+    QVERIFY(!action->isVisible());
+}
+
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(AutoEnhancePluginUi) {
     QApplication app(argc, argv);
     AutoEnhancePluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

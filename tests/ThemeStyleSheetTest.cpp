@@ -1,15 +1,16 @@
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 
+#include <QRegularExpression>
 #include <QtTest/QtTest>
 
-using janus::core::ChromeToken;
-using janus::core::MetalBar;
-using janus::core::buildPalette;
-using janus::core::chromeColor;
-using janus::core::generateStyleSheet;
-using janus::core::metalBarPalette;
-using janus::core::tokenColor;
+using janus::uikit::ChromeToken;
+using janus::uikit::MetalBar;
+using janus::uikit::buildPalette;
+using janus::uikit::chromeColor;
+using janus::uikit::generateStyleSheet;
+using janus::uikit::metalBarPalette;
+using janus::uikit::tokenColor;
 
 namespace {
 // css() 口径:不透明 #rrggbb,半透明 rgba(r, g, b, a.aaa)。
@@ -316,7 +317,55 @@ private slots:
         QVERIFY(barHover.alpha() < 255);
         QVERIFY2(qss.contains(cssOf(barHover)), qPrintable(cssOf(barHover)));
     }
+
+    void allTokensResolvedAcrossModesAndScales() {
+        const QRegularExpression unresolved(QStringLiteral("%[a-z0-9-]+%"));
+        for (ThemeMode m : {ThemeMode::Light, ThemeMode::Dark}) {
+            for (ThemeAccent a : {ThemeAccent::Viewer, ThemeAccent::Editor}) {
+                for (int scale : {0, 50, 85, 100, 125, 130, 150, 300, 999}) {
+                    const QString qss = generateStyleSheet(m, a, scale);
+                    QVERIFY(!qss.isEmpty());
+                    const QRegularExpressionMatch match = unresolved.match(qss);
+                    QVERIFY2(!match.hasMatch(),
+                             qPrintable(QStringLiteral("Unresolved token %1 at mode=%2 scale=%3")
+                                            .arg(match.captured(), QString::number(int(m)),
+                                                 QString::number(scale))));
+                }
+            }
+        }
+    }
+
+    void allSubsystemSelectorsPresentAndBalanced() {
+        const QString qss = generateStyleSheet(ThemeMode::Dark, ThemeAccent::Viewer, 100);
+        for (const char* selector : {
+                 "QWidget {",
+                 "QPushButton[janusSegment=\"true\"]",
+                 "QFrame#findBar",
+                 "QFrame#canvasToast",
+                 "QToolBar#quickBar",
+                 "QListWidget[janusNavRail=\"true\"]",
+                 "QToolButton[janusLockBtn=\"true\"]",
+                 "QFrame#editHistoryPanel",
+                 "QPushButton[janusPrimary=\"true\"]",
+                 "QFrame#taskCard",
+                 "QFrame#editStage",
+                 "QFrame[janusModelCard=\"true\"]",
+                 "QFrame#bookInfoCard",
+                 "QFrame[janusBatchCol=\"true\"]",
+                 "QFrame[janusSettingsCard=\"true\"]",
+                 "QFrame[janusHubBar=\"top\"]",
+                 "#trayFlyoutPanel",
+                 "QFrame#proFormatBar",
+                 "QToolBar#viewerTabToolbar"}) {
+            QVERIFY2(qss.contains(QLatin1String(selector)), selector);
+        }
+        const qsizetype opens = qss.count(QLatin1Char('{'));
+        const qsizetype closes = qss.count(QLatin1Char('}'));
+        QVERIFY(opens > 0);
+        QCOMPARE(opens, closes);
+    }
 };
 
-QTEST_MAIN(ThemeStyleSheetTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThemeStyleSheet, ThemeStyleSheetTest)
 #include "ThemeStyleSheetTest.moc"

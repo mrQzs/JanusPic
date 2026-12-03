@@ -138,5 +138,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(PrintLayoutTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(PrintLayout, PrintLayoutTest)
 #include "PrintLayoutTest.moc"

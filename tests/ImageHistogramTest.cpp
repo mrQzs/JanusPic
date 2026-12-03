@@ -63,5 +63,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ImageHistogramTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageHistogram, ImageHistogramTest)
 #include "ImageHistogramTest.moc"

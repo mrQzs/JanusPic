@@ -412,5 +412,6 @@ void FloatToolbarTest::pressAtEdgeReclampsShadowMargin() {
     QTest::mouseRelease(&bar, Qt::LeftButton, {}, g);
 }
 
-QTEST_MAIN(FloatToolbarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FloatToolbar, FloatToolbarTest)
 #include "FloatToolbarTest.moc"

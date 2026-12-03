@@ -175,5 +175,6 @@ void CullActionsTest::execute_reportsFailure() {
     QVERIFY(!r.errors.isEmpty());
 }
 
-QTEST_GUILESS_MAIN(CullActionsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(CullActions, CullActionsTest)
 #include "CullActionsTest.moc"

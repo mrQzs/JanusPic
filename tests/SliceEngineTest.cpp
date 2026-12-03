@@ -125,5 +125,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(SliceEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(SliceEngine, SliceEngineTest)
 #include "SliceEngineTest.moc"

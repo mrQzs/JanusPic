@@ -207,5 +207,6 @@ void ImageViewCropTest::imageChangeCancelsActiveSelection() {
     QVERIFY(!view.cropSelectionActive());
 }
 
-QTEST_MAIN(ImageViewCropTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewCrop, ImageViewCropTest)
 #include "ImageViewCropTest.moc"

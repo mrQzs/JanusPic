@@ -55,5 +55,6 @@ void HistogramWidgetTest::paintsBarsForNonEmptyImage() {
     QVERIFY2(painted, "非空图应绘制柱条");
 }
 
-QTEST_MAIN(HistogramWidgetTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(HistogramWidget, HistogramWidgetTest)
 #include "HistogramWidgetTest.moc"

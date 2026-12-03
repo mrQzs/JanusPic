@@ -66,5 +66,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(NavigationHistoryTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(NavigationHistory, NavigationHistoryTest)
 #include "NavigationHistoryTest.moc"

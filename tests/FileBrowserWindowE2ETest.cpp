@@ -1,5 +1,5 @@
 #include "janus/ui/FileBrowserWindow.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
 #include "BrowseModel.h"
@@ -105,12 +105,14 @@ static void acceptNextRenameDialog(const QString& name) {
     });
 }
 
-class DocumentChangeProbe final : public janus::ui::IDocumentChangeUiService {
+namespace {
+class DocumentChangeProbe final : public janus::uikit::IDocumentChangeUiService {
 public:
     int calls = 0;
     std::function<bool()> confirm = [] { return false; };
     bool confirmDocumentChange() override { ++calls; return confirm(); }
 };
+}  // namespace
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
 // F21 片4:归档链 E2E 的 zip fixture(真 PNG 字节,先例 ArchiveMainWindowE2E)。
@@ -699,9 +701,9 @@ private slots:
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
         DocumentChangeProbe guard;
-        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        ctx.services()->registerService<janus::uikit::IDocumentChangeUiService>(&guard);
         const auto unregister = qScopeGuard([&] {
-            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+            ctx.services()->unregisterService<janus::uikit::IDocumentChangeUiService>();
         });
         QVERIFY(ctx.document()->open(path));
         QTRY_VERIFY(!ctx.document()->currentImage().isNull());
@@ -742,9 +744,9 @@ private slots:
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
         DocumentChangeProbe guard;
-        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        ctx.services()->registerService<janus::uikit::IDocumentChangeUiService>(&guard);
         const auto unregister = qScopeGuard([&] {
-            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+            ctx.services()->unregisterService<janus::uikit::IDocumentChangeUiService>();
         });
         QVERIFY(ctx.document()->open(current));
         QTRY_VERIFY(!ctx.document()->currentImage().isNull());
@@ -784,9 +786,9 @@ private slots:
         janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
         ctx.registerBuiltinImageSources();
         DocumentChangeProbe guard;
-        ctx.services()->registerService<janus::ui::IDocumentChangeUiService>(&guard);
+        ctx.services()->registerService<janus::uikit::IDocumentChangeUiService>(&guard);
         const auto unregister = qScopeGuard([&] {
-            ctx.services()->unregisterService<janus::ui::IDocumentChangeUiService>();
+            ctx.services()->unregisterService<janus::uikit::IDocumentChangeUiService>();
         });
         QVERIFY(ctx.document()->open(a));
         QTRY_VERIFY(!ctx.document()->currentImage().isNull());
@@ -1077,5 +1079,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(FileBrowserWindowE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FileBrowserWindowE2E, FileBrowserWindowE2ETest)
 #include "FileBrowserWindowE2ETest.moc"

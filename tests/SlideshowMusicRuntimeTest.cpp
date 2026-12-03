@@ -210,5 +210,6 @@ void SlideshowMusicRuntimeTest::realAudioOutputRemainsMuted() {
     QTRY_VERIFY_WITH_TIMEOUT(current.isNull(), 3000);
 }
 
-QTEST_GUILESS_MAIN(SlideshowMusicRuntimeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SlideshowMusicRuntime, SlideshowMusicRuntimeTest)
 #include "SlideshowMusicRuntimeTest.moc"

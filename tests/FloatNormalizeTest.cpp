@@ -128,5 +128,6 @@ void FloatNormalizeTest::alphaMapsIndependently() {
     QCOMPARE(mapAlpha(kInf), quint8(255));
 }
 
-QTEST_GUILESS_MAIN(FloatNormalizeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(FloatNormalize, FloatNormalizeTest)
 #include "FloatNormalizeTest.moc"

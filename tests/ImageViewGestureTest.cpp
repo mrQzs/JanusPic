@@ -203,5 +203,6 @@ void ImageViewGestureTest::disabledPassthrough() {
     QCOMPARE(r.gesture.count(), 0);   // 模拟缝同样尊重开关
 }
 
-QTEST_MAIN(ImageViewGestureTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewGesture, ImageViewGestureTest)
 #include "ImageViewGestureTest.moc"

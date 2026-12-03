@@ -378,5 +378,6 @@ private slots:
         QCOMPARE(fallback.image.pixelColor(0, 0).rgba64().red(), quint16(51401));
     }
 };
-QTEST_MAIN(PyramidRendererTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PyramidRenderer, PyramidRendererTest)
 #include "PyramidRendererTest.moc"

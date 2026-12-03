@@ -237,5 +237,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(AiPerfImageIoTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiPerfImageIo, AiPerfImageIoTest)
 #include "AiPerfImageIoTest.moc"

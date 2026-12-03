@@ -786,5 +786,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(EditorSessionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(EditorSession, EditorSessionTest)
 #include "EditorSessionTest.moc"

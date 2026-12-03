@@ -178,5 +178,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(EditRecordTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(EditRecord, EditRecordTest)
 #include "EditRecordTest.moc"

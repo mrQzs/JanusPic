@@ -5,7 +5,9 @@
 // 撤销后新编辑作废 redo 链。
 
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <QElapsedTimer>
+#include "janus/uikit/IImageEditUiService.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -63,7 +65,7 @@ class MainWindowUndoTest : public QObject {
         FakeConfig cfg;
         std::unique_ptr<core::CoreContext> ctx;
         std::unique_ptr<ui::MainWindow> window;
-        ui::IImageEditUiService* edit = nullptr;
+        uikit::IImageEditUiService* edit = nullptr;
         QAction* undoAct = nullptr;
         QAction* redoAct = nullptr;
         // kDocumentOpened 接线完成的探针:产品侧仅 opened 处理器 setEnabled(true),
@@ -79,7 +81,7 @@ class MainWindowUndoTest : public QObject {
         e.ctx = std::make_unique<core::CoreContext>(&base::Logger::instance(), &e.cfg);
         e.ctx->registerBuiltinImageSources();
         e.window = std::make_unique<ui::MainWindow>(e.ctx.get());
-        e.edit = e.ctx->services()->get<ui::IImageEditUiService>();
+        e.edit = e.ctx->services()->get<uikit::IImageEditUiService>();
         e.undoAct = e.window->findChild<QAction*>(QStringLiteral("actEditUndo"));
         e.redoAct = e.window->findChild<QAction*>(QStringLiteral("actEditRedo"));
         e.openedProbe = e.window->findChild<QAction*>(QStringLiteral("actFileRename"));
@@ -348,5 +350,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowUndoTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowUndo, MainWindowUndoTest)
 #include "MainWindowUndoTest.moc"

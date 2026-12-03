@@ -1,6 +1,7 @@
 #include "RhiResidencyWidget.h"
 #include "PyramidRenderer.h"
 #include "janus/ui/GpuProbe.h"
+#include "NativeWindowCapture.h"
 
 #include <QColorSpace>
 #include <QDir>
@@ -112,10 +113,7 @@ QColor logicalPixel(const QImage &image, const QSize &logicalSize, const QPoint 
 
 QImage desktopCapture(QWidget &window)
 {
-    const QPoint origin = window.mapToGlobal(QPoint()) - window.screen()->geometry().topLeft();
-    // HWND BitBlt can expose stale GDI backing beneath a DXGI swapchain.
-    // Capture the visible desktop region to verify actual composition.
-    return window.screen()->grabWindow(0, origin.x(), origin.y(), window.width(), window.height()).toImage();
+    return janus::test::captureNativeWindowClient(window);
 }
 } // namespace
 
@@ -852,5 +850,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(RhiResidencyWidgetTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(RhiResidencyWidget, RhiResidencyWidgetTest)
 #include "RhiResidencyWidgetTest.moc"

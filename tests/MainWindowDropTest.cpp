@@ -4,6 +4,7 @@
 // MainWindow::dragEnterEvent/dropEvent 永远收不到。修复=ImageView 与其
 // viewport 显式关闭 acceptDrops,让解析继续上行至 MainWindow 兜底。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -189,5 +190,6 @@ void MainWindowDropTest::dropLocalFileOpensImage() {
     QCOMPARE(doc->currentImage().pixelColor(5, 5), QColor(30, 120, 220));
 }
 
-QTEST_MAIN(MainWindowDropTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowDrop, MainWindowDropTest)
 #include "MainWindowDropTest.moc"

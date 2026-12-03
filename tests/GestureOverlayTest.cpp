@@ -151,5 +151,6 @@ void GestureOverlayTest::fadeRespectsContractWindow() {
     QTRY_COMPARE_WITH_TIMEOUT(ov.trailPointCountForTest(), 0, 3000);
 }
 
-QTEST_MAIN(GestureOverlayTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(GestureOverlay, GestureOverlayTest)
 #include "GestureOverlayTest.moc"

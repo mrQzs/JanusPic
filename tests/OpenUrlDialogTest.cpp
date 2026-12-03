@@ -480,5 +480,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(OpenUrlDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(OpenUrlDialog, OpenUrlDialogTest)
 #include "OpenUrlDialogTest.moc"

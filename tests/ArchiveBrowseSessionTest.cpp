@@ -308,5 +308,6 @@ void ArchiveBrowseSessionTest::deferredRegistryRejectsOutsideBrowseRoot() {
     QVERIFY(QFileInfo::exists(victim.path() + u"/keep.txt"_s));   // 毫发无损
 }
 
-QTEST_GUILESS_MAIN(ArchiveBrowseSessionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ArchiveBrowseSession, ArchiveBrowseSessionTest)
 #include "ArchiveBrowseSessionTest.moc"

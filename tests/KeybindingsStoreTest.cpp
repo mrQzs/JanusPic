@@ -220,5 +220,6 @@ void KeybindingsStoreTest::conflictDetectionUsesCanonicalText() {
              QStringLiteral("Ctrl+Shift+P"));
 }
 
-QTEST_MAIN(KeybindingsStoreTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(KeybindingsStore, KeybindingsStoreTest)
 #include "KeybindingsStoreTest.moc"

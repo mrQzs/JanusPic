@@ -1,5 +1,6 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -239,7 +240,7 @@ void MainWindowTabsTest::editHistoryAndUndoRedoIsolatedPerTab() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
     auto* view = qobject_cast<ui::ImageView*>(window.centralWidget());
-    auto* editSvc = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editSvc = ctx.services()->get<uikit::IImageEditUiService>();
     auto* undoAct = window.findChild<QAction*>(QStringLiteral("actEditUndo"));
     auto* redoAct = window.findChild<QAction*>(QStringLiteral("actEditRedo"));
     QVERIFY(view && editSvc && undoAct && redoAct);
@@ -289,7 +290,7 @@ void MainWindowTabsTest::closingDirtyBackgroundTabPromptsAndRespectsCancelOrDisc
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* editSvc = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editSvc = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(editSvc);
 
     window.openImage(a);
@@ -548,7 +549,7 @@ void MainWindowTabsTest::closingWindowWithDirtyBackgroundTabCanBeCanceled() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
 
-    auto* editSvc = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editSvc = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(editSvc);
 
     window.openImage(a);
@@ -584,5 +585,6 @@ void MainWindowTabsTest::closingWindowWithDirtyBackgroundTabCanBeCanceled() {
     QVERIFY(window.close());
 }
 
-QTEST_MAIN(MainWindowTabsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowTabs, MainWindowTabsTest)
 #include "MainWindowTabsTest.moc"

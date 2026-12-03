@@ -1,4 +1,5 @@
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -86,6 +87,7 @@ private slots:
     void navigationKeepsZoomThroughLoadingClear();   // P13 复核修正:未预读路径
     void revisitRestoresPerImageState();             // P13d:每图记忆优先于锁定
     void perImageDisabledFollowsLock();              // P13d:关记忆后回落锁定语义
+    void documentActionStateBinderTransitions();
 
     // 片3:启动时检查更新——配置关(默认)不建 checker;开则建且幂等,
     // 端点用 file:// 低版本清单(upToDate 静默,无模态框)。
@@ -899,7 +901,97 @@ void MainWindowSessionTest::perImageDisabledFollowsLock() {
     QCOMPARE(statusPct(window), 156);
 }
 
-int main(int argc, char** argv) {
+void MainWindowSessionTest::documentActionStateBinderTransitions() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QDir dir(tmp.path());
+
+    QImage img(120, 80, QImage::Format_RGB32);
+    img.fill(QColor(40, 120, 200));
+    const QString jpgPath = dir.absoluteFilePath(QStringLiteral("photo.jpg"));
+    QVERIFY(img.save(jpgPath, "JPEG"));
+    const QString bmpPath = dir.absoluteFilePath(QStringLiteral("plain.bmp"));
+    QVERIFY(img.save(bmpPath, "BMP"));
+    const QString badPath = dir.absoluteFilePath(QStringLiteral("broken.jpg"));
+    {
+        QFile bad(badPath);
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write("not a valid image");
+    }
+
+    FakeConfig cfg;
+    cfg.set(QStringLiteral("ui/general/startupMode"), QStringLiteral("blank"));
+    cfg.set(QStringLiteral("ui/usageModeOnboardingDone"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    ui::MainWindow window(&ctx);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* saveCopy = window.findChild<QAction*>(QStringLiteral("daily.saveCopy"));
+    auto* metaPrivacy = window.findChild<QAction*>(QStringLiteral("actMetadataPrivacy"));
+    auto* shareAct = window.findChild<QAction*>(QStringLiteral("actFileShare"));
+    auto* openWith = window.findChild<QAction*>(QStringLiteral("actFileOpenWith"));
+    auto* reveal = window.findChild<QAction*>(QStringLiteral("actFileRevealInExplorer"));
+    auto* lockScreen = window.findChild<QAction*>(QStringLiteral("actFileLockScreen"));
+    auto* renameAct = window.findChild<QAction*>(QStringLiteral("actFileRename"));
+    auto* copyTo = window.findChild<QAction*>(QStringLiteral("actFileCopyTo"));
+    auto* moveTo = window.findChild<QAction*>(QStringLiteral("actFileMoveTo"));
+    auto* copyImg = window.findChild<QAction*>(QStringLiteral("actEditCopyImage"));
+    auto* copyFile = window.findChild<QAction*>(QStringLiteral("actEditCopyFile"));
+    auto* wallpaperMenu = window.findChild<QMenu*>(QStringLiteral("menuFileWallpaper"));
+    QVERIFY(saveCopy && metaPrivacy && shareAct && openWith && reveal && lockScreen);
+    QVERIFY(renameAct && copyTo && moveTo && copyImg && copyFile && wallpaperMenu);
+
+    const auto verifyAll = [&](bool active, bool metadata) {
+        QCOMPARE(saveCopy->isEnabled(), active);
+        QCOMPARE(metaPrivacy->isEnabled(), metadata);
+        QCOMPARE(shareAct->isEnabled(), active);
+        QCOMPARE(openWith->isEnabled(), active);
+        QCOMPARE(reveal->isEnabled(), active);
+        QCOMPARE(lockScreen->isEnabled(), active);
+        QCOMPARE(renameAct->isEnabled(), active);
+        QCOMPARE(copyTo->isEnabled(), active);
+        QCOMPARE(moveTo->isEnabled(), active);
+        QCOMPARE(copyImg->isEnabled(), active);
+        QCOMPARE(copyFile->isEnabled(), active);
+        QCOMPARE(wallpaperMenu->isEnabled(), active);
+    };
+
+    // 1. Blank startup (Closed)
+    verifyAll(false, false);
+
+    // 2. Opened JPEG -> active + lossless metadata enabled
+    window.openImage(jpgPath);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), jpgPath, 5000);
+    QCoreApplication::processEvents();
+    verifyAll(true, true);
+
+    // 3. Opened BMP -> active, but lossless metadata action disabled
+    window.openImage(bmpPath);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), bmpPath, 5000);
+    QCoreApplication::processEvents();
+    verifyAll(true, false);
+
+    // 4. Unreadable image error -> all actions disabled
+    window.openImage(badPath);
+    QTRY_VERIFY_WITH_TIMEOUT(!saveCopy->isEnabled(), 5000);
+    QCoreApplication::processEvents();
+    verifyAll(false, false);
+
+    // 5. Reopen valid JPEG then close document -> all actions return to disabled
+    window.openImage(jpgPath);
+    QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), jpgPath, 5000);
+    verifyAll(true, true);
+    ctx.document()->close();
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->isOpen(), 5000);
+    QCoreApplication::processEvents();
+    verifyAll(false, false);
+}
+
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowSession) {
     QApplication app(argc, argv);
     MainWindowSessionTest tc;
     return QTest::qExec(&tc, argc, argv);

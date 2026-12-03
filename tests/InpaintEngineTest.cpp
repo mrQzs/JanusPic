@@ -94,5 +94,6 @@ private slots:
         QVERIFY(!invalid.error.isEmpty()); QVERIFY(invalid.image.isNull());
     }
 };
-QTEST_GUILESS_MAIN(InpaintEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(InpaintEngine, InpaintEngineTest)
 #include "InpaintEngineTest.moc"

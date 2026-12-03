@@ -220,5 +220,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(WicRegistryE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WicRegistryE2E, WicRegistryE2ETest)
 #include "WicRegistryE2ETest.moc"

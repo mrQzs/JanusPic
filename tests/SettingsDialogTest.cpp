@@ -6,8 +6,8 @@
 #include "PrintOptionsStore.h"   // F06 片2：设置页默认值往返校验
 
 #include "janus/core/CoreContext.h"
-#include "janus/core/ThemeStyleSheet.h"   // 视觉快照:真全局 QSS+调色板
-#include "janus/core/ThemeTokens.h"       // 品牌色块像素取样:tokenColor
+#include "janus/uikit/ThemeStyleSheet.h"   // 视觉快照:真全局 QSS+调色板
+#include "janus/uikit/ThemeTokens.h"       // 品牌色块像素取样:tokenColor
 #include "janus/base/AutostartManager.h"  // F14 片4:自启三态注入
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -54,6 +54,7 @@ using janus::plugin::ThemeMode;
 using janus::plugin::ThemeAccent;
 using janus::plugin::ThemeToken;
 
+namespace {
 // 最小 IThemeService 桩:记录 mode,够 SettingsDialog 用(只调 mode()/setMode())。
 class FakeThemeService final : public janus::plugin::IThemeService {
 public:
@@ -76,6 +77,7 @@ struct AssocTestGuard {
         QSettings(root, QSettings::NativeFormat).clear();
     }
 };
+}  // namespace
 
 class SettingsDialogTest : public QObject {
     Q_OBJECT
@@ -1198,7 +1200,7 @@ private slots:
         AssocTestGuard guard{root};
         QSettings(root, QSettings::NativeFormat).clear();
         // 注册事实:jpg/png/heic(与生产同函数写入)。
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpg"), QStringLiteral("png"),
              QStringLiteral("heic")},
             janus::ui::fileassoc::allFormats(),
@@ -1384,7 +1386,7 @@ private slots:
                 .arg(QCoreApplication::applicationPid());
         AssocTestGuard guard{root};
         QSettings(root, QSettings::NativeFormat).clear();
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpg")}, janus::ui::fileassoc::allFormats(),
             QStringLiteral("C:\\App\\JanusPic.exe"), root));
         SettingsDialog::resetAssocOnboardSessionForTest();
@@ -1473,7 +1475,7 @@ private slots:
         const QString exe = QStringLiteral("C:\\App\\JanusPic.exe");
         const QStringList all{QStringLiteral("jpg"), QStringLiteral("png"),
                               QStringLiteral("gif")};
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpg"), QStringLiteral("png")}, all, exe, root));
 
         QSettings sw(root, QSettings::NativeFormat);
@@ -1514,7 +1516,7 @@ private slots:
             "JanusPic/Capabilities/FileAssociations/.gif")));
 
         // 取消勾选 png 后再注册 → 两处条目同步移除
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpg")}, all, exe, root));
         sw.sync();
         QVERIFY(!sw.contains(QStringLiteral(
@@ -1714,7 +1716,7 @@ private slots:
         AssocTestGuard guard{root};
         QSettings(root, QSettings::NativeFormat).clear();
         // 既有事实:jpeg 已注册(此前用户注册过整族的一半也同理)。
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpeg")}, janus::ui::fileassoc::allFormats(),
             QStringLiteral("C:\\App\\JanusPic.exe"), root));
         SettingsDialog::resetAssocOnboardSessionForTest();
@@ -1767,7 +1769,7 @@ private slots:
                 .arg(QCoreApplication::applicationPid());
         AssocTestGuard guard{root};
         QSettings(root, QSettings::NativeFormat).clear();
-        QVERIFY(SettingsDialog::registerFileAssociations(
+        QVERIFY(janus::ui::fileassoc::registerFileAssociations(
             {QStringLiteral("jpg"), QStringLiteral("png")},
             janus::ui::fileassoc::allFormats(),
             QStringLiteral("C:\\App\\JanusPic.exe"), root));
@@ -2843,9 +2845,9 @@ private slots:
         if (dir.isEmpty()) return;
         const QPalette savedPal = qApp->palette();
         for (ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
-            qApp->setPalette(janus::core::buildPalette(
+            qApp->setPalette(janus::uikit::buildPalette(
                 mode, ThemeAccent::Viewer));
-            qApp->setStyleSheet(janus::core::generateStyleSheet(
+            qApp->setStyleSheet(janus::uikit::generateStyleSheet(
                 mode, ThemeAccent::Viewer, 100));
             m_theme->m_mode = mode;
             SettingsDialog dlg(m_ctx);
@@ -2866,5 +2868,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(SettingsDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SettingsDialog, SettingsDialogTest)
 #include "SettingsDialogTest.moc"

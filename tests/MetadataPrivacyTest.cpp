@@ -458,5 +458,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(MetadataPrivacyTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(MetadataPrivacy, MetadataPrivacyTest)
 #include "MetadataPrivacyTest.moc"

@@ -274,5 +274,6 @@ void TrayControllerTest::iconVisibilityAccounting() {
     QVERIFY(!tc.isIconVisible());
 }
 
-QTEST_MAIN(TrayControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(TrayController, TrayControllerTest)
 #include "TrayControllerTest.moc"

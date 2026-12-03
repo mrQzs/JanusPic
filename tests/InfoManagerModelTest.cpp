@@ -199,5 +199,6 @@ void InfoManagerModelTest::exposureGroupSplitFromCamera() {
     }
 }
 
-QTEST_GUILESS_MAIN(InfoManagerModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(InfoManagerModel, InfoManagerModelTest)
 #include "InfoManagerModelTest.moc"

@@ -32,5 +32,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(UpscalePrecheckDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(UpscalePrecheckDialog, UpscalePrecheckDialogTest)
 #include "UpscalePrecheckDialogTest.moc"

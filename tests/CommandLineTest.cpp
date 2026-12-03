@@ -31,6 +31,11 @@ private slots:
             QDir::cleanPath(file.fileName()),
             QDir::cleanPath(second.fileName())};
         QCOMPARE(options.paths, expectedPaths);
+
+        const CommandLineOptions hans = parseCommandLine(
+            {QStringLiteral("JanusPic"), QStringLiteral("--language=zh-Hans")});
+        QCOMPARE(hans.result, CommandLineOptions::Result::Run);
+        QCOMPARE(hans.language, QStringLiteral("zh_CN"));
     }
 
     void tracksMissingTargetsWithoutMisreadingOptionsAsPaths() {
@@ -66,7 +71,26 @@ private slots:
         QCOMPARE(version.result, CommandLineOptions::Result::Version);
         QVERIFY(!version.message.isEmpty());
     }
+
+    void quitOptionParsedAndRejectsConflictingModes() {
+        const auto quit = parseCommandLine(
+            {QStringLiteral("app"), QStringLiteral("--quit")});
+        QCOMPARE(quit.result, CommandLineOptions::Result::Run);
+        QVERIFY(quit.quit);
+
+        for (const QString& conflict : {QStringLiteral("--tray-start"),
+                                        QStringLiteral("--new-instance"),
+                                        QStringLiteral("--slideshow"),
+                                        QStringLiteral("--fullscreen"),
+                                        QStringLiteral("--browse")}) {
+            const auto bad = parseCommandLine(
+                {QStringLiteral("app"), QStringLiteral("--quit"), conflict});
+            QCOMPARE(bad.result, CommandLineOptions::Result::Error);
+            QVERIFY(bad.message.contains(QStringLiteral("--quit")));
+        }
+    }
 };
 
-QTEST_GUILESS_MAIN(CommandLineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(CommandLine, CommandLineTest)
 #include "CommandLineTest.moc"

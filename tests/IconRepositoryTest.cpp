@@ -1,12 +1,12 @@
 // 矢量图标库:已知 id 渲出非空像素、未知 id 空、颜色影响渲染结果、qbar 全套图标在册。
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QColor>
 #include <QImage>
 #include <QtTest>
 
-using namespace janus::ui;
+using namespace janus::uikit;
 
 class IconRepositoryTest : public QObject {
     Q_OBJECT
@@ -196,5 +196,6 @@ void IconRepositoryTest::dprAwareSuperSampling() {
     QVERIFY(!IconRepository::icon(QStringLiteral("open"), QColor(20, 20, 20), L, 3.0).isNull());
 }
 
-QTEST_MAIN(IconRepositoryTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(IconRepository, IconRepositoryTest)
 #include "IconRepositoryTest.moc"

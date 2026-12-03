@@ -139,5 +139,6 @@ void MarketSignatureTest::productionDoesNotTrustFixtureCertificate() {
     QVERIFY(!verifyOfficialMarketSignature(m_content, read(QStringLiteral("valid.p7s"))).isEmpty());
 }
 
-QTEST_GUILESS_MAIN(MarketSignatureTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(MarketSignature, MarketSignatureTest)
 #include "MarketSignatureTest.moc"

@@ -283,5 +283,6 @@ private slots:
         QCOMPARE(disk->readRegionDetailed(0, {0, 0, 1, 1}, &cancel).error, Error::Canceled);
     }
 };
-QTEST_GUILESS_MAIN(ExactImagePyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ExactImagePyramid, ExactImagePyramidTest)
 #include "ExactImagePyramidTest.moc"

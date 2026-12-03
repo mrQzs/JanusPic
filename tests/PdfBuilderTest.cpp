@@ -188,5 +188,6 @@ void PdfBuilderTest::pageGeometryMatchesSpec() {
     QVERIFY(pageGeometry(QSize(), PageSpec{}).pageMm.isEmpty());
 }
 
-QTEST_MAIN(PdfBuilderTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(PdfBuilder, PdfBuilderTest)
 #include "PdfBuilderTest.moc"

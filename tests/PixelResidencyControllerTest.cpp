@@ -386,5 +386,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(PixelResidencyControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PixelResidencyController, PixelResidencyControllerTest)
 #include "PixelResidencyControllerTest.moc"

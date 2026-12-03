@@ -297,5 +297,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(PrecisionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(Precision, PrecisionTest)
 #include "PrecisionTest.moc"

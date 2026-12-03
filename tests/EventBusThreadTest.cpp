@@ -58,7 +58,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(EventBusThread) {
     QCoreApplication app(argc, argv);
     EventBusThreadTest tc;
     return QTest::qExec(&tc, argc, argv);

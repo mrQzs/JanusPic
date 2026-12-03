@@ -132,5 +132,6 @@ private slots:
         QVERIFY(!cache.contains("b"));
     }
 };
-QTEST_GUILESS_MAIN(FrameCacheStorageTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(FrameCacheStorage, FrameCacheStorageTest)
 #include "FrameCacheStorageTest.moc"

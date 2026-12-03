@@ -45,5 +45,6 @@ void WindowsShareControllerTest::rejectsMissingImageWithoutThrowing() {
     QVERIFY(!error.trimmed().isEmpty());
 }
 
-QTEST_GUILESS_MAIN(WindowsShareControllerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WindowsShareController, WindowsShareControllerTest)
 #include "WindowsShareControllerTest.moc"

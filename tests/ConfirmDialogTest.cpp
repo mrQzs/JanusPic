@@ -1,7 +1,7 @@
 #include "ConfirmDialog.h"
 
 #include "janus/base/ConfigStore.h"
-#include "janus/core/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeStyleSheet.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -67,7 +67,7 @@ class ConfirmDialogTest : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() {
-        qApp->setStyleSheet(janus::core::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
     }
 
     void permanentDeleteAlwaysAsksAndDefaultsToCancel() {
@@ -137,8 +137,8 @@ private slots:
         const QString dir = qEnvironmentVariable("JANUS_SNAP_DIR");
         if (dir.isEmpty()) QSKIP("JANUS_SNAP_DIR 未设置");
         for (ThemeMode mode : {ThemeMode::Light, ThemeMode::Dark}) {
-            qApp->setStyleSheet(janus::core::generateStyleSheet(mode, ThemeAccent::Viewer));
-            qApp->setPalette(janus::core::buildPalette(mode, ThemeAccent::Viewer));
+            qApp->setStyleSheet(janus::uikit::generateStyleSheet(mode, ThemeAccent::Viewer));
+            qApp->setPalette(janus::uikit::buildPalette(mode, ThemeAccent::Viewer));
             for (bool permanent : {false, true}) {
                 ConfirmDialog::Spec spec;
                 spec.title = permanent ? QStringLiteral("永久删除") : QStringLiteral("删除");
@@ -157,7 +157,7 @@ private slots:
                          mode == ThemeMode::Light ? QStringLiteral("light") : QStringLiteral("dark")));
             }
         }
-        qApp->setStyleSheet(janus::core::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(ThemeMode::Light, ThemeAccent::Viewer));
     }
 
     void emptyNamesNeverDelete() {
@@ -166,5 +166,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ConfirmDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ConfirmDialog, ConfirmDialogTest)
 #include "ConfirmDialogTest.moc"

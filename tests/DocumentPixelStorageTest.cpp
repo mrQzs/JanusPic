@@ -423,5 +423,6 @@ private slots:
         QVERIFY(!restored.isNull());
     }
 };
-QTEST_GUILESS_MAIN(DocumentPixelStorageTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(DocumentPixelStorage, DocumentPixelStorageTest)
 #include "DocumentPixelStorageTest.moc"

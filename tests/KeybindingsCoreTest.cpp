@@ -126,7 +126,8 @@ void KeybindingsCoreTest::emptyOverridePersistsUnbindAcrossStartup() {
     QCOMPARE(fired, 0);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(KeybindingsCore) {
     QApplication app(argc, argv);
     KeybindingsCoreTest tc;
     return QTest::qExec(&tc, argc, argv);

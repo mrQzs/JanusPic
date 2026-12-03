@@ -299,5 +299,6 @@ void QuickSaverTest::opaqueArgbCanSaveJpegAndBmp() {
         opaque, tmp.path(), QStringLiteral("opaque"), QStringLiteral("bmp")).isEmpty());
 }
 
-QTEST_MAIN(QuickSaverTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(QuickSaver, QuickSaverTest)
 #include "QuickSaverTest.moc"

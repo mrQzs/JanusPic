@@ -6,16 +6,23 @@
 #include "PluginMarketWidget.h"
 
 #include "janus/base/ConfigStore.h"
+#include "janus/uikit/ThemeStyleSheet.h"
 #include "janus/plugin/PluginManager.h"
 
 #include <QtTest>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGridLayout>
+#include <QGuiApplication>
 #include <QHash>
 #include <QLabel>
 #include <QPushButton>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTreeWidget>
 
 using namespace janus::ui;
@@ -86,6 +93,8 @@ private slots:
     void focusedPluginToggleAcceptsKeyboard();
     void recoveryRescanFindsNewPluginAndReplacesMissingDetail();
     void manualFiltersRemainAfterRecoveryRescan();
+    void clearDetailTransitionsAllFiveButtonsAndKvGridCleanup();
+    void selectRowUnknownAndDuringMarketView();
 
     // B11-01「未找到」:窗口记下扫到的插件;记录里有、这次没扫到的列成「未找到」(归异常,
     // 没有启停开关),抽屉给「重新扫描 / 从列表移除」,移除后记录与行都没了。
@@ -116,9 +125,26 @@ private slots:
         QVERIFY(w.detailText().contains(QStringLiteral("文件不存在")));
         auto* forget = w.findChild<QPushButton*>(QStringLiteral("hubDrawerForget"));
         QVERIFY(forget && forget->isVisibleTo(&w));
+        w.selectRow(QStringLiteral("P13"));
+        QVERIFY(!forget->isVisibleTo(&w));
+        w.selectRow(QStringLiteral("P20"));
+        QVERIFY(!forget->isVisibleTo(&w));
+        w.selectRow(QStringLiteral("com.janus.favorites"));
+        QVERIFY(forget->isVisibleTo(&w));
+        w.focusPlugin(QStringLiteral("nonexistent.id"));
+        QVERIFY(!forget->isVisibleTo(&w));
+        w.setView(HubView::Problem);
+        w.setSearch(QString());
+        w.selectRow(QStringLiteral("com.janus.favorites"));
+        QVERIFY(forget->isVisibleTo(&w));
         forget->click();
+        QVERIFY(!forget->isVisibleTo(&w));
         QVERIFY(!cfg.get(QStringLiteral("plugins/known")).toMap().contains(QStringLiteral("com.janus.favorites")));
         QCOMPARE(w.visibleRowCount(), 1);   // 只剩 P20
+        // Clicking forget directly when detail is cleared/non-missing must be a no-op.
+        w.selectRow(QStringLiteral("P13"));
+        forget->click();
+        QVERIFY(cfg.get(QStringLiteral("plugins/known")).toMap().contains(QStringLiteral("P13")));
     }
 
     // P09 底栏:打开插件目录/重新扫描按钮存在,重扫不崩且列表保持。
@@ -131,6 +157,24 @@ private slots:
         QVERIFY(rescan);
         rescan->click();   // FakePluginManager::scan no-op,重建列表不崩
         QVERIFY(w.findChild<QLabel*>(QStringLiteral("hubFoot")));
+    }
+
+    void themeSwitchRefreshesWithoutRecursion() {
+        const QPalette origPal = qApp->palette();
+        const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+        FakePluginManager f = makeFake();
+        PluginHubWindow w(&f);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.selectRow(QStringLiteral("P13"));
+        qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Dark,
+                                                   janus::plugin::ThemeAccent::Viewer));
+        QCoreApplication::processEvents();
+        qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Light,
+                                                   janus::plugin::ThemeAccent::Viewer));
+        QCoreApplication::processEvents();
+        auto* icon = w.findChild<QLabel*>(QStringLiteral("hubDrawerIcon"));
+        QVERIFY(icon && !icon->pixmap().isNull());
     }
 };
 
@@ -380,5 +424,143 @@ void PluginHubWindowTest::manualFiltersRemainAfterRecoveryRescan() {
     QCOMPARE(f.scans, 2); QVERIFY(f.calls.isEmpty());
 }
 
-QTEST_MAIN(PluginHubWindowTest)
+void PluginHubWindowTest::clearDetailTransitionsAllFiveButtonsAndKvGridCleanup() {
+    const QString origClip = QGuiApplication::clipboard()->text();
+    const auto restoreClip = qScopeGuard([&] { QGuiApplication::clipboard()->setText(origClip); });
+
+    class MemConfig final : public janus::base::IConfigStore {
+    public:
+        QVariant get(const QString& k, const QVariant& d = {}) const override { return m.value(k, d); }
+        void set(const QString& k, const QVariant& v) override { m.insert(k, v); }
+        void remove(const QString& k) override { m.remove(k); }
+        void sync() override {}
+        QHash<QString, QVariant> m;
+    } cfg;
+    cfg.set(QStringLiteral("plugins/known"), QVariantMap{
+        {QStringLiteral("missing.plugin"),
+         QVariantMap{{QStringLiteral("name"), QStringLiteral("LostTool")},
+                     {QStringLiteral("version"), QStringLiteral("1.0.0")},
+                     {QStringLiteral("library"), QStringLiteral("D:/missing/lost.dll")}}}});
+
+    FakePluginManager f;
+    PluginEntry disabledUnloaded = mkEntry(QStringLiteral("u.disabled"), QStringLiteral("DisabledTool"),
+                                           1, false, PluginState::Unloaded);
+    disabledUnloaded.metadata.author = QStringLiteral("Alice");
+    disabledUnloaded.metadata.version = QStringLiteral("1.2.3");
+    disabledUnloaded.metadata.depends_on = {QStringLiteral("dep.a")};
+    disabledUnloaded.libraryPath = QStringLiteral("D:/plugins/disabled.dll");
+
+    PluginEntry enabledUnloaded = mkEntry(QStringLiteral("u.enabled"), QStringLiteral("PendingRestart"),
+                                          1, true, PluginState::Unloaded);
+
+    PluginEntry errPlugin = mkEntry(QStringLiteral("err.plugin"), QStringLiteral("BrokenTool"),
+                                    1, false, PluginState::Error);
+    errPlugin.error = QStringLiteral("DLL load error 193");
+
+    PluginEntry activeMinimal;
+    activeMinimal.metadata.id = QStringLiteral("active.minimal");
+    activeMinimal.metadata.name = QStringLiteral("MinimalTool");
+    activeMinimal.metadata.tier = 0;
+    activeMinimal.enabled = true;
+    activeMinimal.state = PluginState::Active;
+    activeMinimal.error = QStringLiteral("non-fatal warning");
+
+    f.ents = {disabledUnloaded, enabledUnloaded, errPlugin, activeMinimal};
+    PluginHubWindow w(&f, nullptr, &cfg);
+
+    auto* btnEnable = w.findChild<QPushButton*>(QStringLiteral("hubDrawerEnable"));
+    auto* btnCopy = w.findChild<QPushButton*>(QStringLiteral("hubDrawerCopy"));
+    auto* btnRescan = w.findChild<QPushButton*>(QStringLiteral("hubDrawerRescan"));
+    auto* btnRestart = w.findChild<QPushButton*>(QStringLiteral("hubDrawerRestart"));
+    auto* btnForget = w.findChild<QPushButton*>(QStringLiteral("hubDrawerForget"));
+    auto* trustLbl = w.findChild<QLabel*>(QStringLiteral("hubDrawerTrust"));
+    QVERIFY(btnEnable && btnCopy && btnRescan && btnRestart && btnForget && trustLbl);
+
+    auto* kvGrid = trustLbl->parentWidget()->findChild<QGridLayout*>();
+    QVERIFY(kvGrid && kvGrid->parentWidget());
+    QWidget* kvBox = kvGrid->parentWidget();
+
+    // 1) Unloaded + disabled -> only hubDrawerEnable visible, KV grid populated
+    w.selectRow(QStringLiteral("u.disabled"));
+    QVERIFY(btnEnable->isVisibleTo(&w));
+    QVERIFY(!btnCopy->isVisibleTo(&w));
+    QVERIFY(!btnRescan->isVisibleTo(&w));
+    QVERIFY(!btnRestart->isVisibleTo(&w));
+    QVERIFY(!btnForget->isVisibleTo(&w));
+    QVERIFY(kvGrid->count() > 0);
+    QVERIFY(!kvBox->isHidden());
+
+    // 2) Unloaded + enabled -> only hubDrawerRestart visible, emits restartRequested
+    w.selectRow(QStringLiteral("u.enabled"));
+    QVERIFY(!btnEnable->isVisibleTo(&w));
+    QVERIFY(btnRestart->isVisibleTo(&w));
+    QSignalSpy restartSpy(&w, &PluginHubWindow::restartRequested);
+    btnRestart->click();
+    QCOMPARE(restartSpy.count(), 1);
+
+    // 3) Error -> hubDrawerRescan + hubDrawerCopy visible, copies error text
+    w.selectRow(QStringLiteral("err.plugin"));
+    QVERIFY(btnRescan->isVisibleTo(&w));
+    QVERIFY(btnCopy->isVisibleTo(&w));
+    QVERIFY(!btnEnable->isVisibleTo(&w));
+    QVERIFY(!btnRestart->isVisibleTo(&w));
+    QVERIFY(!btnForget->isVisibleTo(&w));
+    btnCopy->click();
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("DLL load error 193"));
+
+    // 4) Missing -> hubDrawerRescan + hubDrawerForget visible
+    w.selectRow(QStringLiteral("missing.plugin"));
+    QVERIFY(btnRescan->isVisibleTo(&w));
+    QVERIFY(btnForget->isVisibleTo(&w));
+    QVERIFY(!btnCopy->isVisibleTo(&w));
+
+    // 5) Active with empty optional KV metadata + warning error -> KV hidden, Copy visible
+    w.selectRow(QStringLiteral("active.minimal"));
+    QVERIFY(btnCopy->isVisibleTo(&w));
+    QVERIFY(!btnEnable->isVisibleTo(&w));
+    QVERIFY(!btnRescan->isVisibleTo(&w));
+    QVERIFY(!btnRestart->isVisibleTo(&w));
+    QVERIFY(!btnForget->isVisibleTo(&w));
+    QCOMPARE(kvGrid->count(), 0);
+    QVERIFY(kvBox->isHidden());
+    QVERIFY(w.detailText().contains(QStringLiteral("未声明")));
+    QVERIFY(w.detailText().contains(QStringLiteral("non-fatal warning")));
+    QVERIFY(!w.detailText().contains(QStringLiteral("DLL load error 193")));
+    btnCopy->click();
+    QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("non-fatal warning"));
+
+    // 6) Clicking hubDrawerEnable enables plugin and transitions drawer to hubDrawerRestart
+    w.selectRow(QStringLiteral("u.disabled"));
+    QVERIFY(btnEnable->isVisibleTo(&w));
+    btnEnable->click();
+    QCOMPARE(f.calls.value(QStringLiteral("u.disabled")), true);
+    QVERIFY(!btnEnable->isVisibleTo(&w));
+    QVERIFY(btnRestart->isVisibleTo(&w));
+    btnRestart->click();
+    QCOMPARE(restartSpy.count(), 2);
+}
+
+void PluginHubWindowTest::selectRowUnknownAndDuringMarketView() {
+    FakePluginManager f = makeFake();
+    PluginHubWindow w(&f);
+    w.selectRow(QStringLiteral("P13"));
+    const QString before = w.detailText();
+    QVERIFY(before.contains(QStringLiteral("调色")));
+
+    // Unknown ID must leave existing detail intact
+    w.selectRow(QStringLiteral("unknown.plugin.id"));
+    QCOMPARE(w.detailText(), before);
+
+    // While Market view is active, selectRow delegates to Market without mutating local drawer
+    w.setView(HubView::Market);
+    QVERIFY(w.marketShown());
+    w.selectRow(QStringLiteral("P20"));
+    w.setView(HubView::Installed);
+    QVERIFY(!w.marketShown());
+    QCOMPARE(w.detailText(), before);
+    w.close();
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PluginHubWindow, PluginHubWindowTest)
 #include "PluginHubWindowTest.moc"

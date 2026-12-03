@@ -1199,5 +1199,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SlideshowImageLoaderTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(SlideshowImageLoader, SlideshowImageLoaderTest)
 #include "SlideshowImageLoaderTest.moc"

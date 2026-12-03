@@ -53,5 +53,6 @@ void ClipboardFileCacheTest::expiredUnlockedExportsAreRemoved() {
     QVERIFY2(QDir(freshPath).exists(), "fresh clipboard exports must be retained");
 }
 
-QTEST_GUILESS_MAIN(ClipboardFileCacheTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ClipboardFileCache, ClipboardFileCacheTest)
 #include "ClipboardFileCacheTest.moc"

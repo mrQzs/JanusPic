@@ -317,5 +317,6 @@ void InfoManagerDialogTest::plugins_flatListAndManageInHub() {
     QCOMPARE(dlg.result(), int(QDialog::Accepted));
 }
 
-QTEST_MAIN(InfoManagerDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(InfoManagerDialog, InfoManagerDialogTest)
 #include "InfoManagerDialogTest.moc"

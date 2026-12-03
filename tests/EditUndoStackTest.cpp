@@ -239,5 +239,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(EditUndoStackTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(EditUndoStack, EditUndoStackTest)
 #include "EditUndoStackTest.moc"

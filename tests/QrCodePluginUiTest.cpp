@@ -9,7 +9,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -86,7 +86,7 @@ private slots:
             window.findChild<QDialog*>(QStringLiteral("qrCodeDialog"))
                 == nullptr, 5000);
 
-        auto* edit = context.services()->get<ui::IImageEditUiService>();
+        auto* edit = context.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QVERIFY(context.navigator()->setCurrent(path));
         QVERIFY(context.document()->open(path));
@@ -119,7 +119,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(QrCodePluginUi) {
     QApplication application(argc, argv);
     QrCodePluginUiTest test;
     return QTest::qExec(&test, argc, argv);

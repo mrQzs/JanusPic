@@ -338,5 +338,6 @@ void MainWindowDockTest::dockToggleFollowsTopDockedStrip() {
     QVERIFY(!handle->property("collapsed").toBool());
 }
 
-QTEST_MAIN(MainWindowDockTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowDock, MainWindowDockTest)
 #include "MainWindowDockTest.moc"

@@ -578,5 +578,6 @@ void ColorAdjustEngineTest::nullInputFailsSafely() {
     QVERIFY(color_adjust::apply(QImage(), p).isNull());
 }
 
-QTEST_MAIN(ColorAdjustEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(ColorAdjustEngine, ColorAdjustEngineTest)
 #include "ColorAdjustEngineTest.moc"

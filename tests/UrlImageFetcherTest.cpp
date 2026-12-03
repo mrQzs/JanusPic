@@ -395,5 +395,6 @@ void UrlImageFetcherTest::failedKindClassifiesPayloads() {
     QFile::remove(okSpy.last().at(0).toString());
 }
 
-QTEST_MAIN(UrlImageFetcherTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(UrlImageFetcher, UrlImageFetcherTest)
 #include "UrlImageFetcherTest.moc"

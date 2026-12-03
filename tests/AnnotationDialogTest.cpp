@@ -6,6 +6,10 @@
 #include "AnnotationCanvas.h"
 #include "AnnotationDoc.h"
 
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
+
+#include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QImage>
@@ -14,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSlider>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -56,6 +61,7 @@ private slots:
     void copyIsDisabledWithoutSource();
     void defaultToolIsArrowAndHintFollows();
     void blurModeAndStrengthDriveSelectedItem();
+    void themeSwitchRefreshesChromeWithoutRecursion();
 };
 
 void AnnotationDialogTest::floatToolbarHasElevenToolsAndSwitches() {
@@ -408,5 +414,35 @@ void AnnotationDialogTest::defaultToolIsArrowAndHintFollows() {
     }
 }
 
-QTEST_MAIN(AnnotationDialogTest)
+void AnnotationDialogTest::themeSwitchRefreshesChromeWithoutRecursion() {
+    const QPalette origPal = qApp->palette();
+    const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Light,
+                                               janus::plugin::ThemeAccent::Viewer));
+
+    AnnotationDialog dlg(makeWhite());
+    dlg.resize(960, 640);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+    auto* tools = dlg.findChild<QWidget*>(QStringLiteral("anTools"));
+    QVERIFY(tools);
+    const QString lightRaised = janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::SurfaceRaised, janus::plugin::ThemeMode::Light).name();
+    const QString darkRaised = janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::SurfaceRaised, janus::plugin::ThemeMode::Dark).name();
+    QVERIFY(tools->styleSheet().contains(lightRaised));
+
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Dark,
+                                               janus::plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(tools->styleSheet().contains(darkRaised));
+
+    qApp->setPalette(janus::uikit::buildPalette(janus::plugin::ThemeMode::Light,
+                                               janus::plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(tools->styleSheet().contains(lightRaised));
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(AnnotationDialog, AnnotationDialogTest)
 #include "AnnotationDialogTest.moc"

@@ -10,8 +10,8 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/ui/MainWindow.h"
 
 #include <QtTest>
@@ -48,7 +48,7 @@ private slots:
         plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
         QVERIFY(plugins.loadAll() >= 1);
 
-        auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+        auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
         QVERIFY(edit);
         QVERIFY(ctx.navigator()->setCurrent(path));
         QVERIFY(ctx.document()->open(path));
@@ -61,8 +61,8 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT((dlg = window.findChild<QDialog*>(QStringLiteral("lensDialog"))) != nullptr
                                      && dlg->isVisible(), 5000);
         QCOMPARE(dlg->property("lensMatched").toBool(), false);
-        auto* distortion = dlg->findChild<ui::EditSegment*>(QStringLiteral("lensDistortion"));
-        auto* vignetting = dlg->findChild<ui::EditSegment*>(QStringLiteral("lensVignetting"));
+        auto* distortion = dlg->findChild<uikit::EditSegment*>(QStringLiteral("lensDistortion"));
+        auto* vignetting = dlg->findChild<uikit::EditSegment*>(QStringLiteral("lensVignetting"));
         QVERIFY(distortion && vignetting);
         QVERIFY(!distortion->isEnabled());   // 没有镜头配置:畸变不能开
         QVERIFY(vignetting->isEnabled());
@@ -78,7 +78,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(LensPluginUi) {
     QApplication app(argc, argv);
     LensPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

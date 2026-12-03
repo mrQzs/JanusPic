@@ -109,7 +109,8 @@ void ImageToPdfPluginUiTest::commandLoadsOpensAndExports() {
     QVERIFY(QFileInfo(out).size() > 1000);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(ImageToPdfPluginUi) {
     QApplication app(argc, argv);
     ImageToPdfPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

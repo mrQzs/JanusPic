@@ -104,5 +104,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(FolderTreePanelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(FolderTreePanel, FolderTreePanelTest)
 #include "FolderTreePanelTest.moc"

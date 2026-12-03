@@ -32,7 +32,9 @@ static void writePng(const QString& path, int w, int h) {
 
 #ifdef JANUS_TEST_HAS_LIBARCHIVE
 // F21 片3:zip fixture 现生成(先例 ArchiveExtractorTest)。
+namespace {
 struct ZipItem { QByteArray name; QByteArray data; };
+}  // namespace
 static bool writeZip(const QString& zipPath, const QVector<ZipItem>& items) {
     struct archive* a = archive_write_new();
     if (!a) return false;
@@ -691,5 +693,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(BrowseModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(BrowseModel, BrowseModelTest)
 #include "BrowseModelTest.moc"

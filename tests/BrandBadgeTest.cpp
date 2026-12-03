@@ -145,5 +145,6 @@ void BrandBadgeTest::dprChangeRerendersLogo() {
              "DevicePixelRatioChange 应经 event() 重渲 logo(F16/P58)");
 }
 
-QTEST_MAIN(BrandBadgeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(BrandBadge, BrandBadgeTest)
 #include "BrandBadgeTest.moc"

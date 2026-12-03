@@ -1,5 +1,6 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -51,7 +52,7 @@ struct Env {
     Config cfg;
     core::CoreContext ctx{&base::Logger::instance(), &cfg};
     ui::MainWindow window{&ctx};
-    ui::IImageEditUiService* edit = ctx.services()->get<ui::IImageEditUiService>();
+    uikit::IImageEditUiService* edit = ctx.services()->get<uikit::IImageEditUiService>();
     ui::ImageView* view = window.findChild<ui::ImageView*>(QStringLiteral("imageCanvas"));
     Env() { ctx.registerBuiltinImageSources(); }
 
@@ -239,7 +240,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MainWindowOutputSource) {
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("JanusPicOutputSourceTest-%1")
                                         .arg(QCoreApplication::applicationPid()));

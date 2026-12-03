@@ -9,6 +9,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 #include "janus/ui/FileBrowserWindow.h"
 #include "DocumentSession.h"
 #include "ImageView.h"

@@ -81,5 +81,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(BrandIconsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(BrandIcons, BrandIconsTest)
 #include "BrandIconsTest.moc"

@@ -50,6 +50,23 @@ private slots:
                  QStringLiteral("ISO 100"));
     }
 
+    void formatsFrameAndBatchExifCaptions() {
+        ImageMetadata meta;
+        meta.hasExif = true;
+        meta.cameraModel = QStringLiteral("JX-100");
+        meta.fNumber = QStringLiteral("f/2.8");
+        meta.exposureTime = QStringLiteral("1/200 sec");
+        meta.isoSpeed = QStringLiteral("100");
+        meta.focalLength = QStringLiteral("50 mm");
+        meta.lens = QStringLiteral("50mm F2.8");
+
+        const auto frame = janus::core::formatFrameExifCaptions(meta);
+        QCOMPARE(frame.line1,
+                 QStringLiteral("JX-100  ·  f/2.8  ·  1/200 sec  ·  ISO 100"));
+        QCOMPARE(frame.line2,
+                 QStringLiteral("50 mm  ·  50mm F2.8"));
+    }
+
 private:
     // 写一张带指定 MAKE/MODEL/ORIENTATION 的 JPEG，返回路径；失败返回空串。
     static QString writeJpegWithExif(const QDir& dir, const QString& name,
@@ -201,5 +218,6 @@ void ImageMetadataTest::degradesOnImageWithoutExif() {
     QVERIFY(!none.hasExif);
 }
 
-QTEST_MAIN(ImageMetadataTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageMetadata, ImageMetadataTest)
 #include "ImageMetadataTest.moc"

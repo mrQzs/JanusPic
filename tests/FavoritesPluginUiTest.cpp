@@ -12,7 +12,7 @@
 #include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
 
 #include "FavoritesStore.h"
 
@@ -33,7 +33,7 @@ using namespace janus;
 
 namespace {
 
-class DocumentChangeGuard final : public ui::IDocumentChangeUiService {
+class DocumentChangeGuard final : public uikit::IDocumentChangeUiService {
 public:
     bool allow = false;
     int calls = 0;
@@ -163,11 +163,11 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
     QVERIFY(QTest::qWaitForWindowExposed(dlg));
     list->setCurrentRow(0);
     list->setFocus();
-    auto* originalGuard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    auto* originalGuard = ctx.services()->get<uikit::IDocumentChangeUiService>();
     DocumentChangeGuard guard;
-    ctx.services()->registerService<ui::IDocumentChangeUiService>(&guard);
+    ctx.services()->registerService<uikit::IDocumentChangeUiService>(&guard);
     const auto restoreGuard = qScopeGuard([&] {
-        ctx.services()->registerService<ui::IDocumentChangeUiService>(originalGuard);
+        ctx.services()->registerService<uikit::IDocumentChangeUiService>(originalGuard);
     });
     const quint64 beforeRevision = ctx.document()->stateRevision();
     QTest::keyClick(list, Qt::Key_Return);
@@ -221,7 +221,8 @@ void FavoritesPluginUiTest::pluginTogglesAndPanelOpens() {
              "卸载后收藏夹对话框必须已同步销毁,不得等待 deleteLater");
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(FavoritesPluginUi) {
     QApplication app(argc, argv);
     FavoritesPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

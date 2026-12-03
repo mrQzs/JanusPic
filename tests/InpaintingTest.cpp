@@ -452,5 +452,6 @@ void InpaintingTest::cancellationReapsWorkerAndReleasesPermit() {
 #endif
 }
 
-QTEST_GUILESS_MAIN(InpaintingTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(Inpainting, InpaintingTest)
 #include "InpaintingTest.moc"

@@ -1,8 +1,10 @@
 // B7-T4 编辑记录接进主窗口:编辑落盘、重开套用、撤销回原图、原图被改写不套用、离开不再问保存。
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IDocumentChangeUiService.h"
-#include "janus/ui/IEditOperation.h"
-#include "janus/ui/IImageEditUiService.h"
+#include <QHash>
+#include <atomic>
+#include "janus/uikit/IDocumentChangeUiService.h"
+#include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
@@ -46,7 +48,7 @@ public:
 
 // 记录目录与图片放在测试级的临时目录里,两个 Env 共用 = 模拟关掉程序再打开。
 // 测试用的可重调操作:红通道加 amount;「调整…」不弹窗,直接回调预设好的新参数。
-class AddRed final : public ui::IEditOperation {
+class AddRed final : public uikit::IEditOperation {
 public:
     QVariantMap nextParams;
     QString id() const override { return QStringLiteral("test.addRed"); }
@@ -78,8 +80,8 @@ struct Env {
     Config cfg{root + QStringLiteral("/edits")};
     core::CoreContext ctx{&base::Logger::instance(), &cfg};
     ui::MainWindow window{&ctx};
-    ui::IImageEditUiService* edit = ctx.services()->get<ui::IImageEditUiService>();
-    ui::IDocumentChangeUiService* guard = ctx.services()->get<ui::IDocumentChangeUiService>();
+    uikit::IImageEditUiService* edit = ctx.services()->get<uikit::IImageEditUiService>();
+    uikit::IDocumentChangeUiService* guard = ctx.services()->get<uikit::IDocumentChangeUiService>();
     QString image(const QString& name, Qt::GlobalColor color = Qt::blue) {
         const QString path = QDir(root).absoluteFilePath(name);
         tile(color).save(path);
@@ -159,7 +161,7 @@ private slots:
         QTemporaryDir tmp; QVERIFY(tmp.isValid());
         Env e(tmp.path());
         AddRed op;
-        auto* registry = e.ctx.services()->get<ui::IEditOperationRegistry>();
+        auto* registry = e.ctx.services()->get<uikit::IEditOperationRegistry>();
         QVERIFY(registry && registry->registerOperation(&op));
         const QString a = e.image(QStringLiteral("a.png"));   // 蓝:r = 0
         e.window.show();
@@ -296,5 +298,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MainWindowEditRecordTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowEditRecord, MainWindowEditRecordTest)
 #include "MainWindowEditRecordTest.moc"

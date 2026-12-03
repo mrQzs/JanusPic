@@ -269,5 +269,6 @@ void MattingModelEngineTest::missingModelsReturnExplicitFailureWithoutFallback()
     QVERIFY(cancelled.cancelled);
 }
 
-QTEST_GUILESS_MAIN(MattingModelEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(MattingModelEngine, MattingModelEngineTest)
 #include "MattingModelEngineTest.moc"

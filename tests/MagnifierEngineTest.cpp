@@ -108,5 +108,6 @@ void MagnifierEngineTest::degenerateInputsSafe() {
     QVERIFY(renderPatch(src, QPoint(20, 20), 4.0, 0, Shape::Square).isNull());   // outSize<1
 }
 
-QTEST_MAIN(MagnifierEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(MagnifierEngine, MagnifierEngineTest)
 #include "MagnifierEngineTest.moc"

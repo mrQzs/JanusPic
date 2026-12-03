@@ -1,8 +1,13 @@
 #include "ImageView.h"
 
+#include "janus/uikit/ThemeStyleSheet.h"
 #include "janus/plugin/IThemeService.h"
 
+#include <QApplication>
+#include <QEvent>
 #include <QImage>
+#include <QLabel>
+#include <QScopeGuard>
 #include <QtTest/QtTest>
 
 using janus::ui::ImageView;
@@ -39,6 +44,7 @@ private slots:
     void checkerboardSkipsOpaqueImage();
     void checkerboardUsesSourceAlphaSemantics();
     void checkerboardCoversLaterTransparentAnimFrames();
+    void paletteAndAppPaletteChangeDoesNotRecurse();
 };
 
 void ImageViewThemeTest::defaultBackgroundWithoutTheme() {
@@ -176,5 +182,48 @@ void ImageViewThemeTest::checkerboardCoversLaterTransparentAnimFrames() {
              "全不透明序列不得垫格(展示缓冲为 ARGB32 也不例外)");
 }
 
-QTEST_MAIN(ImageViewThemeTest)
+void ImageViewThemeTest::paletteAndAppPaletteChangeDoesNotRecurse() {
+    const QPalette origPal = qApp->palette();
+    const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+
+    class MutableTheme final : public IThemeService {
+    public:
+        ThemeMode m = ThemeMode::Light;
+        ThemeMode mode() const override { return m; }
+        ThemeAccent accent() const override { return ThemeAccent::Viewer; }
+        void setMode(ThemeMode mode) override { m = mode; }
+        void setAccent(ThemeAccent) override {}
+        QColor color(ThemeToken t) const override {
+            if (t == ThemeToken::Stage)
+                return m == ThemeMode::Dark ? QColor(22, 22, 22) : QColor(230, 230, 230);
+            if (t == ThemeToken::TextFaint)
+                return m == ThemeMode::Dark ? QColor(140, 140, 140) : QColor(110, 110, 110);
+            return QColor(Qt::black);
+        }
+    } theme;
+
+    ImageView view;
+    view.setThemeService(&theme);
+    view.resize(240, 240);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    QCOMPARE(view.backgroundBrush().color(), QColor(230, 230, 230));
+
+    theme.m = ThemeMode::Dark;
+    qApp->setPalette(janus::uikit::buildPalette(ThemeMode::Dark, ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QCOMPARE(view.backgroundBrush().color(), QColor(22, 22, 22));
+
+    theme.m = ThemeMode::Light;
+    qApp->setPalette(janus::uikit::buildPalette(ThemeMode::Light, ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QCOMPARE(view.backgroundBrush().color(), QColor(230, 230, 230));
+
+    QEvent palEv(QEvent::PaletteChange);
+    QCoreApplication::sendEvent(&view, &palEv);
+    QCOMPARE(view.backgroundBrush().color(), QColor(230, 230, 230));
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewTheme, ImageViewThemeTest)
 #include "ImageViewThemeTest.moc"

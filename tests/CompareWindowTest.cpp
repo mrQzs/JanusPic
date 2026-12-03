@@ -876,5 +876,6 @@ void CompareWindowTest::monoZoomLabelHasCjkFallback() {
     QVERIFY(w.styleSheet().contains(QStringLiteral("'Microsoft YaHei'")));
 }
 
-QTEST_MAIN(CompareWindowTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(CompareWindow, CompareWindowTest)
 #include "CompareWindowTest.moc"

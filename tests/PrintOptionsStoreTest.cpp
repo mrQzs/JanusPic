@@ -194,5 +194,6 @@ void PrintOptionsStoreTest::prefixIsolatesLastFromDefault() {
     compareOptions(loadPrintOptions(cfg, QStringLiteral("print/last/")), src);
 }
 
-QTEST_MAIN(PrintOptionsStoreTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PrintOptionsStore, PrintOptionsStoreTest)
 #include "PrintOptionsStoreTest.moc"

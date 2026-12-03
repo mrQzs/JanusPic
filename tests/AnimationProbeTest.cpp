@@ -244,5 +244,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(AnimationProbeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AnimationProbe, AnimationProbeTest)
 #include "AnimationProbeTest.moc"

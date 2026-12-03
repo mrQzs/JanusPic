@@ -10,6 +10,8 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IWatermarkService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -24,6 +26,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -58,6 +61,7 @@ private slots:
     void presetsSaveLoadAndFlagMissingSteps();
     void interruptedRunOffersRecovery();
     void folderWatchProcessesOnlyNewImages();
+    void watchBarRefreshesOnThemeChange();
 };
 
 // B9-T3:开始监控后才放进来的图片按流水线处理;开始前就在的、视频、非图片都不处理。
@@ -426,7 +430,59 @@ void BatchPluginUiTest::queuePipelineProcessAndSummary() {
     QVERIFY(window.findChild<QDialog*>(QStringLiteral("batchDialog")) == nullptr);
 }
 
-int main(int argc, char** argv) {
+void BatchPluginUiTest::watchBarRefreshesOnThemeChange() {
+    const QPalette origPal = qApp->palette();
+    const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Light, plugin::ThemeAccent::Viewer));
+
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QDir root(tmp.path());
+    QVERIFY(root.mkpath(QStringLiteral("in")) && root.mkpath(QStringLiteral("out")));
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("BatchWatchThemeUi"));
+    cfg.set(QStringLiteral("plugins/favorites/dbPath"), root.absoluteFilePath(QStringLiteral("fav.db")));
+    cfg.set(QStringLiteral("plugins/batch/journalPath"), root.absoluteFilePath(QStringLiteral("journal.json")));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.show();
+
+    plugin::PluginManager plugins(&ctx);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+    QAction* act = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((act = findPluginActionByText(&window, QStringLiteral("批量处理"))) != nullptr, 5000);
+    act->trigger();
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((dlg = window.findChild<QDialog*>(QStringLiteral("batchDialog"))) != nullptr, 5000);
+
+    QVERIFY(QMetaObject::invokeMethod(dlg, "setOutputDir", Qt::DirectConnection,
+                                      Q_ARG(QString, root.absoluteFilePath(QStringLiteral("out")))));
+    bool started = false;
+    QVERIFY(QMetaObject::invokeMethod(dlg, "startWatch", Qt::DirectConnection,
+                                      Q_RETURN_ARG(bool, started),
+                                      Q_ARG(QString, root.absoluteFilePath(QStringLiteral("in")))));
+    QVERIFY(started);
+
+    auto* bar = dlg->findChild<QFrame*>(QStringLiteral("batchWatchBar"));
+    QVERIFY(bar);
+    const QString lightOk = uikit::tokenColor(plugin::ThemeToken::Success, plugin::ThemeMode::Light).name();
+    const QString darkOk = uikit::tokenColor(plugin::ThemeToken::Success, plugin::ThemeMode::Dark).name();
+    QVERIFY(bar->styleSheet().contains(lightOk));
+
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Dark, plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(bar->styleSheet().contains(darkOk));
+
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Light, plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(bar->styleSheet().contains(lightOk));
+
+    QVERIFY(QMetaObject::invokeMethod(dlg, "stopWatch", Qt::DirectConnection));
+    dlg->close();
+}
+
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(BatchPluginUi) {
     QApplication app(argc, argv);
     BatchPluginUiTest tc;
     return QTest::qExec(&tc, argc, argv);

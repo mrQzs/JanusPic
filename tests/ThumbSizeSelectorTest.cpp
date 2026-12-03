@@ -93,5 +93,6 @@ void ThumbSizeSelectorTest::widthScalesWithFont() {
     QVERIFY2(wLarge > wSmall, "步进器宽度应随字号增大(自适应,非写死)");
 }
 
-QTEST_MAIN(ThumbSizeSelectorTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ThumbSizeSelector, ThumbSizeSelectorTest)
 #include "ThumbSizeSelectorTest.moc"

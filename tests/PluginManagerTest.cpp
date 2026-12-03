@@ -789,5 +789,6 @@ void PluginManagerTest::rejectsIncompatibleVerifiedMetadata() {
     QCOMPARE(manager.loadAll(), 0);
 }
 
-QTEST_MAIN(PluginManagerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PluginManager, PluginManagerTest)
 #include "PluginManagerTest.moc"

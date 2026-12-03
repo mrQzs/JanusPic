@@ -170,7 +170,8 @@ void FileWatcherE2ETest::deletingAllShowsEmptyState() {
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->isOpen(), 5000);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(FileWatcherE2E) {
     QApplication app(argc, argv);
     FileWatcherE2ETest tc;
     return QTest::qExec(&tc, argc, argv);

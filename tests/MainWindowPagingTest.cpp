@@ -5,13 +5,14 @@
 // 已由 tDocumentSession ⑩ 锁定,UI 层测分支行为本身。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QDialog>
@@ -217,7 +218,7 @@ void MainWindowPagingTest::applyGuardBlocksDuringPagePending() {
     window.openImage(tiff);
     QTRY_COMPARE_WITH_TIMEOUT(window.shownPathForTest(), tiff, 5000);
 
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QImage patch(32, 24, QImage::Format_RGB32);
     patch.fill(QColor(250, 250, 40));

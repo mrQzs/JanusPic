@@ -221,5 +221,6 @@ void FavoritesStoreTest::invalidDbDirFailsSafely() {
     QVERIFY(store.allPaths().isEmpty());
 }
 
-QTEST_MAIN(FavoritesStoreTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(FavoritesStore, FavoritesStoreTest)
 #include "FavoritesStoreTest.moc"

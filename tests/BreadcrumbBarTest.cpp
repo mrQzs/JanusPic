@@ -166,5 +166,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(BreadcrumbBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(BreadcrumbBar, BreadcrumbBarTest)
 #include "BreadcrumbBarTest.moc"

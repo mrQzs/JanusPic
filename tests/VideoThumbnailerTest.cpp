@@ -182,7 +182,8 @@ void VideoThumbnailerTest::missingFileFailsGracefully() {
 
 #endif   // Q_OS_WIN
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(VideoThumbnailer) {
     QCoreApplication app(argc, argv);
     VideoThumbnailerTest tc;
     return QTest::qExec(&tc, argc, argv);

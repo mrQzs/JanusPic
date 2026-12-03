@@ -1,8 +1,8 @@
-#include "janus/core/OklchColor.h"
+#include "janus/uikit/OklchColor.h"
 
 #include <QtTest/QtTest>
 
-using janus::core::oklchToSrgb;
+using janus::uikit::oklchToSrgb;
 
 class OklchColorTest : public QObject {
     Q_OBJECT
@@ -49,5 +49,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(OklchColorTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(OklchColor, OklchColorTest)
 #include "OklchColorTest.moc"

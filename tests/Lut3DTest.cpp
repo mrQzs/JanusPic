@@ -213,5 +213,6 @@ void Lut3DTest::zeroStrengthReturnsSourceUnchanged() {
     QCOMPARE(out, rgb32);                            // 像素与格式全等
 }
 
-QTEST_MAIN(Lut3DTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(Lut3D, Lut3DTest)
 #include "Lut3DTest.moc"

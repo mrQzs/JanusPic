@@ -28,6 +28,7 @@
 #include <QMutex>
 #include <QPointer>
 #include <QScopeGuard>
+#include <QSlider>
 #include <QSemaphore>
 #include <atomic>
 #include <memory>
@@ -174,6 +175,7 @@ private slots:
     void lastReadRecordedPerArchive();      // B8-04:按压缩包记上次读到的页
     void continuousStripScrollsPagesInOrder();   // B8-T1:连续长条竖排、滚动换页、按真实页高重排
     void continuousStripFailedPageRetries();     // B8-T1:无法显示的页只占一条,可重试
+    void gapSliderAndScrubThemeAccent();
 
 private:
     QStringList makePaths(QTemporaryDir& tmp) {
@@ -1069,5 +1071,42 @@ void DualPageWindowTest::lastReadRecordedPerArchive() {
     QCOMPARE(DualPageWindow::lastRead(&cfg, book).page, -1);
 }
 
-QTEST_MAIN(DualPageWindowTest)
+void DualPageWindowTest::gapSliderAndScrubThemeAccent() {
+    PageRegistry registry;
+    const auto paths = fakePages(8);
+    registry.state(paths[2])->fail.store(true);
+    DualPageWindow w(&registry, paths, 0);
+    w.resize(1000, 700);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+    auto* slider = w.findChild<QSlider*>(QStringLiteral("readerGap"));
+    QVERIFY(slider);
+    slider->setValue(18);
+    QCOMPARE(w.pageGap(), 18);
+    w.setPageGap(22);
+    QCOMPARE(slider->value(), 22);
+
+    const QRect scrub = w.scrubTrackRect();
+    QVERIFY(!scrub.isEmpty());
+    QTest::mouseMove(&w, scrub.center());
+    QCoreApplication::processEvents();
+
+    w.controllerForTest()->goToPage(2);
+    QTRY_VERIFY(w.pageFailedForTest(2));
+
+    for (bool dark : {false, true}) {
+        QPalette pal = w.palette();
+        pal.setColor(QPalette::Window, dark ? QColor(20, 22, 26) : QColor(246, 247, 249));
+        w.setPalette(pal);
+        QEvent ev(QEvent::PaletteChange);
+        QCoreApplication::sendEvent(&w, &ev);
+        QImage shot(w.size(), QImage::Format_ARGB32);
+        w.render(&shot);
+        QVERIFY(!shot.isNull());
+    }
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DualPageWindow, DualPageWindowTest)
 #include "DualPageWindowTest.moc"

@@ -2,8 +2,8 @@
 #include "CommandPalette.h"
 
 #include "janus/core/CoreContext.h"
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/plugin/IThemeService.h"
@@ -511,7 +511,7 @@ private slots:
         class RealTheme : public FakeTheme {
         public:
             QColor color(janus::plugin::ThemeToken t) const override {
-                return janus::core::tokenColor(t,
+                return janus::uikit::tokenColor(t,
                                                janus::plugin::ThemeMode::Light);
             }
         };
@@ -521,7 +521,7 @@ private slots:
         RealTheme real;
         ctx.services()->registerService<janus::plugin::IThemeService>(&real);
         const QString prevQss = qApp->styleSheet();
-        qApp->setStyleSheet(janus::core::generateStyleSheet(
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(
             janus::plugin::ThemeMode::Light,
             janus::plugin::ThemeAccent::Viewer, 100));
         const auto restore = qScopeGuard([&ctx, prevQss] {
@@ -732,7 +732,104 @@ private slots:
             QStringLiteral("放大镜（按住左键，M 开关）"), &kw, &code);
         QCOMPARE(code, QStringLiteral("P21"));
     }
+
+    void multiInstanceThemesAreIsolated() {
+        class ParamTheme final : public janus::plugin::IThemeService {
+        public:
+            ParamTheme(janus::plugin::ThemeMode m, QColor c) : m_mode(m), m_color(c) {}
+            janus::plugin::ThemeMode mode() const override { return m_mode; }
+            janus::plugin::ThemeAccent accent() const override { return janus::plugin::ThemeAccent::Viewer; }
+            void setMode(janus::plugin::ThemeMode) override {}
+            void setAccent(janus::plugin::ThemeAccent) override {}
+            QColor color(janus::plugin::ThemeToken) const override { return m_color; }
+        private:
+            janus::plugin::ThemeMode m_mode;
+            QColor m_color;
+        };
+
+        janus::base::ConfigStore cfgA(QStringLiteral("JanusPicTest"), QStringLiteral("PalIsoA"));
+        janus::base::ConfigStore cfgB(QStringLiteral("JanusPicTest"), QStringLiteral("PalIsoB"));
+        janus::core::CoreContext ctxA(&janus::base::Logger::instance(), &cfgA);
+        janus::core::CoreContext ctxB(&janus::base::Logger::instance(), &cfgB);
+        ParamTheme darkTheme(janus::plugin::ThemeMode::Dark, QColor(0x11, 0x22, 0x33));
+        ParamTheme lightTheme(janus::plugin::ThemeMode::Light, QColor(0xdd, 0xee, 0xff));
+        ctxA.services()->registerService<janus::plugin::IThemeService>(&darkTheme);
+        ctxB.services()->registerService<janus::plugin::IThemeService>(&lightTheme);
+
+        QWidget hostA; hostA.resize(900, 600);
+        QWidget hostB; hostB.resize(900, 600);
+        CommandPalette palA(&ctxA, &hostA);
+        CommandPalette palB(&ctxB, &hostB);
+
+        const QList<PaletteCommand> cmds = {
+            mk(QStringLiteral("a.one"), QStringLiteral("Alpha Command"), QStringLiteral("Files")),
+            mk(QStringLiteral("a.two"), QStringLiteral("Beta Command"), QStringLiteral("View")),
+        };
+        palA.setCommands(cmds);
+        palB.setCommands(cmds);
+
+        palA.popup();
+        const QColor darkAccent = palA.colorsForTest().accent;
+        const QColor darkText = palA.colorsForTest().text;
+
+        palB.popup();
+        const QColor lightAccent = palB.colorsForTest().accent;
+        const QColor lightText = palB.colorsForTest().text;
+
+        // Second instance applying Light theme must NOT mutate first instance's m_colors.
+        QCOMPARE(palA.colorsForTest().accent, darkAccent);
+        QCOMPARE(palA.colorsForTest().text, darkText);
+        QCOMPARE(palA.colorsForTest().text, QColor(0x11, 0x22, 0x33));
+        QCOMPARE(palB.colorsForTest().text, QColor(0xdd, 0xee, 0xff));
+        QVERIFY(darkText != lightText);
+        QVERIFY(darkAccent != lightAccent);
+
+        ctxA.services()->unregisterService<janus::plugin::IThemeService>();
+        ctxB.services()->unregisterService<janus::plugin::IThemeService>();
+    }
+
+    void largeListAndIndexRankingScale() {
+        QList<PaletteCommand> cmds;
+        cmds.reserve(2000);
+        QStringList recents;
+        for (int i = 0; i < 2000; ++i) {
+            PaletteCommand c;
+            c.id = QStringLiteral("cmd.%1").arg(i);
+            c.title = QStringLiteral("Command Item %1").arg(i);
+            c.category = (i % 2 == 0) ? QStringLiteral("Files") : QStringLiteral("View");
+            c.keywords = QStringLiteral("kw_%1 batch_entry").arg(i);
+            cmds.append(c);
+            if (i < 30) recents.append(c.id);
+        }
+
+        const QList<int> rankedIdx = janus::ui::rankCommandIndices(QStringLiteral("Item 1999"), cmds);
+        const QList<PaletteCommand> rankedCmds = janus::ui::rankCommands(QStringLiteral("Item 1999"), cmds);
+        QCOMPARE(rankedIdx.size(), rankedCmds.size());
+        QVERIFY(!rankedIdx.isEmpty());
+        QCOMPARE(cmds.at(rankedIdx.first()).id, rankedCmds.first().id);
+        QCOMPARE(rankedCmds.first().id, QStringLiteral("cmd.1999"));
+
+        const QList<int> nearIdx = janus::ui::nearCommandIndices(QStringLiteral("Comand Item 42"), cmds, 6);
+        const QList<PaletteCommand> nearCmds = janus::ui::nearCommands(QStringLiteral("Comand Item 42"), cmds, 6);
+        QCOMPARE(nearIdx.size(), nearCmds.size());
+        for (int k = 0; k < nearIdx.size(); ++k)
+            QCOMPARE(cmds.at(nearIdx.at(k)).id, nearCmds.at(k).id);
+
+        janus::base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PalScale"));
+        janus::core::CoreContext ctx(&janus::base::Logger::instance(), &cfg);
+        QWidget host;
+        host.resize(1000, 700);
+        CommandPalette pal(&ctx, &host);
+        pal.setCommands(cmds);
+        pal.setRecentIds(recents);
+        pal.popup();
+        QVERIFY(pal.commandRowCountForTest() >= 2000);
+
+        pal.setQueryForTest(QStringLiteral("Item 1999"));
+        QCOMPARE(pal.currentTitleForTest(), QStringLiteral("Command Item 1999"));
+    }
 };
 
-QTEST_MAIN(CommandPaletteTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(CommandPalette, CommandPaletteTest)
 #include "CommandPaletteTest.moc"

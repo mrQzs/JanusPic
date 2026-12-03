@@ -3,6 +3,8 @@
 // 退出全屏回到进入前的最大化 / 普通窗口。
 
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
+#include <QHash>
 #include "janus/ui/ThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/base/ConfigStore.h"
@@ -299,5 +301,6 @@ void MainWindowFullScreenTest::snapshotFullScreenStates() {
     }
 }
 
-QTEST_MAIN(MainWindowFullScreenTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowFullScreen, MainWindowFullScreenTest)
 #include "MainWindowFullScreenTest.moc"

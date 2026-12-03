@@ -112,7 +112,8 @@ void VideoThumbQueueTest::invalidateClearsFailureState() {
     QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 2, 8000);   // 立即可重试
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(VideoThumbQueue) {
     QCoreApplication app(argc, argv);   // 队列无 widget:核心事件循环即可
     VideoThumbQueueTest tc;
     return QTest::qExec(&tc, argc, argv);

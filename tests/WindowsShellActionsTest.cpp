@@ -48,7 +48,8 @@ void WindowsShellActionsTest::fileExplorerRejectsEmptyPathOnWorker() {
     QVERIFY(!future.result().errorMessage.isEmpty());
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(WindowsShellActions) {
     QCoreApplication app(argc, argv);
     WindowsShellActionsTest tc;
     return QTest::qExec(&tc, argc, argv);

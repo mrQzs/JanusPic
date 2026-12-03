@@ -1,3 +1,7 @@
+#include "AiFixtureSupport.h"
+#include "janus/ai/OcrModel.h"
+#include "../libs/ai/worker/OcrPostprocess.h"
+
 #include <QtTest>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -6,8 +10,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
+#include <QPainter>
 #include <QProcess>
+#include <QRgba64>
 #include <QTemporaryDir>
+
+#include <cmath>
+#include <limits>
+#include <vector>
 
 namespace {
 
@@ -83,6 +93,32 @@ QJsonObject runFailure(const QByteArray& request, const QTemporaryDir& directory
     return QJsonDocument::fromJson(output).object();
 }
 
+QList<QJsonObject> runSuccessLines(const QJsonObject& requestObj, const QTemporaryDir& directory,
+                                   int& exitCodeOut, QProcess::ExitStatus& exitStatusOut) {
+    const QString path = directory.filePath(QStringLiteral("request.json"));
+    if (!writeFile(path, QJsonDocument(requestObj).toJson(QJsonDocument::Compact))) return {};
+    QProcess process;
+    process.start(workerPath(), {QStringLiteral("--request"), path});
+    if (!process.waitForStarted(5000)) return {};
+    process.write("GO\n");
+    process.closeWriteChannel();
+    if (!process.waitForFinished(30000)) { process.kill(); process.waitForFinished(); return {}; }
+    exitCodeOut = process.exitCode();
+    exitStatusOut = process.exitStatus();
+    const QByteArray output = process.readAllStandardOutput();
+    if (output.contains(directory.path().toUtf8())) return {};
+    QList<QJsonObject> parsed;
+    for (const QByteArray& rawLine : output.split('\n')) {
+        const QByteArray line = rawLine.trimmed();
+        if (line.isEmpty()) continue;
+        QJsonParseError pe{};
+        const QJsonDocument doc = QJsonDocument::fromJson(line, &pe);
+        if (pe.error != QJsonParseError::NoError || !doc.isObject()) return {};
+        parsed.append(doc.object());
+    }
+    return parsed;
+}
+
 } // namespace
 
 class AiWorkerTest final : public QObject {
@@ -104,6 +140,15 @@ private slots:
     void rejectsUnsafeInpaintInput();
     void rejectsMalformedOcrRequests_data();
     void rejectsMalformedOcrRequests();
+    void ocrExtractTextBoxesFiltersAndSortsReadingOrder();
+    void ocrCtcGreedyDecodeCollapsesRepeatsAndBlanks();
+    void realOrtMattingTinyFixtureRoundTrip();
+    void realOrtUpscaleTinyFixtureRoundTrip_data();
+    void realOrtUpscaleTinyFixtureRoundTrip();
+    void realOrtInpaintTinyFixtureRoundTrip();
+    void realOrtOcrTinyFixtureRoundTrip();
+    void rejectsCorruptModelOrContractWithRealOrt_data();
+    void rejectsCorruptModelOrContractWithRealOrt();
 };
 
 void AiWorkerTest::rejectsMalformedRequests_data() {
@@ -361,5 +406,398 @@ void AiWorkerTest::rejectsMalformedOcrRequests() {
     QVERIFY(!QFile::exists(request.value(QStringLiteral("outputPath")).toString()));
 }
 
-QTEST_GUILESS_MAIN(AiWorkerTest)
+void AiWorkerTest::ocrExtractTextBoxesFiltersAndSortsReadingOrder() {
+    using janus::ai::detail::extractOcrTextBoxes;
+    using janus::ai::detail::serializeOcrLinesJson;
+
+    // Invalid/empty inputs fail cleanly with empty vector.
+    QVERIFY(extractOcrTextBoxes(nullptr, 16, 16, 100, 100).empty());
+    const float dummy = 0.9f;
+    QVERIFY(extractOcrTextBoxes(&dummy, 0, 16, 100, 100).empty());
+    QVERIFY(extractOcrTextBoxes(&dummy, 16, 0, 100, 100).empty());
+    QVERIFY(extractOcrTextBoxes(&dummy, 16, 16, 0, 100).empty());
+
+    constexpr int mapW = 32;
+    constexpr int mapH = 32;
+    constexpr int srcW = 64;
+    constexpr int srcH = 64;
+    std::vector<float> prob(static_cast<size_t>(mapW) * mapH, 0.0f);
+    auto fillRect = [&](int x0, int y0, int x1, int y1, float val) {
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x)
+                prob[static_cast<size_t>(y) * mapW + x] = val;
+    };
+
+    // NaN / Inf values must be ignored cleanly.
+    const float nanVal = std::numeric_limits<float>::quiet_NaN();
+    const float infVal = std::numeric_limits<float>::infinity();
+    fillRect(0, 0, 3, 3, nanVal);
+    fillRect(5, 0, 8, 3, infVal);
+
+    // Filtered out: tiny (< 3x3) and low-avg-score (< 0.5).
+    fillRect(10, 10, 11, 12, 0.95f);   // width 2 < 3
+    fillRect(14, 10, 17, 13, 0.35f);   // avgProb 0.35 < 0.5
+
+    // Box A (line 1 right): y=[2..5], x=[20..24], score=0.80
+    fillRect(20, 2, 24, 5, 0.80f);
+    // Box B (line 1 left, slightly lower y=3..6 within line-band tol=2.0): x=[0..3], score=0.90
+    // Also touches x=0 to verify DBNet unclip clamps to [0, srcW].
+    fillRect(0, 3, 3, 6, 0.90f);
+    // Box C (line 2): y=[20..23], x=[10..14], score=0.70
+    fillRect(10, 20, 14, 23, 0.70f);
+
+    const auto boxes = extractOcrTextBoxes(prob.data(), mapW, mapH, srcW, srcH);
+    QCOMPARE(boxes.size(), size_t(3));
+
+    // Reading order: Box B (line 1 left) -> Box A (line 1 right) -> Box C (line 2).
+    QVERIFY(boxes[0].rect.left() < boxes[1].rect.left());
+    QCOMPARE(boxes[0].rect.left(), 0.0);   // clamped at 0
+    QVERIFY(boxes[1].rect.top() < boxes[2].rect.top());
+    QVERIFY(std::abs(boxes[0].score - 0.90) < 1e-4);
+    QVERIFY(std::abs(boxes[1].score - 0.80) < 1e-4);
+    QVERIFY(std::abs(boxes[2].score - 0.70) < 1e-4);
+    for (const auto& box : boxes) {
+        QVERIFY(box.rect.left() >= 0.0 && box.rect.right() <= srcW);
+        QVERIFY(box.rect.top() >= 0.0 && box.rect.bottom() <= srcH);
+    }
+
+    const QJsonArray arr{QJsonObject{{QStringLiteral("text"), QStringLiteral("hi")}}};
+    const QJsonObject parsed = QJsonDocument::fromJson(serializeOcrLinesJson(arr)).object();
+    QCOMPARE(parsed.value(QStringLiteral("protocol")).toInt(), 4);
+    QCOMPARE(parsed.value(QStringLiteral("lines")).toArray().size(), 1);
+}
+
+void AiWorkerTest::ocrCtcGreedyDecodeCollapsesRepeatsAndBlanks() {
+    using janus::ai::detail::decodeCtcGreedy;
+
+    const QStringList charset{QString(), QStringLiteral("a"), QStringLiteral("b"),
+                              QStringLiteral(" "), QStringLiteral("c")};
+    // Invalid inputs return empty text + fallbackScore.
+    const auto invalid = decodeCtcGreedy(nullptr, 4, 5, charset, 0.42);
+    QVERIFY(invalid.text.isEmpty());
+    QCOMPARE(invalid.score, 0.42);
+
+    // Sequence of class indices: [1, 1, 0, 1, 2, 2, 3, 4, 99(oob)] -> "aab c".
+    // Index 99 is out of charset bounds and must be ignored safely without crashing.
+    // Let's use numClasses = 6 (0..5), and test both NaN logits and repeated/blank collapse.
+    constexpr int seqLen = 9;
+    constexpr int numClasses = 6;
+    std::vector<float> logits(static_cast<size_t>(seqLen) * numClasses, -5.0f);
+    auto setPeak = [&](int t, int cls, float val) {
+        logits[static_cast<size_t>(t) * numClasses + cls] = val;
+    };
+    setPeak(0, 1, 0.9f);   // 'a'
+    setPeak(1, 1, 0.8f);   // collapsed duplicate 'a'
+    setPeak(2, 0, 0.95f);  // blank
+    setPeak(3, 1, 0.7f);   // 'a' after blank
+    setPeak(4, 2, 0.8f);   // 'b'
+    setPeak(5, 2, 0.6f);   // collapsed duplicate 'b'
+    setPeak(6, 3, 0.9f);   // ' '
+    setPeak(7, 4, 1.5f);   // 'c' (clamped to 1.0 in confidence avg)
+    setPeak(8, 5, 0.9f);   // class 5 >= charset.size() -> ignored safely
+
+    const auto decoded = decodeCtcGreedy(logits.data(), seqLen, numClasses, charset, 0.5);
+    QCOMPARE(decoded.text, QStringLiteral("aab c"));
+    // Averaged over emitted tokens: (0.9 + 0.7 + 0.8 + 0.9 + 1.0) / 5 = 0.86.
+    QVERIFY(std::abs(decoded.score - 0.86) < 1e-5);
+
+    // Non-finite logits and whitespace-only decoded text return empty trimmed text.
+    const float nanVal = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float> wsLogits(static_cast<size_t>(2) * numClasses, -5.0f);
+    wsLogits[0 * numClasses + 0] = nanVal;
+    wsLogits[0 * numClasses + 3] = 0.8f;   // ' '
+    wsLogits[1 * numClasses + 1] = nanVal; // NaN ignored
+    wsLogits[1 * numClasses + 0] = 0.9f;   // blank
+    const auto wsRes = decodeCtcGreedy(wsLogits.data(), 2, numClasses, charset, 0.33);
+    QVERIFY(wsRes.text.isEmpty());
+}
+
+void AiWorkerTest::realOrtMattingTinyFixtureRoundTrip() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto request = baseRequest(directory);
+    request[QStringLiteral("modelPath")] = modelPath;
+    request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modelPath);
+    request[QStringLiteral("runtimePath")] = runtimePath;
+    request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+
+    QImage input(32, 32, QImage::Format_RGB888);
+    input.fill(Qt::black);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = input.scanLine(y);
+        for (int x = 16; x < 32; ++x) {
+            row[x * 3 + 0] = 255;
+            row[x * 3 + 1] = 255;
+            row[x * 3 + 2] = 255;
+        }
+    }
+    QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    const auto lines = runSuccessLines(request, directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.first().value(QStringLiteral("protocol")).toInt(), 1);
+    QCOMPARE(lines.first().value(QStringLiteral("ok")).toBool(false), true);
+
+    QImage alpha(request.value(QStringLiteral("outputPath")).toString());
+    QVERIFY(!alpha.isNull());
+    QCOMPARE(alpha.format(), QImage::Format_Grayscale16);
+    QCOMPARE(alpha.size(), QSize(512, 512));
+
+    const auto* midRow = reinterpret_cast<const quint16*>(alpha.constScanLine(alpha.height() / 2));
+    double leftSum = 0.0;
+    double rightSum = 0.0;
+    for (int x = 16; x < 176; ++x) leftSum += midRow[x];
+    for (int x = 336; x < 496; ++x) rightSum += midRow[x];
+    const double leftMean = leftSum / 160.0;
+    const double rightMean = rightSum / 160.0;
+    QVERIFY2(leftMean < 25000.0 && rightMean > 40000.0 && leftMean < rightMean,
+             qPrintable(QStringLiteral("leftMean=%1 rightMean=%2").arg(leftMean).arg(rightMean)));
+}
+
+void AiWorkerTest::realOrtUpscaleTinyFixtureRoundTrip_data() {
+    QTest::addColumn<int>("scale");
+    QTest::addColumn<int>("bitDepth");
+    QTest::newRow("4x-8bit") << 4 << 8;
+    QTest::newRow("4x-16bit") << 4 << 16;
+    QTest::newRow("2x-8bit") << 2 << 8;
+    QTest::newRow("2x-16bit") << 2 << 16;
+}
+
+void AiWorkerTest::realOrtUpscaleTinyFixtureRoundTrip() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    QFETCH(int, scale);
+    QFETCH(int, bitDepth);
+
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-realesr-x4.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto request = upscaleRequest(directory);
+    request[QStringLiteral("modelPath")] = modelPath;
+    request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modelPath);
+    request[QStringLiteral("runtimePath")] = runtimePath;
+    request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+    request[QStringLiteral("scale")] = scale;
+    request[QStringLiteral("bitDepth")] = bitDepth;
+
+    QImage input(16, 16, bitDepth == 16 ? QImage::Format_RGBA64 : QImage::Format_ARGB32);
+    for (int y = 0; y < 16; ++y) {
+        for (int x = 0; x < 16; ++x) {
+            const bool right = x >= 8;
+            if (bitDepth == 16) {
+                reinterpret_cast<QRgba64*>(input.scanLine(y))[x] = right
+                    ? QRgba64::fromRgba64(0, 0, 65535, 65535)
+                    : QRgba64::fromRgba64(65535, 0, 0, 32768);
+            } else {
+                reinterpret_cast<QRgb*>(input.scanLine(y))[x] = right
+                    ? qRgba(0, 0, 255, 255)
+                    : qRgba(255, 0, 0, 128);
+            }
+        }
+    }
+    QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    const auto lines = runSuccessLines(request, directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(lines.size(), 3);
+    QCOMPARE(lines[0].value(QStringLiteral("type")).toString(), QStringLiteral("progress"));
+    QCOMPARE(lines[0].value(QStringLiteral("completedTiles")).toInt(), 0);
+    QCOMPARE(lines[0].value(QStringLiteral("totalTiles")).toInt(), 1);
+    QCOMPARE(lines[1].value(QStringLiteral("type")).toString(), QStringLiteral("progress"));
+    QCOMPARE(lines[1].value(QStringLiteral("completedTiles")).toInt(), 1);
+    QCOMPARE(lines[2].value(QStringLiteral("type")).toString(), QStringLiteral("result"));
+    QCOMPARE(lines[2].value(QStringLiteral("ok")).toBool(false), true);
+
+    QImage output(request.value(QStringLiteral("outputPath")).toString());
+    QVERIFY(!output.isNull());
+    QCOMPARE(output.size(), QSize(16 * scale, 16 * scale));
+    QCOMPARE(output.depth(), bitDepth == 16 ? 64 : 32);
+
+    const QColor leftPixel = output.pixelColor(2, 2);
+    const QColor rightPixel = output.pixelColor(16 * scale - 3, 16 * scale - 3);
+    QVERIFY(leftPixel.red() > 200 && leftPixel.blue() < 40);
+    QVERIFY(qAbs(leftPixel.alpha() - 128) <= 3);
+    QVERIFY(rightPixel.blue() > 200 && rightPixel.red() < 40);
+    QCOMPARE(rightPixel.alpha(), 255);
+}
+
+void AiWorkerTest::realOrtInpaintTinyFixtureRoundTrip() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-lama.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto request = inpaintRequest(directory);
+    request[QStringLiteral("modelPath")] = modelPath;
+    request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modelPath);
+    request[QStringLiteral("runtimePath")] = runtimePath;
+    request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+
+    QImage source(512, 512, QImage::Format_ARGB32);
+    const QRgb originalPixel = qRgba(20, 180, 220, 173);
+    source.fill(originalPixel);
+    QImage mask(512, 512, QImage::Format_Grayscale8);
+    mask.fill(0);
+    for (int y = 128; y < 256; ++y)
+        std::fill(mask.scanLine(y) + 128, mask.scanLine(y) + 256, uchar(255));
+
+    QVERIFY(source.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+    QVERIFY(mask.save(request.value(QStringLiteral("maskPath")).toString(), "PNG"));
+
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    const auto lines = runSuccessLines(request, directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(QStringLiteral("protocol")).toInt(), 3);
+    QCOMPARE(lines[0].value(QStringLiteral("type")).toString(), QStringLiteral("result"));
+    QCOMPARE(lines[0].value(QStringLiteral("ok")).toBool(false), true);
+
+    QImage output(request.value(QStringLiteral("outputPath")).toString());
+    QVERIFY(!output.isNull());
+    QCOMPARE(output.size(), QSize(512, 512));
+    const QImage rgba = output.convertToFormat(QImage::Format_ARGB32);
+    QCOMPARE(rgba.pixel(10, 10), originalPixel);
+    const QRgb maskedPixel = rgba.pixel(192, 192);
+    QVERIFY(qAbs(qRed(maskedPixel) - 128) <= 1);
+    QVERIFY(qAbs(qGreen(maskedPixel) - 128) <= 1);
+    QVERIFY(qAbs(qBlue(maskedPixel) - 128) <= 1);
+    QCOMPARE(qAlpha(maskedPixel), 173);
+}
+
+void AiWorkerTest::realOrtOcrTinyFixtureRoundTrip() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString detPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-ocr-det.onnx"));
+    const QString recPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-ocr-rec.onnx"));
+    QVERIFY2(QFileInfo::exists(detPath), qPrintable(detPath));
+    QVERIFY2(QFileInfo::exists(recPath), qPrintable(recPath));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    auto request = ocrRequest(directory);
+    request[QStringLiteral("modelPath")] = detPath;
+    request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(detPath);
+    request[QStringLiteral("recModelPath")] = recPath;
+    request[QStringLiteral("recModelSha256")] = janus::ai::test::sha256Hex(recPath);
+    request[QStringLiteral("runtimePath")] = runtimePath;
+    request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+
+    QImage input(64, 64, QImage::Format_RGB888);
+    input.fill(Qt::white);
+    QPainter painter(&input);
+    painter.fillRect(16, 16, 16, 16, Qt::black);
+    painter.end();
+    QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    const auto lines = runSuccessLines(request, directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(QStringLiteral("protocol")).toInt(), 4);
+    QCOMPARE(lines[0].value(QStringLiteral("type")).toString(), QStringLiteral("result"));
+    QCOMPARE(lines[0].value(QStringLiteral("ok")).toBool(false), true);
+
+    QFile jsonFile(request.value(QStringLiteral("outputPath")).toString());
+    QVERIFY(jsonFile.open(QIODevice::ReadOnly));
+    const auto parsed = janus::ai::parseOcrWorkerOutput(jsonFile.readAll(), input.size());
+    QVERIFY2(parsed.succeeded(), qPrintable(parsed.error));
+    QCOMPARE(parsed.lines.size(), 1);
+    QCOMPARE(parsed.text, QStringLiteral("aba"));
+    QCOMPARE(parsed.lines.first().text, QStringLiteral("aba"));
+    QVERIFY(std::abs(parsed.lines.first().score - 0.90) < 0.01);
+    QVERIFY(parsed.lines.first().bounds.intersects(QRectF(16, 16, 16, 16)));
+}
+
+void AiWorkerTest::rejectsCorruptModelOrContractWithRealOrt_data() {
+    QTest::addColumn<QString>("scenario");
+    QTest::addColumn<int>("expectedProtocol");
+    QTest::addColumn<QString>("expectedError");
+    QTest::newRow("corrupt-onnx") << QStringLiteral("corrupt-onnx") << 1 << QStringLiteral("model_load_failed");
+    QTest::newRow("mismatched-contract") << QStringLiteral("mismatched-contract") << 2 << QStringLiteral("invalid_model_output");
+    QTest::newRow("non-dll-runtime") << QStringLiteral("non-dll-runtime") << 1 << QStringLiteral("runtime_load_failed");
+}
+
+void AiWorkerTest::rejectsCorruptModelOrContractWithRealOrt() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    QFETCH(QString, scenario);
+    QFETCH(int, expectedProtocol);
+    QFETCH(QString, expectedError);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    QJsonObject request;
+    if (scenario == QStringLiteral("corrupt-onnx")) {
+        request = baseRequest(directory);
+        QVERIFY(writeFile(request.value(QStringLiteral("modelPath")).toString(), "corrupt non-onnx payload"));
+        request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(
+            request.value(QStringLiteral("modelPath")).toString());
+        request[QStringLiteral("runtimePath")] = runtimePath;
+        request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::gray);
+        QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+    } else if (scenario == QStringLiteral("mismatched-contract")) {
+        request = upscaleRequest(directory);
+        const QString modnetPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY(QFileInfo::exists(modnetPath));
+        request[QStringLiteral("modelPath")] = modnetPath;
+        request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modnetPath);
+        request[QStringLiteral("runtimePath")] = runtimePath;
+        request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+        QImage input(16, 16, QImage::Format_ARGB32);
+        input.fill(qRgba(10, 20, 30, 128));
+        QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+    } else {
+        request = baseRequest(directory);
+        const QString modnetPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY(QFileInfo::exists(modnetPath));
+        request[QStringLiteral("modelPath")] = modnetPath;
+        request[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modnetPath);
+        QVERIFY(writeFile(request.value(QStringLiteral("runtimePath")).toString(), "plain text not a dll"));
+        request[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(
+            request.value(QStringLiteral("runtimePath")).toString());
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::gray);
+        QVERIFY(input.save(request.value(QStringLiteral("inputPath")).toString(), "PNG"));
+    }
+
+    // Upscale emits progress(0, 1) before invoking inference and failing on invalid output.
+    const QString path = directory.filePath(QStringLiteral("request.json"));
+    QVERIFY(writeFile(path, QJsonDocument(request).toJson(QJsonDocument::Compact)));
+    QProcess process;
+    process.start(workerPath(), {QStringLiteral("--request"), path});
+    QVERIFY(process.waitForStarted(5000));
+    process.write("GO\n");
+    process.closeWriteChannel();
+    QVERIFY(process.waitForFinished(30000));
+    QCOMPARE(process.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(process.exitCode(), 1);
+    const QList<QByteArray> rawLines = process.readAllStandardOutput().trimmed().split('\n');
+    QVERIFY(!rawLines.isEmpty());
+    const QJsonObject finalResponse = QJsonDocument::fromJson(rawLines.last()).object();
+    QCOMPARE(finalResponse.value(QStringLiteral("protocol")).toInt(), expectedProtocol);
+    QCOMPARE(finalResponse.value(QStringLiteral("ok")).toBool(true), false);
+    QCOMPARE(finalResponse.value(QStringLiteral("error")).toString(), expectedError);
+    QVERIFY(!QFile::exists(request.value(QStringLiteral("outputPath")).toString()));
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiWorker, AiWorkerTest)
 #include "AiWorkerTest.moc"

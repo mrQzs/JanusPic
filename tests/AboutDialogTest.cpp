@@ -1,6 +1,6 @@
 #include "AboutDialog.h"
 
-#include "janus/core/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeStyleSheet.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -62,8 +62,8 @@ class AboutDialogTest : public QObject {
     QPalette m_palette;
 
     void applyTheme(ThemeMode mode) {
-        qApp->setStyleSheet(janus::core::generateStyleSheet(mode, ThemeAccent::Viewer));
-        qApp->setPalette(janus::core::buildPalette(mode, ThemeAccent::Viewer));
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(mode, ThemeAccent::Viewer));
+        qApp->setPalette(janus::uikit::buildPalette(mode, ThemeAccent::Viewer));
     }
 
 private slots:
@@ -222,5 +222,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(AboutDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(AboutDialog, AboutDialogTest)
 #include "AboutDialogTest.moc"

@@ -223,7 +223,8 @@ void AerialOverlayE2ETest::persistsAcrossWindows() {
     cfg.sync();
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(AerialOverlayE2E) {
     QApplication app(argc, argv);
     AerialOverlayE2ETest tc;
     return QTest::qExec(&tc, argc, argv);

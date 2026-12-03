@@ -328,5 +328,6 @@ private slots:
         QVERIFY(QFileInfo::exists(created.backing->filePath()));
     }
 };
-QTEST_GUILESS_MAIN(ExactImageBackingTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ExactImageBacking, ExactImageBackingTest)
 #include "ExactImageBackingTest.moc"

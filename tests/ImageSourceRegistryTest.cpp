@@ -102,5 +102,6 @@ private slots:
 };
 
 // GUILESS(QCoreApplication):仅用 QImage 像素操作,不需平台插件/QGuiApplication。
-QTEST_GUILESS_MAIN(ImageSourceRegistryTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ImageSourceRegistry, ImageSourceRegistryTest)
 #include "ImageSourceRegistryTest.moc"

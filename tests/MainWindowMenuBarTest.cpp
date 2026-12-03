@@ -4,6 +4,8 @@
 #include "MenuBarMenu.h"
 
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
+#include <QHash>
 #include "janus/ui/ThemeService.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/PluginManager.h"
@@ -585,5 +587,6 @@ void MainWindowMenuBarTest::snapshotMenusWithPlugins() {
     }
 }
 
-QTEST_MAIN(MainWindowMenuBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowMenuBar, MainWindowMenuBarTest)
 #include "MainWindowMenuBarTest.moc"

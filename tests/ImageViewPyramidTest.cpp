@@ -203,5 +203,6 @@ private slots:
         }
     }
 };
-QTEST_MAIN(ImageViewPyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewPyramid, ImageViewPyramidTest)
 #include "ImageViewPyramidTest.moc"

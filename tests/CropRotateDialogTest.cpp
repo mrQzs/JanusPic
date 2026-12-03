@@ -223,5 +223,6 @@ void CropRotateDialogTest::operationParamsRoundTripAndRender() {
     QVERIFY(dlg.model()->snapshot() == state);
 }
 
-QTEST_MAIN(CropRotateDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(CropRotateDialog, CropRotateDialogTest)
 #include "CropRotateDialogTest.moc"

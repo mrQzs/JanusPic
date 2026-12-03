@@ -116,5 +116,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(FilterLooksTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(FilterLooks, FilterLooksTest)
 #include "FilterLooksTest.moc"

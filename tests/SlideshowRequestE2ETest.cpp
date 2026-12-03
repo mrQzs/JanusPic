@@ -5,6 +5,7 @@
 // SlideshowWindow 是 ui 私有类(无导出符号),按 className 匹配。
 
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -242,5 +243,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(SlideshowRequestE2ETest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(SlideshowRequestE2E, SlideshowRequestE2ETest)
 #include "SlideshowRequestE2ETest.moc"

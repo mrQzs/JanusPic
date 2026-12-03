@@ -165,5 +165,6 @@ void AnnotationCanvasTest::widgetImageMappingClamps() {
     QCOMPARE(cv.widgetToImage(QPoint(0, 0)), QPoint(0, 0));   // 控件左上（边距外）也钳到 0
 }
 
-QTEST_MAIN(AnnotationCanvasTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(AnnotationCanvas, AnnotationCanvasTest)
 #include "AnnotationCanvasTest.moc"

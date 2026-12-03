@@ -394,5 +394,6 @@ void SvgImageSourceTest::rejectsSvgzBomb() {
 #endif
 }
 
-QTEST_MAIN(SvgImageSourceTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(SvgImageSource, SvgImageSourceTest)
 #include "SvgImageSourceTest.moc"

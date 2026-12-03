@@ -111,5 +111,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(DiagnosticsDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DiagnosticsDialog, DiagnosticsDialogTest)
 #include "DiagnosticsDialogTest.moc"

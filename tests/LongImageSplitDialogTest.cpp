@@ -141,7 +141,8 @@ private slots:
     }
 };
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(LongImageSplitDialog) {
     QApplication app(argc, argv);
     LongImageSplitDialogTest tc;
     return QTest::qExec(&tc, argc, argv);

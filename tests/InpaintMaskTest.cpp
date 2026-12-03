@@ -241,5 +241,6 @@ void InpaintMaskTest::canvasUsesSourcePixelsWithDevicePixelRatio() {
     QCOMPARE(source.constBits(), originalBits);
 }
 
-QTEST_MAIN(InpaintMaskTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(InpaintMask, InpaintMaskTest)
 #include "InpaintMaskTest.moc"

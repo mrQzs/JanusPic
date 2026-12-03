@@ -281,5 +281,6 @@ void MattingEngineTest::compositesOntoSolidColour() {
     QCOMPARE(result.pixelColor(0, 0).alpha(), 255);
 }
 
-QTEST_MAIN(MattingEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(MattingEngine, MattingEngineTest)
 #include "MattingEngineTest.moc"

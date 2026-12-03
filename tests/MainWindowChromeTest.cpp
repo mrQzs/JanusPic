@@ -2,16 +2,18 @@
 // 插件菜单按功能分类子菜单收纳(降低顶层密度)。
 
 #include "janus/ui/MainWindow.h"
+#include "janus/plugin/ThemeTypes.h"
+#include <QHash>
 #include "janus/ui/ThemeService.h"
-#include "janus/ui/IImageEditUiService.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/IconRepository.h"
 #include "janus/plugin/PluginManager.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -231,7 +233,7 @@ void MainWindowChromeTest::menuBarChromeFollowsMetalBar() {
     // 换主题时菜单栏高度可能变(圆钮边长随之变),所以和同尺寸的未着色母版比,不和换前的图比。
     const int ball = close->iconSize().width();
     QVERIFY2(close->icon().pixmap(close->iconSize()).toImage()
-                 == ui::IconRepository::windowControl(QStringLiteral("close"), ball).toImage(),
+                 == uikit::IconRepository::windowControl(QStringLiteral("close"), ball).toImage(),
              "圆钮自带颜色,换主题不变");
 #endif
 }
@@ -348,7 +350,7 @@ void MainWindowChromeTest::quickBarMenuButtonsStayFlatWithChevronRoom() {
     for (plugin::ThemeMode mode : {plugin::ThemeMode::Light, plugin::ThemeMode::Dark}) {
         theme.setMode(mode);
         QCoreApplication::processEvents();
-        const QColor chrome = core::chromeColor(core::ChromeToken::Chrome, mode);
+        const QColor chrome = uikit::chromeColor(uikit::ChromeToken::Chrome, mode);
 #ifdef Q_OS_WIN
         // 用户反馈(2026-10-22):窗控比标题栏矮 2px、与菜单文字不在同一中线。QMenuBar
         // 不垂直居中菜单项(从顶边起排,栏高 = 项高 + 底部 1px),窗控须与菜单项同顶同高。
@@ -742,7 +744,7 @@ void MainWindowChromeTest::quickEditAvailabilityRoutesWithoutChangingHistory() {
     ocr.trigger = [&] { ++ocrRecoveryOpened; };
     QVERIFY(ctx.commands()->registerCommand(ocr));
     window.openImage(path);
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
     QImage changed = image; changed.fill(Qt::red);
@@ -1179,5 +1181,6 @@ void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
 }
 
-QTEST_MAIN(MainWindowChromeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowChrome, MainWindowChromeTest)
 #include "MainWindowChromeTest.moc"

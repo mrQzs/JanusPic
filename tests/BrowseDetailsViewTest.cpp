@@ -581,5 +581,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(BrowseDetailsViewTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(BrowseDetailsView, BrowseDetailsViewTest)
 #include "BrowseDetailsViewTest.moc"

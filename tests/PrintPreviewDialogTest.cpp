@@ -312,5 +312,6 @@ void PrintPreviewDialogTest::nonIntegerMarginNormalized() {
     QCOMPARE(dlg.options().marginBottom, 13.0);
 }
 
-QTEST_MAIN(PrintPreviewDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(PrintPreviewDialog, PrintPreviewDialogTest)
 #include "PrintPreviewDialogTest.moc"

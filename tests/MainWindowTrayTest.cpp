@@ -2,6 +2,7 @@
 // 盘;可用性双向、驻留往返、真退通道、热键切换、--tray-start 压制全在此;
 // Popup 焦点/真图标/注销路径留真机清单,设计 §5)。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 #include "janus/ui/ApplicationTray.h"
 
 #include "janus/base/ConfigStore.h"
@@ -371,5 +372,6 @@ void MainWindowTrayTest::applicationTrayCanBeDestroyedByResidencyObserver() {
     QVERIFY(!window.isResident());
 }
 
-QTEST_MAIN(MainWindowTrayTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowTray, MainWindowTrayTest)
 #include "MainWindowTrayTest.moc"

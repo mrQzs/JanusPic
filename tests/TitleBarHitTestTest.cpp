@@ -87,5 +87,6 @@ void TitleBarHitTestTest::hiddenMaxButtonIsNeverReported() {
     QCOMPARE(titleBarHit(q), TitleHit::Client);
 }
 
-QTEST_MAIN(TitleBarHitTestTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(TitleBarHitTest, TitleBarHitTestTest)
 #include "TitleBarHitTestTest.moc"

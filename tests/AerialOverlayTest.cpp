@@ -74,5 +74,6 @@ void AerialOverlayTest::setImageDataResizesWidget() {
     QVERIFY(!ov.hasPreview());
 }
 
-QTEST_MAIN(AerialOverlayTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(AerialOverlay, AerialOverlayTest)
 #include "AerialOverlayTest.moc"

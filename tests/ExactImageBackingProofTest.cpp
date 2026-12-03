@@ -192,5 +192,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(ExactImageBackingProofTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(ExactImageBackingProof, ExactImageBackingProofTest)
 #include "ExactImageBackingProofTest.moc"

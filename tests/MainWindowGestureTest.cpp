@@ -2,6 +2,7 @@
 // simulateGestureForTest = 派发集成缝(设计 §5);事件链保真在组件级
 // ImageViewGestureTest。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -216,5 +217,6 @@ void MainWindowGestureTest::closeDroppedWhenIdentitiesMismatchAtEnqueue() {
     // 一致态退化路径:close 正常关闭,无脏态——无须断言,qWait 无崩即可。
 }
 
-QTEST_MAIN(MainWindowGestureTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowGesture, MainWindowGestureTest)
 #include "MainWindowGestureTest.moc"

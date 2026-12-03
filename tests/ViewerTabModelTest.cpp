@@ -261,5 +261,6 @@ void ViewerTabModelTest::editorSessionSwapAndAdoptDocumentRevision() {
     QVERIFY(active->canRedo());
 }
 
-QTEST_MAIN(ViewerTabModelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ViewerTabModel, ViewerTabModelTest)
 #include "ViewerTabModelTest.moc"

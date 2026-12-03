@@ -132,5 +132,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(DuplicateCleanerWindowTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(DuplicateCleanerWindow, DuplicateCleanerWindowTest)
 #include "DuplicateCleanerWindowTest.moc"

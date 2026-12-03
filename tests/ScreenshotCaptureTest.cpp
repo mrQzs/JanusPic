@@ -5,7 +5,7 @@
 #include <QTest>
 #include <QWidget>
 
-using namespace janus::ui;
+using namespace janus::uikit;
 
 namespace {
 
@@ -228,5 +228,6 @@ void ScreenshotCaptureTest::publicSessionOwnerDestructionIsForwarded() {
     QCOMPARE(failed.count(), 0);
 }
 
-QTEST_MAIN(ScreenshotCaptureTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ScreenshotCapture, ScreenshotCaptureTest)
 #include "ScreenshotCaptureTest.moc"

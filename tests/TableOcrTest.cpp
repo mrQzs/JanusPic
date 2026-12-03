@@ -348,5 +348,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(TableOcrTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(TableOcr, TableOcrTest)
 #include "TableOcrTest.moc"

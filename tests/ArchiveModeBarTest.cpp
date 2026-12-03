@@ -77,5 +77,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(ArchiveModeBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ArchiveModeBar, ArchiveModeBarTest)
 #include "ArchiveModeBarTest.moc"

@@ -275,5 +275,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(UpdateCheckerTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(UpdateChecker, UpdateCheckerTest)
 #include "UpdateCheckerTest.moc"

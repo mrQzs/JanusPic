@@ -3,8 +3,8 @@
 #include "ImageSourceTestSupport.h"
 
 #include "janus/core/CoreContext.h"
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
@@ -703,7 +703,7 @@ private slots:
         class RealTheme : public FakeTheme {
         public:
             QColor color(janus::plugin::ThemeToken t) const override {
-                return janus::core::tokenColor(t,
+                return janus::uikit::tokenColor(t,
                                                janus::plugin::ThemeMode::Light);
             }
         };
@@ -713,7 +713,7 @@ private slots:
         m_ctx->services()->registerService<janus::plugin::IThemeService>(&real);
         // 终审低3:保存并恢复进入用例前的全局 QSS(而非一律清空)。
         const QString prevQss = qApp->styleSheet();
-        qApp->setStyleSheet(janus::core::generateStyleSheet(
+        qApp->setStyleSheet(janus::uikit::generateStyleSheet(
             janus::plugin::ThemeMode::Light,
             janus::plugin::ThemeAccent::Viewer, 100));
         const auto restore = qScopeGuard([this, prevQss] {
@@ -912,5 +912,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(StateViewTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(StateView, StateViewTest)
 #include "StateViewTest.moc"

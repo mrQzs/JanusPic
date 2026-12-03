@@ -126,5 +126,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(RawDevelopTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(RawDevelop, RawDevelopTest)
 #include "RawDevelopTest.moc"

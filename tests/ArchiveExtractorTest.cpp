@@ -447,5 +447,6 @@ void ArchiveExtractorTest::corruptDataKeepsPriorGoodPages() {
     for (const ArchiveEntry& en : entries) QVERIFY(QFileInfo::exists(en.tempFilePath));
 }
 
-QTEST_APPLESS_MAIN(ArchiveExtractorTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(ArchiveExtractor, ArchiveExtractorTest)
 #include "ArchiveExtractorTest.moc"

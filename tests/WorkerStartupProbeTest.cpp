@@ -134,5 +134,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(WorkerStartupProbeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(WorkerStartupProbe, WorkerStartupProbeTest)
 #include "WorkerStartupProbeTest.moc"

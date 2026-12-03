@@ -62,7 +62,8 @@ void TrayLifecycleCoordinatorTest::quitPathsDominateEvenWhenResidencyPossible() 
              Decision::QuitNow);
 }
 
-int main(int argc, char** argv) {
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(TrayLifecycleCoordinator) {
     QCoreApplication app(argc, argv);
     TrayLifecycleCoordinatorTest tc;
     return QTest::qExec(&tc, argc, argv);

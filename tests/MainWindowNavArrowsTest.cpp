@@ -3,6 +3,7 @@
 // 无图(欢迎/错误态)隐藏;开图亮相,骑 viewport 左右缘垂直居中;全屏保留
 // (fs-bar 自动隐藏时仍可单手切图);viewport 尺寸变化跟随重排。
 #include "janus/ui/MainWindow.h"
+#include <QHash>
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -335,5 +336,6 @@ void MainWindowNavArrowsTest::prevArrowAvoidsFloatToolbar() {
              "左箭头不得与悬浮工具栏叠盖(默认位同在左缘垂直居中,须避让)");
 }
 
-QTEST_MAIN(MainWindowNavArrowsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowNavArrows, MainWindowNavArrowsTest)
 #include "MainWindowNavArrowsTest.moc"

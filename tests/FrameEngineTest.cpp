@@ -262,5 +262,6 @@ void FrameEngineTest::nullInputFailsSafely() {
     QVERIFY(apply(QImage(), s).isNull());
 }
 
-QTEST_MAIN(FrameEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(FrameEngine, FrameEngineTest)
 #include "FrameEngineTest.moc"

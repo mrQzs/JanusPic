@@ -244,5 +244,6 @@ void TrayFlyoutPanelTest::brandHeaderDrawsLogo() {
         panel.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/tray-flyout.png"));
 }
 
-QTEST_MAIN(TrayFlyoutPanelTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(TrayFlyoutPanel, TrayFlyoutPanelTest)
 #include "TrayFlyoutPanelTest.moc"

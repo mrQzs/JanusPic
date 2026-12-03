@@ -9,7 +9,7 @@ using namespace janus;
 
 namespace {
 
-class AddRed final : public ui::IEditOperation {
+class AddRed final : public uikit::IEditOperation {
 public:
     mutable std::atomic_int calls{0};
     QString id() const override { return QStringLiteral("test.addRed"); }
@@ -86,5 +86,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(EditHistoryTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(EditHistory, EditHistoryTest)
 #include "EditHistoryTest.moc"

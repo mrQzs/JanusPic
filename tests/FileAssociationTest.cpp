@@ -3,9 +3,18 @@
 #include "FileAssociation.h"
 
 #include <QCoreApplication>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSettings>
+#include <QThread>
 #include <QtTest/QtTest>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <objbase.h>
+#endif
 
 using namespace janus::ui::fileassoc;
 
@@ -352,6 +361,47 @@ private slots:
 #endif
     }
 
+    // ── registerFileAssociations:注册→回读→部分更新→注销闭环与负向测试 ──
+    void registerFileAssociationsRoundTripAndNegative() {
+#ifndef Q_OS_WIN
+        QSKIP("Windows 注册表专属");
+#else
+        const QString root = testRoot("roundtrip");
+        RootGuard guard{root};
+        QSettings(root, QSettings::NativeFormat).clear();
+        const QString exe = QStringLiteral("C:\\App\\JanusPic.exe");
+
+        // 1. 注册 jpg + jpeg + png -> 回读一致
+        const QStringList initial{QStringLiteral("jpg"), QStringLiteral("jpeg"),
+                                  QStringLiteral("png")};
+        QVERIFY(registerFileAssociations(initial, allFormats(), exe, root));
+        QCOMPARE(registeredExtensions(root), initial);
+        QCOMPARE(registeredExePath(root), exe);
+
+        // 2. 部分更新(移除 png) -> png 双键均移除,jpg/jpeg 保留
+        const QStringList updated{QStringLiteral("jpg"), QStringLiteral("jpeg")};
+        QVERIFY(registerFileAssociations(updated, allFormats(), exe, root));
+        QCOMPARE(registeredExtensions(root), updated);
+        QSettings sw(root, QSettings::NativeFormat);
+        QVERIFY(!sw.contains(
+            QStringLiteral("Classes/.png/OpenWithProgids/JanusPic.Image")));
+        QVERIFY(!sw.contains(
+            QStringLiteral("JanusPic/Capabilities/FileAssociations/.png")));
+
+        // 3. 注销全部 -> 回读为空
+        QVERIFY(unregisterAllAssociations(root));
+        QVERIFY(registeredExtensions(root).isEmpty());
+        QVERIFY(registeredExePath(root).isEmpty());
+
+        // 4. 负向路径(未知/不可写根):winValueDefinitelyAbsent 拒认未知根且 sync 失败闭环返回 false
+        const QString badRoot = QStringLiteral("HKEY_USERS\\JanusPicNonExistent_%1")
+                                    .arg(QCoreApplication::applicationPid());
+        QVERIFY(!registerFileAssociations(
+            {QStringLiteral("jpg")}, {QStringLiteral("jpg"), QStringLiteral("png")},
+            exe, badRoot));
+#endif
+    }
+
     // ── DefaultAppProbe:Win 冒烟(不断言真实系统态,仅不崩溃/可调用)──
     void defaultAppProbeSmoke() {
 #ifndef Q_OS_WIN
@@ -372,7 +422,146 @@ private slots:
             QVERIFY(allFormats().contains(e));
 #endif
     }
+
+    void defaultExtensionsMatchesIndividualProbeAcrossApartments() {
+#ifndef Q_OS_WIN
+        QSKIP("Windows COM 专属");
+#else
+        DefaultAppProbe probe;
+        QVERIFY(probe.defaultExtensions({}).isEmpty());
+
+        QStringList inputs = allFormats();
+        inputs << QString() << QStringLiteral("  ") << QStringLiteral("JPG")
+               << QStringLiteral(" Png ");
+
+        auto expectedIndividual = [&](const QStringList& list) {
+            QStringList out;
+            for (const QString& e : list)
+                if (probe.isDefaultFor(e)) out << e;
+            return out;
+        };
+
+        // 1. STA main thread
+        QCOMPARE(probe.defaultExtensions(inputs), expectedIndividual(inputs));
+
+        // 2. MTA worker thread (exercises RPC_E_CHANGED_MODE inside ComApartmentScope)
+        QStringList mtaBatched;
+        QStringList mtaSingle;
+        auto* worker = QThread::create([&] {
+            const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const auto uninit = qScopeGuard([hr] {
+                if (hr == S_OK || hr == S_FALSE) ::CoUninitialize();
+            });
+            mtaBatched = probe.defaultExtensions(inputs);
+            mtaSingle = expectedIndividual(inputs);
+        });
+        QVERIFY(worker != nullptr);
+        worker->start();
+        QVERIFY(worker->wait(10000));
+        delete worker;
+        QCOMPARE(mtaBatched, mtaSingle);
+#endif
+    }
+
+    void defaultExtensionsHoistsComAndFallsBackPerExtension() {
+        struct FakeReg {
+            int id = 1;
+        } fakeReg;
+
+        const QStringList inputs{
+            QString(), QStringLiteral("   "), QStringLiteral("JPG"),
+            QStringLiteral(" png "), QStringLiteral("webp")};
+
+        // 1. Happy path: CoCreateInstance hoisted once across all non-empty items;
+        // empty/whitespace entries skipped; original casing preserved in return list;
+        // partial QueryCurrentDefault failure falls back per extension without breaking loop.
+        int createCount = 0;
+        int releaseCount = 0;
+        QStringList queried;
+        QStringList fallbackCalls;
+        const QStringList got = janus::ui::fileassoc::detail::collectDefaultExtensions(
+            inputs, true,
+            [&]() -> FakeReg* {
+                ++createCount;
+                return &fakeReg;
+            },
+            [&](FakeReg* reg, const QString& extLower) -> bool {
+                Q_ASSERT(reg == &fakeReg);
+                queried << extLower;
+                if (extLower == QLatin1String("png")) {
+                    // Simulate QueryCurrentDefault failure -> per-extension fallback returns false.
+                    fallbackCalls << extLower;
+                    return false;
+                }
+                return extLower == QLatin1String("jpg") || extLower == QLatin1String("webp");
+            },
+            [&](FakeReg* reg) {
+                QCOMPARE(reg, &fakeReg);
+                ++releaseCount;
+            });
+        QCOMPARE(createCount, 1);
+        QCOMPARE(releaseCount, 1);
+        QCOMPARE(queried, (QStringList{QStringLiteral("jpg"), QStringLiteral("png"),
+                                       QStringLiteral("webp")}));
+        QCOMPARE(fallbackCalls, QStringList{QStringLiteral("png")});
+        QCOMPARE(got, (QStringList{QStringLiteral("JPG"), QStringLiteral("webp")}));
+
+        // 2. CoCreateInstance failure: created once, returns nullptr, falls back per non-empty item,
+        // release never invoked.
+        createCount = 0;
+        releaseCount = 0;
+        QStringList nullFallbackExts;
+        const QStringList failCreateGot = janus::ui::fileassoc::detail::collectDefaultExtensions(
+            inputs, true,
+            [&]() -> FakeReg* {
+                ++createCount;
+                return nullptr;
+            },
+            [&](FakeReg* reg, const QString& extLower) -> bool {
+                Q_ASSERT(reg == nullptr);
+                nullFallbackExts << extLower;
+                return extLower == QLatin1String("png");
+            },
+            [&](FakeReg*) { ++releaseCount; });
+        QCOMPARE(createCount, 1);
+        QCOMPARE(releaseCount, 0);
+        QCOMPARE(nullFallbackExts, (QStringList{QStringLiteral("jpg"), QStringLiteral("png"),
+                                                QStringLiteral("webp")}));
+        QCOMPARE(failCreateGot, QStringList{QStringLiteral(" png ")});
+
+        // 3. !comUsable: createReg never called, falls back cleanly.
+        createCount = 0;
+        releaseCount = 0;
+        const QStringList unusableGot = janus::ui::fileassoc::detail::collectDefaultExtensions(
+            inputs, false,
+            [&]() -> FakeReg* {
+                ++createCount;
+                return &fakeReg;
+            },
+            [](FakeReg* reg, const QString& extLower) -> bool {
+                Q_ASSERT(reg == nullptr);
+                return extLower == QLatin1String("jpg");
+            },
+            [&](FakeReg*) { ++releaseCount; });
+        QCOMPARE(createCount, 0);
+        QCOMPARE(releaseCount, 0);
+        QCOMPARE(unusableGot, QStringList{QStringLiteral("JPG")});
+
+        // 4. Empty input list skips COM entirely.
+        createCount = 0;
+        QVERIFY(janus::ui::fileassoc::detail::collectDefaultExtensions(
+                    {}, true,
+                    [&]() -> FakeReg* {
+                        ++createCount;
+                        return &fakeReg;
+                    },
+                    [](FakeReg*, const QString&) { return true; },
+                    [](FakeReg*) {})
+                    .isEmpty());
+        QCOMPARE(createCount, 0);
+    }
 };
 
-QTEST_MAIN(FileAssociationTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(FileAssociation, FileAssociationTest)
 #include "FileAssociationTest.moc"

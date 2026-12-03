@@ -8,6 +8,8 @@
 
 #include <QImage>
 #include <QPixmap>
+#include <QPointer>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
@@ -303,7 +305,36 @@ private slots:
         view.setCompareAxis(CompareAxis::Horizontal); QCOMPARE(spy.count(), 5);
         view.setCompareSplit(20);                QCOMPARE(spy.count(), 5);   // 同值不发
     }
+
+    void viewportOverlayTrackerPreservesExternalChildrenOnScroll() {
+        ImageView view;
+        prepareView(view, 400, 300);
+        view.setImage(solid(2000, 1500, Qt::blue));
+        view.actualSize();
+
+        QPointer<QWidget> externalOverlay = new QWidget(view.viewport());
+        externalOverlay->setGeometry(14, 18, 60, 28);
+        externalOverlay->show();
+
+        // Scroll BEFORE processEvents (tests O(1) child count sync before ChildAdded event delivers),
+        // then processEvents and scroll again (tests ChildAdded event filter path).
+        view.horizontalScrollBar()->setValue(120);
+        view.verticalScrollBar()->setValue(90);
+        QCOMPARE(externalOverlay->geometry(), QRect(14, 18, 60, 28));
+
+        QCoreApplication::processEvents();
+        view.horizontalScrollBar()->setValue(240);
+        view.verticalScrollBar()->setValue(180);
+        QCOMPARE(externalOverlay->geometry(), QRect(14, 18, 60, 28));
+
+        delete externalOverlay.data();
+        QCoreApplication::processEvents();
+        view.horizontalScrollBar()->setValue(40);
+        view.verticalScrollBar()->setValue(30);
+        QVERIFY(externalOverlay.isNull());
+    }
 };
 
-QTEST_MAIN(ImageViewCompareTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ImageViewCompare, ImageViewCompareTest)
 #include "ImageViewCompareTest.moc"

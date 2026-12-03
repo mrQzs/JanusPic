@@ -94,5 +94,6 @@ void WindowControlsTest::sizeScalesWithFont() {
     QVERIFY2(close->iconSize().width() == qRound(close->height() / 2.0), "圆钮约为栏高一半");
 }
 
-QTEST_MAIN(WindowControlsTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(WindowControls, WindowControlsTest)
 #include "WindowControlsTest.moc"

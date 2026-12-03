@@ -430,5 +430,6 @@ private slots:
     }
 };
 
-QTEST_APPLESS_MAIN(BatchEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_APPLESS_MAIN(BatchEngine, BatchEngineTest)
 #include "BatchEngineTest.moc"

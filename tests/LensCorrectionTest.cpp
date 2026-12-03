@@ -100,5 +100,6 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(LensCorrectionTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(LensCorrection, LensCorrectionTest)
 #include "LensCorrectionTest.moc"

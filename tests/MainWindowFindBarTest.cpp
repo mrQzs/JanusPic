@@ -58,5 +58,6 @@ void MainWindowFindBarTest::findModeRestoredFromConfig() {
     QVERIFY(buttons.at(2)->isChecked());                 // 启动恢复选中第 2 段
 }
 
-QTEST_MAIN(MainWindowFindBarTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowFindBar, MainWindowFindBarTest)
 #include "MainWindowFindBarTest.moc"

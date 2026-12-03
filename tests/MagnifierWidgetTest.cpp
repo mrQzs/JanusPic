@@ -59,5 +59,6 @@ void MagnifierWidgetTest::circleShapeKeepsCornersTransparent() {
     QVERIFY(shot.pixelColor(40, 40).alpha() > 0);   // 中心不透明
 }
 
-QTEST_MAIN(MagnifierWidgetTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MagnifierWidget, MagnifierWidgetTest)
 #include "MagnifierWidgetTest.moc"

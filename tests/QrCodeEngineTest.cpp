@@ -88,5 +88,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(QrCodeEngineTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUI_MAIN(QrCodeEngine, QrCodeEngineTest)
 #include "QrCodeEngineTest.moc"

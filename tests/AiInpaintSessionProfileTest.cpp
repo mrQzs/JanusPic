@@ -218,5 +218,6 @@ void AiInpaintSessionProfileTest::optimizerStackOverflowCannotProduceFalsePairs(
     QCOMPARE(stack.size(), OptimizerLogStack::capacity);
 }
 
-QTEST_GUILESS_MAIN(AiInpaintSessionProfileTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(AiInpaintSessionProfile, AiInpaintSessionProfileTest)
 #include "AiInpaintSessionProfileTest.moc"

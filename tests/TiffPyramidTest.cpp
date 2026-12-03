@@ -540,5 +540,6 @@ void TiffPyramidTest::gigabyteNativePyramidStaysBounded() {
     }
 }
 
-QTEST_GUILESS_MAIN(TiffPyramidTest)
+#include "SuiteRunner.h"
+JANUS_TEST_GUILESS_MAIN(TiffPyramid, TiffPyramidTest)
 #include "TiffPyramidTest.moc"

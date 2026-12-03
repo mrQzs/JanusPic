@@ -116,5 +116,6 @@ private slots:
     }
 };
 
-QTEST_MAIN(MetadataPrivacyDialogTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MetadataPrivacyDialog, MetadataPrivacyDialogTest)
 #include "MetadataPrivacyDialogTest.moc"

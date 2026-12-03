@@ -1,5 +1,7 @@
 #include "janus/ui/MainWindow.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/plugin/ThemeTypes.h"
+#include <QHash>
+#include "janus/uikit/IImageEditUiService.h"
 #include "janus/ui/ThemeService.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -384,7 +386,7 @@ void MainWindowDailyModeTest::shellActionsExistAndTrackDocumentState() {
     source.fill(Qt::blue);
     const QString path = temp.filePath(QStringLiteral("shell-actions.png"));
     QVERIFY(source.save(path));
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     window.openImage(path);
     QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
@@ -469,7 +471,7 @@ void MainWindowDailyModeTest::groupedToolbarSharesActionsAndTracksAvailability()
     QCOMPARE(group->focusPolicy(), Qt::StrongFocus);
     window.openImage(path);
     QTRY_COMPARE(group->defaultAction(), actual);
-    auto* editing = ctx.services()->get<ui::IImageEditUiService>();
+    auto* editing = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(editing);
     QImage changed = source;
     changed.fill(Qt::red);
@@ -672,7 +674,7 @@ void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
     QVERIFY(ctx.commands()->registerCommand(crop));
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     QVERIFY(edit);
     window.openImage(path);
     QTRY_VERIFY_WITH_TIMEOUT(edit->captureSnapshot().isValid(), 5000);
@@ -746,7 +748,7 @@ void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
     };
     QTRY_VERIFY(registeredAction());
     QVERIFY(registeredAction()->isEnabled());
-    auto* edit = ctx.services()->get<ui::IImageEditUiService>();
+    auto* edit = ctx.services()->get<uikit::IImageEditUiService>();
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     QVERIFY(edit && editButton);
     QVERIFY(editButton->isEnabled()); // Tool management remains reachable without an image.
@@ -793,5 +795,6 @@ void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
     QVERIFY(registeredAction()->isEnabled());
 }
 
-QTEST_MAIN(MainWindowDailyModeTest)
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(MainWindowDailyMode, MainWindowDailyModeTest)
 #include "MainWindowDailyModeTest.moc"

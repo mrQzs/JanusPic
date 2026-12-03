@@ -10,10 +10,12 @@
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IMattingService.h"
 #include "janus/plugin/PluginManager.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 
 #include <QtTest>
 #include <QAction>
@@ -28,6 +30,7 @@
 #include <QLabel>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSlider>
 #include <QTemporaryDir>
 
@@ -88,6 +91,7 @@ class MattingPluginUiTest : public QObject {
 
 private slots:
     void applyUndoAndUnloadLeavesNoResidue();
+    void canvasStageRefreshesOnThemeChange();
 };
 
 void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
@@ -123,7 +127,7 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     QVERIFY2(context.services()->get<plugin::IMattingService>(),
              "IMattingService 未注册");
 
-    auto* edit = context.services()->get<ui::IImageEditUiService>();
+    auto* edit = context.services()->get<uikit::IImageEditUiService>();
     auto* openedProbe = window.findChild<QAction*>(QStringLiteral("actFileRename"));
     auto* undo = window.findChild<QAction*>(QStringLiteral("actEditUndo"));
     QVERIFY(edit);
@@ -350,7 +354,73 @@ void MattingPluginUiTest::applyUndoAndUnloadLeavesNoResidue() {
     QVERIFY(findPluginActionByText(&window, QStringLiteral("移除背景")) == nullptr);
 }
 
-int main(int argc, char** argv) {
+void MattingPluginUiTest::canvasStageRefreshesOnThemeChange() {
+    const QPalette origPal = qApp->palette();
+    const auto restorePal = qScopeGuard([&] { qApp->setPalette(origPal); });
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Light, plugin::ThemeAccent::Viewer));
+
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    QDir dir(temporary.path());
+    const ModelRootScope modelRoot(dir.absoluteFilePath(QStringLiteral("models")));
+    const QString path = writeWhiteBackgroundSubject(dir);
+
+    base::ConfigStore config(QStringLiteral("JanusPicTest"),
+                             QStringLiteral("MattingThemeRefreshUi"));
+    config.set(QStringLiteral("plugins/favorites/dbPath"),
+               dir.absoluteFilePath(QStringLiteral("favorites.db")));
+    core::CoreContext context(&base::Logger::instance(), &config);
+    context.registerBuiltinImageSources();
+
+    ui::MainWindow window(&context);
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    plugin::PluginManager plugins(&context);
+    plugins.scan(QDir(QCoreApplication::applicationDirPath())
+                     .absoluteFilePath(QStringLiteral("plugins")));
+    QVERIFY(plugins.loadAll() >= 1);
+
+    auto* edit = context.services()->get<uikit::IImageEditUiService>();
+    QVERIFY(edit);
+    QVERIFY(context.navigator()->setCurrent(path));
+    QVERIFY(context.document()->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!edit->currentImage().isNull(), 5000);
+
+    QAction* removeBackground = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (removeBackground = findPluginActionByText(
+             &window, QStringLiteral("抠图 / 移除背景"))) != nullptr,
+        5000);
+    removeBackground->trigger();
+
+    QDialog* dlg = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (dlg = window.findChild<QDialog*>(QStringLiteral("mattingDialog"))) != nullptr
+            && dlg->isVisible(),
+        5000);
+    auto* canvas = dlg->findChild<QWidget*>(QStringLiteral("mattingCanvas"));
+    QVERIFY(canvas);
+
+    const QColor lightStage = uikit::tokenColor(plugin::ThemeToken::Stage, plugin::ThemeMode::Light);
+    const QColor darkStage = uikit::tokenColor(plugin::ThemeToken::Stage, plugin::ThemeMode::Dark);
+    QTRY_COMPARE(canvas->grab().toImage().pixelColor(2, 2), lightStage);
+
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Dark, plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_COMPARE(canvas->grab().toImage().pixelColor(2, 2), darkStage);
+
+    qApp->setPalette(uikit::buildPalette(plugin::ThemeMode::Light, plugin::ThemeAccent::Viewer));
+    QCoreApplication::processEvents();
+    QTRY_COMPARE(canvas->grab().toImage().pixelColor(2, 2), lightStage);
+
+    dlg->close();
+    plugins.unloadAll();
+}
+
+#include "SuiteRunner.h"
+JANUS_SUITE_MAIN_FUNC(MattingPluginUi) {
     QApplication application(argc, argv);
     MattingPluginUiTest testCase;
     return QTest::qExec(&testCase, argc, argv);
