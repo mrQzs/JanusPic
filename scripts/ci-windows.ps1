@@ -2,16 +2,23 @@ param(
     [Parameter(Mandatory)][ValidateSet('Debug', 'Release')][string]$Configuration,
     [string]$QtRoot = $env:QT_ROOT_DIR,
     [ValidateRange(1, 32)][int]$Parallel = 2,
-    [ValidateSet('All', 'Configure', 'Build', 'Test')][string]$Stage = 'All'
+    [ValidateSet('All', 'Configure', 'Build', 'Test')][string]$Stage = 'All',
+    [ValidateSet('ci-vs-x64', 'vs-x64')][string]$Preset = 'ci-vs-x64',
+    [string]$ThirdPartyDir = '',
+    [switch]$RequireArchive,
+    [switch]$EnableJxlGate,
+    [switch]$RequireOrtFixtureTests
 )
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$buildDirectory = Join-Path $repositoryRoot 'build/ci-vs-x64'
+$buildDirectory = Join-Path $repositoryRoot "build/$Preset"
 $previousPlatform = $env:QT_QPA_PLATFORM
 $previousPluginPath = $env:QT_PLUGIN_PATH
 $previousStderrLogging = $env:QT_FORCE_STDERR_LOGGING
 $previousFontDirectory = $env:QT_QPA_FONTDIR
+$previousJxlGate = $env:JANUS_REQUIRE_JXL
+$previousOrtGate = $env:JANUS_REQUIRE_ORT_FIXTURE_TESTS
 
 # PowerShell's ErrorActionPreference alone does not catch native nonzero exits.
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
@@ -50,7 +57,23 @@ try {
     $env:QT_FORCE_STDERR_LOGGING = '1'
     if ($Stage -in @('All', 'Configure')) {
         Invoke-Checked python @('scripts/check-dependencies.py')
-        Invoke-Checked cmake @('--preset', 'ci-vs-x64', "-DJANUS_QT_ROOT=$QtRoot")
+        $cmakeArgs = [System.Collections.Generic.List[string]]@(
+            '--preset', $Preset, "-DJANUS_QT_ROOT=$QtRoot"
+        )
+        if ($Preset -eq 'vs-x64') {
+            $cmakeArgs.Add('-DJANUS_ENABLE_THIRDPARTY=ON')
+        }
+        if (-not [string]::IsNullOrWhiteSpace($ThirdPartyDir)) {
+            if (-not (Test-Path -LiteralPath $ThirdPartyDir -PathType Container)) {
+                throw "ThirdPartyDir does not exist: $ThirdPartyDir"
+            }
+            $resolvedThirdParty = (Resolve-Path -LiteralPath $ThirdPartyDir).Path
+            $cmakeArgs.Add("-DJANUS_3RDPARTY_DIR=$resolvedThirdParty")
+        }
+        if ($RequireArchive) {
+            $cmakeArgs.Add('-DJANUS_REQUIRE_ARCHIVE=ON')
+        }
+        Invoke-Checked cmake $cmakeArgs.ToArray()
         Invoke-Checked cmake @('--build', $buildDirectory, '--config', $Configuration,
             '--target', 'janus_update_translations', '--parallel', "$Parallel")
         & (Join-Path $PSScriptRoot 'verify-translations.ps1')
@@ -80,6 +103,12 @@ try {
         # The offscreen plugin uses FreeType instead of the Windows font
         # database. Point it at installed fonts so UI/OCR fixtures render text.
         $env:QT_QPA_FONTDIR = Join-Path $env:WINDIR 'Fonts'
+        if ($EnableJxlGate) {
+            $env:JANUS_REQUIRE_JXL = '1'
+        }
+        if ($RequireOrtFixtureTests) {
+            $env:JANUS_REQUIRE_ORT_FIXTURE_TESTS = '1'
+        }
         Invoke-Checked ctest @('--test-dir', $buildDirectory, '-C', $Configuration,
             '--output-on-failure', '--no-tests=error', '--timeout', '180', '--parallel', '1',
             '--output-junit', (Join-Path $buildDirectory "ctest-$Configuration.xml"))
@@ -91,5 +120,7 @@ finally {
     $env:QT_PLUGIN_PATH = $previousPluginPath
     $env:QT_FORCE_STDERR_LOGGING = $previousStderrLogging
     $env:QT_QPA_FONTDIR = $previousFontDirectory
+    $env:JANUS_REQUIRE_JXL = $previousJxlGate
+    $env:JANUS_REQUIRE_ORT_FIXTURE_TESTS = $previousOrtGate
     Pop-Location
 }

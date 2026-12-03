@@ -1,0 +1,131 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      upload_diagnostics:
+        description: 'Upload build logs, test reports, and coverage (retained for 7 days)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Preflight checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Verify AI ONNX test fixtures
+        run: python -B scripts/generate-ai-test-fixtures.py --check
+      - name: Run Python repository tests
+        run: python -B -m unittest discover -s scripts/tests -p 'test_*.py' -v
+      - name: Check all product C/C++ includes
+        run: python -B scripts/check-dependencies.py
+
+  windows-full-thirdparty:
+    name: Windows vs-x64 full thirdparty (Release + Debug)
+    needs: preflight
+    runs-on: [self-hosted, Windows, X64, januspic-release]
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate third-party dependency bundle
+        id: deps
+        env:
+          NIGHTLY_3RDPARTY_DIR: ${{ vars.JANUS_3RDPARTY_DIR }}
+        run: |
+          if (-not $env:NIGHTLY_3RDPARTY_DIR -or
+              -not (Test-Path -LiteralPath $env:NIGHTLY_3RDPARTY_DIR -PathType Container)) {
+            throw 'Repository variable JANUS_3RDPARTY_DIR must point to the audited dependency bundle.'
+          }
+          $deps = (Resolve-Path -LiteralPath $env:NIGHTLY_3RDPARTY_DIR).Path
+          $workspace = [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd(
+            [IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+          $workspacePrefix = $workspace + [IO.Path]::DirectorySeparatorChar
+          if ($deps.Equals($workspace, [StringComparison]::OrdinalIgnoreCase) -or
+              $deps.StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'JANUS_3RDPARTY_DIR must be outside GITHUB_WORKSPACE so checkout cleanup cannot delete it.'
+          }
+          "path=$deps" >> $env:GITHUB_OUTPUT
+          $ortDll = Join-Path $deps 'ai-assets/onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll'
+          if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
+            "JANUS_ORT_RUNTIME_PATH=$ortDll" >> $env:GITHUB_ENV
+          }
+
+      - name: Configure vs-x64 and verify translations
+        run: |
+          ./scripts/ci-windows.ps1 -Configuration Release -Preset vs-x64 `
+            -ThirdPartyDir '${{ steps.deps.outputs.path }}' -RequireArchive -Stage Configure
+
+      - name: Build Release (full thirdparty)
+        run: |
+          ./scripts/ci-windows.ps1 -Configuration Release -Preset vs-x64 `
+            -ThirdPartyDir '${{ steps.deps.outputs.path }}' -RequireArchive -Stage Build -Parallel 4
+
+      - name: Test Release (with JXL and ORT fixture gates)
+        run: |
+          ./scripts/ci-windows.ps1 -Configuration Release -Preset vs-x64 `
+            -ThirdPartyDir '${{ steps.deps.outputs.path }}' -RequireArchive `
+            -EnableJxlGate -RequireOrtFixtureTests -Stage Test
+
+      - name: Test Windows executable resources and installer helper guards
+        run: |
+          $match = Select-String -Path CMakeLists.txt -Pattern 'VERSION\s+(\d+\.\d+\.\d+)' | Select-Object -First 1
+          if (-not $match) { throw 'Project version not found in CMakeLists.txt.' }
+          $version = $match.Matches[0].Groups[1].Value
+          ./scripts/tests/test-windows-executable-resources.ps1 `
+            -Executable build/vs-x64/bin/Release/JanusPic.exe -ExpectedVersion $version
+          ./scripts/tests/test-installer-lifecycle-helpers.ps1
+
+      - name: Build Debug (full thirdparty)
+        run: |
+          ./scripts/ci-windows.ps1 -Configuration Debug -Preset vs-x64 `
+            -ThirdPartyDir '${{ steps.deps.outputs.path }}' -RequireArchive -Stage Build -Parallel 4
+
+      - name: Test Debug (with JXL and ORT fixture gates)
+        run: |
+          ./scripts/ci-windows.ps1 -Configuration Debug -Preset vs-x64 `
+            -ThirdPartyDir '${{ steps.deps.outputs.path }}' -RequireArchive `
+            -EnableJxlGate -RequireOrtFixtureTests -Stage Test
+
+      - name: Collect Debug coverage (when OpenCppCoverage is available)
+        run: ./scripts/collect-coverage.ps1 -BuildDir build/vs-x64 -Configuration Debug -MinimumPercent 50.0
+
+      - name: Summarize Release and Debug diagnostics
+        if: always()
+        run: |
+          ./scripts/summarize-ci.ps1 -Configuration Release -BuildDirectory build/vs-x64
+          ./scripts/summarize-ci.ps1 -Configuration Debug -BuildDirectory build/vs-x64
+
+      - name: Upload nightly logs, test reports, and coverage
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.upload_diagnostics)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-vs-x64-diagnostics
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          path: |
+            build/vs-x64/build-*.log
+            build/vs-x64/ctest-*.xml
+            build/vs-x64/coverage/cobertura.xml

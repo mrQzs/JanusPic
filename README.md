@@ -28,7 +28,7 @@
 
 ### 工作台之面 · 插件
 
-26 个内置插件按需装配：
+28 个内置插件按需装配：
 
 | 分类 | 插件 |
 |------|------|
@@ -182,7 +182,7 @@ JanusPic/
 │   └── ai/        模型清单与按需安装、JanusAiWorker 推理子进程
 ├── ui/            janus-ui：主窗口、ImageView、浏览窗、对比 / 双页 / 幻灯片、托盘、手势、设置、插件中心
 ├── app/           JanusPic.exe 入口
-├── plugins/       26 个内置插件
+├── plugins/       28 个内置插件
 ├── shell/         资源管理器缩略图扩展（in-proc COM）
 ├── tests/         Qt Test：单元、E2E、性能基准
 ├── translations/  英文翻译目录

@@ -39,6 +39,17 @@ class ProductionPolicyTests(unittest.TestCase):
     def test_production_needs_no_private_boundary_exceptions(self):
         self.assertEqual([], POLICY["exceptions"])
 
+    def test_production_layers_enforce_ui_kit_split(self):
+        layers = POLICY["layers"]
+        self.assertEqual({"root": "ui-kit", "headers": "janus/uikit", "allows": ["base", "sdk", "core"]},
+                         layers["ui-kit"])
+        self.assertEqual(["base", "sdk", "core", "ui-kit"], layers["ui"]["allows"])
+        self.assertEqual(["base", "sdk", "core", "ui-kit", "imgkernel", "ai"],
+                         layers["plugins"]["allows"])
+        self.assertNotIn("ui", layers["plugins"]["allows"])
+        self.assertNotIn("ui-kit", layers["core"]["allows"])
+        self.assertEqual(["base", "sdk", "core", "ui"], layers["app"]["allows"])
+
 
 class IncludeTests(Fixture):
     def test_allowed_layer_and_generated_export_header(self):
@@ -99,12 +110,33 @@ auto url = "https://example.invalid/*";
         self.write("app/src/Good.cpp")
         self.assertIn("stale include exception", "\n".join(self.check()))
 
+    def test_ui_kit_allows_core_and_forbids_ui(self):
+        self.write("ui-kit/src/Good.cpp", '#include "janus/core/EditorSession.h"\n')
+        self.write("ui-kit/include/janus/uikit/Good.h", '#include "janus/uikit/janus_uikit_export.h"\n')
+        self.assertEqual([], self.check())
+        self.write("ui-kit/src/Bad.cpp", '#include "janus/ui/MainWindow.h"\n')
+        self.assertIn("ui-kit/src/Bad.cpp:1: forbidden include", "\n".join(self.check()))
+
+    def test_core_cannot_include_ui_kit(self):
+        self.write("core/src/Bad.cpp", '#include "janus/uikit/ThemeTokens.h"\n')
+        self.assertIn("core/src/Bad.cpp:1: forbidden include", "\n".join(self.check()))
+
+    def test_plugins_may_include_ui_kit_but_not_ui(self):
+        self.write("plugins/one/src/Good.cpp", '#include "janus/uikit/EditToolKit.h"\n')
+        self.assertEqual([], self.check())
+        self.write("plugins/one/src/Bad.cpp", '#include "janus/ui/MainWindow.h"\n')
+        self.assertIn("plugins/one/src/Bad.cpp:1: forbidden include", "\n".join(self.check()))
+
+    def test_ui_may_include_ui_kit(self):
+        self.write("ui/src/Good.cpp", '#include "janus/uikit/ThemeStyleSheet.h"\n')
+        self.assertEqual([], self.check())
+
 
 class CMakeTests(Fixture):
     def configure(self, edits):
         # Interface libraries let this exercise the real target properties on
         # Linux and Windows without installing Qt, Visual Studio or a compiler.
-        modules = {"base": "baseLib", "core": "coreLib", "ui": "uiLib",
+        modules = {"base": "baseLib", "core": "coreLib", "ui-kit": "uiKitLib", "ui": "uiLib",
                    "plugins/one": "one", "plugins/two": "two", "tests": "testLib",
                    "plugins/screenshot": "screenshot", "shell/thumbnail-provider": "shellLib"}
         root_commands = ["cmake_minimum_required(VERSION 3.28)", "project(Boundaries LANGUAGES NONE)"]
@@ -208,6 +240,28 @@ class CMakeTests(Fixture):
     def test_shell_does_not_link_qt_via_alias(self):
         self.assert_rejected('add_library(Qt6::Gui INTERFACE IMPORTED)\nadd_library(guiAlias ALIAS Qt6::Gui)\ntarget_link_libraries(shellLib INTERFACE guiAlias)',
                              "Shell must not link Qt")
+
+    def test_ui_kit_allowed_target_graph(self):
+        code, output = self.configure('\n'.join([
+            'target_link_libraries(uiKitLib INTERFACE janus::coreLib)',
+            'target_link_libraries(uiLib INTERFACE janus::uiKitLib)',
+            'target_link_libraries(one INTERFACE janus::uiKitLib)',
+        ]))
+        self.assertEqual(0, code, output)
+
+    def test_plugins_cannot_link_ui(self):
+        self.assert_rejected('target_link_libraries(one INTERFACE janus::uiLib)', "forbidden link")
+
+    def test_ui_kit_cannot_link_ui(self):
+        self.assert_rejected('target_link_libraries(uiKitLib INTERFACE janus::uiLib)', "forbidden link")
+
+    def test_core_cannot_link_ui_kit(self):
+        self.assert_rejected('target_link_libraries(coreLib INTERFACE janus::uiKitLib)', "forbidden link")
+
+    def test_plugins_cannot_include_ui_kit_private_dir(self):
+        self.write("ui-kit/src/Private.h")
+        self.assert_rejected('target_include_directories(one INTERFACE "${CMAKE_SOURCE_DIR}/ui-kit/src")',
+                             "forbidden INTERFACE_INCLUDE_DIRECTORIES")
 
 
 class BaselineProfileTests(Fixture):

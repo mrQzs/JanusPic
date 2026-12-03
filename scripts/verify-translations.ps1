@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$TsPath = ""
 )
 
@@ -112,7 +112,7 @@ foreach ($term in $requiredTranslations.GetEnumerator()) {
 # QStringLiteral is deliberately reserved for language-neutral data.  A CJK
 # literal here bypasses lupdate, so catch it at release time.  Intentional
 # Chinese parsing data must use an explicit QString::fromUtf8 conversion.
-$sourceDirectories = @('app', 'base', 'core', 'plugin-sdk', 'ui', 'plugins')
+$sourceDirectories = @('app', 'base', 'core', 'plugin-sdk', 'ui-kit', 'ui', 'plugins')
 $cjkLiteral = [regex]::new(
     'QStringLiteral\(\s*((?:"(?:\\.|[^"])*"\s*)+)\)',
     [Text.RegularExpressions.RegexOptions]::Singleline)
