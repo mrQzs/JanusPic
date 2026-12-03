@@ -4,13 +4,11 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMainWindow>
 #include <QMessageBox>
-#include <QPointer>
 
 #include <utility>
 
@@ -18,13 +16,6 @@ namespace {
 
 constexpr auto kRecognizeCommand = "com.janus.qrcode.recognize";
 constexpr auto kGenerateCommand = "com.janus.qrcode.generate";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 class QrCodePlugin final : public janus::plugin::IPlugin {
 public:
@@ -54,7 +45,7 @@ public:
         m_context = context;
         if (!m_context || !m_context->commands() || !m_context->services())
             return false;
-        m_edit = m_context->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_context->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         janus::plugin::Command recognize;
@@ -81,6 +72,8 @@ public:
         return true;
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_context && m_context->commands()) {
             m_context->commands()->unregisterCommand(
@@ -88,11 +81,7 @@ public:
             m_context->commands()->unregisterCommand(
                 QString::fromLatin1(kGenerateCommand));
         }
-        if (m_dialog) {
-            m_dialog->hide();
-            delete m_dialog;
-        }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_context = nullptr;
     }
@@ -102,7 +91,8 @@ private:
         if (!m_edit) return;
         const QImage image = m_edit->currentImage();
         if (image.isNull()) {
-            QMessageBox::information(mainWindowParent(), qtTrId("识别二维码"),
+            QMessageBox::information(janus::uikit::hostWindowParent(m_context),
+                                     qtTrId("识别二维码"),
                                      qtTrId("请先打开一张图片。"));
             return;
         }
@@ -111,29 +101,21 @@ private:
 
     void openDialog(janus::qrcode::QrCodeDialog::Page page,
                     const QImage& image) {
-        if (m_dialog && !m_dialog->isVisible()) {
-            // Never leave a deferred QObject destructor pointing into a DLL
-            // that the plugin manager is allowed to unload immediately.
-            delete m_dialog;
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            if (!image.isNull()) m_dialog->setSourceImage(image);
-            m_dialog->setCurrentPage(page);
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
-        m_dialog = new janus::qrcode::QrCodeDialog(image, page,
-                                                   mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_edit->adoptEditorDialog(m_dialog);
-        m_dialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{true, true, false, std::nullopt};
+        m_dialogHost.open(
+            m_context, opts,
+            [page, image](QWidget* parent) {
+                return new janus::qrcode::QrCodeDialog(image, page, parent);
+            },
+            [page, image](janus::qrcode::QrCodeDialog& dlg) {
+                if (!image.isNull()) dlg.setSourceImage(image);
+                dlg.setCurrentPage(page);
+            });
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<janus::qrcode::QrCodeDialog> m_dialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<janus::qrcode::QrCodeDialog> m_dialogHost;
 };
 
 }  // namespace

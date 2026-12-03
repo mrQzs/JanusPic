@@ -2,9 +2,10 @@
 #include "FilterDialog.h"
 #include "FilterPresets.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QFile>
 #include <QFileDialog>
@@ -69,7 +70,7 @@ public:
         }
         if (index.data(Qt::UserRole + 2).toBool()) {
             p->drawPixmap(QPointF(thumb.right() - 17, thumb.top() + 4),
-                          janus::ui::IconRepository::pixmap(QStringLiteral("favorite-on"),
+                          janus::uikit::IconRepository::pixmap(QStringLiteral("favorite-on"),
                                                             QColor(0xF5C451), 13));
         }
         QFont f = opt.font;
@@ -96,11 +97,7 @@ public:
 
 QLabel* monoValue(const QString& text, QWidget* parent) {
     auto* l = new QLabel(text, parent);
-    QFont f = l->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(12);
-    l->setFont(f);
+    l->setFont(janus::plugin::monoFont(l->font(), 12));
     l->setFixedWidth(46);
     l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     return l;
@@ -143,7 +140,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
       m_cubeForPreset(std::move(cubeForPreset)), m_apply(std::move(applyFn)) {
     setObjectName(QStringLiteral("filterDialog"));
     setWindowTitle(qtTrId("滤镜库"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
     m_previewBase = source.width() > 720 || source.height() > 480
         ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -171,21 +168,21 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
     // 片10b:三态段选(原图/对比/结果)。
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("filterViewBefore"), QStringLiteral("filterViewCompare"),
          QStringLiteral("filterViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this, [this](int i) {
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this, [this](int i) {
         m_viewMode = i;
         updatePreview();
     });
     body->addWidget(stage, 1);
 
-    m_panel = new janus::ui::EditPanel(this);
+    m_panel = new janus::uikit::EditPanel(this);
     m_panel->setFixedWidth(360);
     m_panel->setHeader(qtTrId("滤镜库"));
     body->addWidget(m_panel);
     const auto section = [this](const QString& title, bool open) {
-        auto* s = new janus::ui::EditSection(title, m_panel);
+        auto* s = new janus::uikit::EditSection(title, m_panel);
         s->setCollapsible(true);
         s->setExpanded(open);
         m_panel->addSection(s);
@@ -202,10 +199,10 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     connect(m_search, &QLineEdit::textChanged, this, [this]() { rebuildList(); });
     browse->addWidget(m_search);
     auto* catHost = new QWidget(browse);
-    auto* catFlow = new janus::ui::EditFlowLayout(catHost);
+    auto* catFlow = new janus::uikit::EditFlowLayout(catHost);
     m_category = qtTrId("全部");
     for (const QString& cat : filters::lookCategories()) {
-        QPushButton* chip = janus::ui::makeEditChip(cat, catHost);
+        QPushButton* chip = janus::uikit::makeEditChip(cat, catHost);
         chip->setObjectName(QStringLiteral("filterCat_") + cat);
         chip->setChecked(cat == m_category);
         connect(chip, &QPushButton::clicked, this, [this, cat]() {
@@ -218,7 +215,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         catFlow->addWidget(chip);
     }
     browse->addWidget(catHost);
-    auto* favOnly = new janus::ui::EditSwitch(QString(), browse);
+    auto* favOnly = new janus::uikit::EditSwitch(QString(), browse);
     m_favOnly = favOnly;
     m_favOnly->setObjectName(QStringLiteral("filterFavOnly"));
     browse->addRow(qtTrId("只看收藏"), m_favOnly, 72);
@@ -246,8 +243,8 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     // ---- 选中滤镜:强度 / 颗粒 / 暗角 ----
     m_selSec = section(qtTrId("原图"), true);
     const auto slider = [this](const QString& label, const QString& name, int value) {
-        auto* s = new janus::ui::JanusSlider(Qt::Horizontal, m_selSec);
-        s->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+        auto* s = new janus::uikit::JanusSlider(Qt::Horizontal, m_selSec);
+        s->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
         s->setObjectName(name);
         s->setRange(0, 100);
         s->setValue(value);
@@ -277,7 +274,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     auto* importBtn = new QPushButton(qtTrId("导入 .cube…"), lutSec);
     importBtn->setObjectName(QStringLiteral("filterImport"));
     importBtn->setAutoDefault(false);
-    importBtn->setIcon(janus::ui::IconRepository::icon(
+    importBtn->setIcon(janus::uikit::IconRepository::icon(
         QStringLiteral("upload"), palette().color(QPalette::ButtonText), 13));
     // 规则 6:文件规格说明改作提示。
     importBtn->setToolTip(qtTrId("支持 17³–65³ 的 .cube 文件，只保存在本机"));
@@ -285,12 +282,12 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     importLay->addWidget(importBtn);
     importLay->addStretch(1);
     lutSec->addRow(QString(), importLay);
-    m_importNote = new janus::ui::EditNote(lutSec);
+    m_importNote = new janus::uikit::EditNote(lutSec);
     m_importNote->hide();
     lutSec->addWidget(m_importNote);
 
     // ---- 统一底栏(片5 / 片10b:撤销 · 重做 · 重置全部 | 取消 · 应用并另存为… · 应用) ----
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     root->addWidget(footer);
     QPushButton* undoBtn = footer->undoButton();
     undoBtn->setObjectName(QStringLiteral("filterUndo"));
@@ -356,7 +353,7 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
         m_list->addItem(item);
         m_list->setCurrentItem(item);
         m_importNote->setMessage(qtTrId("已导入「%1」").arg(name), QString(),
-                                 janus::ui::EditNote::Tone::Ok);
+                                 janus::uikit::EditNote::Tone::Ok);
         m_importNote->show();
     });
 
@@ -477,7 +474,7 @@ void FilterDialog::rebuildList() {
                             : qtTrId("%1 款").arg(m_presets.size()));
     m_gridSec->setTitle(favOnly ? qtTrId("收藏的滤镜")
                                 : qtTrId("%1 · %2 款").arg(m_category).arg(shownPresets));
-    if (auto* sw = qobject_cast<janus::ui::EditSwitch*>(m_favOnly))
+    if (auto* sw = qobject_cast<janus::uikit::EditSwitch*>(m_favOnly))
         sw->setText(favOnly ? qtTrId("%1 款").arg(favCount) : QString());
     updateSelectionTitle();
     schedulePreview();

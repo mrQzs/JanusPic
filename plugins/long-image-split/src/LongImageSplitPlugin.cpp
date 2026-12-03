@@ -5,24 +5,15 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QFileInfo>
 #include <QImage>
-#include <QMainWindow>
 #include <QMessageBox>
-#include <QPointer>
 
 namespace {
 
 constexpr auto kCommandId = "com.janus.long-image-split.split";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
 
 // F09/P26 长图分割:把当前长图(微博/公众号长截图)按等分或高度上限切成多片批量导出。
 // 只读取当前显示图,不改图;导出复用 core QuickSaver。命令挂主看图窗「插件」菜单。
@@ -46,7 +37,7 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         janus::plugin::Command cmd;
@@ -58,12 +49,12 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 DLL 卸载会调已卸载代码段(退崩)。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -71,20 +62,12 @@ public:
 private:
     void onSplit() {
         if (!m_edit) return;
+        const janus::uikit::PluginDialogHostOptions opts{};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) {
-            QMessageBox::information(mainWindowParent(), qtTrId("长图分割"),
+            QMessageBox::information(janus::uikit::hostWindowParent(m_ctx), qtTrId("长图分割"),
                                      qtTrId("请先打开一张图片。"));
-            return;
-        }
-        // 已关闭的旧对话框是待删尸体:丢弃重建。
-        if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
             return;
         }
         // 导出主名取当前文件名(无扩展);无打开路径则对话框回退「长图」。
@@ -93,14 +76,14 @@ private:
             const QString path = m_ctx->document()->currentPath();
             if (!path.isEmpty()) base = QFileInfo(path).completeBaseName();
         }
-        m_dialog = new janus::longsplit::LongImageSplitDialog(source, base, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->show();
+        m_dialogHost.open(m_ctx, opts, [source, base](QWidget* parent) {
+            return new janus::longsplit::LongImageSplitDialog(source, base, parent);
+        });
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<janus::longsplit::LongImageSplitDialog> m_dialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<janus::longsplit::LongImageSplitDialog> m_dialogHost;
 };
 
 }  // namespace

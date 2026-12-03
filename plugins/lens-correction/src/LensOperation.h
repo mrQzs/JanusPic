@@ -1,7 +1,7 @@
 #pragma once
 
 #include "LensCorrection.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 #include <functional>
 
@@ -19,7 +19,7 @@ struct ShotInfo {
 
 // B7-T6:镜头校正记成一步可重调的操作。参数里存镜头库的型号键和拍摄参数,
 // 重算时不再读 EXIF;没有镜头配置时只做通用暗角校正。
-class LensOperation final : public janus::ui::IEditOperation {
+class LensOperation final : public janus::uikit::IEditOperation {
 public:
     static constexpr const char* kId = "lens.correct";
 

@@ -15,7 +15,7 @@ class QSlider;
 class QLabel;
 class QSpinBox;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditSegment;
 class StageTag;
@@ -81,9 +81,9 @@ private:
     QSpinBox*  m_dpi    = nullptr;
     QLabel*    m_preview = nullptr;
     // B6-02:对比胶囊、预览读数、预设芯片、单位分段(像素 / 百分比两组行互换)。
-    janus::ui::CompareSegment* m_compare = nullptr;
-    janus::ui::StageTag*       m_tag = nullptr;
-    janus::ui::EditSegment*    m_unit = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
+    janus::uikit::StageTag*       m_tag = nullptr;
+    janus::uikit::EditSegment*    m_unit = nullptr;
     QVector<QPushButton*>      m_presetChips;
     QWidget*   m_pxRows = nullptr;
     QWidget*   m_pctRow = nullptr;

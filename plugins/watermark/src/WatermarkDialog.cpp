@@ -1,8 +1,9 @@
 #include <QCoreApplication>
 #include "WatermarkDialog.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -42,19 +43,15 @@ const char* const kAnchorNames[9] = {
 
 QLabel* monoValue(const QString& text, QWidget* parent) {
     auto* l = new QLabel(text, parent);
-    QFont f = l->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(12);
-    l->setFont(f);
+    l->setFont(janus::plugin::monoFont(l->font(), 12));
     l->setFixedWidth(52);
     l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     return l;
 }
 
-janus::ui::JanusSlider* editSlider(int lo, int hi, int value, QWidget* parent, bool bipolar = false) {
-    auto* s = new janus::ui::JanusSlider(Qt::Horizontal, parent);
-    s->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+janus::uikit::JanusSlider* editSlider(int lo, int hi, int value, QWidget* parent, bool bipolar = false) {
+    auto* s = new janus::uikit::JanusSlider(Qt::Horizontal, parent);
+    s->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     s->setRange(lo, hi);
     s->setValue(value);
     s->setBipolar(bipolar);
@@ -106,7 +103,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("watermarkDialog"));
     setWindowTitle(qtTrId("添加水印"));
-    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
+    janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
     // 预览基图:放进 640×480 的预览框(设计 T1 预览尺寸)。
     m_previewBase = source.width() > 640 || source.height() > 480
@@ -136,20 +133,20 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     m_preview->setToolTip(qtTrId("拖动水印调整位置"));
     m_preview->installEventFilter(this);
     stageLay->addWidget(m_preview, 1);
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("wmViewBefore"), QStringLiteral("wmViewCompare"),
          QStringLiteral("wmViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this,
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this,
             [this](int) { updatePreview(); });
     body->addWidget(stage, 1);
 
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(380);
     body->addWidget(panel);
 
     // ── 内容:类型(文字 / Logo)、文字或图片、字体、字号 ──
-    auto* content = new janus::ui::EditSection(qtTrId("内容"), panel);
-    m_type = new janus::ui::EditSegment({qtTrId("文字"), QStringLiteral("Logo")},
+    auto* content = new janus::uikit::EditSection(qtTrId("内容"), panel);
+    m_type = new janus::uikit::EditSegment({qtTrId("文字"), QStringLiteral("Logo")},
                                         {QStringLiteral("wmTypeText"), QStringLiteral("wmTypeLogo")},
                                         content);
     content->addRow(qtTrId("类型"), m_type);
@@ -196,7 +193,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
         m_logoLabel->setToolTip(QString());
         setLogoMode(false);
     });
-    connect(m_type, &janus::ui::EditSegment::currentChanged, this, [this, importLogo](int i) {
+    connect(m_type, &janus::uikit::EditSegment::currentChanged, this, [this, importLogo](int i) {
         // 选 Logo 但还没有图:先选图,取消就退回文字。
         if (i == 1 && m_logo.isNull() && !importLogo()) {
             m_type->setCurrent(0);
@@ -216,13 +213,13 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     panel->addSection(content);
 
     // ── 外观:内容色、效果、不透明度 ──
-    auto* look = new janus::ui::EditSection(qtTrId("外观"), panel);
+    auto* look = new janus::uikit::EditSection(qtTrId("外观"), panel);
     auto* swatchLay = new QHBoxLayout;
     swatchLay->setSpacing(0);
     m_swatches = new QButtonGroup(this);
     m_swatches->setExclusive(true);
     for (int i = 0; i < int(std::size(kContentColors)); ++i) {
-        auto* sw = new janus::ui::EditSwatch(QColor(kContentColors[i].rgb),
+        auto* sw = new janus::uikit::EditSwatch(QColor(kContentColors[i].rgb),
                                              qtTrId(kContentColors[i].name), look);
         sw->setObjectName(QStringLiteral("wmSwatch%1").arg(i));
         m_swatches->addButton(sw, i);
@@ -251,18 +248,18 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
         // 自定义色与色板都不同时,色板全不选。
         m_swatches->setExclusive(false);
         for (QAbstractButton* b : m_swatches->buttons())
-            b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == c);
+            b->setChecked(static_cast<janus::uikit::EditSwatch*>(b)->color() == c);
         m_swatches->setExclusive(true);
         updatePreview();
     });
 
     // 效果四选一(无 / 阴影 / 描边 / 底板);描边时多一行宽度。
-    m_fx = new janus::ui::EditSegment(
+    m_fx = new janus::uikit::EditSegment(
         {qtTrId("无"), qtTrId("阴影"), qtTrId("描边"), qtTrId("底板")},
         {QStringLiteral("wmFx0"), QStringLiteral("wmFx1"), QStringLiteral("wmFx2"),
          QStringLiteral("wmFx3")}, look);
     look->addRow(qtTrId("效果"), m_fx);
-    connect(m_fx, &janus::ui::EditSegment::currentChanged, this,
+    connect(m_fx, &janus::uikit::EditSegment::currentChanged, this,
             [this](int i) { selectEffect(i); });
     m_stroke = new QSpinBox(look);
     m_stroke->setObjectName(QStringLiteral("wmStroke"));
@@ -281,7 +278,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     panel->addSection(look);
 
     // ── 位置:九宫格、平铺、旋转、边距 ──
-    auto* place = new janus::ui::EditSection(qtTrId("位置"), panel);
+    auto* place = new janus::uikit::EditSection(qtTrId("位置"), panel);
     auto* gridHost = new QFrame(place);
     gridHost->setObjectName(QStringLiteral("wmAnchor"));
     gridHost->setProperty("janusMsg", QStringLiteral("info"));
@@ -309,7 +306,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     anchorLay->addWidget(m_anchorValue, 1);
     place->addRow(qtTrId("九宫格"), anchorLay);
 
-    m_tile = new janus::ui::EditSwitch(QString(), place);
+    m_tile = new janus::uikit::EditSwitch(QString(), place);
     m_tile->setObjectName(QStringLiteral("wmTile"));
     place->addRow(qtTrId("平铺"), m_tile);
     m_rotation = editSlider(-90, 90, 0, place, true);
@@ -325,7 +322,7 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     panel->addSection(place);
 
     // ── 统一底栏 ──
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     footer->setHistoryVisible(false);
     root->addWidget(footer);
     connect(footer->resetButton(), &QPushButton::clicked, this, &WatermarkDialog::resetAll);
@@ -448,7 +445,7 @@ void WatermarkDialog::setInitialState(const watermark::TextStyle& s, const water
     m_color = s.color;
     m_swatches->setExclusive(false);
     for (QAbstractButton* b : m_swatches->buttons())
-        b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == s.color);
+        b->setChecked(static_cast<janus::uikit::EditSwatch*>(b)->color() == s.color);
     m_swatches->setExclusive(true);
     if (s.strokeWidth > 0) m_stroke->setValue(s.strokeWidth);
     selectEffect(s.strokeWidth > 0 ? 2 : s.shadow ? 1 : s.backplate ? 3 : 0);

@@ -1,8 +1,9 @@
 #include <QCoreApplication>
 #include "FrameDialog.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QButtonGroup>
 #include <QColorDialog>
@@ -30,19 +31,15 @@ constexpr ContentColor kBedColors[] = {
 
 QLabel* monoValue(const QString& text, QWidget* parent) {
     auto* l = new QLabel(text, parent);
-    QFont f = l->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(12);
-    l->setFont(f);
+    l->setFont(janus::plugin::monoFont(l->font(), 12));
     l->setFixedWidth(52);
     l->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     return l;
 }
 
-janus::ui::JanusSlider* editSlider(int lo, int hi, int value, QWidget* parent) {
-    auto* s = new janus::ui::JanusSlider(Qt::Horizontal, parent);
-    s->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+janus::uikit::JanusSlider* editSlider(int lo, int hi, int value, QWidget* parent) {
+    auto* s = new janus::uikit::JanusSlider(Qt::Horizontal, parent);
+    s->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     s->setRange(lo, hi);
     s->setValue(value);
     return s;
@@ -101,7 +98,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
       m_exifLine2(exifLine2) {
     setObjectName(QStringLiteral("frameDialog"));
     setWindowTitle(qtTrId("加边框"));
-    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
+    janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
     m_previewBase = source.width() > 600 || source.height() > 460
         ? source.scaled(600, 460, Qt::KeepAspectRatio, Qt::SmoothTransformation)
@@ -125,20 +122,20 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("frViewBefore"), QStringLiteral("frViewCompare"),
          QStringLiteral("frViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this,
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this,
             [this](int) { updatePreview(); });
-    m_tag = new janus::ui::StageTag(stage);
+    m_tag = new janus::uikit::StageTag(stage);
     body->addWidget(stage, 1);
 
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(380);
     body->addWidget(panel);
 
     // ---- 样式六选(设计 B6-08 卡片):无/纯色/细线/拍立得/胶片/浮影 ----
-    auto* styleSec = new janus::ui::EditSection(qtTrId("样式"), panel);
+    auto* styleSec = new janus::uikit::EditSection(qtTrId("样式"), panel);
     auto* cards = new QGridLayout;
     cards->setSpacing(6);
     struct Lk { const char* text; const char* name; frame::Look look; };
@@ -152,7 +149,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     };
     int ci = 0;
     for (const Lk& lk : lks) {
-        auto* card = new janus::ui::EditCard(qtTrId(lk.text), styleSec);
+        auto* card = new janus::uikit::EditCard(qtTrId(lk.text), styleSec);
         card->setObjectName(QString::fromUtf8(lk.name));
         const frame::Look look = lk.look;
         card->setPreview([look](QPainter& p, const QRectF& r) { paintLookPreview(p, r, look); }, 34);
@@ -167,13 +164,13 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     panel->addSection(styleSec);
 
     // ---- 参数:底色(内容色)、填充、宽度、圆角、投影 ----
-    auto* params = new janus::ui::EditSection(qtTrId("参数"), panel);
+    auto* params = new janus::uikit::EditSection(qtTrId("参数"), panel);
     auto* swatchLay = new QHBoxLayout;
     swatchLay->setSpacing(0);
     m_swatches = new QButtonGroup(this);
     m_swatches->setExclusive(true);
     for (int i = 0; i < int(std::size(kBedColors)); ++i) {
-        auto* sw = new janus::ui::EditSwatch(QColor(kBedColors[i].rgb), qtTrId(kBedColors[i].name), params);
+        auto* sw = new janus::uikit::EditSwatch(QColor(kBedColors[i].rgb), qtTrId(kBedColors[i].name), params);
         sw->setObjectName(QStringLiteral("frSwatch%1").arg(i));
         m_swatches->addButton(sw, i);
         swatchLay->addWidget(sw);
@@ -199,16 +196,16 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
         m_color = c;
         m_swatches->setExclusive(false);
         for (QAbstractButton* b : m_swatches->buttons())
-            b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == c);
+            b->setChecked(static_cast<janus::uikit::EditSwatch*>(b)->color() == c);
         m_swatches->setExclusive(true);
         updatePreview();
     });
 
-    m_fill = new janus::ui::EditSegment({qtTrId("纯色"), qtTrId("竖向渐变")},
+    m_fill = new janus::uikit::EditSegment({qtTrId("纯色"), qtTrId("竖向渐变")},
                                         {QStringLiteral("frFillSolid"), QStringLiteral("frFillGradient")},
                                         params);
     params->addRow(qtTrId("填充"), m_fill);
-    connect(m_fill, &janus::ui::EditSegment::currentChanged, this, [this]() { updatePreview(); });
+    connect(m_fill, &janus::uikit::EditSegment::currentChanged, this, [this]() { updatePreview(); });
 
     // 宽度百分比(短边 0-18%,步进 0.5;四边像素在下方「四边」里微调)。
     m_widthPct = editSlider(0, 36, 6, params);   // 3%
@@ -241,7 +238,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     panel->addSection(params);
 
     // ---- 四边像素微调(折叠,默认收起) ----
-    auto* sides = new janus::ui::EditSection(qtTrId("四边"), panel);
+    auto* sides = new janus::uikit::EditSection(qtTrId("四边"), panel);
     sides->setCollapsible(true);
     sides->setExpanded(false);
     auto* sideGrid = new QGridLayout;
@@ -270,21 +267,21 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     panel->addSection(sides);
 
     // ---- EXIF 铭牌 ----
-    auto* exif = new janus::ui::EditSection(qtTrId("EXIF 铭牌"), panel);
-    m_embedExif = new janus::ui::EditSwitch(QString(), exif);
+    auto* exif = new janus::uikit::EditSection(qtTrId("EXIF 铭牌"), panel);
+    m_embedExif = new janus::uikit::EditSwitch(QString(), exif);
     m_embedExif->setObjectName(QStringLiteral("frEmbedExif"));
     m_embedExif->setEnabled(!m_exifCaption.isEmpty());
     m_embedExif->setToolTip(m_exifCaption.isEmpty()
         ? qtTrId("这张图片没有可用的拍摄参数")
         : qtTrId("在底边加一行拍摄参数（读自原文件）"));
     exif->addRow(qtTrId("显示"), m_embedExif);
-    m_exifSeg = new janus::ui::EditSegment(
+    m_exifSeg = new janus::uikit::EditSegment(
         {qtTrId("精简"), qtTrId("详细"), qtTrId("徽标")},
         {QStringLiteral("frExifCompact"), QStringLiteral("frExifDetailed"), QStringLiteral("frExifBadge")},
         exif);
     m_exifLayoutRow = exif->addRow(qtTrId("布局"), m_exifSeg);
     m_exifLayoutRow->hide();
-    connect(m_exifSeg, &janus::ui::EditSegment::currentChanged, this, [this](int i) {
+    connect(m_exifSeg, &janus::uikit::EditSegment::currentChanged, this, [this](int i) {
         m_exifLayout = frame::ExifLayout(i);
         updatePreview();
     });
@@ -296,7 +293,7 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     panel->addSection(exif);
 
     // ---- 统一底栏 ----
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     footer->setHistoryVisible(false);
     root->addWidget(footer);
     connect(footer->resetButton(), &QPushButton::clicked, this, &FrameDialog::resetAll);
@@ -391,7 +388,7 @@ void FrameDialog::setInitialState(const frame::Spec& s, int widthStep) {
     m_color2 = s.color2;
     m_swatches->setExclusive(false);
     for (QAbstractButton* b : m_swatches->buttons())
-        b->setChecked(static_cast<janus::ui::EditSwatch*>(b)->color() == s.color);
+        b->setChecked(static_cast<janus::uikit::EditSwatch*>(b)->color() == s.color);
     m_swatches->setExclusive(true);
     // 不走 selectLook:它会按宽度档位重算四边,还会把拍立得的白底换成米白。
     m_look = s.look;

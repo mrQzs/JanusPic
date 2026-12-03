@@ -16,7 +16,7 @@ janus_add_plugin(ai-upscale
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-base
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::ai
 )
 add_dependencies(ai-upscale JanusAiWorker)

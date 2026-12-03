@@ -16,6 +16,6 @@ janus_add_plugin(filters
         Qt6::Widgets
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::janus-base
 )

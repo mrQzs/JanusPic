@@ -8,23 +8,14 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
+#include "janus/uikit/PluginDialogHost.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMainWindow>
-#include <QPointer>
 
 namespace {
 
 constexpr auto kCommand = "com.janus.ai-models.manage";
 constexpr auto kDeviceCommand = "com.janus.ai-models.device";   // B7-T3
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 // B7-T1:本机 AI 模型的统一管理入口(各 AI 工具里只管自己那一个模型)。
 class AiModelsPlugin final : public janus::plugin::IPlugin {
@@ -72,41 +63,36 @@ public:
         return context->commands()->registerCommand(std::move(command));
     }
 
+    void deactivate() override {
+        m_dialogHost.destroy();
+        m_deviceDialogHost.destroy();
+    }
+
     void shutdown() override {
         if (m_context && m_context->commands()) {
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommand));
             m_context->commands()->unregisterCommand(QString::fromLatin1(kDeviceCommand));
         }
-        delete m_dialog;   // 同步销毁:析构里会取消并等完下载
-        m_dialog = nullptr;
-        delete m_deviceDialog;
-        m_deviceDialog = nullptr;
+        m_dialogHost.destroy();   // 同步销毁:析构里会取消并等完下载
+        m_deviceDialogHost.destroy();
         m_context = nullptr;
     }
 
 private:
     void openDialog() {
         if (!m_context) return;
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
-        auto* theme = m_context->services()->get<janus::plugin::IThemeService>();
-        m_dialog = new ai_models::AiModelsDialog(
-            [this](const QString& root) {
-                auto* cfg = m_context ? m_context->config() : nullptr;
-                if (!cfg) return;
-                if (root.isEmpty()) cfg->remove(QStringLiteral("ai/modelRoot"));
-                else cfg->set(QStringLiteral("ai/modelRoot"), root);
-            },
-            theme ? ai_models::AiModelsDialog::ThemeColor(
-                        [theme](janus::plugin::ThemeToken token) { return theme->color(token); })
-                  : ai_models::AiModelsDialog::ThemeColor(),
-            mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        m_dialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, false, false, Qt::WindowModal};
+        m_dialogHost.open(m_context, opts, [this](QWidget* parent) {
+            return new ai_models::AiModelsDialog(
+                [this](const QString& root) {
+                    auto* cfg = m_context ? m_context->config() : nullptr;
+                    if (!cfg) return;
+                    if (root.isEmpty()) cfg->remove(QStringLiteral("ai/modelRoot"));
+                    else cfg->set(QStringLiteral("ai/modelRoot"), root);
+                },
+                themeColor(), parent);
+        });
     }
 
     ai_models::ThemeColor themeColor() const {
@@ -117,25 +103,21 @@ private:
 
     void openDeviceDialog() {
         if (!m_context) return;
-        if (m_deviceDialog) {
-            m_deviceDialog->raise();
-            m_deviceDialog->activateWindow();
-            return;
-        }
-        m_deviceDialog = new ai_models::AiDeviceDialog(
-            [this](const janus::ai::DevicePreference& preference) {
-                if (auto* cfg = m_context ? m_context->config() : nullptr)
-                    cfg->set(QStringLiteral("ai/device"), janus::ai::devicePreferenceText(preference));
-            },
-            themeColor(), mainWindowParent());
-        m_deviceDialog->setAttribute(Qt::WA_DeleteOnClose);
-        m_deviceDialog->setWindowModality(Qt::WindowModal);
-        m_deviceDialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, false, false, Qt::WindowModal};
+        m_deviceDialogHost.open(m_context, opts, [this](QWidget* parent) {
+            return new ai_models::AiDeviceDialog(
+                [this](const janus::ai::DevicePreference& preference) {
+                    if (auto* cfg = m_context ? m_context->config() : nullptr)
+                        cfg->set(QStringLiteral("ai/device"), janus::ai::devicePreferenceText(preference));
+                },
+                themeColor(), parent);
+        });
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    QPointer<ai_models::AiModelsDialog> m_dialog;
-    QPointer<ai_models::AiDeviceDialog> m_deviceDialog;
+    janus::uikit::PluginDialogHost<ai_models::AiModelsDialog> m_dialogHost;
+    janus::uikit::PluginDialogHost<ai_models::AiDeviceDialog> m_deviceDialogHost;
 };
 
 }  // namespace

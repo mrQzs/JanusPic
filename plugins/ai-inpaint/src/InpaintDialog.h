@@ -15,7 +15,7 @@ class QSlider;
 class QTimer;
 
 namespace janus::ai { struct InstallProgress; }
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditFooter;
 class EditPanel;
@@ -72,12 +72,12 @@ private:
     QImage m_result;
     CommitHandler m_commit;
     InpaintCanvas* m_canvas = nullptr;
-    janus::ui::EditPanel* m_panel = nullptr;
-    janus::ui::EditSegment* m_tool = nullptr;
-    janus::ui::ModelPrepCard* m_modelCard = nullptr;
-    janus::ui::CompareSegment* m_views = nullptr;
-    janus::ui::StageBanner* m_banner = nullptr;
-    janus::ui::EditFooter* m_footer = nullptr;
+    janus::uikit::EditPanel* m_panel = nullptr;
+    janus::uikit::EditSegment* m_tool = nullptr;
+    janus::uikit::ModelPrepCard* m_modelCard = nullptr;
+    janus::uikit::CompareSegment* m_views = nullptr;
+    janus::uikit::StageBanner* m_banner = nullptr;
+    janus::uikit::EditFooter* m_footer = nullptr;
     QPushButton* m_brush = nullptr;
     QPushButton* m_erase = nullptr;
     QPushButton* m_undo = nullptr;

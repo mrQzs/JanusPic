@@ -3,8 +3,9 @@
 #include "CurveEditor.h"
 #include "HistogramWidget.h"
 #include "janus/core/Precision.h"   // 16e:预览基图显式降 8(设计 D4)
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QButtonGroup>
 #include <QEvent>
 #include <QMouseEvent>
@@ -92,7 +93,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
       m_save(std::move(saver)), m_list(std::move(lister)), m_read(std::move(reader)) {
     setObjectName(QStringLiteral("colorAdjustDialog"));
     setWindowTitle(qtTrId("调色"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
     // 预览缩略基图：实时预览只在缩略图上跑管线（规格的缩略路径）。
     // 16e(设计 D4):预览显式降 8——高位深源若直通会让 apply 走 16-bit
@@ -126,21 +127,21 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
     m_preview->installEventFilter(this);   // 白平衡吸管取样
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("caViewBefore"), QStringLiteral("caViewCompare"),
          QStringLiteral("caViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this, [this](int i) {
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this, [this](int i) {
         m_viewMode = i;
         updatePreview();
     });
     body->addWidget(stage, 1);
 
-    m_panel = new janus::ui::EditPanel(this);
+    m_panel = new janus::uikit::EditPanel(this);
     m_panel->setFixedWidth(360);
     m_panel->setHeader(qtTrId("调色"));
     body->addWidget(m_panel);
     const auto section = [this](const QString& title, bool open) {
-        auto* s = new janus::ui::EditSection(title, m_panel);
+        auto* s = new janus::uikit::EditSection(title, m_panel);
         s->setCollapsible(true);
         s->setExpanded(open);
         m_panel->addSection(s);
@@ -153,10 +154,10 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     // ---- 预设:内置 chips + 我的预设(下拉 + 应用)+ 存为预设 ----
     auto* presetSec = section(qtTrId("预设"), true);
     auto* chipsHost = new QWidget(presetSec);
-    auto* chipsFlow = new janus::ui::EditFlowLayout(chipsHost);
+    auto* chipsFlow = new janus::uikit::EditFlowLayout(chipsHost);
     const auto builtins = color_adjust::builtinPresets();
     for (int i = 0; i < builtins.size(); ++i) {
-        QPushButton* chip = janus::ui::makeEditChip(builtins[i].name, chipsHost);
+        QPushButton* chip = janus::uikit::makeEditChip(builtins[i].name, chipsHost);
         chip->setObjectName(QStringLiteral("caPresetChip%1").arg(i));
         chip->setCheckable(false);
         connect(chip, &QPushButton::clicked, this, [this, i]() {
@@ -164,7 +165,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
         });
         chipsFlow->addWidget(chip);
     }
-    QPushButton* savePresetBtn = janus::ui::makeEditChip(qtTrId("+ 存为预设…"), chipsHost);
+    QPushButton* savePresetBtn = janus::uikit::makeEditChip(qtTrId("+ 存为预设…"), chipsHost);
     savePresetBtn->setObjectName(QStringLiteral("caSavePreset"));
     savePresetBtn->setCheckable(false);
     chipsFlow->addWidget(savePresetBtn);
@@ -189,7 +190,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_histogram->setFixedHeight(86);
     m_histogram->setMinimumWidth(200);
     histSec->addWidget(m_histogram);
-    m_clipToggle = new janus::ui::EditSwitch(QStringLiteral("J"), histSec);
+    m_clipToggle = new janus::uikit::EditSwitch(QStringLiteral("J"), histSec);
     m_clipToggle->setObjectName(QStringLiteral("caClipToggle"));
     m_clipToggle->setToolTip(qtTrId("在画面上标出溢出区域：红 = 高光，蓝 = 暗部 (J)"));
     histSec->addRow(qtTrId("溢出提示"), m_clipToggle, 72);
@@ -269,7 +270,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
         {QStringLiteral("G"),   QColor(0x36, 0xb3, 0x7e)},
         {QStringLiteral("B"),   QColor(0x3b, 0x82, 0xf6)},
     };
-    auto* chanSeg = new janus::ui::EditSegment(
+    auto* chanSeg = new janus::uikit::EditSegment(
         {kChannels[0].text, kChannels[1].text, kChannels[2].text, kChannels[3].text},
         {QStringLiteral("caCurveChan0"), QStringLiteral("caCurveChan1"),
          QStringLiteral("caCurveChan2"), QStringLiteral("caCurveChan3")}, m_curveSec);
@@ -288,7 +289,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     for (auto& c : m_curves) c = {QPointF(0, 0), QPointF(1, 1)};
     std::array<QColor, 4> chanColors{};
     for (int i = 0; i < 4; ++i) chanColors[size_t(i)] = kChannels[i].color;
-    connect(chanSeg, &janus::ui::EditSegment::currentChanged, this, [this, chanColors](int i) {
+    connect(chanSeg, &janus::uikit::EditSegment::currentChanged, this, [this, chanColors](int i) {
         m_curveChannel = i;
         m_curve->setCurveColor(chanColors[size_t(i)]);
         m_curve->setPoints(m_curves[size_t(i)]);
@@ -312,7 +313,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     auto* hslGroup = new QButtonGroup(this);
     hslGroup->setExclusive(true);
     for (int i = 0; i < 8; ++i) {
-        auto* chip = new janus::ui::EditSwatch(QColor(kHsl[i].rgb), qtTrId(kHsl[i].name), m_hslSec);
+        auto* chip = new janus::uikit::EditSwatch(QColor(kHsl[i].rgb), qtTrId(kHsl[i].name), m_hslSec);
         chip->setObjectName(QStringLiteral("caHsl%1").arg(i));
         hslGroup->addButton(chip, i);
         m_hslChips.push_back(chip);
@@ -345,7 +346,7 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     connect(m_hslLum, &QSlider::valueChanged, this, syncHsl);
 
     // ---- 统一底栏:参数级撤销 / 重做(快照在防抖超时统一记录)、重置 ----
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     root->addWidget(footer);
     QPushButton* undoBtn = footer->undoButton();
     undoBtn->setObjectName(QStringLiteral("caUndo"));
@@ -436,22 +437,18 @@ void ColorAdjustDialog::redo() {
     setParams(paramsFromJson(m_undoStack[m_undoIndex]));
 }
 
-QSlider* ColorAdjustDialog::addSlider(janus::ui::EditSection* section, const QString& label,
+QSlider* ColorAdjustDialog::addSlider(janus::uikit::EditSection* section, const QString& label,
                                       const QString& objectName,
                                       int min, int max, int value,
                                       Format format, bool bipolar) {
-    auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, section);
-    slider->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    auto* slider = new janus::uikit::JanusSlider(Qt::Horizontal, section);
+    slider->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     slider->setBipolar(bipolar);
     slider->setObjectName(objectName);
     slider->setRange(min, max);
     slider->setValue(value);
     auto* readout = new QLabel(format(value), section);
-    QFont mono = readout->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    mono.setPixelSize(12);
-    readout->setFont(mono);
+    readout->setFont(janus::plugin::monoFont(readout->font(), 12));
     readout->setFixedWidth(46);
     readout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* row = new QHBoxLayout;
@@ -649,7 +646,7 @@ void ColorAdjustDialog::updatePreview() {
 void ColorAdjustDialog::updateSummaries() {
     if (!m_panel) return;
     const color_adjust::Params p = params();
-    struct Item { janus::ui::EditSection* sec; QString name; int delta; };
+    struct Item { janus::uikit::EditSection* sec; QString name; int delta; };
     const Item items[] = {
         {m_wbSec, qtTrId("色温"), p.temperature},
         {m_wbSec, qtTrId("色调"), p.tint},
@@ -667,8 +664,8 @@ void ColorAdjustDialog::updateSummaries() {
         {m_detailSec, qtTrId("降噪"), p.denoise},
     };
     int changed = 0;
-    QHash<janus::ui::EditSection*, QStringList> notes;
-    QHash<janus::ui::EditSection*, int> counts;
+    QHash<janus::uikit::EditSection*, QStringList> notes;
+    QHash<janus::uikit::EditSection*, int> counts;
     for (const Item& it : items) {
         if (it.delta == 0) continue;
         ++changed;
@@ -682,7 +679,7 @@ void ColorAdjustDialog::updateSummaries() {
     changed += curves + hsl;
     m_panel->setSub(changed > 0 ? qtTrId("已调 %1 项").arg(changed) : QString());
     // 节标题右侧:只调了一两项时写出来,多了写项数。
-    for (janus::ui::EditSection* sec : {m_wbSec, m_basicSec, m_colorSec, m_detailSec}) {
+    for (janus::uikit::EditSection* sec : {m_wbSec, m_basicSec, m_colorSec, m_detailSec}) {
         const QStringList& list = notes.value(sec);
         sec->setNote(list.size() <= 2 ? list.join(QStringLiteral(" · "))
                                       : qtTrId("%1 项已调").arg(counts.value(sec)));

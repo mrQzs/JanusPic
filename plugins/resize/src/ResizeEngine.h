@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/plugin/IResizeService.h"
+
 #include <QImage>
 #include <QSize>
 
@@ -7,7 +9,7 @@
 // 对齐旧 cv::resize),OpenCV 退场,全配置同一实现无降级档。
 namespace resize_engine {
 
-enum class Algorithm { Nearest, Bilinear, Bicubic, Lanczos };
+using Algorithm = janus::plugin::IResizeService::Algorithm;
 
 // 目标尺寸缩放；src 为空或 target 任一边 <1 时返回空图。
 QImage resize(const QImage& src, const QSize& target, Algorithm algo);

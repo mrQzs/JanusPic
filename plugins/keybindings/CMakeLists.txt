@@ -17,6 +17,7 @@ janus_add_plugin(keybindings
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-base
+        janus::janus-ui-kit
 )
 
 # The shortcut canonicalizer is adapted from Snow under GPL; keep the notices

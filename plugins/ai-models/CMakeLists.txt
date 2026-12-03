@@ -16,5 +16,6 @@ janus_add_plugin(ai-models
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-base
+        janus::janus-ui-kit
         janus::ai
 )

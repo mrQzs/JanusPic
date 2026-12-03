@@ -33,8 +33,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
+    void applyTheme();
     QWidget* buildRecognizePage();
     QWidget* buildGeneratePage();
     void startRecognition();
@@ -65,6 +67,9 @@ private:
     QThreadPool                  m_pool;
     QFutureWatcher<DecodeResult> m_watcher;
     bool                         m_rescanPending = false;
+    bool                         m_applyingTheme = false;
+    QString                      m_scanIconId;
+    bool                         m_scanToneDefault = true;
 };
 
 }  // namespace janus::qrcode

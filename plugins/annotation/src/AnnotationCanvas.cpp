@@ -1,5 +1,8 @@
 #include "AnnotationCanvas.h"
 
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -228,7 +231,8 @@ void AnnotationCanvas::addCallout(QPoint imagePoint, const QString& title,
 
 void AnnotationCanvas::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), palette().color(QPalette::Window).darker(115));
+    p.fillRect(rect(), janus::uikit::tokenColor(
+                           janus::plugin::ThemeToken::Stage, janus::plugin::themeMode()));
     const QRect dr = displayRect();
     if (m_base.isNull() || dr.isEmpty() || !m_doc) return;
 

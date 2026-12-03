@@ -19,7 +19,7 @@ class QListWidget;
 class QPushButton;
 class QSlider;
 
-namespace janus::ui {
+namespace janus::uikit {
 class EditFooter;
 class EditSection;
 class EditSegment;
@@ -90,18 +90,18 @@ private:
     void refreshParams();
     void updateSummary();
 
-    janus::ui::ToolListPane* m_pane = nullptr;
+    janus::uikit::ToolListPane* m_pane = nullptr;
     QListWidget* m_list = nullptr;
     PdfPagePreview* m_preview = nullptr;
-    janus::ui::StagePill* m_pager = nullptr;
+    janus::uikit::StagePill* m_pager = nullptr;
     QButtonGroup* m_paperGroup = nullptr;
-    janus::ui::EditSection* m_paperSection = nullptr;
-    janus::ui::EditSegment* m_orientation = nullptr;
-    janus::ui::EditSegment* m_fit = nullptr;
+    janus::uikit::EditSection* m_paperSection = nullptr;
+    janus::uikit::EditSegment* m_orientation = nullptr;
+    janus::uikit::EditSegment* m_fit = nullptr;
     QSlider*     m_margin = nullptr;
     QLabel*      m_marginValue = nullptr;
     QList<QWidget*> m_layoutRows;   // 贴合图片时停用的三行
-    janus::ui::EditFooter* m_footer = nullptr;
+    janus::uikit::EditFooter* m_footer = nullptr;
     QPushButton* m_exportBtn = nullptr;
     QLabel*      m_summary = nullptr;
 

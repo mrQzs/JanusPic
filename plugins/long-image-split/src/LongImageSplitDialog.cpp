@@ -1,10 +1,11 @@
 #include <QCoreApplication>
 #include "LongImageSplitDialog.h"
 #include "janus/core/QuickSaver.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -26,14 +27,7 @@ namespace janus::longsplit {
 namespace {
 constexpr int kMaxEqualParts = 50;     // 等分份数滑杆上限(再多就该按高度切了)
 constexpr int kMaxShownPieces = 8;     // 预览里最多画几片,其余写「+N」
-
-QFont monoFont(const QFont& base, int px) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(px);
-    return f;
-}
+using janus::plugin::monoFont;
 }  // namespace
 
 // ── 预览控件 ──────────────────────────────────────────────────────────
@@ -73,8 +67,10 @@ void SplitPreview::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    const QColor text = palette().color(QPalette::WindowText);
+    const bool dark = janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark;
+    const QColor text = janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::Text,
+        dark ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light);
     QColor muted = text;
     muted.setAlpha(170);
     const QColor cut = dark ? QColor(0xFF, 0x7A, 0x5C) : QColor(0xC0, 0x39, 0x1B);
@@ -183,7 +179,7 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     : QDialog(parent), m_source(source), m_baseName(baseName) {
     setObjectName(QStringLiteral("longImageSplitDialog"));
     setWindowTitle(qtTrId("长图分割"));
-    janus::ui::fitDialogToScreen(this, QSize(1180, 760), QSize(900, 600));
+    janus::uikit::fitDialogToScreen(this, QSize(1180, 760), QSize(900, 600));
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -207,11 +203,9 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
         row->setContentsMargins(14, 8, 10, 8);
         row->setSpacing(10);
         auto* icon = new QLabel(m_done);
-        const bool dark = palette().color(QPalette::Window).lightness() < 128;
-        icon->setPixmap(janus::ui::IconRepository::pixmap(
+        icon->setPixmap(janus::uikit::IconRepository::pixmap(
             QStringLiteral("check"),
-            janus::core::tokenColor(janus::plugin::ThemeToken::Success,
-                                    dark ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light),
+            janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, janus::plugin::themeMode()),
             16));
         m_doneText = new QLabel(m_done);
         m_doneText->setTextFormat(Qt::RichText);
@@ -233,19 +227,19 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     body->addWidget(stage, 1);
 
     // ---- 参数 ----
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(340);
     body->addWidget(panel);
 
-    auto* modeSec = new janus::ui::EditSection(qtTrId("分割方式"), panel);
-    m_strategy = new janus::ui::EditSegment({qtTrId("等分份数"), qtTrId("按高度上限")},
+    auto* modeSec = new janus::uikit::EditSection(qtTrId("分割方式"), panel);
+    m_strategy = new janus::uikit::EditSegment({qtTrId("等分份数"), qtTrId("按高度上限")},
                                             {QStringLiteral("lsStrategyEqual"), QStringLiteral("lsStrategyHeight")},
                                             modeSec);
     m_strategy->setObjectName(QStringLiteral("lsStrategy"));
     modeSec->addRow(QString(), m_strategy);
     auto* paramLay = new QHBoxLayout;
     paramLay->setContentsMargins(0, 0, 0, 0);
-    m_param = new janus::ui::JanusSlider(Qt::Horizontal, modeSec);
+    m_param = new janus::uikit::JanusSlider(Qt::Horizontal, modeSec);
     m_param->setObjectName(QStringLiteral("lsParam"));
     m_paramValue = new QLabel(modeSec);
     m_paramValue->setObjectName(QStringLiteral("lsParamValue"));
@@ -257,7 +251,7 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     m_paramLabel = paramRow->findChild<QLabel*>(QStringLiteral("editRowLabel"));
     panel->addSection(modeSec);
 
-    auto* outSec = new janus::ui::EditSection(qtTrId("输出"), panel);
+    auto* outSec = new janus::uikit::EditSection(qtTrId("输出"), panel);
     QStringList labels{QStringLiteral("PNG"), QStringLiteral("JPG")};
     QStringList names{QStringLiteral("lsFormatPng"), QStringLiteral("lsFormatJpg")};
     m_formats = {QStringLiteral("png"), QStringLiteral("jpg")};
@@ -266,7 +260,7 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
         names << QStringLiteral("lsFormatWebp");
         m_formats << QStringLiteral("webp");
     }
-    m_format = new janus::ui::EditSegment(labels, names, outSec);
+    m_format = new janus::uikit::EditSegment(labels, names, outSec);
     m_format->setObjectName(QStringLiteral("lsFormat"));
     outSec->addRow(qtTrId("格式"), m_format);
     m_names = new QLabel(outSec);
@@ -277,7 +271,7 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     panel->addSection(outSec);
 
     // ---- 底栏:说明「将切为 N 片」+ 取消 / 导出 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     m_footer->resetButton()->hide();
     m_footer->applySaveAsButton()->hide();
@@ -290,12 +284,12 @@ LongImageSplitDialog::LongImageSplitDialog(const QImage& source, const QString& 
     m_export->setObjectName(QStringLiteral("lsExport"));
     root->addWidget(m_footer);
 
-    connect(m_strategy, &janus::ui::EditSegment::currentChanged, this, [this] {
+    connect(m_strategy, &janus::uikit::EditSegment::currentChanged, this, [this] {
         reconfigureParamForStrategy();
         recompute();
     });
     connect(m_param, &QSlider::valueChanged, this, [this] { recompute(); });
-    connect(m_format, &janus::ui::EditSegment::currentChanged, this, [this] { recompute(); });
+    connect(m_format, &janus::uikit::EditSegment::currentChanged, this, [this] { recompute(); });
     connect(m_export, &QPushButton::clicked, this, &LongImageSplitDialog::onExport);
     connect(m_footer->cancelButton(), &QPushButton::clicked, this, &QDialog::reject);
 

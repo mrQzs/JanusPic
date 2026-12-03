@@ -1,7 +1,8 @@
 #include <QCoreApplication>
 #include "ImageToPdfDialog.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QButtonGroup>
 #include <QDir>
 #include <QFileDialog>
@@ -173,11 +174,7 @@ void PdfPagePreview::paintEvent(QPaintEvent*) {
         p.drawRect(printable.adjusted(0.5, 0.5, -0.5, -0.5));
     }
     if (!m_caption.isEmpty()) {
-        QFont mono = font();
-        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                          QStringLiteral("Microsoft YaHei UI")});
-        mono.setPixelSize(11);
-        p.setFont(mono);
+        p.setFont(janus::plugin::monoFont(font(), 11));
         p.setPen(muted);
         p.drawText(QRectF(page.left() - 120, page.bottom() + 10, page.width() + 240, 18),
                    Qt::AlignHCenter | Qt::AlignTop, m_caption);
@@ -189,7 +186,7 @@ ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     : QDialog(parent) {
     setObjectName(QStringLiteral("imageToPdfDialog"));
     setWindowTitle(qtTrId("图片转 PDF"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 800), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 800), QSize(1000, 640));
     m_thumbPool.setMaxThreadCount(qMax(1, qMin(4, QThread::idealThreadCount())));
 
     auto* root = new QVBoxLayout(this);
@@ -210,7 +207,7 @@ ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     m_list->setDefaultDropAction(Qt::MoveAction);
     connect(m_list->model(), &QAbstractItemModel::rowsMoved, this, [this]() { updateSummary(); });
     connect(m_list, &QListWidget::currentRowChanged, this, [this]() { requestPreview(); });
-    m_pane = new janus::ui::ToolListPane(qtTrId("页清单"), m_list, this);
+    m_pane = new janus::uikit::ToolListPane(qtTrId("页清单"), m_list, this);
     m_pane->addButton()->setObjectName(QStringLiteral("pdfAdd"));
     m_pane->upButton()->setObjectName(QStringLiteral("pdfMoveUp"));
     m_pane->downButton()->setObjectName(QStringLiteral("pdfMoveDown"));
@@ -233,12 +230,12 @@ ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     stageLay->setContentsMargins(0, 0, 0, 0);
     m_preview = new PdfPagePreview(stage);
     stageLay->addWidget(m_preview, 1);
-    m_pager = new janus::ui::StagePill(stage, /*navigation=*/true);
+    m_pager = new janus::uikit::StagePill(stage, /*navigation=*/true);
     m_pager->setObjectName(QStringLiteral("pdfPager"));
-    connect(m_pager, &janus::ui::StagePill::prevRequested, this, [this] {
+    connect(m_pager, &janus::uikit::StagePill::prevRequested, this, [this] {
         if (m_list->currentRow() > 0) m_list->setCurrentRow(m_list->currentRow() - 1);
     });
-    connect(m_pager, &janus::ui::StagePill::nextRequested, this, [this] {
+    connect(m_pager, &janus::uikit::StagePill::nextRequested, this, [this] {
         if (m_list->currentRow() + 1 < m_list->count()) m_list->setCurrentRow(m_list->currentRow() + 1);
     });
     body->addWidget(stage, 1);
@@ -246,7 +243,7 @@ ImageToPdfDialog::ImageToPdfDialog(const QStringList& paths, QWidget* parent)
     body->addWidget(buildParamsPane());
 
     // ---- 底栏 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     m_footer->resetButton()->hide();
     m_footer->applySaveAsButton()->hide();
@@ -281,12 +278,12 @@ ImageToPdfDialog::~ImageToPdfDialog() {
 }
 
 QWidget* ImageToPdfDialog::buildParamsPane() {
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(340);
 
-    m_paperSection = new janus::ui::EditSection(qtTrId("纸张"), panel);
+    m_paperSection = new janus::uikit::EditSection(qtTrId("纸张"), panel);
     auto* chips = new QWidget(m_paperSection);
-    auto* flow = new janus::ui::EditFlowLayout(chips);
+    auto* flow = new janus::uikit::EditFlowLayout(chips);
     m_paperGroup = new QButtonGroup(this);
     m_paperGroup->setExclusive(true);
     const struct { PageSpec::Paper paper; const char* id; } kPapers[] = {
@@ -295,7 +292,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
         {PageSpec::Paper::Legal, "pdfPaperLegal"}, {PageSpec::Paper::FitImage, "pdfPaperFit"},
     };
     for (const auto& entry : kPapers) {
-        QPushButton* chip = janus::ui::makeEditChip(paperName(entry.paper), chips);
+        QPushButton* chip = janus::uikit::makeEditChip(paperName(entry.paper), chips);
         chip->setObjectName(QString::fromLatin1(entry.id));
         m_paperGroup->addButton(chip, int(entry.paper));
         flow->addWidget(chip);
@@ -305,8 +302,8 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     m_paperSection->addRow(QString(), chips);
     panel->addSection(m_paperSection);
 
-    auto* layoutSec = new janus::ui::EditSection(qtTrId("版式"), panel);
-    m_orientation = new janus::ui::EditSegment({qtTrId("纵向"), qtTrId("横向"), qtTrId("自动")},
+    auto* layoutSec = new janus::uikit::EditSection(qtTrId("版式"), panel);
+    m_orientation = new janus::uikit::EditSegment({qtTrId("纵向"), qtTrId("横向"), qtTrId("自动")},
                                                {QStringLiteral("pdfOri0"), QStringLiteral("pdfOri1"),
                                                 QStringLiteral("pdfOri2")},
                                                layoutSec);
@@ -314,7 +311,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     m_orientation->setCurrent(2);   // 默认自动
     m_orientation->button(2)->setToolTip(qtTrId("横图用横向页，竖图用纵向页"));
     m_layoutRows << layoutSec->addRow(qtTrId("方向"), m_orientation);
-    m_fit = new janus::ui::EditSegment({qtTrId("适应"), qtTrId("铺满"), qtTrId("拉伸")},
+    m_fit = new janus::uikit::EditSegment({qtTrId("适应"), qtTrId("铺满"), qtTrId("拉伸")},
                                        {QStringLiteral("pdfFit0"), QStringLiteral("pdfFit1"),
                                         QStringLiteral("pdfFit2")},
                                        layoutSec);
@@ -322,7 +319,7 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     m_layoutRows << layoutSec->addRow(qtTrId("缩放"), m_fit);
     auto* marginLay = new QHBoxLayout;
     marginLay->setContentsMargins(0, 0, 0, 0);
-    m_margin = new janus::ui::JanusSlider(Qt::Horizontal, layoutSec);
+    m_margin = new janus::uikit::JanusSlider(Qt::Horizontal, layoutSec);
     m_margin->setObjectName(QStringLiteral("pdfMargin"));
     m_margin->setRange(0, 60);
     m_margin->setValue(10);
@@ -332,8 +329,8 @@ QWidget* ImageToPdfDialog::buildParamsPane() {
     marginLay->addWidget(m_margin, 1);
     marginLay->addWidget(m_marginValue);
     m_layoutRows << layoutSec->addRow(qtTrId("页边距"), marginLay);
-    connect(m_orientation, &janus::ui::EditSegment::currentChanged, this, [this]() { refreshParams(); });
-    connect(m_fit, &janus::ui::EditSegment::currentChanged, this, [this]() { refreshParams(); });
+    connect(m_orientation, &janus::uikit::EditSegment::currentChanged, this, [this]() { refreshParams(); });
+    connect(m_fit, &janus::uikit::EditSegment::currentChanged, this, [this]() { refreshParams(); });
     connect(m_margin, &QSlider::valueChanged, this, [this]() { refreshParams(); });
     panel->addSection(layoutSec);
     return panel;
@@ -524,15 +521,15 @@ void ImageToPdfDialog::updateSummary() {
         const QString path = item->data(Qt::UserRole).toString();
         const auto it = m_probes.constFind(path);
         const bool bad = it != m_probes.constEnd() && !it->readable;
-        item->setData(janus::ui::ToolListPane::ExcludedRole, bad);
+        item->setData(janus::uikit::ToolListPane::ExcludedRole, bad);
         if (bad) {
             ++unreadable;
-            item->setData(janus::ui::ToolListPane::MetaRole, qtTrId("无法读取 · 导出时跳过"));
+            item->setData(janus::uikit::ToolListPane::MetaRole, qtTrId("无法读取 · 导出时跳过"));
             continue;
         }
         ++page;
         const QSize size = it != m_probes.constEnd() ? it->size : QSize();
-        item->setData(janus::ui::ToolListPane::MetaRole,
+        item->setData(janus::uikit::ToolListPane::MetaRole,
                       size.isValid() ? qtTrId("%1×%2 · 第 %3 页").arg(size.width()).arg(size.height()).arg(page)
                                      : qtTrId("第 %1 页").arg(page));
     }

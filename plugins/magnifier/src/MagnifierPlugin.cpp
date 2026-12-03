@@ -6,33 +6,22 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/ICanvasViewportService.h"
+#include "janus/uikit/IHostUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include <QEvent>
-#include <QGraphicsPixmapItem>
-#include <QGraphicsScene>
-#include <QGraphicsView>
-#include <QMainWindow>
 #include <QMouseEvent>
 #include <QPointer>
 
 namespace {
 
-QWidget* mainWindow() {
-    if (QWidget* active = QApplication::activeWindow()) {
-        if (qobject_cast<QMainWindow*>(active)) return active;
-    }
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops)
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
-
 // 放大镜控制器：装在视口上的事件过滤器，按住左键弹出放大镜浮窗跟随鼠标。
 class MagnifierController : public QObject {
 public:
-    MagnifierController(janus::ui::IImageEditUiService* edit, janus::base::IConfigStore* cfg)
-        : m_edit(edit), m_cfg(cfg) {}
+    MagnifierController(janus::uikit::IImageEditUiService* edit,
+                        janus::plugin::IServiceLocator* services,
+                        janus::base::IConfigStore* cfg)
+        : m_edit(edit), m_services(services), m_cfg(cfg) {}
 
     ~MagnifierController() override {
         // widget 挂在主窗以便发现，须随控制器一并销毁，否则 reload 累积同名残留。
@@ -45,17 +34,17 @@ public:
         if (on == m_enabled) return;
         m_enabled = on;
         if (on) {
-            if (!m_view) locateView();
-            if (m_view) m_view->viewport()->installEventFilter(this);
+            if (!m_viewport || !m_widget) locateView();
+            if (m_viewport) m_viewport->installEventFilter(this);
         } else {
-            if (m_view) m_view->viewport()->removeEventFilter(this);
+            if (m_viewport) m_viewport->removeEventFilter(this);
             hide();
         }
     }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override {
-        if (!m_enabled || !m_view || watched != m_view->viewport())
+        if (!m_enabled || !m_viewport || watched != m_viewport)
             return QObject::eventFilter(watched, e);
         switch (e->type()) {
         case QEvent::MouseButtonPress:
@@ -92,9 +81,17 @@ protected:
 
 private:
     void locateView() {
-        if (QWidget* mw = mainWindow()) m_view = mw->findChild<QGraphicsView*>();
-        if (QWidget* mw = mainWindow(); mw && !m_widget)
-            m_widget = new MagnifierWidget(mw);   // 挂主窗便于发现/随之销毁
+        if (!m_services) return;
+        if (!m_viewport) {
+            if (auto* canvas = m_services->get<janus::uikit::ICanvasViewportService>())
+                m_viewport = canvas->viewportWidget();
+        }
+        if (!m_widget) {
+            if (auto* host = m_services->get<janus::uikit::IHostUiService>()) {
+                if (QWidget* mw = host->hostWindow())
+                    m_widget = new MagnifierWidget(mw);   // 挂主窗便于发现/随之销毁
+            }
+        }
     }
 
     double zoom() const {
@@ -108,26 +105,27 @@ private:
         return s == QLatin1String("square") ? magnifier::Shape::Square : magnifier::Shape::Circle;
     }
 
-    // 取场景中实际显示的图（已应用旋转/翻转），与 mapToScene 坐标空间一致。
-    // 缺 pixmap item 时回退到源图。
+    // 取场景中实际显示的图（已应用旋转/翻转），与 mapViewportToImage 坐标空间一致。
+    // 缺显示图时回退到源图。
     QImage displayedImage() const {
-        if (m_view && m_view->scene()) {
-            const auto items = m_view->scene()->items();
-            for (QGraphicsItem* it : items)
-                if (auto* pm = qgraphicsitem_cast<QGraphicsPixmapItem*>(it))
-                    return pm->pixmap().toImage();
+        if (m_services) {
+            if (auto* canvas = m_services->get<janus::uikit::ICanvasViewportService>()) {
+                const QImage img = canvas->displayedImage();
+                if (!img.isNull()) return img;
+            }
         }
         return m_edit ? m_edit->currentImage() : QImage();
     }
 
     void updateAt(const QPoint& viewportPos) {
-        if (!m_view || !m_widget || !m_edit) return;
+        auto* canvas = m_services ? m_services->get<janus::uikit::ICanvasViewportService>() : nullptr;
+        if (!m_viewport || !m_widget || !m_edit || !canvas) return;
         const QImage& img = m_cached;   // 本次拖动会话的缓存显示图（ARGB32）
         if (img.isNull()) { hide(); return; }
-        const QPoint center = m_view->mapToScene(viewportPos).toPoint();   // 场景=显示图像素坐标
+        const QPoint center = canvas->mapViewportToImage(viewportPos).toPoint();   // 场景=显示图像素坐标
         m_widget->setParams(img, center, zoom(), shape());
         // 浮窗摆在光标右下，略让开避免遮挡。
-        const QPoint global = m_view->viewport()->mapToGlobal(viewportPos);
+        const QPoint global = m_viewport->mapToGlobal(viewportPos);
         m_widget->move(global + QPoint(24, 24));
         m_widget->show();
         m_widget->raise();
@@ -135,9 +133,10 @@ private:
 
     void hide() { if (m_widget) m_widget->hide(); }
 
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    janus::base::IConfigStore*      m_cfg  = nullptr;
-    QPointer<QGraphicsView>         m_view;
+    janus::uikit::IImageEditUiService* m_edit     = nullptr;
+    janus::plugin::IServiceLocator* m_services = nullptr;
+    janus::base::IConfigStore*      m_cfg      = nullptr;
+    QPointer<QWidget>               m_viewport;
     QPointer<MagnifierWidget>       m_widget;
     QImage m_cached;          // 当前拖动会话的显示图缓存（ARGB32）
     bool m_enabled = false;
@@ -164,9 +163,9 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        auto* edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        auto* edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!edit) return false;
-        m_ctrl = new MagnifierController(edit, m_ctx->config());
+        m_ctrl = new MagnifierController(edit, m_ctx->services(), m_ctx->config());
 
         janus::plugin::Command cmd;
         cmd.id       = QStringLiteral("com.janus.magnifier.toggle");

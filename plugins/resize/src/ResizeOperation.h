@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ResizeEngine.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 #include <QSize>
 
@@ -9,7 +9,7 @@ namespace resize_engine {
 
 // B7-T4:调整尺寸记成一步可重调的操作。参数:目标宽高、算法、DPI,外加记录时的输入尺寸——
 // 前面的步骤改了、输入尺寸变了时,目标按同样的比例换算,不把图拉变形。
-class ResizeOperation final : public janus::ui::IEditOperation {
+class ResizeOperation final : public janus::uikit::IEditOperation {
 public:
     static constexpr const char* kId = "resize.target";
 

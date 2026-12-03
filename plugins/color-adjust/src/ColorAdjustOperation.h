@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ColorAdjustEngine.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 #include <functional>
 
@@ -11,7 +11,7 @@ class QWidget;
 namespace color_adjust {
 
 // B7-T4:调色记成一步可重调的操作。参数是 color_adjust::Params 的全部字段(含曲线与 HSL)。
-class ColorAdjustOperation final : public janus::ui::IEditOperation {
+class ColorAdjustOperation final : public janus::uikit::IEditOperation {
 public:
     static constexpr const char* kId = "color.basic";
 

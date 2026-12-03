@@ -2,6 +2,7 @@
 #include "AiDialogParts.h"
 
 #include "janus/ai/ModelStore.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -38,7 +39,7 @@ int designPx(const QWidget* host, qreal design) {
 void styleChip(QLabel* chip, const QString& text, ThemeToken tone, const ThemeColor& theme, const QWidget* host) {
     const QColor fg = tokenColor(theme, host, tone);
     QColor bg = fg;
-    bg.setAlpha(host->palette().color(QPalette::Window).lightness() < 128 ? 46 : 30);
+    bg.setAlpha(janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark ? 46 : 30);
     if (tone == ThemeToken::TextMuted) bg = tokenColor(theme, host, ThemeToken::SurfaceSunken);
     chip->setText(text);
     chip->setStyleSheet(QStringLiteral("QLabel{background:%1;color:%2;border-radius:%3px;padding:1px %4px;font-size:%5px;font-weight:600;}")

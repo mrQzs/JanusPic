@@ -2,8 +2,9 @@
 #include "OcrSelectDialog.h"
 
 #include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -35,10 +36,6 @@ namespace janus::ocr {
 
 namespace {
 
-bool darkPalette(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128;
-}
-
 // 状态条里的转圈:发丝轨道 + 强调环色 90° 弧,只在可见时转(规则 5)。
 class OcrSpinner final : public QWidget {
 public:
@@ -56,13 +53,13 @@ protected:
     void showEvent(QShowEvent*) override { m_timer.start(); }
     void hideEvent(QHideEvent*) override { m_timer.stop(); }
     void paintEvent(QPaintEvent*) override {
-        const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+        const auto mode = plugin::themeMode();
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        p.setPen(QPen(core::tokenColor(plugin::ThemeToken::Hairline, mode), 2.4));
+        p.setPen(QPen(uikit::tokenColor(plugin::ThemeToken::Hairline, mode), 2.4));
         p.drawEllipse(r);
-        p.setPen(QPen(core::chromeColor(core::ChromeToken::AccentRing, mode), 2.4,
+        p.setPen(QPen(uikit::chromeColor(uikit::ChromeToken::AccentRing, mode), 2.4,
                       Qt::SolidLine, Qt::RoundCap));
         p.drawArc(r, (90 - m_angle) * 16, -90 * 16);
     }
@@ -90,9 +87,9 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.fillRect(rect(), palette().color(QPalette::Base));
-        const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+        const auto mode = plugin::themeMode();
         p.setPen(Qt::NoPen);
-        p.setBrush(core::tokenColor(plugin::ThemeToken::SurfaceSunken, mode));
+        p.setBrush(uikit::tokenColor(plugin::ThemeToken::SurfaceSunken, mode));
         static constexpr double kWidths[] = {0.92, 0.78, 0.85, 0.60, 0.72};
         const int w = width() - 28;
         int y = 12;
@@ -218,7 +215,7 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
     m_refresh = new QPushButton(qtTrId("重新检测语言包"), this);
     m_refresh->setObjectName(QStringLiteral("ocrRefreshLanguages"));
     m_refresh->setAutoDefault(false);
-    m_refresh->setIcon(janus::ui::IconRepository::icon(
+    m_refresh->setIcon(janus::uikit::IconRepository::icon(
         QStringLiteral("refresh"), palette().color(QPalette::ButtonText), 14));
     controls->addWidget(m_refresh);
     m_install = new QPushButton(qtTrId("安装语言组件…"), this);
@@ -373,10 +370,10 @@ OcrDialog::~OcrDialog() {
 }
 
 void OcrDialog::setMessage(Tone tone, const QString& text) {
-    const auto mode = darkPalette(this) ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+    const auto mode = plugin::themeMode();
     QString bar = QStringLiteral("info");
     QString icon;
-    QColor color = core::tokenColor(plugin::ThemeToken::TextMuted, mode);
+    QColor color = uikit::tokenColor(plugin::ThemeToken::TextMuted, mode);
     switch (tone) {
         case Tone::Info:    icon = QStringLiteral("info"); break;
         case Tone::Lock:    icon = QStringLiteral("lock"); break;
@@ -384,17 +381,17 @@ void OcrDialog::setMessage(Tone tone, const QString& text) {
         case Tone::Success:
             bar = QStringLiteral("success");
             icon = QStringLiteral("check");
-            color = core::tokenColor(plugin::ThemeToken::Success, mode);
+            color = uikit::tokenColor(plugin::ThemeToken::Success, mode);
             break;
         case Tone::Warning:
             bar = QStringLiteral("warning");
             icon = QStringLiteral("alert");
-            color = core::tokenColor(plugin::ThemeToken::Warning, mode);
+            color = uikit::tokenColor(plugin::ThemeToken::Warning, mode);
             break;
         case Tone::Danger:
             bar = QStringLiteral("danger");
             icon = QStringLiteral("x-circle");
-            color = core::tokenColor(plugin::ThemeToken::Danger, mode);
+            color = uikit::tokenColor(plugin::ThemeToken::Danger, mode);
             break;
     }
     if (m_msgBar->property("janusMsg").toString() != bar) {
@@ -405,7 +402,7 @@ void OcrDialog::setMessage(Tone tone, const QString& text) {
     m_spinner->setVisible(tone == Tone::Busy);
     m_msgIcon->setVisible(tone != Tone::Busy);
     if (!icon.isEmpty())
-        m_msgIcon->setPixmap(janus::ui::IconRepository::pixmap(icon, color, 16));
+        m_msgIcon->setPixmap(janus::uikit::IconRepository::pixmap(icon, color, 16));
     m_status->setText(text);
 }
 

@@ -3,8 +3,8 @@
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/QuickSaver.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QColorDialog>
 #include <QCloseEvent>
 #include <QDir>
@@ -89,7 +89,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     m_workerPool.setMaxThreadCount(2);
     m_workerPool.setExpiryTimeout(-1);
     m_cancelFlag = std::make_shared<std::atomic_bool>(false);
-    janus::ui::fitDialogToScreen(this, QSize(1280, 780), QSize(1000, 620));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 780), QSize(1000, 620));
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -102,7 +102,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     // ---- 左:参与清单 ----
     m_list = new QListWidget(this);
     m_list->setObjectName(QStringLiteral("clImages"));
-    m_pane = new janus::ui::ToolListPane(qtTrId("参与清单"), m_list, this);
+    m_pane = new janus::uikit::ToolListPane(qtTrId("参与清单"), m_list, this);
     m_pane->addButton()->setObjectName(QStringLiteral("clAdd"));
     m_pane->upButton()->setObjectName(QStringLiteral("clUp"));
     m_pane->downButton()->setObjectName(QStringLiteral("clDown"));
@@ -117,17 +117,17 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     stageLay->setContentsMargins(0, 0, 0, 0);
     m_preview = new CollagePreview(stage);
     stageLay->addWidget(m_preview, 1);
-    m_caption = new janus::ui::StagePill(stage);
+    m_caption = new janus::uikit::StagePill(stage);
     m_caption->setObjectName(QStringLiteral("clCaption"));
     body->addWidget(stage, 1);
 
     // ---- 右:参数 ----
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(340);
     body->addWidget(panel);
 
-    auto* layoutSec = new janus::ui::EditSection(qtTrId("布局"), panel);
-    m_layout = new janus::ui::EditSegment({qtTrId("横向"), qtTrId("纵向"), qtTrId("网格")},
+    auto* layoutSec = new janus::uikit::EditSection(qtTrId("布局"), panel);
+    m_layout = new janus::uikit::EditSegment({qtTrId("横向"), qtTrId("纵向"), qtTrId("网格")},
                                           {QStringLiteral("clLayoutH"), QStringLiteral("clLayoutV"),
                                            QStringLiteral("clLayoutGrid")},
                                           layoutSec);
@@ -137,7 +137,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
                                QSlider** slider, QLabel** readout) {
         auto* lay = new QHBoxLayout;
         lay->setContentsMargins(0, 0, 0, 0);
-        auto* s = new janus::ui::JanusSlider(Qt::Horizontal, layoutSec);
+        auto* s = new janus::uikit::JanusSlider(Qt::Horizontal, layoutSec);
         s->setObjectName(name);
         s->setRange(lo, hi);
         s->setValue(value);
@@ -154,7 +154,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     sliderRow(qtTrId("间距"), QStringLiteral("clSpacing"), 0, 200, 8, &m_spacing, &m_spacingValue);
     panel->addSection(layoutSec);
 
-    auto* lookSec = new janus::ui::EditSection(qtTrId("外观"), panel);
+    auto* lookSec = new janus::uikit::EditSection(qtTrId("外观"), panel);
     auto* swatchRow = new QHBoxLayout;
     swatchRow->setContentsMargins(0, 0, 0, 0);
     swatchRow->setSpacing(6);
@@ -165,7 +165,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
         {QColor(0x1D, 0x23, 0x30), qtTrId("墨"), QStringLiteral("clBgInk")},
     };
     for (const auto& bed : kBeds) {
-        auto* sw = new janus::ui::EditSwatch(bed.color, bed.name, lookSec);
+        auto* sw = new janus::uikit::EditSwatch(bed.color, bed.name, lookSec);
         sw->setObjectName(bed.id);
         const QColor c = bed.color;
         connect(sw, &QPushButton::clicked, this, [this, c] { setBackground(c); });
@@ -179,7 +179,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     swatchRow->addWidget(m_bgBtn);
     swatchRow->addStretch(1);
     lookSec->addRow(qtTrId("底色"), swatchRow);
-    m_format = new janus::ui::EditSegment({QStringLiteral("PNG"), QStringLiteral("JPG")},
+    m_format = new janus::uikit::EditSegment({QStringLiteral("PNG"), QStringLiteral("JPG")},
                                           {QStringLiteral("clFormatPng"), QStringLiteral("clFormatJpg")},
                                           lookSec);
     m_format->setObjectName(QStringLiteral("clFormat"));
@@ -187,7 +187,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     panel->addSection(lookSec);
 
     // ---- 底栏:读数 + 取消 / 导出 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     m_footer->resetButton()->hide();
     m_footer->applySaveAsButton()->hide();
@@ -200,7 +200,7 @@ CollageDialog::CollageDialog(janus::core::IImageSourceRegistry* sources, const Q
     m_export->setText(qtTrId("导出拼接图…"));
     root->addWidget(m_footer);
 
-    connect(m_layout, &janus::ui::EditSegment::currentChanged, this, [this] { rebuild(); });
+    connect(m_layout, &janus::uikit::EditSegment::currentChanged, this, [this] { rebuild(); });
     connect(m_spacing, &QSlider::valueChanged, this, [this] { rebuild(); });
     connect(m_columns, &QSlider::valueChanged, this, [this] { rebuild(); });
     connect(m_bgBtn, &QPushButton::clicked, this, &CollageDialog::onPickBackground);
@@ -332,7 +332,7 @@ void CollageDialog::refreshList() {
         if (i < m_thumbs.size() && !m_thumbs[i].isNull())
             item->setIcon(QIcon(QPixmap::fromImage(m_thumbs[i])));
         if (i < m_images.size())
-            item->setData(janus::ui::ToolListPane::MetaRole,
+            item->setData(janus::uikit::ToolListPane::MetaRole,
                           QStringLiteral("%1×%2").arg(m_images[i].width()).arg(m_images[i].height()));
         m_list->addItem(item);
     }

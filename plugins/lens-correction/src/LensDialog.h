@@ -10,7 +10,7 @@ class QComboBox;
 class QLabel;
 class QSlider;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditNote;
 class EditSegment;
@@ -45,13 +45,13 @@ private:
     QVector<const Lens*> m_choices;   // 下拉框第 1 项起对应的镜头
 
     QLabel* m_preview = nullptr;
-    janus::ui::CompareSegment* m_compare = nullptr;
-    janus::ui::StageTag* m_tag = nullptr;
-    janus::ui::EditNote* m_match = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
+    janus::uikit::StageTag* m_tag = nullptr;
+    janus::uikit::EditNote* m_match = nullptr;
     QComboBox* m_lensBox = nullptr;
-    janus::ui::EditSegment* m_distortion = nullptr;
-    janus::ui::EditSegment* m_vignetting = nullptr;
-    janus::ui::EditSegment* m_tca = nullptr;
+    janus::uikit::EditSegment* m_distortion = nullptr;
+    janus::uikit::EditSegment* m_vignetting = nullptr;
+    janus::uikit::EditSegment* m_tca = nullptr;
     QWidget* m_amountRow = nullptr;
     QSlider* m_amount = nullptr;
     QLabel* m_amountValue = nullptr;

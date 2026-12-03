@@ -10,7 +10,7 @@ class QGridLayout;
 class QLabel;
 class QWidget;
 
-namespace janus::ui { class EditSegment; }
+namespace janus::uikit { class EditSegment; }
 
 // 片G2(F05/P29) 调色板提取(B6-10 · T4 非模态工具面板):主色数分段 5 / 8 / 12、
 // 按占比排开的色带、主色清单(色块 + HEX + RGB · 占比),点色块复制 HEX(该格转为
@@ -34,7 +34,7 @@ private:
 
     QImage                   m_source;
     QVector<palette::Swatch> m_swatches;
-    janus::ui::EditSegment*  m_k = nullptr;
+    janus::uikit::EditSegment*  m_k = nullptr;
     QWidget*                 m_strip = nullptr;
     QWidget*                 m_swatchHost = nullptr;
     QGridLayout*             m_swatchLayout = nullptr;

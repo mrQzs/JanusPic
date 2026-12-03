@@ -1,8 +1,8 @@
 #include <QCoreApplication>
 #include "LensDialog.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QComboBox>
 #include <QCompleter>
@@ -25,7 +25,7 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     : QDialog(parent), m_source(source), m_shot(shot) {
     setObjectName(QStringLiteral("lensDialog"));
     setWindowTitle(qtTrId("镜头校正"));
-    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
+    janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
     m_previewBase = source.width() > 900 || source.height() > 640
         ? source.scaled(900, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
@@ -54,18 +54,18 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("lensViewBefore"), QStringLiteral("lensViewCompare"), QStringLiteral("lensViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this, [this](int) { updatePreview(); });
-    m_tag = new janus::ui::StageTag(stage);
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this, [this](int) { updatePreview(); });
+    m_tag = new janus::uikit::StageTag(stage);
     body->addWidget(stage, 1);
 
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(380);
     body->addWidget(panel);
 
-    auto* found = new janus::ui::EditSection(qtTrId("识别结果"), panel);
-    m_match = new janus::ui::EditNote(found);
+    auto* found = new janus::uikit::EditSection(qtTrId("识别结果"), panel);
+    m_match = new janus::uikit::EditNote(found);
     m_match->setObjectName(QStringLiteral("lensMatchNote"));
     found->addWidget(m_match);
     m_lensBox = new QComboBox(found);
@@ -86,14 +86,14 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     found->addRow(qtTrId("配置"), m_lensBox);
     panel->addSection(found);
 
-    auto* fixes = new janus::ui::EditSection(qtTrId("校正"), panel);
+    auto* fixes = new janus::uikit::EditSection(qtTrId("校正"), panel);
     const auto toggle = [this, fixes](const QString& label, const QString& name) {
-        auto* seg = new janus::ui::EditSegment({qtTrId("关"), qtTrId("开")},
+        auto* seg = new janus::uikit::EditSegment({qtTrId("关"), qtTrId("开")},
                                                {name + QStringLiteral("Off"), name + QStringLiteral("On")}, fixes);
         seg->setObjectName(name);
         seg->setAccessibleName(label);
         seg->setCurrent(1);
-        connect(seg, &janus::ui::EditSegment::currentChanged, this, [this](int) { refresh(); });
+        connect(seg, &janus::uikit::EditSegment::currentChanged, this, [this](int) { refresh(); });
         fixes->addRow(label, seg);
         return seg;
     };
@@ -101,8 +101,8 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     m_vignetting = toggle(qtTrId("暗角"), QStringLiteral("lensVignetting"));
     m_tca = toggle(qtTrId("色差"), QStringLiteral("lensTca"));
     auto* amountLay = new QHBoxLayout;
-    auto* amount = new janus::ui::JanusSlider(Qt::Horizontal, fixes);
-    amount->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    auto* amount = new janus::uikit::JanusSlider(Qt::Horizontal, fixes);
+    amount->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     amount->setRange(0, 100);
     amount->setValue(40);
     amount->setObjectName(QStringLiteral("lensVignetteAmount"));
@@ -119,7 +119,7 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     fixes->setNote(qtTrId("网格用于检查直线"));
     panel->addSection(fixes);
 
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     footer->setHistoryVisible(false);
     footer->applySaveAsButton()->hide();
     root->addWidget(footer);
@@ -177,17 +177,17 @@ void LensDialog::refresh() {
     const Profile profile = LensOperation::profileFor(params());
     const auto mm = [](double v) { return QLocale().toString(v, 'g', 4); };
     if (m_lens && m_manual) {
-        m_match->setMessage(qtTrId("手动选择"), QStringLiteral("：%1").arg(lensName(m_lens)), janus::ui::EditNote::Tone::Info);
+        m_match->setMessage(qtTrId("手动选择"), QStringLiteral("：%1").arg(lensName(m_lens)), janus::uikit::EditNote::Tone::Info);
     } else if (m_lens) {
         QString text = QStringLiteral("：");
         const QString camera = m_camera ? m_camera->displayName : m_shot.model;
         if (!camera.isEmpty()) text += camera + QStringLiteral(" · ");
         text += lensName(m_lens);
         if (m_shot.focal > 0) text += QStringLiteral(" · %1 mm").arg(mm(m_shot.focal));
-        m_match->setMessage(qtTrId("已匹配"), text, janus::ui::EditNote::Tone::Ok);
+        m_match->setMessage(qtTrId("已匹配"), text, janus::uikit::EditNote::Tone::Ok);
     } else {
         m_match->setMessage(qtTrId("没有找到这支镜头的配置"), qtTrId("：可以手动选择相近的镜头，或只校正暗角。"),
-                            janus::ui::EditNote::Tone::Warn);
+                            janus::uikit::EditNote::Tone::Warn);
     }
     m_distortion->setEnabled(profile.hasDistortion());
     m_tca->setEnabled(profile.hasTca());

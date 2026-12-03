@@ -1,5 +1,7 @@
 #include "OcrEngine.h"
 
+#include "janus/base/Win32ComScope.h"
+
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QImage>
@@ -168,8 +170,7 @@ OcrResult OcrEngine::recognize(const QImage& image,
     } catch (const winrt::hresult_error& e) {
         QString detail = fromHString(e.message()).trimmed();
         if (detail.isEmpty())
-            detail = QStringLiteral("0x%1").arg(quint32(e.code()), 8, 16,
-                                                QLatin1Char('0'));
+            detail = janus::base::hresultCode(e.code());
         return {{}, {}, qtTrId("OCR 识别失败：%1").arg(detail)};
     } catch (const std::exception& e) {
         return {{}, {}, qtTrId("OCR 识别失败：%1")

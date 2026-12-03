@@ -1,9 +1,10 @@
 #include <QCoreApplication>
 #include "ResizeDialog.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QBuffer>
 #include <QCheckBox>
 #include <QColorSpace>
@@ -59,7 +60,7 @@ protected:
         }
         p.drawRoundedRect(box, 6, 6);
         const QColor ink = isChecked() ? pal.color(QPalette::Link) : pal.color(QPalette::WindowText);
-        p.drawPixmap(8, 8, janus::ui::IconRepository::pixmap(
+        p.drawPixmap(8, 8, janus::uikit::IconRepository::pixmap(
             isChecked() ? QStringLiteral("lock") : QStringLiteral("unlock"), ink, 14));
         if (hasFocus()) {
             p.setPen(QPen(ring, 1.5));
@@ -68,14 +69,6 @@ protected:
         }
     }
 };
-
-QFont monoFont(const QWidget* w, int px) {
-    QFont f = w->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(px);
-    return f;
-}
 
 // 建议文件名平台安全化:替换 Windows 非法字符/控制符,裁尾空格与点,
 // 规避保留设备名;空回退「导出」(Codex 片11b 低级项)。
@@ -121,7 +114,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
         ? double(srcSize.width()) / double(srcSize.height()) : 1.0;
 
     // ── B6-02 · T1 工具对话框:左预览(对比胶囊 + 读数胶囊),右分节参数,统一底栏 ──
-    janus::ui::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
+    janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
@@ -140,22 +133,22 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     m_preview->setAlignment(Qt::AlignCenter);
     m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     stageLay->addWidget(m_preview, 1);
-    m_compare = new janus::ui::CompareSegment(
+    m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("rsViewBefore"), QStringLiteral("rsViewCompare"),
          QStringLiteral("rsViewAfter")}, stage);
-    connect(m_compare, &janus::ui::CompareSegment::currentChanged, this,
+    connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this,
             [this](int) { renderPreview(); });
-    m_tag = new janus::ui::StageTag(stage);
+    m_tag = new janus::uikit::StageTag(stage);
     body->addWidget(stage, 1);
 
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(380);
     body->addWidget(panel);
 
     // ---- 预设 ----
-    auto* presetSec = new janus::ui::EditSection(qtTrId("预设"), panel);
+    auto* presetSec = new janus::uikit::EditSection(qtTrId("预设"), panel);
     auto* chipsHost = new QWidget(presetSec);
-    auto* chipsFlow = new janus::ui::EditFlowLayout(chipsHost);
+    auto* chipsFlow = new janus::uikit::EditFlowLayout(chipsHost);
     struct Preset { QString text; int w; int h; };   // w<0=按比例
     const Preset kPresets[] = {
         // 设计 resize.js 逐字转录(1080p 为 1620×1080)。
@@ -167,7 +160,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     };
     int pi = 0;
     for (const Preset& pr : kPresets) {
-        QPushButton* chip = janus::ui::makeEditChip(pr.text, chipsHost);
+        QPushButton* chip = janus::uikit::makeEditChip(pr.text, chipsHost);
         chip->setObjectName(QStringLiteral("resizePreset%1").arg(pi++));
         const int w = pr.w, h = pr.h;
         connect(chip, &QPushButton::clicked, this, [this, w, h, chip]() {
@@ -182,7 +175,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     panel->addSection(presetSec);
 
     // ---- 尺寸(读数 = 原图尺寸;单位分段在像素两行与百分比一行之间切换) ----
-    auto* sizeSec = new janus::ui::EditSection(qtTrId("尺寸"), panel);
+    auto* sizeSec = new janus::uikit::EditSection(qtTrId("尺寸"), panel);
     sizeSec->setNote(qtTrId("原图 %1 × %2").arg(srcSize.width()).arg(srcSize.height()));
     m_pxRows = new QWidget(sizeSec);
     auto* pxLay = new QVBoxLayout(m_pxRows);
@@ -220,14 +213,14 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     sizeSec->addWidget(m_pxRows);
 
     // ---- 缩放比例滑杆 5-200%(设计 P12;联动宽高,锁比语义) ----
-    auto* scalePct = new janus::ui::JanusSlider(Qt::Horizontal, sizeSec);
-    scalePct->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    auto* scalePct = new janus::uikit::JanusSlider(Qt::Horizontal, sizeSec);
+    scalePct->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     m_scalePct = scalePct;
     m_scalePct->setObjectName(QStringLiteral("resizeScalePct"));
     m_scalePct->setRange(5, 200);
     m_scalePct->setValue(100);
     m_pctValue = new QLabel(QStringLiteral("100%"), sizeSec);
-    m_pctValue->setFont(monoFont(this, 12));
+    m_pctValue->setFont(janus::plugin::monoFont(font(), 12));
     m_pctValue->setFixedWidth(46);
     m_pctValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* pctLay = new QHBoxLayout;
@@ -248,12 +241,12 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
         updatePreview();
     });
 
-    m_unit = new janus::ui::EditSegment({qtTrId("像素"), qtTrId("百分比")},
+    m_unit = new janus::uikit::EditSegment({qtTrId("像素"), qtTrId("百分比")},
                                         {QStringLiteral("rsUnitPx"), QStringLiteral("rsUnitPct")},
                                         sizeSec);
     m_unit->setAccessibleName(qtTrId("单位"));
     sizeSec->addRow(qtTrId("单位"), m_unit);
-    connect(m_unit, &janus::ui::EditSegment::currentChanged, this, [this](int i) {
+    connect(m_unit, &janus::uikit::EditSegment::currentChanged, this, [this](int i) {
         m_pxRows->setVisible(i == 0);
         m_pctRow->setVisible(i == 1);
     });
@@ -280,7 +273,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     panel->addSection(sizeSec);
 
     // ── 片11a:输出格式(格式卡 + 质量 + 导出选项)──
-    auto* fmtSec = new janus::ui::EditSection(qtTrId("输出格式"), panel);
+    auto* fmtSec = new janus::uikit::EditSection(qtTrId("输出格式"), panel);
     auto* fmtGrid = new QHBoxLayout;
     fmtGrid->setSpacing(6);
     const struct { const char* label; const char* fmt; const char* sub; } kFmts[] = {
@@ -291,7 +284,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     };
     const auto writable = QImageWriter::supportedImageFormats();
     for (const auto& f : kFmts) {
-        auto* card = new janus::ui::EditCard(QString::fromLatin1(f.label), fmtSec);
+        auto* card = new janus::uikit::EditCard(QString::fromLatin1(f.label), fmtSec);
         card->setObjectName(QStringLiteral("rsFmt") + QString::fromLatin1(f.fmt));
         card->setMinimumCardHeight(52);
         const QString fmt = QString::fromLatin1(f.fmt);
@@ -315,14 +308,14 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     fmtSec->addRow(QString(), fmtGrid);
 
     auto* qLay = new QHBoxLayout;
-    auto* quality = new janus::ui::JanusSlider(Qt::Horizontal, fmtSec);
-    quality->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    auto* quality = new janus::uikit::JanusSlider(Qt::Horizontal, fmtSec);
+    quality->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     m_quality = quality;
     m_quality->setObjectName(QStringLiteral("rsQuality"));
     m_quality->setRange(1, 100);
     m_quality->setValue(92);
     m_qualityValue = new QLabel(QStringLiteral("92"), fmtSec);
-    m_qualityValue->setFont(monoFont(this, 12));
+    m_qualityValue->setFont(janus::plugin::monoFont(font(), 12));
     m_qualityValue->setFixedWidth(46);
     m_qualityValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     connect(m_quality, &QSlider::valueChanged, this, [this](int v) {
@@ -334,11 +327,11 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     fmtSec->addRow(qtTrId("质量"), qLay);
 
     // ── 片11b:导出选项 ──
-    m_srgb = new janus::ui::EditSwitch(qtTrId("嵌入 sRGB"), fmtSec);
+    m_srgb = new janus::uikit::EditSwitch(qtTrId("嵌入 sRGB"), fmtSec);
     m_srgb->setObjectName(QStringLiteral("rsSrgb"));
     m_srgb->setChecked(true);
     fmtSec->addRow(qtTrId("色彩"), m_srgb);
-    m_suffix = new janus::ui::EditSwitch(qtTrId("追加尺寸后缀"), fmtSec);
+    m_suffix = new janus::uikit::EditSwitch(qtTrId("追加尺寸后缀"), fmtSec);
     m_suffix->setObjectName(QStringLiteral("rsSuffix"));
     m_suffix->setAccessibleName(qtTrId("文件名追加尺寸后缀"));
     m_suffix->setChecked(true);
@@ -346,7 +339,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     panel->addSection(fmtSec);
 
     // ---- 体积:粗略估算 → 实际体积(编码完成)/ 不可导出 ----
-    auto* sizeInfo = new janus::ui::EditSection(qtTrId("体积"), panel);
+    auto* sizeInfo = new janus::uikit::EditSection(qtTrId("体积"), panel);
     m_sizeNote = new QFrame(sizeInfo);
     m_sizeNote->setObjectName(QStringLiteral("rsSizeNote"));
     m_sizeNote->setProperty("janusMsg", QStringLiteral("info"));
@@ -380,7 +373,7 @@ ResizeDialog::ResizeDialog(const QImage& source, const QString& sourcePath,
     panel->addSection(sizeInfo);
 
     // ---- 统一底栏:「应用并另存为…」= 保存已按当前参数编码好的文件,成功后再应用 ----
-    auto* footer = new janus::ui::EditFooter(this);
+    auto* footer = new janus::uikit::EditFooter(this);
     footer->setHistoryVisible(false);
     root->addWidget(footer);
     connect(footer->resetButton(), &QPushButton::clicked, this, &ResizeDialog::resetAll);

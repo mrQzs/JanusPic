@@ -1,8 +1,10 @@
 #include "UpscaleDialog.h"
 
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/EditToolKit.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
 
 #include <QCloseEvent>
 #include <QCoreApplication>
@@ -28,7 +30,7 @@ QSize multiplied(const QSize& size, int factor) {
     return QSize(size.width() * factor, size.height() * factor);
 }
 
-QString megabytes(qint64 bytes) { return QString::number((bytes + 999999) / 1000000); }
+QString megabytes(qint64 bytes) { return janus::base::ceilMegabytesText(bytes); }
 } // namespace
 
 // B7-02 画布:整张图按舞台缩放显示(缩放结果按尺寸缓存),虚线框出中心局部;右上角
@@ -216,7 +218,7 @@ void UpscaleDialog::setCommitHandler(CommitHandler handler) {
 void UpscaleDialog::buildUi() {
     setObjectName(QStringLiteral("upscaleDialog"));
     setWindowTitle(qtTrId("AI 超分辨率"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
@@ -227,20 +229,18 @@ void UpscaleDialog::buildUi() {
 
     m_canvas = new UpscaleCanvas(this);
     m_canvas->setSource(m_source, m_previewRect);
-    m_canvas->setStageColor(janus::core::tokenColor(
-        janus::plugin::ThemeToken::Stage,
-        palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
-                                                            : janus::plugin::ThemeMode::Light));
+    m_canvas->setStageColor(janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::Stage, janus::plugin::themeMode()));
     m_canvas->setViewMode(1);
     body->addWidget(m_canvas, 1);
-    m_views = new janus::ui::CompareSegment(
+    m_views = new janus::uikit::CompareSegment(
         {QStringLiteral("upscaleViewOriginal"), QStringLiteral("upscaleViewCompare"),
          QStringLiteral("upscaleViewResult")}, m_canvas);
     m_views->setCurrent(1);
-    connect(m_views, &janus::ui::CompareSegment::currentChanged, m_canvas,
+    connect(m_views, &janus::uikit::CompareSegment::currentChanged, m_canvas,
             [this](int mode) { m_canvas->setViewMode(mode); });
-    m_banner = new janus::ui::StageBanner(m_canvas);
-    connect(m_banner, &janus::ui::StageBanner::secondaryTriggered, this, [this] {
+    m_banner = new janus::uikit::StageBanner(m_canvas);
+    connect(m_banner, &janus::uikit::StageBanner::secondaryTriggered, this, [this] {
         if (m_running && m_job == Job::Apply && m_cancel) {
             m_cancel->store(true, std::memory_order_release);
             m_status->setText(qtTrId("正在停止…"));
@@ -249,14 +249,14 @@ void UpscaleDialog::buildUi() {
         }
     });
 
-    m_controls = new janus::ui::EditPanel(this);
+    m_controls = new janus::uikit::EditPanel(this);
     m_controls->setFixedWidth(360);
     m_controls->setHeader(qtTrId("AI 超分辨率"), qtTrId("图片不会上传"));
     body->addWidget(m_controls);
 
     // ---- 模型(T6) ----
-    auto* modelSec = new janus::ui::EditSection(qtTrId("模型"), m_controls);
-    m_modelCard = new janus::ui::ModelPrepCard(modelSec);
+    auto* modelSec = new janus::uikit::EditSection(qtTrId("模型"), m_controls);
+    m_modelCard = new janus::uikit::ModelPrepCard(modelSec);
     const auto& spec = janus::ai::modelSpec(janus::ai::ModelId::SuperResolution);
     m_modelCard->setModelName(spec.name);
     m_modelCard->setFacts({
@@ -270,30 +270,30 @@ void UpscaleDialog::buildUi() {
         message->setObjectName(QStringLiteral("upscaleModelStatus"));
     m_install = m_modelCard->primaryButton();
     m_install->setObjectName(QStringLiteral("upscaleInstallModel"));
-    connect(m_modelCard, &janus::ui::ModelPrepCard::installRequested, this, &UpscaleDialog::installModel);
-    connect(m_modelCard, &janus::ui::ModelPrepCard::cancelRequested, this, [this] {
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::installRequested, this, &UpscaleDialog::installModel);
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::cancelRequested, this, [this] {
         if (m_cancel) m_cancel->store(true, std::memory_order_release);
     });
     modelSec->addWidget(m_modelCard);
     m_controls->addSection(modelSec);
 
     // ---- 倍率 ----
-    auto* scaleSec = new janus::ui::EditSection(qtTrId("倍率"), m_controls);
-    m_scale = new janus::ui::EditSegment({QStringLiteral("2×"), QStringLiteral("4×")},
+    auto* scaleSec = new janus::uikit::EditSection(qtTrId("倍率"), m_controls);
+    m_scale = new janus::uikit::EditSegment({QStringLiteral("2×"), QStringLiteral("4×")},
                                          {QStringLiteral("upscaleScale2"), QStringLiteral("upscaleScale4")},
                                          scaleSec);
     m_scale->setObjectName(QStringLiteral("upscaleScale"));
     m_scale->setAccessibleName(qtTrId("放大倍率"));
     scaleSec->addWidget(m_scale);
     m_controls->addSection(scaleSec);
-    connect(m_scale, &janus::ui::EditSegment::currentChanged, this, [this] {
+    connect(m_scale, &janus::uikit::EditSegment::currentChanged, this, [this] {
         m_canvas->setScale(options().scale);
         refreshPlan();
         schedulePreview();
     });
 
     // ---- 输出 ----
-    auto* outSec = new janus::ui::EditSection(qtTrId("输出"), m_controls);
+    auto* outSec = new janus::uikit::EditSection(qtTrId("输出"), m_controls);
     m_dimensions = new QLabel(outSec);
     m_dimensions->setObjectName(QStringLiteral("upscaleDimensions"));
     m_dimensions->setWordWrap(true);
@@ -302,14 +302,14 @@ void UpscaleDialog::buildUi() {
     m_memory->setObjectName(QStringLiteral("upscaleMemory"));
     m_memory->setWordWrap(true);
     outSec->addRow(qtTrId("内存"), m_memory);
-    auto* caution = new janus::ui::EditNote(outSec);
+    auto* caution = new janus::uikit::EditNote(outSec);
     caution->setMessage(QString(), qtTrId("细节可能与原始场景不同，请先检查预览。"),
-                        janus::ui::EditNote::Tone::Warn);
+                        janus::uikit::EditNote::Tone::Warn);
     outSec->addWidget(caution);
     m_controls->addSection(outSec);
 
     // ---- 统一底栏 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     m_footer->resetButton()->hide();
     root->addWidget(m_footer);
@@ -348,8 +348,8 @@ void UpscaleDialog::refreshModel() {
     m_modelMessage = state.message;
     setProperty("modelAvailable", m_available);
     m_modelCard->setInstallBytes(janus::ai::pendingDownloadBytes(janus::ai::ModelId::SuperResolution));
-    m_modelCard->setState(m_available ? janus::ui::ModelPrepCard::State::Ready
-                                      : janus::ui::ModelPrepCard::State::Missing,
+    m_modelCard->setState(m_available ? janus::uikit::ModelPrepCard::State::Ready
+                                      : janus::uikit::ModelPrepCard::State::Missing,
                           state.message);
     m_views->setNote(m_available ? QString() : qtTrId("模型未安装 · 只能看原图"));
 }
@@ -423,11 +423,11 @@ void UpscaleDialog::startJob(Job kind) {
     setBusy(true, kind != Job::Preview);
     if (kind == Job::Install) {
         m_status->setText(qtTrId("正在下载并校验模型，首次安装可能需要几分钟…"));
-        m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+        m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
     } else if (kind == Job::Apply) {
         m_status->setText(qtTrId("正在处理整张图片…"));
         // B7-05:整图处理在画布底部显示分块进度;停止后保留原图。
-        m_banner->present(janus::ui::StageBanner::Tone::Busy, qtTrId("正在本机放大…"),
+        m_banner->present(janus::uikit::StageBanner::Tone::Busy, qtTrId("正在本机放大…"),
                           qtTrId("停止后保留原图，不会只套用一半。"), qtTrId("停止"));
         m_banner->setProgress(0, 0);
     }
@@ -511,7 +511,7 @@ void UpscaleDialog::finishJob() {
     setBusy(false);
     if (result.kind == Job::Install) {
         refreshModel();
-        using CardState = janus::ui::ModelPrepCard::State;
+        using CardState = janus::uikit::ModelPrepCard::State;
         if (result.cancelled) {
             m_status->setText(qtTrId("模型安装已取消。"));
         } else if (!result.error.isEmpty()) {
@@ -531,7 +531,7 @@ void UpscaleDialog::finishJob() {
     if (result.cancelled || result.generation != m_generation) {
         m_status->setText(qtTrId("超分处理已取消。"));
         if (result.kind == Job::Apply && result.cancelled)
-            m_banner->present(janus::ui::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
+            m_banner->present(janus::uikit::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
                               QString(), qtTrId("关闭"));
         return;
     }
@@ -549,7 +549,7 @@ void UpscaleDialog::finishJob() {
             setBusy(false);
             m_status->setText(qtTrId("图片已变化，超分结果未应用。请关闭窗口后重新打开超分。"));
             // B7-05:处理期间图片变了,结果不自动套用。
-            m_banner->present(janus::ui::StageBanner::Tone::Warning,
+            m_banner->present(janus::uikit::StageBanner::Tone::Warning,
                               qtTrId("图片已变化，这份结果没有应用"),
                               qtTrId("处理期间主窗口里的图片变了。为避免错位，结果不会自动套用。"),
                               qtTrId("关闭"));
@@ -571,12 +571,12 @@ void UpscaleDialog::updateProgress() {
     if (m_job == Job::Install && m_installProgress) {
         const int phase = m_installProgress->phase.load(std::memory_order_relaxed);
         if (phase == int(janus::ai::InstallPhase::Downloading)) {
-            if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Downloading)
-                m_modelCard->setState(janus::ui::ModelPrepCard::State::Downloading);
+            if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Downloading)
+                m_modelCard->setState(janus::uikit::ModelPrepCard::State::Downloading);
             m_modelCard->setProgress(m_installProgress->done.load(std::memory_order_relaxed),
                                      m_installProgress->total.load(std::memory_order_relaxed));
-        } else if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Verifying) {
-            m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+        } else if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Verifying) {
+            m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
         }
         return;
     }

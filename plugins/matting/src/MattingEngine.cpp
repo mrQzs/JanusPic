@@ -1,5 +1,7 @@
 #include "MattingEngine.h"
 
+#include "janus/core/Precision.h"
+
 #include <QByteArray>
 #include <QColorSpace>
 #include <QRgb>
@@ -22,23 +24,7 @@ bool cancelled(const std::atomic_bool* flag) noexcept {
     return flag && flag->load(std::memory_order_relaxed);
 }
 
-bool isDeepColor(const QImage& image) noexcept {
-    switch (image.format()) {
-    case QImage::Format_Grayscale16:
-    case QImage::Format_RGBX64:
-    case QImage::Format_RGBA64:
-    case QImage::Format_RGBA64_Premultiplied:
-    case QImage::Format_RGBX16FPx4:
-    case QImage::Format_RGBA16FPx4:
-    case QImage::Format_RGBA16FPx4_Premultiplied:
-    case QImage::Format_RGBX32FPx4:
-    case QImage::Format_RGBA32FPx4:
-    case QImage::Format_RGBA32FPx4_Premultiplied:
-        return true;
-    default:
-        return false;
-    }
-}
+using janus::core::isDeepColor;
 
 struct Pixel16 {
     int r = 0;

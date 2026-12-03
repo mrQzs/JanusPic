@@ -1,7 +1,8 @@
 #include <QCoreApplication>
 #include "AnnotationDialog.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QFileDialog>
@@ -12,6 +13,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QShortcut>
 #include <QSlider>
 #include <QCheckBox>
@@ -111,21 +113,11 @@ QLabel* sectionLabel(const QString& text, QWidget* parent) {
     return l;
 }
 
-janus::plugin::ThemeMode paletteMode(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128
-        ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+QColor token(const QWidget*, janus::plugin::ThemeToken t) {
+    return janus::uikit::tokenColor(t, janus::plugin::themeMode());
 }
 
-QColor token(const QWidget* w, janus::plugin::ThemeToken t) {
-    return janus::core::tokenColor(t, paletteMode(w));
-}
-
-QFont monoFont(const QFont& base, int px) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-    f.setPixelSize(px);
-    return f;
-}
+using janus::plugin::monoFont;
 
 // 右栏一行:64px 标签 + 控件(B4-03 .row)。
 QWidget* panelRow(const QString& label, QWidget* parent, QHBoxLayout** content) {
@@ -236,7 +228,7 @@ QWidget* AnnotationDialog::buildFloatTools(QWidget* host) {
     for (const ToolSpec& spec : toolSpecs()) {
         auto* b = new QToolButton(bar);
         b->setObjectName(spec.objectName);
-        const QIcon icon = janus::ui::IconRepository::icon(
+        const QIcon icon = janus::uikit::IconRepository::icon(
             spec.iconId, b->palette().color(QPalette::ButtonText), 18);
         if (!icon.isNull()) {
             b->setIcon(icon);
@@ -310,8 +302,8 @@ QWidget* AnnotationDialog::buildStylePanel() {
         {QColor(0xff, 0xff, 0xff), QStringLiteral("anColorWhite"), qtTrId("白")},
         {QColor(0x1d, 0x23, 0x30), QStringLiteral("anColorBlack"), qtTrId("黑")},
     };
-    const QString ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
-                                                  paletteMode(this)).name();
+    const QString ring = janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing,
+                                                  janus::plugin::themeMode()).name();
     for (const Sw& s : sws) {
         auto* b = new QPushButton(m_rowColor);
         b->setObjectName(s.name);
@@ -781,51 +773,62 @@ void AnnotationDialog::changeEvent(QEvent* e) {
     QDialog::changeEvent(e);
     // C4b:主题/调色板变化 → 浮条矢量图标按新 ButtonText 色重渲
     // (构建时生成的 pixmap 不会随 palette 自动换色)。
-    if (e->type() != QEvent::PaletteChange && e->type() != QEvent::StyleChange)
+    if (e->type() != QEvent::PaletteChange
+        && e->type() != QEvent::ApplicationPaletteChange
+        && e->type() != QEvent::StyleChange)
         return;
     retintChrome();
 }
 
 void AnnotationDialog::retintChrome() {
-    if (!m_tools) return;
+    if (!m_tools || m_applyingTheme) return;
+    m_applyingTheme = true;
+    const auto resetGuard = qScopeGuard([this] { m_applyingTheme = false; });
     using janus::plugin::ThemeToken;
-    const QString raised = token(this, ThemeToken::SurfaceRaised).name();
-    const QString hair = token(this, ThemeToken::Hairline).name();
-    const QString hover = token(this, ThemeToken::SurfaceHover).name();
-    const QString soft = token(this, ThemeToken::AccentCyanSoft).name();
-    const QColor ink = token(this, ThemeToken::Text);
-    const QColor muted = token(this, ThemeToken::TextMuted);
-    const QString ring = janus::core::chromeColor(janus::core::ChromeToken::AccentRing,
-                                                  paletteMode(this)).name();
-    m_tools->setStyleSheet(QStringLiteral(
+    const auto mode = janus::plugin::themeMode();
+    const QString raised = janus::uikit::tokenColor(ThemeToken::SurfaceRaised, mode).name();
+    const QString hair = janus::uikit::tokenColor(ThemeToken::Hairline, mode).name();
+    const QString hover = janus::uikit::tokenColor(ThemeToken::SurfaceHover, mode).name();
+    const QString soft = janus::uikit::tokenColor(ThemeToken::AccentCyanSoft, mode).name();
+    const QColor ink = janus::uikit::tokenColor(ThemeToken::Text, mode);
+    const QColor muted = janus::uikit::tokenColor(ThemeToken::TextMuted, mode);
+    const QString ring = janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing, mode).name();
+    const QString toolsQss = QStringLiteral(
         "#anTools{background:%1;border:1px solid %2;border-radius:12px;}"
         "#anTools QToolButton{background:transparent;border:none;border-radius:8px;}"
         "#anTools QToolButton:hover{background:%3;}"
         "#anTools QToolButton:checked{background:%4;border:1px solid %5;}"
         "#anTools QLabel{background:transparent;color:%6;}"
         "#anTools QFrame#anToolSep{background:%2;}")
-        .arg(raised, hair, hover, soft, ring, muted.name()));
+        .arg(raised, hair, hover, soft, ring, muted.name());
+    if (m_tools->styleSheet() != toolsQss) m_tools->setStyleSheet(toolsQss);
     const auto& specs = toolSpecs();
     for (int i = 0; i < m_toolButtons.size() && i < specs.size(); ++i) {
         QToolButton* b = m_toolButtons.at(i);
         if (!b || b->icon().isNull()) continue;   // 字形回退按钮无需重渲
-        b->setIcon(janus::ui::IconRepository::icon(specs.at(i).iconId, ink, 18));
+        b->setIcon(janus::uikit::IconRepository::icon(specs.at(i).iconId, ink, 18));
     }
     if (m_toast) {
-        m_toast->setStyleSheet(QStringLiteral(
+        const QString toastQss = QStringLiteral(
             "QLabel#anCopiedToast{background:%1;border:1px solid %2;border-radius:10px;"
-            "padding:9px 14px;}").arg(raised, hair));
+            "padding:9px 14px;}").arg(raised, hair);
+        if (m_toast->styleSheet() != toastQss) m_toast->setStyleSheet(toastQss);
     }
     for (QPushButton* b : m_footButtons)
-        b->setIcon(janus::ui::IconRepository::icon(b->property("anIcon").toString(), ink, 15));
+        b->setIcon(janus::uikit::IconRepository::icon(b->property("anIcon").toString(), ink, 15));
     if (m_panelIcon)
-        m_panelIcon->setPixmap(janus::ui::IconRepository::pixmap(
+        m_panelIcon->setPixmap(janus::uikit::IconRepository::pixmap(
             QStringLiteral("annotate"),
-            janus::core::chromeColor(janus::core::ChromeToken::AccentInk, paletteMode(this)), 16));
-    if (auto* panel = findChild<QWidget*>(QStringLiteral("anPanel")))
-        panel->setStyleSheet(QStringLiteral("#anPanel{border-left:1px solid %1;}").arg(hair));
-    if (auto* footer = findChild<QWidget*>(QStringLiteral("anFooter")))
-        footer->setStyleSheet(QStringLiteral("#anFooter{border-top:1px solid %1;}").arg(hair));
+            janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk, mode), 16));
+    if (auto* panel = findChild<QWidget*>(QStringLiteral("anPanel"))) {
+        const QString panelQss = QStringLiteral("#anPanel{border-left:1px solid %1;}").arg(hair);
+        if (panel->styleSheet() != panelQss) panel->setStyleSheet(panelQss);
+    }
+    if (auto* footer = findChild<QWidget*>(QStringLiteral("anFooter"))) {
+        const QString footerQss = QStringLiteral("#anFooter{border-top:1px solid %1;}").arg(hair);
+        if (footer->styleSheet() != footerQss) footer->setStyleSheet(footerQss);
+    }
+    if (m_canvas) m_canvas->update();
 }
 
 void AnnotationDialog::applyStyle(const std::function<bool(Item&)>& mutator) {
@@ -913,7 +916,7 @@ void AnnotationDialog::refreshLayers() {
         // B4-03 图层行:类型图标 + 名称 / 等宽副标 + 眼睛(显示 / 隐藏)。
         auto* dot = new QLabel(w);
         dot->setFixedSize(15, 15);
-        dot->setPixmap(janus::ui::IconRepository::pixmap(
+        dot->setPixmap(janus::uikit::IconRepository::pixmap(
             layerIconId(it->type), token(this, janus::plugin::ThemeToken::TextMuted), 15));
         auto* meta = new QVBoxLayout;
         meta->setSpacing(0);
@@ -929,7 +932,7 @@ void AnnotationDialog::refreshLayers() {
         else sub->hide();
         auto* eye = new QToolButton(w);
         eye->setObjectName(QStringLiteral("anLayerEye%1").arg(id));
-        eye->setIcon(janus::ui::IconRepository::icon(
+        eye->setIcon(janus::uikit::IconRepository::icon(
             it->visible ? QStringLiteral("eye") : QStringLiteral("eye-off"),
             token(this, janus::plugin::ThemeToken::TextMuted), 14));
         eye->setFixedSize(24, 24);

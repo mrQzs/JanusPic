@@ -1,6 +1,6 @@
 #include <QCoreApplication>
 
-#include "janus/ui/ScreenshotSession.h"
+#include "janus/uikit/ScreenshotSession.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -9,9 +9,9 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IDocumentChangeUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
+#include "janus/uikit/IHostUiService.h"
 
-#include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
 #include <QDir>
@@ -21,12 +21,10 @@
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QImage>
-#include <QMainWindow>
 #include <QMessageBox>
 #include <QPointer>
 #include <QStandardPaths>
 #include <QTemporaryFile>
-#include <QStatusBar>
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -34,9 +32,9 @@
 
 namespace {
 
-using janus::ui::ScreenshotAction;
-using janus::ui::ScreenshotSession;
-using janus::ui::ScreenshotMode;
+using janus::uikit::ScreenshotAction;
+using janus::uikit::ScreenshotSession;
+using janus::uikit::ScreenshotMode;
 
 constexpr auto kRegionCommand = "com.janus.screenshot.capture-region";
 constexpr auto kWindowCommand = "com.janus.screenshot.capture-window";
@@ -47,21 +45,6 @@ struct StoreResult {
     QString path;
     QString error;
 };
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) {
-        QWidget* candidate = active->window();
-        if (qobject_cast<QMainWindow*>(candidate)) return candidate;
-    }
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
-
-void showStatus(QWidget* owner, const QString& text, int timeoutMs) {
-    if (auto* window = qobject_cast<QMainWindow*>(owner))
-        window->statusBar()->showMessage(text, timeoutMs);
-}
 
 QString storeCapture(const QImage& image, QString* error) {
     QDir directory(QDir::tempPath() + QStringLiteral("/JanusPic/screenshots"));
@@ -147,6 +130,11 @@ public:
 
 private:
     friend struct ScreenshotPluginTestAccess;
+    janus::uikit::IHostUiService* hostUi() const {
+        return (m_context && m_context->services())
+            ? m_context->services()->get<janus::uikit::IHostUiService>()
+            : nullptr;
+    }
     bool registerCommand(const QString& id, const QString& title,
                          const QString& shortcut, ScreenshotMode mode) {
         janus::plugin::Command command;
@@ -226,10 +214,10 @@ private:
                 // is implemented entirely by janus-ui/Qt and therefore carries
                 // no functor code from this plugin DLL across an unload.
                 cancelPendingAnnotation();
-                if (guardedOwner)
-                    QMetaObject::invokeMethod(
-                        guardedOwner, "onPluginCommand", Qt::QueuedConnection,
-                        Q_ARG(QString, QString::fromLatin1(kAnnotationCommand)));
+                if (guardedOwner) {
+                    if (auto* host = hostUi())
+                        host->queuePluginCommand(QString::fromLatin1(kAnnotationCommand));
+                }
             });
         m_errorSubscription = m_context->eventBus()->subscribe(
             QString::fromUtf8(janus::core::topics::kDocumentError),
@@ -271,7 +259,8 @@ private:
 
     void beginCapture(ScreenshotMode mode) {
         if (!m_context) return;
-        QWidget* owner = mainWindowParent();
+        auto* host = hostUi();
+        QWidget* owner = host ? host->hostWindow() : nullptr;
         if (!owner) {
             QMessageBox::warning(nullptr, qtTrId("截图失败"),
                                  qtTrId("找不到可用的主窗口"));
@@ -279,7 +268,7 @@ private:
         }
         if (m_storeWatcher) {
             // B4-08 busy:画布底部轻提示;宿主没有这个钩子时退回消息框。
-            if (!QMetaObject::invokeMethod(owner, "showCaptureBusy"))
+            if (!host->showCaptureBusy())
                 QMessageBox::information(owner, qtTrId("正在处理截图"),
                                          qtTrId("上一张截图正在保存，请稍候。"));
             return;
@@ -299,7 +288,8 @@ private:
                              [this, owner](const QImage& image, ScreenshotAction action) {
                                  if (action == ScreenshotAction::Copy) {
                                      QGuiApplication::clipboard()->setImage(image);
-                                     showStatus(owner, qtTrId("截图已复制到剪贴板"), 3000);
+                                     if (auto* h = hostUi())
+                                         h->showStatusMessage(qtTrId("截图已复制到剪贴板"), 3000);
                                  } else {
                                      saveCaptureAs(owner, image);
                                  }
@@ -326,16 +316,21 @@ private:
         // 大图压缩放到工作线程(共享重活配额),界面不卡。
         auto* watcher = new QFutureWatcher<bool>(owner);
         QPointer<QWidget> guardedOwner(owner);
+        janus::core::ICoreContext* ctx = m_context;
         QObject::connect(watcher, &QFutureWatcher<bool>::finished, watcher,
-                         [watcher, guardedOwner, path] {
+                         [watcher, guardedOwner, ctx, path] {
             const bool ok = watcher->result();
             watcher->deleteLater();
             if (!guardedOwner) return;
-            if (ok)
-                showStatus(guardedOwner, qtTrId("截图已保存：%1").arg(QDir::toNativeSeparators(path)), 5000);
-            else
+            if (ok) {
+                if (ctx && ctx->services())
+                    if (auto* h = ctx->services()->get<janus::uikit::IHostUiService>())
+                        h->showStatusMessage(
+                            qtTrId("截图已保存：%1").arg(QDir::toNativeSeparators(path)), 5000);
+            } else {
                 QMessageBox::warning(guardedOwner, qtTrId("截图失败"),
                                      qtTrId("无法保存文件：%1").arg(QDir::toNativeSeparators(path)));
+            }
         });
         watcher->setFuture(QtConcurrent::run([image, path] {
             janus::base::HeavyWorkPermit permit;
@@ -397,18 +392,18 @@ private:
         const quint64 revision = document ? document->stateRevision() : 0;
         QPointer<QWidget> guardedOwner(owner);
         auto* guard = m_context->services()
-            ? m_context->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+            ? m_context->services()->get<janus::uikit::IDocumentChangeUiService>() : nullptr;
         const bool mayLeave = !guard || guard->confirmDocumentChangeTo(QFileInfo(path).fileName());
         if (!mayLeave || !guardedOwner
             || (document && document->stateRevision() != revision)) {
             // Cancelling the switch keeps both the captured PNG and clipboard.
             // Do not report this as a capture failure or delete its output.
-            if (auto* window = qobject_cast<QMainWindow*>(guardedOwner.data())) {
-                window->statusBar()->showMessage(
+            if (auto* host = hostUi(); host && guardedOwner) {
+                host->showStatusMessage(
                     qtTrId("截图已保留，未切换当前图片：%1")
                         .arg(QDir::toNativeSeparators(path)), 10000);
                 // B4-08 kept:画布底部给「打开截图 / 复制路径」。
-                QMetaObject::invokeMethod(window, "showKeptCapture", Q_ARG(QString, path));
+                host->showKeptCapture(path);
             }
             return;
         }

@@ -14,7 +14,7 @@ janus_add_plugin(favorites
         Qt6::Sql
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::janus-base
 )
 

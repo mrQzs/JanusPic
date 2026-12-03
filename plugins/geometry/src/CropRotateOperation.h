@@ -1,13 +1,13 @@
 #pragma once
 
 #include "CropRotateModel.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 namespace geometry {
 
 // B7-T4:裁剪 / 旋转 / 拉直 / 翻转记成一步可重调的操作。参数就是工作台模型的快照
 // (裁剪框归一化在朝向后的图像空间,与分辨率无关),外加记录时输入图的尺寸(只用于明细文字)。
-class CropRotateOperation final : public janus::ui::IEditOperation {
+class CropRotateOperation final : public janus::uikit::IEditOperation {
 public:
     static constexpr const char* kId = "geometry.cropRotate";
 

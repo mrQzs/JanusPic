@@ -1,9 +1,11 @@
 #include <QCoreApplication>
 #include "ConvertDialog.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/core/ImageMetadata.h"
 #include "janus/core/Precision.h"   // 16f:预览基图显式降 8(设计 D4)
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -99,23 +101,16 @@ private:
 };
 
 QString humanSize(qint64 bytes) {
-    const double mb = double(bytes) / (1024.0 * 1024.0);
-    if (mb >= 100.0) return QString::number(qRound(mb)) + QStringLiteral(" MB");
-    if (mb >= 0.1)   return QString::number(mb, 'f', 1) + QStringLiteral(" MB");
-    return QString::number(double(bytes) / 1024.0, 'f', 0) + QStringLiteral(" KB");
+    janus::base::BinarySizeFormatOptions opts;
+    opts.compactOver100Mb = true;
+    return janus::base::formatBinaryDataSize(bytes, opts);
 }
 
 QString signedValue(int v) {
     return v > 0 ? QStringLiteral("+%1").arg(v) : v < 0 ? QStringLiteral("−%1").arg(-v) : QStringLiteral("0");
 }
 
-QFont monoFont(const QFont& base, int px) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(px);
-    return f;
-}
+using janus::plugin::monoFont;
 
 }  // namespace
 
@@ -135,7 +130,7 @@ ConvertDialog::ConvertDialog(const QImage& source, const QString& sourcePath,
       m_folderEntries(folderEntries) {
     setObjectName(QStringLiteral("convertDialog"));
     setWindowTitle(qtTrId("格式转换 / RAW 冲洗"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
     for (const QString& path : m_folderEntries)
         if (convert_engine::isRawFile(path)) ++m_rawCount;
 
@@ -197,12 +192,12 @@ QWidget* ConvertDialog::buildPreviewPane() {
 
     // 三态对比胶囊：RAW（非 RAW 源写「原图」）/ 对比 / 冲洗后。
     const bool raw = convert_engine::isRawFile(m_sourcePath);
-    m_views = new janus::ui::CompareSegment({QStringLiteral("convertViewBefore"),
+    m_views = new janus::uikit::CompareSegment({QStringLiteral("convertViewBefore"),
                                              QStringLiteral("convertViewCompare"),
                                              QStringLiteral("convertViewAfter")}, stage);
     m_views->setLabels({raw ? QStringLiteral("RAW") : qtTrId("原图"), qtTrId("对比"), qtTrId("冲洗后")});
     m_views->setCurrent(m_viewMode);
-    connect(m_views, &janus::ui::CompareSegment::currentChanged, this, [this](int i) {
+    connect(m_views, &janus::uikit::CompareSegment::currentChanged, this, [this](int i) {
         m_viewMode = i;
         updatePreview();
     });
@@ -210,12 +205,12 @@ QWidget* ConvertDialog::buildPreviewPane() {
 }
 
 ConvertDialog::SliderRow ConvertDialog::addSliderRow(
-    janus::ui::EditSection* section, const QString& label,
+    janus::uikit::EditSection* section, const QString& label,
     const QString& objectName, int min, int max, int def) {
     SliderRow r;
     auto* lay = new QHBoxLayout;
     lay->setContentsMargins(0, 0, 0, 0);
-    auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, section);
+    auto* slider = new janus::uikit::JanusSlider(Qt::Horizontal, section);
     slider->setBipolar(min < 0);
     r.slider = slider;
     r.slider->setObjectName(objectName);
@@ -235,11 +230,11 @@ ConvertDialog::SliderRow ConvertDialog::addSliderRow(
 }
 
 QWidget* ConvertDialog::buildParamsPane() {
-    auto* panel = new janus::ui::EditPanel(this);
+    auto* panel = new janus::uikit::EditPanel(this);
     panel->setFixedWidth(380);
 
     // ---- 直方图 · RGB + 溢出灯 + 铭牌 ----
-    auto* histoSec = new janus::ui::EditSection(qtTrId("直方图"), panel);
+    auto* histoSec = new janus::uikit::EditSection(qtTrId("直方图"), panel);
     auto* histo = new ConvertHistogram(histoSec);
     histo->setObjectName(QStringLiteral("convertHistogram"));
     m_histogram = histo;
@@ -282,7 +277,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(histoSec);
 
     // ---- 相机与白平衡 ----
-    auto* wbSec = new janus::ui::EditSection(qtTrId("相机与白平衡"), panel);
+    auto* wbSec = new janus::uikit::EditSection(qtTrId("相机与白平衡"), panel);
     m_profile = new QComboBox(wbSec);
     m_profile->setObjectName(QStringLiteral("convertProfile"));
     m_profile->addItems({qtTrId("Adobe 标准"), qtTrId("相机风景"),
@@ -306,7 +301,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(wbSec);
 
     // ---- 影调还原 ----
-    auto* toneSec = new janus::ui::EditSection(qtTrId("影调还原"), panel);
+    auto* toneSec = new janus::uikit::EditSection(qtTrId("影调还原"), panel);
     m_exposure   = addSliderRow(toneSec, qtTrId("曝光"), QStringLiteral("convertExposure"), -100, 100, 0);
     m_contrast   = addSliderRow(toneSec, qtTrId("对比度"), QStringLiteral("convertContrast"), -100, 100, 0);
     m_highlights = addSliderRow(toneSec, qtTrId("高光"), QStringLiteral("convertHighlights"), -100, 100, 0);
@@ -316,7 +311,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(toneSec);
 
     // ---- 偏好 ----
-    auto* lookSec = new janus::ui::EditSection(qtTrId("偏好"), panel);
+    auto* lookSec = new janus::uikit::EditSection(qtTrId("偏好"), panel);
     m_texture    = addSliderRow(lookSec, qtTrId("纹理"), QStringLiteral("convertTexture"), -100, 100, 0);
     m_clarity    = addSliderRow(lookSec, qtTrId("清晰度"), QStringLiteral("convertClarity"), -100, 100, 0);
     m_dehaze     = addSliderRow(lookSec, qtTrId("去雾"), QStringLiteral("convertDehaze"), -100, 100, 0);
@@ -326,7 +321,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(lookSec);
 
     // ---- 细节 ----
-    auto* detailSec = new janus::ui::EditSection(qtTrId("细节"), panel);
+    auto* detailSec = new janus::uikit::EditSection(qtTrId("细节"), panel);
     m_sharpen  = addSliderRow(detailSec, qtTrId("锐化"), QStringLiteral("convertSharpen"), 0, 100, 0);
     m_lumaNR   = addSliderRow(detailSec, qtTrId("降噪"), QStringLiteral("convertLumaNR"), 0, 100, 0);
     m_chromaNR = addSliderRow(detailSec, qtTrId("彩色降噪"), QStringLiteral("convertChromaNR"), 0, 100, 0);
@@ -334,7 +329,7 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(detailSec);
 
     // ---- 输出 ----
-    auto* outSec = new janus::ui::EditSection(qtTrId("输出"), panel);
+    auto* outSec = new janus::uikit::EditSection(qtTrId("输出"), panel);
     auto* fmtGrid = new QHBoxLayout;
     fmtGrid->setContentsMargins(0, 0, 0, 0);
     fmtGrid->setSpacing(6);
@@ -345,7 +340,7 @@ QWidget* ConvertDialog::buildParamsPane() {
         {"dng",  QStringLiteral("DNG"),  qtTrId("无编码器")},
     };
     for (const auto& f : kFmts) {
-        auto* card = new janus::ui::EditCard(f.title, outSec);
+        auto* card = new janus::uikit::EditCard(f.title, outSec);
         const QString id = QString::fromLatin1(f.id);
         card->setObjectName(QStringLiteral("convertFmt") + f.title);
         card->setCheckable(true);
@@ -372,18 +367,18 @@ QWidget* ConvertDialog::buildParamsPane() {
     for (int i = 0; i < m_colorSpaces.size(); ++i) csNames << QStringLiteral("convertCs%1").arg(i);
     QStringList csLabels = m_colorSpaces;
     for (QString& l : csLabels) l.replace(QStringLiteral("ProPhoto RGB"), QStringLiteral("ProPhoto"));
-    m_colorSpaceSeg = new janus::ui::EditSegment(csLabels, csNames, outSec);
+    m_colorSpaceSeg = new janus::uikit::EditSegment(csLabels, csNames, outSec);
     m_colorSpaceSeg->setObjectName(QStringLiteral("convertColorSpace"));
     outSec->addRow(qtTrId("色彩空间"), m_colorSpaceSeg, 60);
 
-    m_bitSeg = new janus::ui::EditSegment({QStringLiteral("8-bit"), QStringLiteral("16-bit")},
+    m_bitSeg = new janus::uikit::EditSegment({QStringLiteral("8-bit"), QStringLiteral("16-bit")},
                                           {QStringLiteral("convertBit8"), QStringLiteral("convertBit16")},
                                           outSec);
     m_bitSeg->setObjectName(QStringLiteral("convertBitDepth"));
     m_bit8 = m_bitSeg->button(0);
     m_bit16 = m_bitSeg->button(1);
     outSec->addRow(qtTrId("位深"), m_bitSeg, 60);
-    connect(m_bitSeg, &janus::ui::EditSegment::currentChanged, this, [this](int index) {
+    connect(m_bitSeg, &janus::uikit::EditSegment::currentChanged, this, [this](int index) {
         const int want = index == 1 ? 16 : 8;
         if (!convert_engine::allowedBitDepths(m_fmt).contains(want)) {   // 停用态下的兜底
             syncBitDepthButtons();
@@ -402,7 +397,7 @@ QWidget* ConvertDialog::buildParamsPane() {
         qLabel->setObjectName(QStringLiteral("editRowLabel"));
         qLabel->setProperty("janusRole", QStringLiteral("editRowLabel"));
         qLabel->setFixedWidth(60);
-        auto* slider = new janus::ui::JanusSlider(Qt::Horizontal, m_qualityRow);
+        auto* slider = new janus::uikit::JanusSlider(Qt::Horizontal, m_qualityRow);
         slider->setObjectName(QStringLiteral("convertQuality"));
         slider->setRange(10, 100);
         slider->setValue(88);
@@ -430,12 +425,12 @@ QWidget* ConvertDialog::buildParamsPane() {
     panel->addSection(outSec);
 
     // ---- 冲洗预设 ----
-    auto* presetSec = new janus::ui::EditSection(qtTrId("冲洗预设"), panel);
+    auto* presetSec = new janus::uikit::EditSection(qtTrId("冲洗预设"), panel);
     auto* chipsHost = new QWidget(presetSec);
-    auto* flow = new janus::ui::EditFlowLayout(chipsHost);
+    auto* flow = new janus::uikit::EditFlowLayout(chipsHost);
     const auto presets = convert_engine::builtinPresets();
     for (int i = 0; i < presets.size(); ++i) {
-        QPushButton* chip = janus::ui::makeEditChip(presets[i].name, chipsHost);
+        QPushButton* chip = janus::uikit::makeEditChip(presets[i].name, chipsHost);
         chip->setCheckable(false);
         chip->setObjectName(QStringLiteral("convertPresetChip%1").arg(i));
         connect(chip, &QPushButton::clicked, this,
@@ -450,7 +445,7 @@ QWidget* ConvertDialog::buildParamsPane() {
 }
 
 QWidget* ConvertDialog::buildFooter() {
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->undoButton()->setObjectName(QStringLiteral("convertUndo"));
     m_footer->redoButton()->setObjectName(QStringLiteral("convertRedo"));
     m_footer->resetButton()->setObjectName(QStringLiteral("convertResetAll"));
@@ -618,7 +613,7 @@ void ConvertDialog::wireChanged() {
         }
         schedulePreview();
     });
-    connect(m_colorSpaceSeg, &janus::ui::EditSegment::currentChanged, this,
+    connect(m_colorSpaceSeg, &janus::uikit::EditSegment::currentChanged, this,
             [this]() { if (!m_restoring) updateOutputInfo(); });
 }
 

@@ -5,10 +5,8 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-#include <QApplication>
+#include "janus/uikit/PluginDialogHost.h"
 #include <QDir>
-#include <QMainWindow>
-#include <QPointer>
 #include <QStandardPaths>
 #include <QTimer>
 #include <memory>
@@ -16,15 +14,6 @@
 namespace {
 
 constexpr auto kManagerCommandId = "com.janus.keybindings.manager";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops) {
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    }
-    return nullptr;
-}
 
 class KeybindingsPlugin final : public janus::plugin::IPlugin {
 public:
@@ -64,13 +53,12 @@ public:
         return true;
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kManagerCommandId));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
-        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。
-        if (m_dialog) delete m_dialog;
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_guard.reset();
         m_store.reset();
         m_ctx = nullptr;
@@ -89,7 +77,7 @@ private:
             QDir().mkpath(dir);
             m_store->exportJson(QDir(dir).filePath(backupName));
             ShortcutUpdateDialog dlg(conflicts, m_store.get(), m_ctx->commands(), version, backupName,
-                                     mainWindowParent());
+                                     janus::uikit::hostWindowParent(m_ctx));
             dlg.exec();
             dlg.applyChoices();   // 直接关窗 = 默认的「保留我的设置」
         }
@@ -98,21 +86,22 @@ private:
 
     void onManager() {
         if (!m_store || !m_ctx) return;
-        if (!m_dialog) {
-            m_dialog = new KeybindingsDialog(m_store.get(), m_ctx->commands(),
-                                             mainWindowParent());
-            m_dialog->setAttribute(Qt::WA_DeleteOnClose, false);
-        }
-        m_dialog->reload();
-        m_dialog->show();
-        m_dialog->raise();
-        m_dialog->activateWindow();
+        janus::uikit::PluginDialogHostOptions opts;
+        opts.deleteOnClose = false;
+        m_dialogHost.open(
+            m_ctx, opts,
+            [this](QWidget* parent) {
+                auto* dlg = new KeybindingsDialog(m_store.get(), m_ctx->commands(), parent);
+                dlg->reload();
+                return dlg;
+            },
+            [](KeybindingsDialog& dlg) { dlg.reload(); });
     }
 
     janus::core::ICoreContext*        m_ctx = nullptr;
     std::unique_ptr<KeybindingsStore> m_store;
     std::unique_ptr<QObject>          m_guard;   // 启动检查的定时器挂在它上面,卸载时一起取消
-    QPointer<KeybindingsDialog>       m_dialog;
+    janus::uikit::PluginDialogHost<KeybindingsDialog> m_dialogHost;
 };
 
 }  // namespace

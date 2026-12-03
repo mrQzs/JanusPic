@@ -78,7 +78,11 @@ public:
     // publish save-as.requested(裁剪/调色/滤镜同范式)。
     bool saveAsRequested() const { return m_saveAsRequested; }
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
+    void applyTheme();
     void refreshReadouts();
     void updateStyleRows();    // B4-04:按形状 / 风格显示对应参数行
     void applyAndAccept();
@@ -92,6 +96,9 @@ private:
     QImage        m_source;
     QImage        m_result;
     MosaicCanvas* m_canvas   = nullptr;
+    QWidget*      m_panelHost = nullptr;
+    QWidget*      m_footHost = nullptr;
+    QLabel*       m_headIcon = nullptr;
     QSlider*      m_strength = nullptr;
     QButtonGroup* m_styleGrp = nullptr;
     QLabel*       m_strLabel = nullptr;
@@ -102,7 +109,13 @@ private:
     QWidget*      m_rowSolid = nullptr;
     QWidget*      m_rowBrush = nullptr;
     QLabel*       m_strValue = nullptr;
+    QVector<QPushButton*> m_shapeButtons;
     QVector<QPushButton*> m_solidSwatches;
+    QPushButton*  m_undoBtn = nullptr;
+    QPushButton*  m_redoBtn = nullptr;
+    QPushButton*  m_clearBtn = nullptr;
+    QLabel*       m_warn = nullptr;
+    bool          m_applyingTheme = false;
     QVector<int>  m_listedIds;            // 区域行对应的 id(拖动只改坐标时不重建行)
     class QTimer* m_listTimer = nullptr;  // 拖动中坐标行的防抖刷新
     bool          m_saveAsRequested = false;   // 片5:B3 另存意图

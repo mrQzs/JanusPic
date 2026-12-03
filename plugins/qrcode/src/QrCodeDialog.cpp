@@ -1,8 +1,9 @@
 #include "QrCodeDialog.h"
 
 #include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -10,11 +11,13 @@
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QTimer>
 #include <QPlainTextEdit>
@@ -66,17 +69,7 @@ int byteCapacity(ErrorCorrection level) {
     return 2331;
 }
 
-plugin::ThemeMode paletteMode(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128
-        ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
-}
-
-QFont monoFont(const QFont& base, int px) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-    f.setPixelSize(px);
-    return f;
-}
+using plugin::monoFont;
 
 QLabel* fieldLabel(const QString& text, QWidget* parent) {
     auto* label = new QLabel(text, parent);
@@ -186,20 +179,23 @@ QWidget* QrCodeDialog::buildRecognizePage() {
 
 void QrCodeDialog::setScanSummary(const QString& iconId, const QColor& tone,
                                   const QString& text) {
+    m_scanIconId = iconId;
+    m_scanToneDefault = !tone.isValid();
     const QColor color = tone.isValid()
-        ? tone : core::tokenColor(plugin::ThemeToken::TextMuted, paletteMode(this));
-    m_scanIcon->setPixmap(janus::ui::IconRepository::pixmap(iconId, color, 16));
+        ? tone : uikit::tokenColor(plugin::ThemeToken::TextMuted, plugin::themeMode());
+    m_scanIcon->setPixmap(janus::uikit::IconRepository::pixmap(iconId, color, 16));
     m_scanStatus->setText(text);
 }
 
 // 一张结果卡:编号徽 + 「二维码 N」+ 类型,等宽内容框,复制内容 / 打开链接(仅可打开的协议)。
 QWidget* QrCodeDialog::buildResultCard(const DecodedCode& code, int number) {
-    const auto mode = paletteMode(this);
+    const auto mode = plugin::themeMode();
     auto* card = new QFrame(m_results);
     card->setObjectName(QStringLiteral("qrCard%1").arg(number));
+    card->setProperty("qrCardNumber", number);
     card->setStyleSheet(QStringLiteral("QFrame#qrCard%1{border:1px solid %2;border-radius:8px;}")
                             .arg(number)
-                            .arg(core::tokenColor(plugin::ThemeToken::Hairline, mode).name()));
+                            .arg(uikit::tokenColor(plugin::ThemeToken::Hairline, mode).name()));
     auto* col = new QVBoxLayout(card);
     col->setContentsMargins(12, 10, 12, 10);
     col->setSpacing(8);
@@ -207,13 +203,14 @@ QWidget* QrCodeDialog::buildResultCard(const DecodedCode& code, int number) {
     auto* head = new QHBoxLayout;
     head->setSpacing(8);
     auto* badge = new QLabel(QString::number(number), card);
+    badge->setObjectName(QStringLiteral("qrCardBadge%1").arg(number));
     badge->setFixedSize(22, 22);
     badge->setAlignment(Qt::AlignCenter);
     QFont badgeFont = monoFont(badge->font(), 12);
     badgeFont.setWeight(QFont::DemiBold);
     badge->setFont(badgeFont);
     badge->setStyleSheet(QStringLiteral("background:%1;color:#FFFFFF;border-radius:5px;")
-        .arg(core::chromeColor(core::ChromeToken::AccentRing, mode).name()));
+        .arg(uikit::chromeColor(uikit::ChromeToken::AccentRing, mode).name()));
     head->addWidget(badge);
     auto* title = new QLabel(qtTrId("二维码 %1").arg(number), card);
     QFont bold = title->font();
@@ -236,7 +233,7 @@ QWidget* QrCodeDialog::buildResultCard(const DecodedCode& code, int number) {
     value->setWordWrap(true);
     value->setTextInteractionFlags(Qt::TextSelectableByMouse);
     value->setStyleSheet(QStringLiteral("background:%1;border-radius:6px;padding:7px 10px;")
-        .arg(core::tokenColor(plugin::ThemeToken::SurfaceSunken, mode).name()));
+        .arg(uikit::tokenColor(plugin::ThemeToken::SurfaceSunken, mode).name()));
     col->addWidget(value);
 
     auto* actions = new QHBoxLayout;
@@ -256,7 +253,7 @@ QWidget* QrCodeDialog::buildResultCard(const DecodedCode& code, int number) {
         open->setObjectName(QStringLiteral("qrOpenUrl%1").arg(number));
         open->setAutoDefault(false);
         open->setLayoutDirection(Qt::RightToLeft);   // 外链图标在字后
-        open->setIcon(janus::ui::IconRepository::icon(
+        open->setIcon(janus::uikit::IconRepository::icon(
             QStringLiteral("share"), palette().color(QPalette::ButtonText), 12));
         connect(open, &QPushButton::clicked, this, [url] { QDesktopServices::openUrl(url); });
         actions->addWidget(open);
@@ -353,7 +350,7 @@ QWidget* QrCodeDialog::buildGeneratePage() {
     m_preview->setFixedSize(200, 200);
     m_preview->setAccessibleName(qtTrId("二维码预览"));
     m_preview->setStyleSheet(QStringLiteral("background:#FFFFFF;border-radius:8px;border:1px solid %1;")
-        .arg(core::tokenColor(plugin::ThemeToken::Hairline, paletteMode(this)).name()));
+        .arg(uikit::tokenColor(plugin::ThemeToken::Hairline, plugin::themeMode()).name()));
     grid->addWidget(m_preview, 0, Qt::AlignTop);
     outer->addLayout(grid, 1);
 
@@ -430,17 +427,17 @@ void QrCodeDialog::applyDecoded(const DecodeResult& result) {
         if (item->widget()) item->widget()->deleteLater();
         delete item;
     }
-    const auto mode = paletteMode(this);
+    const auto mode = janus::plugin::themeMode();
     if (!result.ok()) {
         setScanSummary(QStringLiteral("x-circle"),
-                       core::tokenColor(plugin::ThemeToken::Danger, mode), result.error);
+                       uikit::tokenColor(plugin::ThemeToken::Danger, mode), result.error);
         return;
     }
     if (m_codes.isEmpty()) {
         setScanSummary(QStringLiteral("info"), {}, qtTrId("没有发现可解码的二维码。"));
         return;
     }
-    setScanSummary(QStringLiteral("check"), core::tokenColor(plugin::ThemeToken::Success, mode),
+    setScanSummary(QStringLiteral("check"), uikit::tokenColor(plugin::ThemeToken::Success, mode),
                    qtTrId("在当前图片中找到 %1 个二维码").arg(m_codes.size()));
     for (int index = 0; index < m_codes.size(); ++index)
         m_resultsLayout->insertWidget(index, buildResultCard(m_codes[index], index + 1));
@@ -476,6 +473,54 @@ void QrCodeDialog::saveGenerated() {
     if (!path.isEmpty() && !m_generated.save(path, "PNG")) {
         QMessageBox::warning(this, qtTrId("保存二维码"),
                              qtTrId("无法保存文件：%1").arg(path));
+    }
+}
+
+void QrCodeDialog::changeEvent(QEvent* event) {
+    QDialog::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange
+        || event->type() == QEvent::ApplicationPaletteChange
+        || event->type() == QEvent::StyleChange) {
+        applyTheme();
+    }
+}
+
+void QrCodeDialog::applyTheme() {
+    if (m_applyingTheme) return;
+    m_applyingTheme = true;
+    const auto resetGuard = qScopeGuard([this] { m_applyingTheme = false; });
+
+    const auto mode = plugin::themeMode();
+    const QString hair = uikit::tokenColor(plugin::ThemeToken::Hairline, mode).name();
+    const QString sunken = uikit::tokenColor(plugin::ThemeToken::SurfaceSunken, mode).name();
+    const QString ring = uikit::chromeColor(uikit::ChromeToken::AccentRing, mode).name();
+    if (m_preview) {
+        const QString previewQss = QStringLiteral(
+            "background:#FFFFFF;border-radius:8px;border:1px solid %1;").arg(hair);
+        if (m_preview->styleSheet() != previewQss) m_preview->setStyleSheet(previewQss);
+    }
+    if (m_scanIcon && m_scanToneDefault && !m_scanIconId.isEmpty()) {
+        m_scanIcon->setPixmap(janus::uikit::IconRepository::pixmap(
+            m_scanIconId, uikit::tokenColor(plugin::ThemeToken::TextMuted, mode), 16));
+    }
+    if (m_results) {
+        for (QFrame* card : m_results->findChildren<QFrame*>()) {
+            const int num = card->property("qrCardNumber").toInt();
+            if (num <= 0) continue;
+            const QString cardQss = QStringLiteral(
+                "QFrame#qrCard%1{border:1px solid %2;border-radius:8px;}").arg(num).arg(hair);
+            if (card->styleSheet() != cardQss) card->setStyleSheet(cardQss);
+            if (auto* badge = card->findChild<QLabel*>(QStringLiteral("qrCardBadge%1").arg(num))) {
+                const QString badgeQss = QStringLiteral(
+                    "background:%1;color:#FFFFFF;border-radius:5px;").arg(ring);
+                if (badge->styleSheet() != badgeQss) badge->setStyleSheet(badgeQss);
+            }
+            if (auto* val = card->findChild<QLabel*>(QStringLiteral("qrCardText%1").arg(num))) {
+                const QString valQss = QStringLiteral(
+                    "background:%1;border-radius:6px;padding:7px 10px;").arg(sunken);
+                if (val->styleSheet() != valQss) val->setStyleSheet(valQss);
+            }
+        }
     }
 }
 

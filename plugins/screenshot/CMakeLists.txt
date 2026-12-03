@@ -11,5 +11,5 @@ janus_add_plugin(screenshot
         janus::janus-base
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
 )

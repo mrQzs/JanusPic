@@ -20,6 +20,6 @@ janus_add_plugin(color-adjust
         Qt6::Widgets
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::janus-base
 )

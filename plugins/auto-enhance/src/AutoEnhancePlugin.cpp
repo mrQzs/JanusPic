@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "AutoEnhanceEngine.h"
+#include "janus/base/FutureResult.h"
+#include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -8,12 +10,11 @@
 #include "janus/plugin/IAutoEnhanceService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IEditOperation.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IHostUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
 #include <QImage>
 #include <QFutureWatcher>
-#include <QMainWindow>
 #include <QTimer>
 #include <QStringList>
 #include <QThreadPool>
@@ -23,42 +24,26 @@
 namespace {
 
 // B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
-void editFeedback(const char* kind, const QString& title, const QString& detail = {},
-                  const QString& commandId = {}) {
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops) {
-        if (!qobject_cast<QMainWindow*>(w)) continue;
-        if (QMetaObject::invokeMethod(w, "showEditFeedback",
-                                      Q_ARG(QString, QString::fromLatin1(kind)),
-                                      Q_ARG(QString, title), Q_ARG(QString, detail),
-                                      Q_ARG(QString, commandId)))
-            return;
-    }
-}
-
-auto_enhance::Strategy toEngine(janus::plugin::IAutoEnhanceService::Strategy s) {
-    using S = janus::plugin::IAutoEnhanceService::Strategy;
-    switch (s) {
-    case S::GrayWorld: return auto_enhance::Strategy::GrayWorld;
-    case S::Retinex:   return auto_enhance::Strategy::Retinex;
-    case S::Clahe:     return auto_enhance::Strategy::Clahe;
-    }
-    return auto_enhance::Strategy::GrayWorld;
+void editFeedback(janus::core::ICoreContext* ctx, const char* kind, const QString& title,
+                  const QString& detail = {}, const QString& commandId = {}) {
+    if (!ctx || !ctx->services()) return;
+    if (auto* host = ctx->services()->get<janus::uikit::IHostUiService>())
+        host->showEditFeedback(QString::fromLatin1(kind), title, detail, commandId);
 }
 
 // 跨插件自动增强服务：薄包装 auto_enhance 引擎，注册进 ServiceLocator。
 class AutoEnhanceService final : public janus::plugin::IAutoEnhanceService {
 public:
     QImage enhance(const QImage& src, Strategy s) const override {
-        return auto_enhance::enhance(src, toEngine(s));
+        return auto_enhance::enhance(src, s);
     }
     bool strategyAvailable(Strategy s) const override {
-        return auto_enhance::strategyAvailable(toEngine(s));
+        return auto_enhance::strategyAvailable(s);
     }
 };
 
 // B7-T4:自动增强记成参数步骤(只有策略),改了前面的步骤时按新输入重算。
-class AutoEnhanceOperation final : public janus::ui::IEditOperation {
+class AutoEnhanceOperation final : public janus::uikit::IEditOperation {
 public:
     static QVariantMap toParams(auto_enhance::Strategy s) {
         return {{QStringLiteral("strategy"), strategyKey(s)}};
@@ -124,13 +109,13 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
         m_pool.setMaxThreadCount(1);
 
         m_service = std::make_unique<AutoEnhanceService>();
         m_ctx->services()->registerService<janus::plugin::IAutoEnhanceService>(m_service.get());
-        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        m_registry = m_ctx->services()->get<janus::uikit::IEditOperationRegistry>();
         if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         // 仅注册本构建可用的策略命令（无 OpenCV 时只剩灰世界）。
@@ -189,20 +174,39 @@ private:
         auto* watcher = new QFutureWatcher<QImage>();
         m_watcher = watcher;
         // B6-09:超过 300ms 才显示「正在应用 …」(定时器挂在 watcher 上,完成即作废)。
-        QTimer::singleShot(300, watcher, [title] { editFeedback("busy", title); });
+        auto* busyTimer = new QTimer(watcher);
+        busyTimer->setSingleShot(true);
+        QObject::connect(busyTimer, &QTimer::timeout, watcher,
+                         [this, title] { editFeedback(m_ctx, "busy", title); });
+        busyTimer->start(300);
         QObject::connect(watcher, &QFutureWatcher<QImage>::finished, watcher,
-                         [this, watcher, version, generation, title, strategy] {
-            QImage out;
-            try { out = watcher->future().takeResult(); } catch (...) {}
+                         [this, watcher, busyTimer, version, generation, title, strategy] {
+            busyTimer->stop();
+            auto future = watcher->future();
+            auto outcome = janus::base::takeFutureResult(
+                future, m_ctx ? m_ctx->logger() : nullptr,
+                "janus.plugin.auto-enhance", title);
             if (m_watcher == watcher) m_watcher = nullptr;
             watcher->deleteLater();
-            if (generation != m_jobGeneration || out.isNull() || !m_ctx || !m_edit) {
-                editFeedback("clear", QString());
+            if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Canceled
+                || generation != m_jobGeneration || !m_ctx || !m_edit) {
+                editFeedback(m_ctx, "clear", QString());
                 return;
             }
+            if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Failed
+                || !outcome.value || outcome.value->isNull()) {
+                if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Ok) {
+                    const QString msg = QStringLiteral("%1 produced null image").arg(title);
+                    if (m_ctx->logger()) m_ctx->logger()->warn(QStringLiteral("janus.plugin.auto-enhance"), msg);
+                    else qWarning("janus.plugin.auto-enhance: %s", qPrintable(msg));
+                }
+                editFeedback(m_ctx, "error", qtTrId("%1失败").arg(title), outcome.errorDetail);
+                return;
+            }
+            const QImage out = std::move(*outcome.value);
             if (m_edit->applyOperation(m_op.id(), AutoEnhanceOperation::toParams(strategy), out, version))
-                editFeedback("applied", title);
-            else editFeedback("clear", QString());
+                editFeedback(m_ctx, "applied", title);
+            else editFeedback(m_ctx, "clear", QString());
         });
         watcher->setFuture(QtConcurrent::run(&m_pool, [source, strategy] {
             janus::base::HeavyWorkPermit permit;
@@ -224,9 +228,9 @@ private:
     }
 
     janus::core::ICoreContext*       m_ctx  = nullptr;
-    janus::ui::IImageEditUiService*  m_edit = nullptr;
+    janus::uikit::IImageEditUiService*  m_edit = nullptr;
     std::unique_ptr<AutoEnhanceService> m_service;
-    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    janus::uikit::IEditOperationRegistry* m_registry = nullptr;
     AutoEnhanceOperation             m_op;
     QStringList                      m_commandIds;
     QThreadPool                      m_pool;

@@ -1,7 +1,8 @@
 #include "OcrSelectDialog.h"
 
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -29,11 +30,6 @@
 namespace janus::ocr {
 
 namespace {
-
-plugin::ThemeMode themeMode(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128 ? plugin::ThemeMode::Dark
-                                                                  : plugin::ThemeMode::Light;
-}
 
 // 一行文字的框:没选中时描一圈强调色细框,选中后铺强调色淡底(设计 B4-T1)。
 class LineBox final : public QGraphicsRectItem {
@@ -129,12 +125,12 @@ OcrSelectDialog::OcrSelectDialog(const QImage& image, const QVector<OcrLine>& li
     setWindowTitle(qtTrId("在图上选择文字"));
     const int fh = fontMetrics().height();
     resize(fh * 64, fh * 40);
-    const auto mode = themeMode(this);
+    const auto mode = plugin::themeMode();
 
     m_scene = new QGraphicsScene(this);
     auto* pixmap = m_scene->addPixmap(QPixmap::fromImage(image));
     pixmap->setTransformationMode(Qt::SmoothTransformation);
-    const QColor accent = core::chromeColor(core::ChromeToken::AccentRing, mode);
+    const QColor accent = uikit::chromeColor(uikit::ChromeToken::AccentRing, mode);
     for (int i = 0; i < lines.size(); ++i) {
         const QRectF bounds = lineBounds(lines.at(i));
         if (!bounds.isNull()) m_scene->addItem(new LineBox(bounds, i, accent));
@@ -144,7 +140,7 @@ OcrSelectDialog::OcrSelectDialog(const QImage& image, const QVector<OcrLine>& li
     auto* canvas = new OcrCanvas(m_scene, this);
     canvas->setObjectName(QStringLiteral("ocrSelectCanvas"));
     canvas->setAccessibleName(qtTrId("在图上选择文字"));
-    canvas->setBackgroundBrush(core::tokenColor(plugin::ThemeToken::Stage, mode));
+    canvas->setBackgroundBrush(uikit::tokenColor(plugin::ThemeToken::Stage, mode));
     canvas->selectAll = [this] { selectAllLines(); };
     canvas->copy = [this] { copySelection(); };
     m_view = canvas;
@@ -199,7 +195,7 @@ QWidget* OcrSelectDialog::buildPanel() {
     m_count = new QLabel(panel);
     m_count->setObjectName(QStringLiteral("ocrSelectCount"));
     m_count->setStyleSheet(QStringLiteral("color:%1;").arg(
-        core::tokenColor(plugin::ThemeToken::TextFaint, themeMode(this)).name()));
+        uikit::tokenColor(plugin::ThemeToken::TextFaint, plugin::themeMode()).name()));
     head->addWidget(title);
     head->addStretch(1);
     head->addWidget(m_count);
@@ -217,8 +213,8 @@ QWidget* OcrSelectDialog::buildPanel() {
     m_copy->setObjectName(QStringLiteral("ocrSelectCopy"));
     m_copy->setProperty("janusPrimary", true);
     m_copy->setAutoDefault(false);
-    m_copy->setIcon(janus::ui::IconRepository::icon(QStringLiteral("copy"),
-                                                    core::tokenColor(plugin::ThemeToken::TextOnAccent, themeMode(this)), 14));
+    m_copy->setIcon(janus::uikit::IconRepository::icon(QStringLiteral("copy"),
+                                                    uikit::tokenColor(plugin::ThemeToken::TextOnAccent, plugin::themeMode()), 14));
     auto* all = new QPushButton(qtTrId("全选"), panel);
     all->setObjectName(QStringLiteral("ocrSelectAll"));
     all->setAutoDefault(false);

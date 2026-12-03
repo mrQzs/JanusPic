@@ -5,22 +5,13 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-#include <QApplication>
+#include "janus/uikit/PluginDialogHost.h"
 #include <QFileInfo>
-#include <QMainWindow>
 #include <QMessageBox>
-#include <QPointer>
 
 namespace {
 
 constexpr auto kCommandId = "com.janus.collage.create";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
 
 // F10/P27 图片拼接:把当前文件夹的图片(浏览清单)横/竖/网格拼成一张,间距与底色可调,
 // 导出单张(晒单/对比图)。命令挂主看图窗「插件」菜单,打开时预填当前浏览清单。
@@ -55,41 +46,25 @@ public:
     }
 
     // 先于全局服务拆除排空对话框自己的解码/合成 worker。
-    void deactivate() override { destroyDialog(); }
+    void deactivate() override { m_dialogHost.destroy(); }
 
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        destroyDialog();
+        m_dialogHost.destroy();
         m_ctx = nullptr;
     }
 
 private:
-    void destroyDialog() {
-        // 同步销毁(勿 deleteLater)：CollageDialog 析构会取消并排空后台任务。
-        if (auto* dialog = m_dialog.data()) {
-            m_dialog = nullptr;
-            dialog->hide();
-            delete dialog;
-        }
-    }
-
     void onCreate() {
         if (!m_ctx) return;
-        // 已关闭的旧对话框是待删尸体:丢弃重建。
-        if (m_dialog && !m_dialog->isVisible()) {
-            destroyDialog();
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
+        const janus::uikit::PluginDialogHostOptions opts{};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
         const QStringList entries =
             m_ctx->navigator() ? m_ctx->navigator()->entries() : QStringList{};
         if (entries.isEmpty()) {
             QMessageBox::information(
-                mainWindowParent(), qtTrId("图片拼接"),
+                janus::uikit::hostWindowParent(m_ctx), qtTrId("图片拼接"),
                 qtTrId("当前没有可拼接的图片，请先打开图片所在文件夹。"));
             return;
         }
@@ -98,14 +73,13 @@ private:
             const QString path = m_ctx->document()->currentPath();
             if (!path.isEmpty()) base = QFileInfo(path).completeBaseName();
         }
-        m_dialog = new janus::collage::CollageDialog(m_ctx->imageSources(), entries, base,
-                                                     mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->show();
+        m_dialogHost.open(m_ctx, opts, [this, entries, base](QWidget* parent) {
+            return new janus::collage::CollageDialog(m_ctx->imageSources(), entries, base, parent);
+        });
     }
 
     janus::core::ICoreContext* m_ctx = nullptr;
-    QPointer<janus::collage::CollageDialog> m_dialog;
+    janus::uikit::PluginDialogHost<janus::collage::CollageDialog> m_dialogHost;
 };
 
 }  // namespace

@@ -13,7 +13,7 @@ class QPushButton;
 class QSlider;
 class QSpinBox;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditSegment;
 class EditSwitch;
@@ -54,20 +54,20 @@ private:
     QLabel*    m_sizeValue = nullptr;
     QSlider*   m_opacity  = nullptr;
     QLabel*    m_opacityValue = nullptr;
-    janus::ui::EditSwitch* m_tile = nullptr;
+    janus::uikit::EditSwitch* m_tile = nullptr;
     QSpinBox*  m_stroke   = nullptr;
     QWidget*   m_strokeRow = nullptr;
     QColor     m_color    = Qt::white;
     QLabel*    m_preview  = nullptr;
-    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
 
     QFontComboBox* m_font = nullptr;
     QSlider*   m_rotation = nullptr;
     QLabel*    m_rotationValue = nullptr;
     QSlider*   m_margin   = nullptr;
     QLabel*    m_marginValue = nullptr;
-    janus::ui::EditSegment* m_type = nullptr;   // 文字 / Logo
-    janus::ui::EditSegment* m_fx = nullptr;     // 无 / 阴影 / 描边 / 底板
+    janus::uikit::EditSegment* m_type = nullptr;   // 文字 / Logo
+    janus::uikit::EditSegment* m_fx = nullptr;     // 无 / 阴影 / 描边 / 底板
     QButtonGroup* m_swatches = nullptr;
     QButtonGroup* m_anchors = nullptr;
     QLabel*    m_anchorValue = nullptr;

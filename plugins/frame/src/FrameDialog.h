@@ -11,7 +11,7 @@ class QPushButton;
 class QSlider;
 class QSpinBox;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditSection;
 class EditSegment;
@@ -47,14 +47,14 @@ private:
     QSpinBox*  m_top = nullptr;
     QSpinBox*  m_right = nullptr;
     QSpinBox*  m_bottom = nullptr;
-    janus::ui::EditSegment* m_fill = nullptr;   // 纯色 / 竖向渐变
-    janus::ui::EditSwitch*  m_embedExif = nullptr;
+    janus::uikit::EditSegment* m_fill = nullptr;   // 纯色 / 竖向渐变
+    janus::uikit::EditSwitch*  m_embedExif = nullptr;
     QColor     m_color = Qt::white;
     QColor     m_color2 = QColor(200, 200, 200);
     QString    m_exifCaption;
     QLabel*    m_preview = nullptr;
-    janus::ui::CompareSegment* m_compare = nullptr;
-    janus::ui::StageTag*       m_tag = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
+    janus::uikit::StageTag*       m_tag = nullptr;
     QLabel*    m_readout = nullptr;   // 「四边各 120 px · 输出 4272 × 3264」
 
     QVector<QPushButton*> m_lookCards;
@@ -67,7 +67,7 @@ private:
     QLabel*     m_cornerValue = nullptr;
     QSlider*    m_shadow   = nullptr;    // 0..100
     QLabel*     m_shadowValue = nullptr;
-    janus::ui::EditSegment* m_exifSeg = nullptr;   // 精简/详细/徽标
+    janus::uikit::EditSegment* m_exifSeg = nullptr;   // 精简/详细/徽标
     QWidget*    m_exifLayoutRow = nullptr;
     frame::ExifLayout m_exifLayout = frame::ExifLayout::Compact;
     QString     m_exifLine2;

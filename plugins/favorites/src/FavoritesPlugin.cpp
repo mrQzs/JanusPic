@@ -10,9 +10,7 @@
 #include "janus/plugin/IFavoritesService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include <QApplication>
-#include <QMainWindow>
-#include <QPointer>
+#include "janus/uikit/PluginDialogHost.h"
 #include <QStandardPaths>
 #include <QString>
 #include <QVariantMap>
@@ -23,16 +21,6 @@ namespace {
 constexpr auto kToggleCommandId = "com.janus.favorites.toggle";
 constexpr auto kPanelCommandId  = "com.janus.favorites.panel";
 constexpr auto kChangedTopic    = "favorites.changed";
-
-// 收藏夹面板的父窗口：优先活动窗口，退而求其次取首个顶层 QMainWindow。
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops) {
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    }
-    return nullptr;
-}
 
 // B1:IFavoritesService 实现——包装插件私有 FavoritesStore,宿主侧 UI
 // (浏览器星标/幻灯片收藏)经 ServiceLocator 查询与切换;toggle 负责
@@ -117,6 +105,8 @@ public:
         return true;
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands()) {
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kToggleCommandId));
@@ -128,11 +118,7 @@ public:
         // 清掉残留星标(Codex 审核中级项)。
         if (m_ctx && m_ctx->eventBus())
             m_ctx->eventBus()->publish(QString::fromLatin1(kChangedTopic));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
-        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩根因,
-        // FavoritesPluginUi 偶发 SIGSEGV:~MainWindow → deleteChildren → 悬空 vtable)。
-        if (m_dialog) delete m_dialog;
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_service.reset();
         m_store.reset();
         m_ctx = nullptr;
@@ -159,25 +145,27 @@ private:
         if (path.isEmpty()) return;
 
         m_service->toggle(path);   // 落库 + 广播 favorites.changed(单一来源)
-        if (m_dialog) m_dialog->reload();
+        if (auto* dlg = m_dialogHost.dialog()) dlg->reload();
     }
 
     void onPanel() {
         if (!m_store) return;
-        if (!m_dialog) {
-            m_dialog = new FavoritesDialog(m_store.get(), m_ctx, mainWindowParent());
-            m_dialog->setAttribute(Qt::WA_DeleteOnClose, false);
-        }
-        m_dialog->reload();
-        m_dialog->show();
-        m_dialog->raise();
-        m_dialog->activateWindow();
+        janus::uikit::PluginDialogHostOptions opts;
+        opts.deleteOnClose = false;
+        m_dialogHost.open(
+            m_ctx, opts,
+            [this](QWidget* parent) {
+                auto* dlg = new FavoritesDialog(m_store.get(), m_ctx, parent);
+                dlg->reload();
+                return dlg;
+            },
+            [](FavoritesDialog& dlg) { dlg.reload(); });
     }
 
     janus::core::ICoreContext*        m_ctx = nullptr;
     std::unique_ptr<FavoritesStore>   m_store;
     std::unique_ptr<FavoritesService> m_service;   // B1:注册进 ServiceLocator
-    QPointer<FavoritesDialog>         m_dialog;
+    janus::uikit::PluginDialogHost<FavoritesDialog> m_dialogHost;
 };
 
 }  // namespace

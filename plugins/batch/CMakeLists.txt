@@ -5,6 +5,18 @@ janus_add_plugin(batch
         src/BatchPlugin.cpp
         src/BatchEngine.cpp
         src/BatchEngine.h
+        src/BatchTypes.cpp
+        src/BatchTypes.h
+        src/BatchThumbLoader.cpp
+        src/BatchThumbLoader.h
+        src/BatchPreviewController.cpp
+        src/BatchPreviewController.h
+        src/BatchJournalCoordinator.cpp
+        src/BatchJournalCoordinator.h
+        src/BatchRunCoordinator.cpp
+        src/BatchRunCoordinator.h
+        src/BatchWatchCoordinator.cpp
+        src/BatchWatchCoordinator.h
         src/BatchDialog.cpp
         src/BatchDialog.h
         src/FolderWatch.cpp
@@ -16,5 +28,5 @@ janus_add_plugin(batch
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-base
-        janus::janus-ui
+        janus::janus-ui-kit
 )

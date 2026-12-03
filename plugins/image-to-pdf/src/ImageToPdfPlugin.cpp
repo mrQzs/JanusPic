@@ -4,21 +4,11 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
-#include <QApplication>
-#include <QMainWindow>
-#include <QPointer>
+#include "janus/uikit/PluginDialogHost.h"
 
 namespace {
 
 constexpr auto kCommandId = "com.janus.image-to-pdf.export";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops)
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
 
 // F07 图片转 PDF：多选/排序图片合并为 PDF（每图一页，支持贴合图片尺寸的
 // 扫描件场景）。命令入口挂主看图窗「插件」菜单，打开时预填当前浏览清单，
@@ -53,47 +43,30 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        // 同步销毁（勿 deleteLater）：延迟删除晚于 DLL 卸载，残留对话框在宿主
-        // 析构时会调用已卸载代码段的虚函数（偶发退崩）。先 hide 回青。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_ctx = nullptr;
     }
 
 private:
     void onExport() {
         if (!m_ctx) return;
-        // 已隐藏的对话框是等待 deleteLater 的尸体：丢弃重建。
-        if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, false, true, std::nullopt};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
         const QStringList entries = m_ctx->navigator()
             ? m_ctx->navigator()->entries() : QStringList{};
-        m_dialog = new janus::imagetopdf::ImageToPdfDialog(
-            entries, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->show();
-        // F21(工作流复审中):archive 上下文 → 持会话 lease(临时路径清单不悬空,
-        // 主 navigator 切走后仍可读),对话框关闭即释放。
-        m_archiveLease.reset();
-        if (auto* nav = m_ctx->navigator(); nav && nav->isArchiveContext())
-            m_archiveLease = nav->archiveSessionHandle();
-        QObject::connect(m_dialog.data(), &QObject::destroyed,
-                         [this]() { m_archiveLease.reset(); });
+        m_dialogHost.open(m_ctx, opts, [entries](QWidget* parent) {
+            return new janus::imagetopdf::ImageToPdfDialog(entries, parent);
+        });
     }
 
     janus::core::ICoreContext* m_ctx = nullptr;
-    QPointer<janus::imagetopdf::ImageToPdfDialog> m_dialog;
-    std::shared_ptr<void> m_archiveLease;   // F21 会话 lease(见 onExport)
+    janus::uikit::PluginDialogHost<janus::imagetopdf::ImageToPdfDialog> m_dialogHost;
 };
 
 }  // namespace

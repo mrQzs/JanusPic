@@ -9,13 +9,11 @@
 #include "janus/plugin/IMattingService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QImage>
-#include <QMainWindow>
-#include <QPointer>
 
 #include <memory>
 #include <utility>
@@ -23,13 +21,6 @@
 namespace {
 
 constexpr auto kCommandId = "com.janus.ai-matting.remove-background";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 class MattingService final : public janus::plugin::IMattingService {
 public:
@@ -71,7 +62,7 @@ public:
         m_context = context;
         if (!m_context || !m_context->commands() || !m_context->services())
             return false;
-        m_edit = m_context->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_context->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         m_service = std::make_unique<MattingService>();
@@ -92,15 +83,13 @@ public:
         return true;
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_context && m_context->commands())
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
         // 对话框析构会合作取消并排空私有线程池；必须在 DLL 卸载前同步完成。
-        if (m_dialog) {
-            m_dialog->hide();
-            delete m_dialog;
-        }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         if (m_context && m_context->services())
             m_context->services()->unregisterService<
                 janus::plugin::IMattingService>();
@@ -112,43 +101,33 @@ public:
 private:
     void openDialog() {
         if (!m_context || !m_edit || !m_context->document()) return;
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, true, false, Qt::WindowModal};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
+
         const auto snapshot = m_edit->captureSnapshot();
         const QImage source = snapshot.image;
         if (source.isNull()) return;
-        if (m_dialog && !m_dialog->isVisible()) {
-            delete m_dialog;
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
-
         const auto version = snapshot.version;
-        m_dialog = new matting::MattingDialog(source, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, version] {
-            if (!m_dialog || !m_context || !m_edit) return;
-            const QImage result = m_dialog->resultImage();
-            if (result.isNull() || !m_edit->applyRaster(result, qtTrId("抠图 / 移除背景"), QString(), version)) return;
-            // B7-01「应用并另存为…」:抠图结果应用成功后再进入另存为。
-            if (m_dialog->saveAsRequested() && m_context->eventBus())
-                m_context->eventBus()->publish(
-                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                    {{QStringLiteral("editorVersion"),
-                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
+        m_dialogHost.open(m_context, opts, [this, source, version](QWidget* parent) {
+            auto* dlg = new matting::MattingDialog(source, parent);
+            QObject::connect(dlg, &QDialog::accepted, dlg,
+                             [this, dlg, version] {
+                if (!m_context || !m_edit) return;
+                const QImage result = dlg->resultImage();
+                if (result.isNull() || !m_edit->applyRaster(result, qtTrId("抠图 / 移除背景"), QString(), version)) return;
+                // B7-01「应用并另存为…」:抠图结果应用成功后再进入另存为。
+                janus::uikit::publishSaveAsRequested(
+                    m_context, m_edit, dlg->saveAsRequested());
+            });
+            return dlg;
         });
-        m_edit->adoptEditorDialog(m_dialog);
-        m_dialog->show();
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
     std::unique_ptr<MattingService> m_service;
-    QPointer<matting::MattingDialog> m_dialog;
+    janus::uikit::PluginDialogHost<matting::MattingDialog> m_dialogHost;
 };
 
 }  // namespace

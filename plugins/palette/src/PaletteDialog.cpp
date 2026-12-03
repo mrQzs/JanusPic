@@ -1,8 +1,9 @@
 #include <QCoreApplication>
 #include "PaletteDialog.h"
 
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/EditToolKit.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -20,20 +21,6 @@
 namespace {
 constexpr int kCounts[3] = {5, 8, 12};
 constexpr int kDefaultIndex = 1;   // 8
-
-janus::plugin::ThemeMode modeOf(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128
-        ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
-}
-
-QFont monoFont(const QWidget* w, int px, bool bold = false) {
-    QFont f = w->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(px);
-    if (bold) f.setWeight(QFont::DemiBold);
-    return f;
-}
 
 // 按占比排开的色带(26px 圆角)。
 class PaletteStrip final : public QWidget {
@@ -89,16 +76,16 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const auto mode = modeOf(this);
+        const auto mode = janus::plugin::themeMode();
         const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
         if (m_copied) {
-            QColor soft = janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode);
+            QColor soft = janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, mode);
             soft.setAlpha(36);
             p.setBrush(soft);
-            p.setPen(QPen(janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode), 1));
+            p.setPen(QPen(janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, mode), 1));
             p.drawRoundedRect(box, 7, 7);
         } else if (underMouse() || hasFocus()) {
-            p.setBrush(janus::core::tokenColor(janus::plugin::ThemeToken::SurfaceHover, mode));
+            p.setBrush(janus::uikit::tokenColor(janus::plugin::ThemeToken::SurfaceHover, mode));
             p.setPen(hasFocus() ? QPen(palette().color(QPalette::Accent), 1) : Qt::NoPen);
             p.drawRoundedRect(box, 7, 7);
         }
@@ -107,19 +94,19 @@ protected:
         p.setBrush(m_s.color);
         p.drawRoundedRect(sw, 5, 5);
         const qreal tx = sw.right() + 8;
-        const QFont hexFont = monoFont(this, 12, true);
-        const QFont subFont = monoFont(this, 10);
+        const QFont hexFont = janus::plugin::monoFont(font(), 12, QFont::DemiBold);
+        const QFont subFont = janus::plugin::monoFont(font(), 10);
         const QFontMetrics fh(hexFont), fs(subFont);
         const qreal top = (height() - fh.height() - fs.height()) / 2.0;
         p.setFont(hexFont);
-        p.setPen(janus::core::tokenColor(janus::plugin::ThemeToken::Text, mode));
+        p.setPen(janus::uikit::tokenColor(janus::plugin::ThemeToken::Text, mode));
         p.drawText(QPointF(tx, top + fh.ascent()), text());
         p.setFont(subFont);
         const QString sub = m_copied ? qtTrId("已复制 ✓")
             : QStringLiteral("RGB %1, %2, %3 · %4%").arg(m_s.color.red()).arg(m_s.color.green())
                   .arg(m_s.color.blue()).arg(qRound(m_s.proportion * 100.0));
-        p.setPen(m_copied ? janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode)
-                          : janus::core::tokenColor(janus::plugin::ThemeToken::TextFaint, mode));
+        p.setPen(m_copied ? janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, mode)
+                          : janus::uikit::tokenColor(janus::plugin::ThemeToken::TextFaint, mode));
         p.drawText(QPointF(tx, top + fh.height() + fs.ascent()),
                    fs.elidedText(sub, Qt::ElideRight, int(width() - tx - 4)));
     }
@@ -151,7 +138,7 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent, const QStrin
     auto* kLabel = new QLabel(qtTrId("主色数"), this);
     kLabel->setProperty("janusRole", QStringLiteral("editRowLabel"));
     top->addWidget(kLabel);
-    m_k = new janus::ui::EditSegment({QStringLiteral("5"), QStringLiteral("8"), QStringLiteral("12")},
+    m_k = new janus::uikit::EditSegment({QStringLiteral("5"), QStringLiteral("8"), QStringLiteral("12")},
                                      {QStringLiteral("palK5"), QStringLiteral("palK8"),
                                       QStringLiteral("palK12")}, this);
     m_k->setAccessibleName(qtTrId("主色数"));
@@ -163,7 +150,7 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent, const QStrin
     if (!fileName.isEmpty()) {
         auto* name = new QLabel(fileName, this);
         name->setObjectName(QStringLiteral("palFile"));
-        name->setFont(monoFont(this, 11));
+        name->setFont(janus::plugin::monoFont(font(), 11));
         name->setProperty("janusRole", QStringLiteral("rowDesc"));
         name->setMaximumWidth(220);
         name->setText(QFontMetrics(name->font()).elidedText(fileName, Qt::ElideMiddle, 220));
@@ -211,7 +198,7 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent, const QStrin
 
     connect(copyAllBtn, &QPushButton::clicked, this, &PaletteDialog::copyAll);
     connect(exportBtn,  &QPushButton::clicked, this, &PaletteDialog::exportCard);
-    connect(m_k, &janus::ui::EditSegment::currentChanged, this, [this](int) { rebuild(); });
+    connect(m_k, &janus::uikit::EditSegment::currentChanged, this, [this](int) { rebuild(); });
 
     rebuild();
 }
@@ -221,12 +208,12 @@ QString PaletteDialog::hexOf(const QColor& c) {
 }
 
 void PaletteDialog::showStatus(const QString& text, bool success) {
-    const auto mode = modeOf(this);
-    const QColor c = success ? janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode)
-                             : janus::core::tokenColor(janus::plugin::ThemeToken::TextFaint, mode);
+    const auto mode = janus::plugin::themeMode();
+    const QColor c = success ? janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, mode)
+                             : janus::uikit::tokenColor(janus::plugin::ThemeToken::TextFaint, mode);
     m_status->setStyleSheet(QStringLiteral("QLabel#palStatus{color:%1;font-size:11px;"
                                            "border-top:1px solid %2;}")
-        .arg(c.name(), janus::core::tokenColor(janus::plugin::ThemeToken::Hairline, mode).name()));
+        .arg(c.name(), janus::uikit::tokenColor(janus::plugin::ThemeToken::Hairline, mode).name()));
     m_status->setText(text);
     m_status->show();
 }

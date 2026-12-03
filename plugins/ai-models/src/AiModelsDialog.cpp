@@ -1,5 +1,7 @@
 #include "AiModelsDialog.h"
 
+#include "janus/base/ByteSizeFormat.h"
+
 #include <QApplication>
 #include <QDir>
 #include <QEventLoop>
@@ -57,7 +59,7 @@ private:
 namespace {
 
 QString megabytes(qint64 bytes) {
-    return qtTrId("%1 MB").arg((bytes + 999999) / 1000000);
+    return qtTrId("%1 MB").arg(janus::base::ceilMegabytes(bytes));
 }
 
 QString defaultRoot() {

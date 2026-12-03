@@ -6,23 +6,14 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QImage>
-#include <QMainWindow>
 #include <QMessageBox>
-#include <QPointer>
 
 namespace {
 
 constexpr auto kCommandId = "com.janus.palette.extract";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* w : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
 
 // P29 调色板/色卡:从当前图提取主色,展示 + 复制 + 导出色卡。只读分析,不改图。
 class PalettePlugin final : public janus::plugin::IPlugin {
@@ -45,7 +36,7 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         janus::plugin::Command cmd;
@@ -57,12 +48,12 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
-        // 同步销毁(勿 deleteLater):延迟删除晚于 DLL 卸载会调已卸载代码段(退崩)。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
@@ -72,30 +63,20 @@ private:
         if (!m_edit) return;
         const QImage source = m_edit->currentImage();
         if (source.isNull()) {   // 未开图:轻量提示,避免点了没反馈(Codex 复核低 1)
-            QMessageBox::information(mainWindowParent(), qtTrId("调色板提取"),
+            QMessageBox::information(janus::uikit::hostWindowParent(m_ctx), qtTrId("调色板提取"),
                                      qtTrId("请先打开一张图片。"));
             return;
         }
-        // 已关闭的旧对话框是待删尸体:丢弃重建。
-        if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
-        const QString path = m_ctx->document() ? m_ctx->document()->currentPath() : QString();
-        m_dialog = new PaletteDialog(source, mainWindowParent(), QFileInfo(path).fileName());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_edit->adoptEditorDialog(m_dialog);   // 可见期编辑态主题(品红)
-        m_dialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{true, true, false, std::nullopt};
+        m_dialogHost.open(m_ctx, opts, [this, source](QWidget* parent) {
+            const QString path = m_ctx && m_ctx->document() ? m_ctx->document()->currentPath() : QString();
+            return new PaletteDialog(source, parent, QFileInfo(path).fileName());
+        });
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<PaletteDialog>         m_dialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<PaletteDialog> m_dialogHost;
 };
 
 }  // namespace

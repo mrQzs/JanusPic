@@ -7,8 +7,8 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QDialog>
 #include <QImage>
 #include <QInputDialog>
@@ -38,7 +38,7 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         registerShape(QStringLiteral("com.janus.annotation.rect"),
@@ -132,7 +132,7 @@ private:
         const auto snapshot = m_edit->captureSnapshot();
         const QImage before = snapshot.image;
         if (before.isNull()) return;
-        annotation::AnnotationDialog dlg(before, QApplication::activeWindow());
+        annotation::AnnotationDialog dlg(before, janus::uikit::hostWindowParent(m_ctx));
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
         const QImage after = dlg.result();
@@ -165,7 +165,7 @@ private:
         if (!snapshot.isValid()) return;
         bool ok = false;
         const QString text = QInputDialog::getText(
-            nullptr, qtTrId("文字标注"), qtTrId("内容:"),
+            janus::uikit::hostWindowParent(m_ctx), qtTrId("文字标注"), qtTrId("内容:"),
             QLineEdit::Normal, QString(), &ok);
         if (!ok || text.isEmpty() || !m_edit->isCurrent(snapshot.version)) return;
         m_edit->setRegionSelectionHint(qtTrId("文字标注"), qtTrId("框高决定字号，松开即放下"),
@@ -183,7 +183,7 @@ private:
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
     QStringList                     m_commandIds;
 };
 

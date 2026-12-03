@@ -10,26 +10,16 @@
 #include "janus/plugin/IFilterService.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IEditOperation.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QHash>
 #include <QImage>
-#include <QMainWindow>
-#include <QPointer>
 #include <memory>
 
 namespace {
 
 constexpr auto kCommandId = "com.janus.filters.dialog";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops)
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    return nullptr;
-}
 
 using filters::applyCubeText;
 
@@ -71,13 +61,13 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         m_service = std::make_unique<FilterService>();
         m_ctx->services()->registerService<janus::plugin::IFilterService>(m_service.get());
         m_op.setDialogFactory([this](const QImage& source, QWidget* parent) { return createDialog(source, parent); });
-        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        m_registry = m_ctx->services()->get<janus::uikit::IEditOperationRegistry>();
         if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
 
         janus::plugin::Command cmd;
@@ -89,6 +79,8 @@ public:
         return m_ctx->commands()->registerCommand(cmd);
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
             m_ctx->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
@@ -96,10 +88,7 @@ public:
             m_ctx->services()->unregisterService<janus::plugin::IFilterService>();
         if (m_registry) m_registry->unregisterOperation(m_op.id());
         m_registry = nullptr;
-        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
-        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_service.reset();
         m_edit = nullptr;
         m_ctx = nullptr;
@@ -134,64 +123,55 @@ private:
     }
 
     // 内置预设(或只有颗粒 / 暗角)记成可重调的一步;导入的 .cube 记像素步骤。
-    bool applyLook(const QImage& source, const QString& cube, int grain, int vignette,
-                   const janus::core::EditorVersion& version) {
-        const QString preset = m_dialog->selectedPreset();
+    bool applyLook(FilterDialog& dlg, const QImage& source, const QString& cube,
+                   int grain, int vignette, const janus::core::EditorVersion& version) {
+        const QString preset = dlg.selectedPreset();
         if (cube.isEmpty() || !preset.isEmpty()) {
             const QVariantMap params = filters::FilterOperation::toParams(
-                preset, qRound(m_dialog->strength() * 100), grain, vignette);
+                preset, qRound(dlg.strength() * 100), grain, vignette);
             const QImage out = m_op.apply(source, params, nullptr);
             return !out.isNull() && (out == source || m_edit->applyOperation(m_op.id(), params, out, version));
         }
-        QImage out = applyCubeText(source, cube, m_dialog->strength());
+        QImage out = applyCubeText(source, cube, dlg.strength());
         if (grain > 0 || vignette > 0) out = filters::applyGrainVignette(out, grain, vignette);
         return !out.isNull() && (out == source || m_edit->applyRaster(out, qtTrId("滤镜"), QString(), version));
     }
 
     void onFilters() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, true, false, Qt::WindowModal};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
+
         const auto snapshot = m_edit->captureSnapshot();
         const QImage source = snapshot.image;
         if (source.isNull()) return;
-        if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
         // Keep the opening snapshot's ticket through the dialog lifetime.
         const auto version = snapshot.version;
-        m_dialog = createDialog(source, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        QObject::connect(m_dialog, &QDialog::accepted, m_dialog,
-                         [this, source, version]() {
-            if (!m_dialog || !m_edit || !m_ctx) return;
-            if (!m_edit->isCurrent(version)) return;
-            const QString cube = m_dialog->selectedCube();
-            const int grain = m_dialog->grain();
-            const int vignette = m_dialog->vignette();
-            const bool identity = cube.isEmpty() && grain <= 0 && vignette <= 0;
-            if (!identity && !applyLook(source, cube, grain, vignette, version)) return;
-            // 片5 B3:恒等参数(仅另存当前图)也尊重另存意图——调色同语义。
-            if (m_dialog->saveAsRequested() && m_ctx->eventBus())
-                m_ctx->eventBus()->publish(
-                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                    {{QStringLiteral("editorVersion"),
-                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
+        m_dialogHost.open(m_ctx, opts, [this, source, version](QWidget* parent) {
+            auto* dlg = createDialog(source, parent);
+            QObject::connect(dlg, &QDialog::accepted, dlg,
+                             [this, dlg, source, version]() {
+                if (!m_edit || !m_ctx) return;
+                if (!m_edit->isCurrent(version)) return;
+                const QString cube = dlg->selectedCube();
+                const int grain = dlg->grain();
+                const int vignette = dlg->vignette();
+                const bool identity = cube.isEmpty() && grain <= 0 && vignette <= 0;
+                if (!identity && !applyLook(*dlg, source, cube, grain, vignette, version)) return;
+                // 片5 B3:恒等参数(仅另存当前图)也尊重另存意图——调色同语义。
+                janus::uikit::publishSaveAsRequested(
+                    m_ctx, m_edit, dlg->saveAsRequested());
+            });
+            return dlg;
         });
-        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
-        m_dialog->show();
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
     std::unique_ptr<FilterService>  m_service;
-    QPointer<FilterDialog>          m_dialog;
-    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    janus::uikit::PluginDialogHost<FilterDialog> m_dialogHost;
+    janus::uikit::IEditOperationRegistry* m_registry = nullptr;
     filters::FilterOperation        m_op;   // B7-T4 可重调的滤镜
 };
 

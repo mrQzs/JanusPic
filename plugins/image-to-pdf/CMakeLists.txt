@@ -14,6 +14,6 @@ janus_add_plugin(image-to-pdf
         Qt6::Concurrent
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::janus-base
 )

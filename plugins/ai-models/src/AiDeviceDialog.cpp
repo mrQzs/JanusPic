@@ -1,5 +1,7 @@
 #include <QCoreApplication>
 #include "AiDeviceDialog.h"
+#include "janus/base/ByteSizeFormat.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -26,10 +28,8 @@ namespace {
 constexpr int kAutoId = 1000;
 constexpr int kCpuId = 1001;
 
-QString megabytes(qint64 bytes) { return qtTrId("%1 MB").arg((bytes + 999999) / 1000000); }
-QString gigabytes(qint64 bytes) {
-    return QStringLiteral("%1 GB").arg(QLocale().toString(double(bytes) / (1024.0 * 1024 * 1024), 'f', 0));
-}
+QString megabytes(qint64 bytes) { return qtTrId("%1 MB").arg(janus::base::ceilMegabytes(bytes)); }
+QString gigabytes(qint64 bytes) { return janus::base::formatGigabytes(bytes, 0, true); }
 }  // namespace
 
 AiDeviceDialog::AiDeviceDialog(PreferenceChanged changed, ThemeColor theme, QWidget* parent)
@@ -56,7 +56,7 @@ AiDeviceDialog::AiDeviceDialog(PreferenceChanged changed, ThemeColor theme, QWid
         frame->setObjectName(name);
         QColor soft = tokenColor(m_theme, this, tone);
         const QColor edge = soft;
-        soft.setAlpha(palette().color(QPalette::Window).lightness() < 128 ? 46 : 30);
+        soft.setAlpha(janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark ? 46 : 30);
         frame->setStyleSheet(QStringLiteral("QFrame#%1{background:%2;border:1px solid %3;border-radius:8px;}")
                                  .arg(name, soft.name(QColor::HexArgb), edge.name()));
         auto* lay = new QHBoxLayout(frame);

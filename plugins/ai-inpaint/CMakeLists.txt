@@ -12,6 +12,6 @@ janus_add_plugin(ai-inpaint
         src/InpaintEngine.cpp
         src/InpaintEngine.h
     LINKS Qt6::Core Qt6::Concurrent Qt6::Widgets
-        janus::janus-plugin-sdk janus::janus-core janus::janus-base janus::janus-ui janus::ai
+        janus::janus-plugin-sdk janus::janus-core janus::janus-base janus::janus-ui-kit janus::ai
 )
 add_dependencies(ai-inpaint JanusAiWorker)

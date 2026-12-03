@@ -8,8 +8,8 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QDialog>
 #include <QImage>
 #include <QRect>
@@ -40,7 +40,7 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         // 矩形选区一次性应用三风格（规格 §P15）。
@@ -120,7 +120,7 @@ private:
         const auto snapshot = m_edit->captureSnapshot();
         const QImage before = snapshot.image;
         if (before.isNull()) return;
-        mosaic::MosaicDialog dlg(before, strength(), QApplication::activeWindow());
+        mosaic::MosaicDialog dlg(before, strength(), janus::uikit::hostWindowParent(m_ctx));
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted || !m_edit->isCurrent(snapshot.version)) return;
         const QImage after = dlg.result();
@@ -128,11 +128,8 @@ private:
         if (after != before)
             if (!m_edit->applyRaster(after, qtTrId("马赛克"), QString(), snapshot.version)) return;
         // 片5 B3:无区域恒等(仅另存当前图)也尊重另存意图——调色同语义。
-        if (dlg.saveAsRequested() && m_ctx && m_ctx->eventBus())
-            m_ctx->eventBus()->publish(
-                QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                {{QStringLiteral("editorVersion"),
-                  QVariant::fromValue(m_edit->captureSnapshot().version)}});
+        janus::uikit::publishSaveAsRequested(
+            m_ctx, m_edit, dlg.saveAsRequested());
     }
 
     void beginMosaic(mosaic::Style style) {
@@ -152,7 +149,7 @@ private:
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
     QStringList                     m_commandIds;
 };
 

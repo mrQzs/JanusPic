@@ -14,7 +14,7 @@ class QPushButton;
 class QAbstractButton;
 class QButtonGroup;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditPanel;
 }
@@ -109,8 +109,8 @@ private:
     QLabel*         m_kvPct    = nullptr;
     QLabel*         m_dialVal  = nullptr;
     bool            m_saveAsRequested = false;   // B3:应用并另存为
-    janus::ui::EditPanel*      m_panel = nullptr;     // 标题行读数 = 当前比例
-    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::uikit::EditPanel*      m_panel = nullptr;     // 标题行读数 = 当前比例
+    janus::uikit::CompareSegment* m_compare = nullptr;
 };
 
 }  // namespace geometry

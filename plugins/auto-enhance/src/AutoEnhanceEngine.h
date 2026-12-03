@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/plugin/IAutoEnhanceService.h"
+
 #include <QImage>
 
 // P14 自动色彩增强引擎：一键白平衡/对比/Gamma，三策略可选。
@@ -10,7 +12,7 @@
 // 三策略全配置可用。
 namespace auto_enhance {
 
-enum class Strategy { GrayWorld, Retinex, Clahe };
+using Strategy = janus::plugin::IAutoEnhanceService::Strategy;
 
 // 应用增强；src 为空返回空图；alpha 保持。
 QImage enhance(const QImage& src, Strategy strategy);

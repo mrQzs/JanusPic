@@ -106,6 +106,7 @@ private:
     QVector<Document> m_undoStack;
     int  m_undoIndex = -1;
     bool m_restoring = false;
+    bool m_applyingTheme = false;
 };
 
 }  // namespace annotation

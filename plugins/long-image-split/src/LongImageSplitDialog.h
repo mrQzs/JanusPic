@@ -13,7 +13,7 @@ class QLabel;
 class QPushButton;
 class QSlider;
 
-namespace janus::ui {
+namespace janus::uikit {
 class EditFooter;
 class EditSegment;
 }
@@ -80,18 +80,18 @@ private:
     QString             m_exportedSignature;   // 上次导出时的格式 + 各片高度
 
     SplitPreview*          m_preview  = nullptr;
-    janus::ui::EditSegment* m_strategy = nullptr;
+    janus::uikit::EditSegment* m_strategy = nullptr;
     QLabel*                m_paramLabel = nullptr;
     QSlider*               m_param    = nullptr;
     QLabel*                m_paramValue = nullptr;
-    janus::ui::EditSegment* m_format   = nullptr;
+    janus::uikit::EditSegment* m_format   = nullptr;
     QStringList            m_formats;
     QLabel*                m_names    = nullptr;
     QLabel*                m_info     = nullptr;
     QPushButton*           m_export   = nullptr;
     QWidget*               m_done     = nullptr;
     QLabel*                m_doneText = nullptr;
-    janus::ui::EditFooter* m_footer   = nullptr;
+    janus::uikit::EditFooter* m_footer   = nullptr;
 };
 
 }  // namespace janus::longsplit

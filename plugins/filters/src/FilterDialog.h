@@ -16,7 +16,7 @@ class QListWidget;
 class QPushButton;
 class QSlider;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditNote;
 class EditPanel;
@@ -93,11 +93,11 @@ private:
     bool          m_saveAsRequested = false;       // 片5:B3 另存意图
 
     // B6-04:标题行读数、网格节标题、选中滤镜节、导入结果提示。
-    janus::ui::EditPanel*   m_panel = nullptr;
-    janus::ui::EditSection* m_gridSec = nullptr;
-    janus::ui::EditSection* m_selSec = nullptr;
-    janus::ui::EditNote*    m_importNote = nullptr;
-    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::uikit::EditPanel*   m_panel = nullptr;
+    janus::uikit::EditSection* m_gridSec = nullptr;
+    janus::uikit::EditSection* m_selSec = nullptr;
+    janus::uikit::EditNote*    m_importNote = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
 
     // 片10b:三态对比(0 原图/1 对比/2 结果)、防抖与撤销栈。
     int m_viewMode = 2;

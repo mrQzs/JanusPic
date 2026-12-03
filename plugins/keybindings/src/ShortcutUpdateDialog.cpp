@@ -2,6 +2,7 @@
 #include "ShortcutUpdateDialog.h"
 
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QButtonGroup>
 #include <QFrame>
@@ -52,10 +53,7 @@ ShortcutUpdateDialog::ShortcutUpdateDialog(const QVector<KeybindingsStore::Defau
         lay->setContentsMargins(qRound(fh * 0.9), qRound(fh * 0.7), qRound(fh * 0.9), qRound(fh * 0.7));
         lay->setSpacing(qRound(fh * 0.4));
         auto* key = new QLabel(c.shortcut, card);
-        QFont kf = key->font();
-        kf.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")});
-        kf.setWeight(QFont::DemiBold);
-        key->setFont(kf);
+        key->setFont(janus::plugin::monoFont(key->font(), -1, QFont::DemiBold));
         auto* scope = new QLabel(qtTrId("同一作用域：主窗口 · %1 把它给了「%2」").arg(version, theirs), card);
         scope->setProperty("janusRole", QStringLiteral("rowDesc"));
         scope->setWordWrap(true);

@@ -2,6 +2,8 @@
 #include "GeometryEngine.h"
 #include "CropRotateDialog.h"
 #include "CropRotateOperation.h"
+#include "janus/base/FutureResult.h"
+#include "janus/base/Logger.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -9,17 +11,17 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IEditOperation.h"
-#include "janus/ui/IImageEditUiService.h"
-#include "janus/ui/IDocumentChangeUiService.h"
-#include <QApplication>
+#include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IHostUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QInputDialog>
-#include <QMainWindow>
 #include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryFile>
@@ -31,17 +33,11 @@
 namespace {
 
 // B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
-void editFeedback(const char* kind, const QString& title, const QString& detail = {},
-                  const QString& commandId = {}) {
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops) {
-        if (!qobject_cast<QMainWindow*>(w)) continue;
-        if (QMetaObject::invokeMethod(w, "showEditFeedback",
-                                      Q_ARG(QString, QString::fromLatin1(kind)),
-                                      Q_ARG(QString, title), Q_ARG(QString, detail),
-                                      Q_ARG(QString, commandId)))
-            return;
-    }
+void editFeedback(janus::core::ICoreContext* ctx, const char* kind, const QString& title,
+                  const QString& detail = {}, const QString& commandId = {}) {
+    if (!ctx || !ctx->services()) return;
+    if (auto* host = ctx->services()->get<janus::uikit::IHostUiService>())
+        host->showEditFeedback(QString::fromLatin1(kind), title, detail, commandId);
 }
 
 // jpegtran 随 geometry 插件部署到 exe 目录（CMake POST_BUILD）。
@@ -124,11 +120,11 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
         m_pool.setMaxThreadCount(1);
         // B7-T4:裁剪 / 旋转 / 拉直 / 翻转记成可重调的一步。
-        m_registry = m_ctx->services()->get<janus::ui::IEditOperationRegistry>();
+        m_registry = m_ctx->services()->get<janus::uikit::IEditOperationRegistry>();
         if (m_registry && !m_registry->registerOperation(&m_cropRotateOp)) m_registry = nullptr;
 
         // 快捷键留 Ctrl+Alt 区避免与内核显示级旋转冲突；用户可经 P08 重绑。
@@ -303,20 +299,34 @@ private:
             watcher, &QFutureWatcher<QImage>::finished, watcher,
             [this, watcher, version, generation, title, announce, beforeSize = before.size(),
              afterApply = std::move(afterApply), params]() mutable {
-                QImage after;
-                try { after = watcher->future().takeResult(); } catch (...) {}
+                auto future = watcher->future();
+                auto outcome = janus::base::takeFutureResult(
+                    future, m_ctx ? m_ctx->logger() : nullptr,
+                    "janus.plugin.geometry", title);
                 if (m_transformWatcher == watcher) m_transformWatcher = nullptr;
                 watcher->deleteLater();
-                if (generation != m_jobGeneration || after.isNull() ||
-                    !m_ctx || !m_edit)
+                if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Canceled
+                    || generation != m_jobGeneration || !m_ctx || !m_edit) {
                     return;
+                }
+                if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Failed
+                    || !outcome.value || outcome.value->isNull()) {
+                    if (outcome.status == janus::base::FutureTakeOutcome<QImage>::Status::Ok) {
+                        const QString msg = QStringLiteral("%1 produced null image").arg(title);
+                        if (m_ctx->logger()) m_ctx->logger()->warn(QStringLiteral("janus.plugin.geometry"), msg);
+                        else qWarning("janus.plugin.geometry: %s", qPrintable(msg));
+                    }
+                    editFeedback(m_ctx, "error", qtTrId("%1失败").arg(title), outcome.errorDetail);
+                    return;
+                }
+                const QImage after = std::move(*outcome.value);
                 const bool applied = params.isEmpty()
                     ? m_edit->applyRaster(after, title, QString(), version)
                     : m_edit->applyOperation(m_cropRotateOp.id(), params, after, version);
                 if (!applied) return;
                 // B6-09:一键旋转 / 翻转在画布顶部反馈,尺寸变了写出前后尺寸。
                 if (announce)
-                    editFeedback("applied", title, after.size() == beforeSize ? QString()
+                    editFeedback(m_ctx, "applied", title, after.size() == beforeSize ? QString()
                         : QStringLiteral("%1 × %2 → %3 × %4").arg(beforeSize.width())
                               .arg(beforeSize.height()).arg(after.width()).arg(after.height()));
                 if (afterApply) afterApply();
@@ -345,7 +355,7 @@ private:
         }
 
         const quint64 revision = doc->stateRevision();
-        if (auto* guard = m_ctx->services()->get<janus::ui::IDocumentChangeUiService>();
+        if (auto* guard = m_ctx->services()->get<janus::uikit::IDocumentChangeUiService>();
             guard && !guard->confirmDocumentChange()) return;
         // Confirmation may save a copy or process queued work. Never close or
         // rewrite a different document after returning from its modal loop.
@@ -361,12 +371,22 @@ private:
         QObject::connect(
             watcher, &QFutureWatcher<LosslessResult>::finished, watcher,
             [this, watcher, path, generation, closedRevision] {
-                LosslessResult result;
-                try { result = watcher->future().takeResult(); }
-                catch (...) { result.error = qtTrId("无损旋转异常"); }
+                auto future = watcher->future();
+                auto outcome = janus::base::takeFutureResult(
+                    future, m_ctx ? m_ctx->logger() : nullptr,
+                    "janus.plugin.geometry", qtTrId("无损旋转"));
                 if (m_losslessWatcher == watcher) m_losslessWatcher = nullptr;
                 watcher->deleteLater();
                 if (generation != m_jobGeneration || !m_ctx) return;
+                LosslessResult result;
+                if (outcome.status == janus::base::FutureTakeOutcome<LosslessResult>::Status::Ok
+                    && outcome.value) {
+                    result = std::move(*outcome.value);
+                } else if (outcome.status == janus::base::FutureTakeOutcome<LosslessResult>::Status::Failed) {
+                    result.error = outcome.errorDetail.isEmpty()
+                        ? qtTrId("无损旋转异常")
+                        : outcome.errorDetail;
+                }
                 auto* currentDoc = m_ctx->document();
                 if (!currentDoc || currentDoc->isOpen()
                     || currentDoc->stateRevision() != closedRevision) return;
@@ -388,7 +408,7 @@ private:
         const auto snapshot = m_edit->captureSnapshot();
         const QImage before = snapshot.image;
         if (before.isNull()) return;
-        geometry::CropRotateDialog dlg(before, QApplication::activeWindow());
+        geometry::CropRotateDialog dlg(before, janus::uikit::hostWindowParent(m_ctx));
         m_edit->adoptEditorDialog(&dlg);   // 片2:可见期品红,exec 返回析构自动回青
         if (dlg.exec() != QDialog::Accepted) return;
         const auto state = dlg.model()->snapshot();
@@ -397,11 +417,7 @@ private:
             qtTrId("裁剪/旋转"), state,
             [this, saveAs] {
                 // B3「应用并另存为…」:异步图像已应用后再弹另存为。
-                if (saveAs && m_ctx && m_ctx->eventBus())
-                    m_ctx->eventBus()->publish(
-                        QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                        {{QStringLiteral("editorVersion"),
-                          QVariant::fromValue(m_edit->captureSnapshot().version)}});
+                janus::uikit::publishSaveAsRequested(m_ctx, m_edit, saveAs);
             }, snapshot);
     }
 
@@ -411,7 +427,7 @@ private:
         if (!snapshot.isValid()) return;
         bool ok = false;
         const double degrees = QInputDialog::getDouble(
-            QApplication::activeWindow(), qtTrId("任意角度旋转"),
+            janus::uikit::hostWindowParent(m_ctx), qtTrId("任意角度旋转"),
             qtTrId("角度（顺时针为正，扩展画布容纳整图）:"),
             0.0, -360.0, 360.0, 1, &ok);
         if (!ok || qFuzzyIsNull(degrees)) return;
@@ -437,8 +453,8 @@ private:
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IEditOperationRegistry* m_registry = nullptr;
     geometry::CropRotateOperation   m_cropRotateOp;
     QStringList                     m_commandIds;
     QThreadPool                     m_pool;

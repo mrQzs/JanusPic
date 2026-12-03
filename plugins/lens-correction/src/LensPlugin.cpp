@@ -7,29 +7,20 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IEditOperation.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 
 #if JANUS_LENS_HAS_LIBRAW
 #include <libraw/libraw.h>
 #endif
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMainWindow>
-#include <QPointer>
 #include <QRegularExpression>
 
 namespace {
 
 constexpr auto kCommand = "com.janus.lens-correction.dialog";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 double leadingNumber(const QString& text) {
     static const QRegularExpression re(QStringLiteral("([0-9]+(?:[.][0-9]+)?)"));
@@ -89,12 +80,12 @@ public:
     bool initialize(janus::core::ICoreContext* context) override {
         m_context = context;
         if (!context || !context->commands() || !context->services()) return false;
-        m_edit = context->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = context->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
         m_op.setDialogFactory([this](const QImage& source, QWidget* parent) {
             return new lens::LensDialog(source, currentShot(), parent);
         });
-        m_registry = context->services()->get<janus::ui::IEditOperationRegistry>();
+        m_registry = context->services()->get<janus::uikit::IEditOperationRegistry>();
         if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
         janus::plugin::Command command;
         command.id = QString::fromLatin1(kCommand);
@@ -104,13 +95,14 @@ public:
         return context->commands()->registerCommand(std::move(command));
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_context && m_context->commands())
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommand));
         if (m_registry) m_registry->unregisterOperation(m_op.id());
         m_registry = nullptr;
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_context = nullptr;
     }
@@ -123,30 +115,30 @@ private:
 
     void openDialog() {
         if (!m_edit || !m_context) return;
-        if (m_dialog && !m_dialog->isVisible()) { delete m_dialog; m_dialog = nullptr; }
-        if (m_dialog) { m_dialog->raise(); m_dialog->activateWindow(); return; }
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, true, false, Qt::WindowModal};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
         const auto snapshot = m_edit->captureSnapshot();
         if (snapshot.image.isNull()) return;
         const QImage source = snapshot.image;
         const auto version = snapshot.version;
-        m_dialog = new lens::LensDialog(source, currentShot(), mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        QObject::connect(m_dialog, &QDialog::accepted, m_dialog, [this, source, version] {
-            if (!m_dialog || !m_edit || !m_edit->isCurrent(version)) return;
-            const QVariantMap params = m_dialog->params();
-            const QImage out = m_op.apply(source, params, nullptr);
-            if (!out.isNull() && out != source) m_edit->applyOperation(m_op.id(), params, out, version);
+        m_dialogHost.open(m_context, opts, [this, source, version](QWidget* parent) {
+            auto* dlg = new lens::LensDialog(source, currentShot(), parent);
+            QObject::connect(dlg, &QDialog::accepted, dlg, [this, dlg, source, version] {
+                if (!m_edit || !m_edit->isCurrent(version)) return;
+                const QVariantMap params = dlg->params();
+                const QImage out = m_op.apply(source, params, nullptr);
+                if (!out.isNull() && out != source) m_edit->applyOperation(m_op.id(), params, out, version);
+            });
+            return dlg;
         });
-        m_edit->adoptEditorDialog(m_dialog);
-        m_dialog->show();
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    janus::ui::IEditOperationRegistry* m_registry = nullptr;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::IEditOperationRegistry* m_registry = nullptr;
     lens::LensOperation m_op;
-    QPointer<lens::LensDialog> m_dialog;
+    janus::uikit::PluginDialogHost<lens::LensDialog> m_dialogHost;
 };
 
 }  // namespace

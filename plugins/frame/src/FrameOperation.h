@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FrameEngine.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 #include <functional>
 
@@ -12,7 +12,7 @@ namespace frame {
 
 // B7-T4:加边框记成一步可重调的操作。参数是 Spec 的全部字段 + 宽度滑杆档位 + 当时输入的短边;
 // 前面的步骤改了尺寸时四边像素按短边比例换算(边框宽度本来就按短边百分比定)。
-class FrameOperation final : public janus::ui::IEditOperation {
+class FrameOperation final : public janus::uikit::IEditOperation {
 public:
     static constexpr const char* kId = "frame.border";
 

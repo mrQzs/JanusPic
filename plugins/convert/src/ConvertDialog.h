@@ -20,7 +20,7 @@ class QPushButton;
 class QSlider;
 class QTimer;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditFooter;
 class EditSection;
@@ -76,7 +76,7 @@ private:
         QSlider* slider = nullptr;
         QLabel*  value  = nullptr;
     };
-    SliderRow addSliderRow(janus::ui::EditSection* section, const QString& label,
+    SliderRow addSliderRow(janus::uikit::EditSection* section, const QString& label,
                            const QString& objectName, int min, int max, int def);
     QWidget* buildPreviewPane();
     QWidget* buildParamsPane();
@@ -164,11 +164,11 @@ private:
     QWidget* m_histogram = nullptr;
     QLabel*  m_clipShadow = nullptr;
     QLabel*  m_clipHighlight = nullptr;
-    janus::ui::CompareSegment* m_views = nullptr;
+    janus::uikit::CompareSegment* m_views = nullptr;
     int      m_viewMode = 1;             // 0=原图 1=对比 2=冲洗后
-    janus::ui::EditSegment* m_colorSpaceSeg = nullptr;
-    janus::ui::EditSegment* m_bitSeg = nullptr;
-    janus::ui::EditFooter* m_footer = nullptr;
+    janus::uikit::EditSegment* m_colorSpaceSeg = nullptr;
+    janus::uikit::EditSegment* m_bitSeg = nullptr;
+    janus::uikit::EditFooter* m_footer = nullptr;
     int      m_rawCount = 0;             // 所在文件夹里的 RAW 张数(批量冲洗的对象)
 
     // B9-05 批量冲洗进度卡

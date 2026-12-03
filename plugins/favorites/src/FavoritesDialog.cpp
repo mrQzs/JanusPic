@@ -5,9 +5,10 @@
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/plugin/EventBus.h"
+#include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IDocumentChangeUiService.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QFrame>
@@ -46,7 +47,7 @@ FavoriteThumb decodeFavoriteThumb(const QString& path) {
 
 QPushButton* toolButton(const QString& text, const QString& icon, QWidget* parent) {
     auto* b = new QPushButton(text, parent);
-    b->setIcon(janus::ui::IconRepository::icon(icon, parent->palette().color(QPalette::ButtonText), 14));
+    b->setIcon(janus::uikit::IconRepository::icon(icon, parent->palette().color(QPalette::ButtonText), 14));
     b->setAutoDefault(false);
     b->setDefault(false);
     return b;
@@ -80,7 +81,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
             const QString path = item->data(Qt::UserRole).toString();
             item->setText(qtTrId("%1 · 已移走").arg(QFileInfo(path).fileName()));
             item->setToolTip(qtTrId("找不到原文件：%1").arg(QDir::toNativeSeparators(path)));
-            item->setIcon(janus::ui::IconRepository::icon(QStringLiteral("image-off"),
+            item->setIcon(janus::uikit::IconRepository::icon(QStringLiteral("image-off"),
                                                           QColor(0xC9, 0x7A, 0x12), 48));
             m_missing << path;
             updateBrokenBanner();
@@ -152,7 +153,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     auto* bl = new QHBoxLayout(m_broken);
     bl->setContentsMargins(12, 8, 12, 8);
     auto* warnIcon = new QLabel(m_broken);
-    warnIcon->setPixmap(janus::ui::IconRepository::pixmap(QStringLiteral("alert"),
+    warnIcon->setPixmap(janus::uikit::IconRepository::pixmap(QStringLiteral("alert"),
                                                           QColor(0xC9, 0x7A, 0x12), 16));
     bl->addWidget(warnIcon);
     m_brokenText = new QLabel(m_broken);
@@ -195,11 +196,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     m_list->setWordWrap(false);
     m_list->setTextElideMode(Qt::ElideMiddle);
     m_list->setFrameShape(QFrame::NoFrame);
-    QFont mono = m_list->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                      QStringLiteral("Microsoft YaHei UI")});
-    mono.setPixelSize(10);
-    m_list->setFont(mono);
+    m_list->setFont(janus::plugin::monoFont(m_list->font(), 10));
     m_body->addWidget(m_list);
     m_empty = new QLabel(m_body);
     m_empty->setObjectName(QStringLiteral("favEmpty"));
@@ -266,7 +263,7 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
         const quint64 revision = doc ? doc->stateRevision() : 0;
         QPointer<FavoritesDialog> alive(this);
         if (auto* guard = m_ctx->services()
-                ? m_ctx->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+                ? m_ctx->services()->get<janus::uikit::IDocumentChangeUiService>() : nullptr;
             guard && !guard->confirmDocumentChange()) return;
         if (!alive || (doc && doc->stateRevision() != revision)) return;
         if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);

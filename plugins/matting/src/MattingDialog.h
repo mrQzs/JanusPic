@@ -23,7 +23,7 @@ class QPushButton;
 class QTimer;
 class QWidget;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditCard;
 class EditFooter;
@@ -56,8 +56,10 @@ public slots:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
+    void applyTheme();
     enum class JobKind { Preview, FullResolution, ModelInstall };
     struct WorkResult {
         quint64 generation = 0;
@@ -111,15 +113,15 @@ private:
     // B7-01 / B7-04:模式卡、模型准备块、取样与边缘两节、画布胶囊与处理状态条。
     QWidget* m_modeHost = nullptr;
     QButtonGroup* m_modeGroup = nullptr;
-    QVector<janus::ui::EditCard*> m_modeCards;
+    QVector<janus::uikit::EditCard*> m_modeCards;
     QWidget* m_modelSection = nullptr;
     QWidget* m_sampleSection = nullptr;
     QWidget* m_edgeSection = nullptr;
-    janus::ui::EditPanel* m_panel = nullptr;
-    janus::ui::ModelPrepCard* m_modelCard = nullptr;
-    janus::ui::CompareSegment* m_views = nullptr;
-    janus::ui::StageBanner* m_banner = nullptr;
-    janus::ui::EditFooter* m_footer = nullptr;
+    janus::uikit::EditPanel* m_panel = nullptr;
+    janus::uikit::ModelPrepCard* m_modelCard = nullptr;
+    janus::uikit::CompareSegment* m_views = nullptr;
+    janus::uikit::StageBanner* m_banner = nullptr;
+    janus::uikit::EditFooter* m_footer = nullptr;
     QString m_modelMessage;
     QPushButton* m_installModel = nullptr;
     QButtonGroup* m_sampleGroup = nullptr;
@@ -127,8 +129,8 @@ private:
     QPushButton* m_autoSample = nullptr;
     QPushButton* m_pickSample = nullptr;
     QPushButton* m_sampleSwatch = nullptr;
-    janus::ui::JanusSlider* m_tolerance = nullptr;
-    janus::ui::JanusSlider* m_feather = nullptr;
+    janus::uikit::JanusSlider* m_tolerance = nullptr;
+    janus::uikit::JanusSlider* m_feather = nullptr;
     QLabel* m_toleranceValue = nullptr;
     QLabel* m_featherValue = nullptr;
     QCheckBox* m_decontaminate = nullptr;
@@ -153,6 +155,7 @@ private:
     bool m_previewValid = false;
     bool m_applying = false;
     bool m_closing = false;
+    bool m_applyingTheme = false;
     bool m_pickArmed = false;
     bool m_modelAvailable = true;
     model::Mode m_mode = model::Mode::Classic;

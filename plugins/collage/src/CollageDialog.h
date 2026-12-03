@@ -24,7 +24,7 @@ class QTimer;
 class QCloseEvent;
 
 namespace janus::core { class IImageSourceRegistry; }
-namespace janus::ui {
+namespace janus::uikit {
 class EditFooter;
 class EditSegment;
 class EditSwatch;
@@ -127,18 +127,18 @@ private:
     QImage          m_composite;
 
     CollagePreview*          m_preview = nullptr;
-    janus::ui::StagePill*    m_caption = nullptr;
-    janus::ui::ToolListPane* m_pane    = nullptr;
+    janus::uikit::StagePill*    m_caption = nullptr;
+    janus::uikit::ToolListPane* m_pane    = nullptr;
     QListWidget*             m_list    = nullptr;
-    janus::ui::EditSegment*  m_layout  = nullptr;
+    janus::uikit::EditSegment*  m_layout  = nullptr;
     QSlider*                 m_spacing = nullptr;
     QLabel*                  m_spacingValue = nullptr;
     QSlider*                 m_columns = nullptr;
     QLabel*                  m_columnsValue = nullptr;
-    QVector<janus::ui::EditSwatch*> m_swatches;
+    QVector<janus::uikit::EditSwatch*> m_swatches;
     QPushButton*             m_bgBtn   = nullptr;
-    janus::ui::EditSegment*  m_format  = nullptr;
-    janus::ui::EditFooter*   m_footer  = nullptr;
+    janus::uikit::EditSegment*  m_format  = nullptr;
+    janus::uikit::EditFooter*   m_footer  = nullptr;
     QLabel*                  m_info    = nullptr;
     QPushButton*             m_export  = nullptr;
     QTimer*         m_rebuildTimer = nullptr;

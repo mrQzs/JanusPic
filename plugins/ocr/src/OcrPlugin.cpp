@@ -5,13 +5,11 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMainWindow>
 #include <QMessageBox>
-#include <QPointer>
 
 #include <utility>
 
@@ -19,13 +17,6 @@ namespace {
 
 constexpr auto kCommandId = "com.janus.ocr.extract";
 constexpr auto kTableCommandId = "com.janus.ocr.table";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 class OcrPlugin final : public janus::plugin::IPlugin {
 public:
@@ -55,7 +46,7 @@ public:
         m_context = context;
         if (!m_context || !m_context->commands() || !m_context->services())
             return false;
-        m_edit = m_context->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_context->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
 
         janus::plugin::Command command;
@@ -81,21 +72,18 @@ public:
         return true;
     }
 
+    void deactivate() override {
+        m_dialogHost.destroy();
+        m_tableDialogHost.destroy();
+    }
+
     void shutdown() override {
         if (m_context && m_context->commands()) {
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommandId));
             m_context->commands()->unregisterCommand(QString::fromLatin1(kTableCommandId));
         }
-        if (m_dialog) {
-            m_dialog->hide();
-            delete m_dialog;
-        }
-        if (m_tableDialog) {
-            m_tableDialog->hide();
-            delete m_tableDialog;
-        }
-        m_dialog = nullptr;
-        m_tableDialog = nullptr;
+        m_dialogHost.destroy();
+        m_tableDialogHost.destroy();
         m_edit = nullptr;
         m_context = nullptr;
     }
@@ -105,57 +93,37 @@ private:
         if (!m_edit) return;
         const QImage image = m_edit->currentImage();
         if (image.isNull()) {
-            QMessageBox::information(mainWindowParent(), qtTrId("提取文字（OCR）"),
+            QMessageBox::information(janus::uikit::hostWindowParent(m_context),
+                                     qtTrId("提取文字（OCR）"),
                                      qtTrId("请先打开一张图片。"));
             return;
         }
-        if (m_dialog && !m_dialog->isVisible()) {
-            // The plugin may be unloaded before a deferred delete is drained;
-            // synchronously destroy stale plugin-owned widgets while its code
-            // is guaranteed to remain mapped.
-            delete m_dialog;
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
-
-        m_dialog = new janus::ocr::OcrDialog(image, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_edit->adoptEditorDialog(m_dialog);
-        m_dialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{true, true, false, std::nullopt};
+        m_dialogHost.open(m_context, opts, [image](QWidget* parent) {
+            return new janus::ocr::OcrDialog(image, parent);
+        });
     }
 
     void openTableDialog() {
         if (!m_edit) return;
         const QImage image = m_edit->currentImage();
         if (image.isNull()) {
-            QMessageBox::information(mainWindowParent(), qtTrId("表格识别（联网）"),
+            QMessageBox::information(janus::uikit::hostWindowParent(m_context),
+                                     qtTrId("表格识别（联网）"),
                                      qtTrId("请先打开一张图片。"));
             return;
         }
-        if (m_tableDialog && !m_tableDialog->isVisible()) {
-            delete m_tableDialog;
-            m_tableDialog = nullptr;
-        }
-        if (m_tableDialog) {
-            m_tableDialog->raise();
-            m_tableDialog->activateWindow();
-            return;
-        }
-        m_tableDialog = new janus::ocr::TableOcrDialog(
-            image, m_context ? m_context->config() : nullptr, mainWindowParent());
-        m_tableDialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_edit->adoptEditorDialog(m_tableDialog);
-        m_tableDialog->show();
+        const janus::uikit::PluginDialogHostOptions opts{true, true, false, std::nullopt};
+        m_tableDialogHost.open(m_context, opts, [this, image](QWidget* parent) {
+            return new janus::ocr::TableOcrDialog(
+                image, m_context ? m_context->config() : nullptr, parent);
+        });
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<janus::ocr::OcrDialog> m_dialog;
-    QPointer<janus::ocr::TableOcrDialog> m_tableDialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<janus::ocr::OcrDialog> m_dialogHost;
+    janus::uikit::PluginDialogHost<janus::ocr::TableOcrDialog> m_tableDialogHost;
 };
 
 }  // namespace

@@ -17,7 +17,7 @@ class QLabel;
 class QPushButton;
 class QTimer;
 
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditFooter;
 class EditNote;
@@ -83,12 +83,12 @@ private:
     QRect m_contextRect;
     CommitHandler m_commit;
     UpscaleCanvas* m_canvas = nullptr;
-    janus::ui::EditPanel* m_controls = nullptr;
-    janus::ui::EditSegment* m_scale = nullptr;
-    janus::ui::ModelPrepCard* m_modelCard = nullptr;
-    janus::ui::CompareSegment* m_views = nullptr;
-    janus::ui::StageBanner* m_banner = nullptr;
-    janus::ui::EditFooter* m_footer = nullptr;
+    janus::uikit::EditPanel* m_controls = nullptr;
+    janus::uikit::EditSegment* m_scale = nullptr;
+    janus::uikit::ModelPrepCard* m_modelCard = nullptr;
+    janus::uikit::CompareSegment* m_views = nullptr;
+    janus::uikit::StageBanner* m_banner = nullptr;
+    janus::uikit::EditFooter* m_footer = nullptr;
     QLabel* m_dimensions = nullptr;
     QLabel* m_memory = nullptr;
     QString m_modelMessage;

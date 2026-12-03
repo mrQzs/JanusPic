@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "ConvertEngine.h"
 #include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/ImageAttributes.h"
 #include "janus/core/Precision.h"   // 16f:位深分派 + 行级归一化读写
 
 #if JANUS_CONVERT_HAS_LIBRAW
@@ -273,24 +274,6 @@ void unsharpInPlace(QImage& base, int radius, double amount) {
             }
         }
     });
-}
-
-// RAW 扩展名（与内核 RawImageSource::rawExtensions 同表；插件不可达其私有源，
-// 此处独立维护，改动需两处同步）。
-const QSet<QString>& rawExtensionSet() {
-    static const QSet<QString> kSet = {
-        QStringLiteral("3fr"), QStringLiteral("ari"), QStringLiteral("arw"),
-        QStringLiteral("bay"), QStringLiteral("cr2"), QStringLiteral("cr3"),
-        QStringLiteral("crw"), QStringLiteral("dcr"), QStringLiteral("dng"),
-        QStringLiteral("erf"), QStringLiteral("fff"), QStringLiteral("iiq"),
-        QStringLiteral("k25"), QStringLiteral("kdc"), QStringLiteral("mef"),
-        QStringLiteral("mos"), QStringLiteral("mrw"), QStringLiteral("nef"),
-        QStringLiteral("nrw"), QStringLiteral("orf"), QStringLiteral("pef"),
-        QStringLiteral("raf"), QStringLiteral("raw"), QStringLiteral("rwl"),
-        QStringLiteral("rw2"), QStringLiteral("sr2"), QStringLiteral("srf"),
-        QStringLiteral("srw"), QStringLiteral("x3f"),
-    };
-    return kSet;
 }
 
 QByteArray writerFormatFor(const QString& fmt) {
@@ -594,7 +577,7 @@ QImage develop(const QImage& src, const DevelopParams& params) {
 }
 
 bool isRawFile(const QString& path) {
-    return rawExtensionSet().contains(QFileInfo(path).suffix().toLower());
+    return janus::core::isRawExtension(QFileInfo(path).suffix());
 }
 
 QImage loadRawFullSize(const QString& path) {

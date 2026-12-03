@@ -2,11 +2,13 @@
 
 #include "InpaintCanvas.h"
 #include "InpaintEngine.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QCloseEvent>
 #include <QCoreApplication>
@@ -23,7 +25,7 @@
 
 namespace inpaint {
 namespace {
-QString megabytes(qint64 bytes) { return QString::number((bytes + 999999) / 1000000); }
+QString megabytes(qint64 bytes) { return janus::base::ceilMegabytesText(bytes); }
 }  // namespace
 
 InpaintDialog::InpaintDialog(const QImage& source, QWidget* parent)
@@ -53,7 +55,7 @@ void InpaintDialog::setCommitHandler(CommitHandler handler) { m_commit = std::mo
 void InpaintDialog::buildUi() {
     setObjectName(QStringLiteral("inpaintDialog"));
     setWindowTitle(qtTrId("AI 消除"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
@@ -70,14 +72,12 @@ void InpaintDialog::buildUi() {
 
     // ── 画布:舞台色底;左上视图胶囊,右上缩放胶囊,底部处理状态条 ──
     m_canvas = new InpaintCanvas(m_sourceAllowed ? m_source : QImage{}, this);
-    m_canvas->setStageColor(janus::core::tokenColor(
-        janus::plugin::ThemeToken::Stage,
-        palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
-                                                            : janus::plugin::ThemeMode::Light));
+    m_canvas->setStageColor(janus::uikit::tokenColor(
+        janus::plugin::ThemeToken::Stage, janus::plugin::themeMode()));
     // 规则 6:操作说明放进画布提示。
     m_canvas->setToolTip(qtTrId("涂抹需要消除的区域。滚轮缩放，空格拖动或中键平移。"));
     body->addWidget(m_canvas, 1);
-    m_views = new janus::ui::CompareSegment(
+    m_views = new janus::uikit::CompareSegment(
         {QStringLiteral("inpaintViewMask"), QStringLiteral("inpaintViewOriginal"),
          QStringLiteral("inpaintViewResult")}, m_canvas);
     m_views->setLabels({qtTrId("选区"), qtTrId("原图"), qtTrId("结果")});
@@ -100,9 +100,9 @@ void InpaintDialog::buildUi() {
     zoomRow->addWidget(m_zoomLabel);
     zoomRow->addWidget(actual);
     zoomRow->addWidget(fit);
-    janus::ui::pinOverlay(zoomPill, Qt::TopRightCorner, QPoint(16, 14));
-    m_banner = new janus::ui::StageBanner(m_canvas);
-    connect(m_banner, &janus::ui::StageBanner::secondaryTriggered, this, [this] {
+    janus::uikit::pinOverlay(zoomPill, Qt::TopRightCorner, QPoint(16, 14));
+    m_banner = new janus::uikit::StageBanner(m_canvas);
+    connect(m_banner, &janus::uikit::StageBanner::secondaryTriggered, this, [this] {
         if (m_running && m_job == Job::Preview && m_cancel) {
             m_cancel->store(true, std::memory_order_release);
             m_status->setText(qtTrId("正在停止…"));
@@ -111,14 +111,14 @@ void InpaintDialog::buildUi() {
         }
     });
 
-    m_panel = new janus::ui::EditPanel(this);
+    m_panel = new janus::uikit::EditPanel(this);
     m_panel->setFixedWidth(360);
     m_panel->setHeader(qtTrId("AI 消除"), qtTrId("图片不会上传"));
     body->addWidget(m_panel);
 
     // ---- 模型(T6) ----
-    auto* modelSec = new janus::ui::EditSection(qtTrId("模型"), m_panel);
-    m_modelCard = new janus::ui::ModelPrepCard(modelSec);
+    auto* modelSec = new janus::uikit::EditSection(qtTrId("模型"), m_panel);
+    m_modelCard = new janus::uikit::ModelPrepCard(modelSec);
     const auto& spec = janus::ai::modelSpec(janus::ai::ModelId::Inpainting);
     m_modelCard->setModelName(spec.name);
     m_modelCard->setFacts({
@@ -132,35 +132,31 @@ void InpaintDialog::buildUi() {
         message->setObjectName(QStringLiteral("inpaintModelStatus"));
     m_install = m_modelCard->primaryButton();
     m_install->setObjectName(QStringLiteral("inpaintInstallModel"));
-    connect(m_modelCard, &janus::ui::ModelPrepCard::installRequested, this,
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::installRequested, this,
             [this] { startJob(Job::Install); });
-    connect(m_modelCard, &janus::ui::ModelPrepCard::cancelRequested, this, [this] {
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::cancelRequested, this, [this] {
         if (m_cancel) m_cancel->store(true, std::memory_order_release);
     });
     modelSec->addWidget(m_modelCard);
     m_panel->addSection(modelSec);
 
     // ---- 选区:工具、笔径、选区历史 ----
-    auto* selSec = new janus::ui::EditSection(qtTrId("选区"), m_panel);
-    m_tool = new janus::ui::EditSegment({qtTrId("消除画笔"), qtTrId("擦除选区")},
+    auto* selSec = new janus::uikit::EditSection(qtTrId("选区"), m_panel);
+    m_tool = new janus::uikit::EditSegment({qtTrId("消除画笔"), qtTrId("擦除选区")},
                                         {QStringLiteral("inpaintBrush"), QStringLiteral("inpaintErase")},
                                         selSec);
     m_brush = m_tool->button(0);
     m_erase = m_tool->button(1);
     selSec->addRow(qtTrId("工具"), m_tool);
-    auto* diameter = new janus::ui::JanusSlider(Qt::Horizontal, selSec);
-    diameter->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    auto* diameter = new janus::uikit::JanusSlider(Qt::Horizontal, selSec);
+    diameter->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     m_diameter = diameter;
     m_diameter->setObjectName(QStringLiteral("inpaintDiameter"));
     m_diameter->setAccessibleName(qtTrId("笔径（源像素）"));
     m_diameter->setRange(1, 512);
     m_diameter->setValue(30);
     m_diameterValue = new QLabel(QStringLiteral("30 px"), selSec);
-    QFont mono = m_diameterValue->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    mono.setPixelSize(12);
-    m_diameterValue->setFont(mono);
+    m_diameterValue->setFont(janus::plugin::monoFont(m_diameterValue->font(), 12));
     m_diameterValue->setFixedWidth(52);
     m_diameterValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* diameterRow = new QHBoxLayout;
@@ -171,9 +167,9 @@ void InpaintDialog::buildUi() {
     historyRow->setSpacing(6);
     const QColor ink = palette().color(QPalette::ButtonText);
     m_undo = makeButton(qtTrId("撤销选区"), "inpaintUndo", selSec);
-    m_undo->setIcon(janus::ui::IconRepository::icon(QStringLiteral("undo"), ink, 13));
+    m_undo->setIcon(janus::uikit::IconRepository::icon(QStringLiteral("undo"), ink, 13));
     m_redo = makeButton(qtTrId("重做选区"), "inpaintRedo", selSec);
-    m_redo->setIcon(janus::ui::IconRepository::icon(QStringLiteral("redo"), ink, 13));
+    m_redo->setIcon(janus::uikit::IconRepository::icon(QStringLiteral("redo"), ink, 13));
     m_clear = makeButton(qtTrId("清除选区"), "inpaintClear", selSec);
     for (auto* button : {m_undo, m_redo, m_clear}) historyRow->addWidget(button);
     historyRow->addStretch(1);
@@ -195,7 +191,7 @@ void InpaintDialog::buildUi() {
     m_panel->addSection(selSec);
 
     // ---- 统一底栏 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     m_footer->resetButton()->hide();
     root->addWidget(m_footer);
@@ -219,7 +215,7 @@ void InpaintDialog::buildUi() {
         m_diameterValue->setText(QStringLiteral("%1 px").arg(value));
         m_canvas->setBrushDiameter(value);
     });
-    connect(m_views, &janus::ui::CompareSegment::currentChanged, this, [this](int view) {
+    connect(m_views, &janus::uikit::CompareSegment::currentChanged, this, [this](int view) {
         m_canvas->setView(view == 0 ? InpaintCanvas::View::Mask
                           : view == 1 ? InpaintCanvas::View::Original : InpaintCanvas::View::Result);
     });
@@ -263,8 +259,8 @@ void InpaintDialog::refreshModel() {
     m_modelMessage = model.message;
     setProperty("modelAvailable", m_available);
     m_modelCard->setInstallBytes(janus::ai::pendingDownloadBytes(janus::ai::ModelId::Inpainting));
-    m_modelCard->setState(m_available ? janus::ui::ModelPrepCard::State::Ready
-                                      : janus::ui::ModelPrepCard::State::Missing,
+    m_modelCard->setState(m_available ? janus::uikit::ModelPrepCard::State::Ready
+                                      : janus::uikit::ModelPrepCard::State::Missing,
                           model.message);
 }
 
@@ -353,12 +349,12 @@ void InpaintDialog::startJob(Job kind) {
         ? qtTrId("正在下载并校验模型，首次安装可能需要几分钟…")
         : qtTrId("正在消除选区，首次处理可能需要一些时间…"));
     if (kind == Job::Install) {
-        m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+        m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
         m_installPoll->start();
     } else {
         // B7-05:处理状态放在画布底部,可停止。
         const QRect work = property("workRect").toRect();
-        m_banner->present(janus::ui::StageBanner::Tone::Busy, qtTrId("正在本机消除…"),
+        m_banner->present(janus::uikit::StageBanner::Tone::Busy, qtTrId("正在本机消除…"),
                           work.isEmpty() ? QString()
                               : qtTrId("选区 %1 × %2 px，会缩到 512 像素以内处理。")
                                     .arg(work.width()).arg(work.height()),
@@ -403,12 +399,12 @@ void InpaintDialog::pollInstall() {
     if (!m_installProgress || !m_running || m_job != Job::Install) return;
     const int phase = m_installProgress->phase.load(std::memory_order_relaxed);
     if (phase == int(janus::ai::InstallPhase::Downloading)) {
-        if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Downloading)
-            m_modelCard->setState(janus::ui::ModelPrepCard::State::Downloading);
+        if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Downloading)
+            m_modelCard->setState(janus::uikit::ModelPrepCard::State::Downloading);
         m_modelCard->setProgress(m_installProgress->done.load(std::memory_order_relaxed),
                                  m_installProgress->total.load(std::memory_order_relaxed));
-    } else if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Verifying) {
-        m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+    } else if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Verifying) {
+        m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
     }
 }
 
@@ -426,7 +422,7 @@ void InpaintDialog::finishJob() {
     if (result.kind == Job::Install) {
         refreshModel();
         updateControls();
-        using CardState = janus::ui::ModelPrepCard::State;
+        using CardState = janus::uikit::ModelPrepCard::State;
         if (!result.cancelled && !result.error.isEmpty()) {
             const auto failure = janus::ai::Failure(result.failure);
             m_modelCard->setState(failure == janus::ai::Failure::Offline ? CardState::Offline
@@ -449,7 +445,7 @@ void InpaintDialog::finishJob() {
         m_status->setText(result.cancelled ? qtTrId("消除处理已取消。")
             : !result.error.isEmpty() ? result.error : qtTrId("无法生成消除结果。"));
         if (result.cancelled)
-            m_banner->present(janus::ui::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
+            m_banner->present(janus::uikit::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
                               QString(), qtTrId("关闭"));
         return;
     }
@@ -473,7 +469,7 @@ void InpaintDialog::apply() {
         updateControls();
         m_status->setText(qtTrId("图片已变化，消除结果未应用。请关闭窗口后重新打开消除。"));
         // B7-05:处理期间图片变了,结果不自动套用。
-        m_banner->present(janus::ui::StageBanner::Tone::Warning,
+        m_banner->present(janus::uikit::StageBanner::Tone::Warning,
                           qtTrId("图片已变化，这份结果没有应用"),
                           qtTrId("处理期间主窗口里的图片变了。为避免错位，结果不会自动套用。"),
                           qtTrId("关闭"));

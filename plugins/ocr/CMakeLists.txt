@@ -26,7 +26,7 @@ janus_add_plugin(ocr
         Qt6::Network
         janus::janus-plugin-sdk
         janus::janus-core
-        janus::janus-ui
+        janus::janus-ui-kit
         janus::janus-base
         janus::ai
         windowsapp

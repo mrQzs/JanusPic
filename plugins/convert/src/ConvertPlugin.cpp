@@ -7,29 +7,19 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
-#include <QApplication>
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QGuiApplication>
 #include <QImage>
-#include <QMainWindow>
-#include <QPointer>
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 
 constexpr auto kConvertCommandId = "com.janus.convert.dialog";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    const auto tops = QApplication::topLevelWidgets();
-    for (QWidget* w : tops) {
-        if (qobject_cast<QMainWindow*>(w)) return w;
-    }
-    return nullptr;
-}
 
 // P22 格式转换 / RAW 冲洗：非破坏导出（原文件不动），对话框内直接写盘，
 // 不走 applyImage 替换显示图。RAW 源在打开对话框时全尺寸解码作为冲洗基底。
@@ -53,7 +43,7 @@ public:
     bool initialize(janus::core::ICoreContext* ctx) override {
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->commands() || !m_ctx->services()) return false;
-        m_edit = m_ctx->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = m_ctx->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
         // H5b 复核修正:解码请求串行(latest-wins 下并行只费内存)。
         m_rawPool.setMaxThreadCount(1);
@@ -71,6 +61,8 @@ public:
         m_rawGuard = new QObject;
         return true;
     }
+
+    void deactivate() override { m_dialogHost.destroy(); }
 
     void shutdown() override {
         if (m_ctx && m_ctx->commands())
@@ -90,30 +82,23 @@ public:
             QGuiApplication::restoreOverrideCursor();
             m_rawInFlight = 0;
         }
-        // 同步销毁(勿 deleteLater):延迟删除晚于 unloadAll 的 DLL 卸载,残留
-        // 对话框在宿主析构时会调用已卸载代码段的虚函数(偶发退崩)。先 hide 回青。
-        // ConvertDialog 析构自 join 批量 worker(H5b 片1)。
-        if (m_dialog) { m_dialog->hide(); delete m_dialog; }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_ctx = nullptr;
     }
 
 private:
+    static janus::uikit::PluginDialogHostOptions dialogOptions() {
+        return {true, true, false, Qt::WindowModal};
+    }
+
     void onConvert() {
         if (!m_edit || !m_ctx || !m_ctx->document()) return;
         auto* doc = m_ctx->document();
         if (!doc->isOpen()) return;
         const QString path = doc->currentPath();
 
-        // 已隐藏的对话框是等待 deleteLater 的尸体：丢弃重建（resize 同款）。
-        if (m_dialog && !m_dialog->isVisible()) {
-            m_dialog->deleteLater();
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
+        if (m_dialogHost.raiseIfOpen(dialogOptions())) {
             return;
         }
 
@@ -147,9 +132,7 @@ private:
                     if (now.lastModified() != mtime || now.size() != fsize)
                         return;   // 解码期间文件被替换:按过期丢弃
                     // 解码期间可能已开了非 RAW 对话框:不覆盖跟踪指针。
-                    if (m_dialog) {
-                        m_dialog->raise();
-                        m_dialog->activateWindow();
+                    if (m_dialogHost.raiseIfOpen(dialogOptions())) {
                         return;
                     }
                     // H5a 像素闸拒绝/解码失败 → 回退当前显示图(原语义)。
@@ -170,16 +153,14 @@ private:
     void openDialogWith(const QImage& source, const QString& path) {
         const QStringList entries = m_ctx->navigator()
             ? m_ctx->navigator()->entries() : QStringList{};
-        m_dialog = new ConvertDialog(source, path, entries, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        m_edit->adoptEditorDialog(m_dialog);   // 片2:可见期品红编辑态
-        m_dialog->show();
+        m_dialogHost.open(m_ctx, dialogOptions(), [&](QWidget* parent) {
+            return new ConvertDialog(source, path, entries, parent);
+        });
     }
 
     janus::core::ICoreContext*      m_ctx  = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<ConvertDialog>         m_dialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<ConvertDialog> m_dialogHost;
     // H5b 片2:开框 RAW 解码 worker 态(自有串行池,shutdown join 卸载
     // 安全;guard 统一持有 watcher;世代计数 latest-wins)。
     QThreadPool m_rawPool;

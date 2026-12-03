@@ -15,7 +15,7 @@ class QSlider;
 class QTimer;
 
 namespace color_adjust { class CurveEditor; }
-namespace janus::ui {
+namespace janus::uikit {
 class CompareSegment;
 class EditPanel;
 class EditSection;
@@ -59,7 +59,7 @@ private:
     void pushUndoSnapshot();
     void undo();
     void redo();
-    QSlider* addSlider(janus::ui::EditSection* section, const QString& label,
+    QSlider* addSlider(janus::uikit::EditSection* section, const QString& label,
                        const QString& objectName, int min, int max, int value,
                        Format format, bool bipolar = true);
 
@@ -99,7 +99,7 @@ private:
 
     // 片10a:三态对比(0 原图/1 对比/2 结果)与撤销栈(JSON 快照去重)。
     int m_viewMode = 2;
-    janus::ui::CompareSegment* m_compare = nullptr;
+    janus::uikit::CompareSegment* m_compare = nullptr;
     QVector<QString> m_undoStack;   // paramsToJson 快照
     int m_undoIndex = -1;
     QSlider* m_hslHue = nullptr;
@@ -107,18 +107,18 @@ private:
     QSlider* m_hslLum = nullptr;
     std::array<color_adjust::HslShift, 8> m_hslState{};
     QLabel*  m_clipReadout = nullptr;
-    janus::ui::EditSwitch* m_clipToggle = nullptr;   // 溢出提示:红高光 / 蓝暗部叠在画面上
+    janus::uikit::EditSwitch* m_clipToggle = nullptr;   // 溢出提示:红高光 / 蓝暗部叠在画面上
     double   m_clipHigh = 0.0;
     double   m_clipLow = 0.0;
 
     // B6-03:标题行、各节读数与滑杆读数。
-    janus::ui::EditPanel*   m_panel = nullptr;
-    janus::ui::EditSection* m_wbSec = nullptr;
-    janus::ui::EditSection* m_basicSec = nullptr;
-    janus::ui::EditSection* m_colorSec = nullptr;
-    janus::ui::EditSection* m_detailSec = nullptr;
-    janus::ui::EditSection* m_curveSec = nullptr;
-    janus::ui::EditSection* m_hslSec = nullptr;
+    janus::uikit::EditPanel*   m_panel = nullptr;
+    janus::uikit::EditSection* m_wbSec = nullptr;
+    janus::uikit::EditSection* m_basicSec = nullptr;
+    janus::uikit::EditSection* m_colorSec = nullptr;
+    janus::uikit::EditSection* m_detailSec = nullptr;
+    janus::uikit::EditSection* m_curveSec = nullptr;
+    janus::uikit::EditSection* m_hslSec = nullptr;
     struct Readout { QSlider* slider; QLabel* label; Format format; };
     QVector<Readout> m_readouts;
 

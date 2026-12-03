@@ -8,25 +8,16 @@
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IImageEditUiService.h"
+#include "janus/uikit/IImageEditUiService.h"
+#include "janus/uikit/PluginDialogHost.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QMainWindow>
-#include <QPointer>
 
 #include <utility>
 
 namespace {
 
 constexpr auto kCommand = "com.janus.ai-upscale.dialog";
-
-QWidget* mainWindowParent() {
-    if (QWidget* active = QApplication::activeWindow()) return active;
-    for (QWidget* widget : QApplication::topLevelWidgets())
-        if (qobject_cast<QMainWindow*>(widget)) return widget;
-    return nullptr;
-}
 
 class UpscalePlugin final : public janus::plugin::IPlugin {
 public:
@@ -56,7 +47,7 @@ public:
     bool initialize(janus::core::ICoreContext* context) override {
         m_context = context;
         if (!context || !context->commands() || !context->services()) return false;
-        m_edit = context->services()->get<janus::ui::IImageEditUiService>();
+        m_edit = context->services()->get<janus::uikit::IImageEditUiService>();
         if (!m_edit) return false;
         janus::plugin::Command command;
         command.id = QString::fromLatin1(kCommand);
@@ -66,14 +57,12 @@ public:
         return context->commands()->registerCommand(std::move(command));
     }
 
+    void deactivate() override { m_dialogHost.destroy(); }
+
     void shutdown() override {
         if (m_context && m_context->commands())
             m_context->commands()->unregisterCommand(QString::fromLatin1(kCommand));
-        if (m_dialog) {
-            m_dialog->hide();
-            delete m_dialog;
-        }
-        m_dialog = nullptr;
+        m_dialogHost.destroy();
         m_edit = nullptr;
         m_context = nullptr;
     }
@@ -81,15 +70,9 @@ public:
 private:
     void openDialog() {
         if (!m_edit || !m_context) return;
-        if (m_dialog && !m_dialog->isVisible()) {
-            delete m_dialog;
-            m_dialog = nullptr;
-        }
-        if (m_dialog) {
-            m_dialog->raise();
-            m_dialog->activateWindow();
-            return;
-        }
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, true, false, Qt::WindowModal};
+        if (m_dialogHost.raiseIfOpen(opts)) return;
         const auto snapshot = m_edit->captureSnapshot();
         if (snapshot.image.isNull()) return;
         // B7-T2:整张 2× 都超限时先做处理前检查,用户选区域或先缩小。
@@ -101,7 +84,7 @@ private:
     }
 
     void precheck(const QImage& source) {
-        upscale::UpscalePrecheckDialog check(source, 2, mainWindowParent());
+        upscale::UpscalePrecheckDialog check(source, 2, janus::uikit::hostWindowParent(m_context));
         if (check.exec() != QDialog::Accepted || !m_edit) return;
         if (check.choice() == upscale::UpscalePrecheckDialog::Choice::Downscale) {
             const auto snapshot = m_edit->captureSnapshot();
@@ -122,30 +105,27 @@ private:
     }
 
     void showDialog(const QImage& source, const janus::core::EditorVersion& version) {
-        m_dialog = new upscale::UpscaleDialog(source, mainWindowParent());
-        m_dialog->setAttribute(Qt::WA_DeleteOnClose);
-        m_dialog->setWindowModality(Qt::WindowModal);
-        m_dialog->setCommitHandler([this, version](const QImage& image) {
-            return m_edit && m_context
-                && m_edit->applyRaster(image, qtTrId("超分辨率"),
-                                       QStringLiteral("%1 × %2").arg(image.width()).arg(image.height()), version);
+        const janus::uikit::PluginDialogHostOptions opts{
+            true, true, false, Qt::WindowModal};
+        m_dialogHost.open(m_context, opts, [this, source, version](QWidget* parent) {
+            auto* dlg = new upscale::UpscaleDialog(source, parent);
+            dlg->setCommitHandler([this, version](const QImage& image) {
+                return m_edit && m_context
+                    && m_edit->applyRaster(image, qtTrId("超分辨率"),
+                                           QStringLiteral("%1 × %2").arg(image.width()).arg(image.height()), version);
+            });
+            // B7「应用并另存为…」:提交成功(accepted)后再进入另存为。
+            QObject::connect(dlg, &QDialog::accepted, dlg, [this, dlg] {
+                janus::uikit::publishSaveAsRequested(
+                    m_context, m_edit, dlg->saveAsRequested());
+            });
+            return dlg;
         });
-        // B7「应用并另存为…」:提交成功(accepted)后再进入另存为。
-        QObject::connect(m_dialog, &QDialog::accepted, m_dialog, [this] {
-            if (m_dialog && m_dialog->saveAsRequested() && m_context && m_edit
-                && m_context->eventBus())
-                m_context->eventBus()->publish(
-                    QString::fromUtf8(janus::core::topics::kSaveAsRequested),
-                    {{QStringLiteral("editorVersion"),
-                      QVariant::fromValue(m_edit->captureSnapshot().version)}});
-        });
-        m_edit->adoptEditorDialog(m_dialog);
-        m_dialog->show();
     }
 
     janus::core::ICoreContext* m_context = nullptr;
-    janus::ui::IImageEditUiService* m_edit = nullptr;
-    QPointer<upscale::UpscaleDialog> m_dialog;
+    janus::uikit::IImageEditUiService* m_edit = nullptr;
+    janus::uikit::PluginDialogHost<upscale::UpscaleDialog> m_dialogHost;
 };
 
 } // namespace

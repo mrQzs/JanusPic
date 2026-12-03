@@ -6,9 +6,9 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IThumbnailStripUiService.h"
-#include "janus/ui/IDocumentChangeUiService.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IThumbnailStripUiService.h"
+#include "janus/uikit/IDocumentChangeUiService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QAction>
 #include <QComboBox>
 #include <QEvent>
@@ -111,7 +111,7 @@ public:
         m_ctx = ctx;
         if (!m_ctx || !m_ctx->navigator() || !m_ctx->services()) return false;
 
-        m_ui = m_ctx->services()->get<janus::ui::IThumbnailStripUiService>();
+        m_ui = m_ctx->services()->get<janus::uikit::IThumbnailStripUiService>();
         if (!m_ui) return false;
 
         buildControls();
@@ -216,7 +216,7 @@ private:
 
     void retintIcons() {
         if (!m_widget || !m_desc || !m_filter || !m_search) return;
-        using janus::ui::IconRepository::icon;
+        using janus::uikit::IconRepository::icon;
         const QColor muted = m_widget->palette().color(QPalette::PlaceholderText);
         const QColor text = m_widget->palette().color(QPalette::WindowText);
         QIcon desc;
@@ -290,7 +290,7 @@ private:
             const quint64 revision = doc ? doc->stateRevision() : 0;
             QPointer<QWidget> alive(m_widget);
             auto* guard = m_ctx->services()
-                ? m_ctx->services()->get<janus::ui::IDocumentChangeUiService>() : nullptr;
+                ? m_ctx->services()->get<janus::uikit::IDocumentChangeUiService>() : nullptr;
             const bool accepted = !guard || guard->confirmDocumentChange();
             if (!alive) return;
             if (!accepted || (doc && doc->stateRevision() != revision)) {
@@ -326,7 +326,7 @@ private:
     }
 
     janus::core::ICoreContext* m_ctx = nullptr;
-    janus::ui::IThumbnailStripUiService* m_ui = nullptr;
+    janus::uikit::IThumbnailStripUiService* m_ui = nullptr;
     QPointer<RetintHost> m_host;
     QWidget* m_widget = nullptr;
     QComboBox* m_sort = nullptr;

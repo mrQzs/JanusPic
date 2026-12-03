@@ -3,10 +3,12 @@
 #include "MattingEngine.h"
 
 #include "janus/ai/ModelStore.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/base/ThreadPoolTuning.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QAbstractButton>
 #include <QButtonGroup>
@@ -15,6 +17,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFontMetrics>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -24,6 +27,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -106,14 +110,6 @@ QIcon swatchIcon(const QColor& color, bool checkerboard = false) {
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(area.adjusted(0, 0, -1, -1));
     return QIcon(pixmap);
-}
-
-QFont monoFont(const QWidget* w) {
-    QFont f = w->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(12);
-    return f;
 }
 
 }  // namespace
@@ -202,9 +198,10 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
-        const QColor window = palette().color(QPalette::Window);
-        const QColor text = palette().color(QPalette::WindowText);
-        painter.fillRect(rect(), m_stage.isValid() ? m_stage : mixedColor(window, text, 0.07));
+        const auto mode = janus::plugin::themeMode();
+        const QColor surface = janus::uikit::tokenColor(janus::plugin::ThemeToken::Surface, mode);
+        const QColor text = janus::uikit::tokenColor(janus::plugin::ThemeToken::Text, mode);
+        painter.fillRect(rect(), m_stage.isValid() ? m_stage : mixedColor(surface, text, 0.07));
 
         const QRect target = displayRect();
         if (m_source.isNull() || target.isEmpty()) {
@@ -228,8 +225,8 @@ protected:
         } else {
             if (m_transparentOutput) {
                 const int tile = qBound(7, fontMetrics().height() / 2, 13);
-                const QColor light = mixedColor(window, text, 0.10);
-                const QColor dark = mixedColor(window, text, 0.20);
+                const QColor light = mixedColor(surface, text, 0.10);
+                const QColor dark = mixedColor(surface, text, 0.20);
                 painter.save();
                 painter.setClipRect(target);
                 for (int y = target.top(); y <= target.bottom(); y += tile) {
@@ -248,7 +245,7 @@ protected:
         }
 
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(mixedColor(text, window, 0.50));
+        painter.setPen(mixedColor(text, surface, 0.50));
         painter.drawRect(target.adjusted(0, 0, -1, -1));
 
         if (m_pickEnabled && target.contains(m_hover)) {
@@ -335,7 +332,7 @@ MattingDialog::MattingDialog(const QImage& source, QWidget* parent)
     } else if (!matting::canProcess(m_source)) {
         m_status->setText(qtTrId("图片尺寸或内存需求超出安全限制。"));
         // B7-05:内存 / 尺寸超限是常驻提醒,图片保持不变。
-        m_banner->present(janus::ui::StageBanner::Tone::Warning,
+        m_banner->present(janus::uikit::StageBanner::Tone::Warning,
                           qtTrId("图片尺寸或内存需求超出安全限制"),
                           qtTrId("图片没有变化。关闭其他程序，或先缩小图片再处理。"));
     } else {
@@ -356,7 +353,7 @@ MattingDialog::~MattingDialog() {
 void MattingDialog::buildUi() {
     setObjectName(QStringLiteral("mattingDialog"));
     setWindowTitle(qtTrId("抠图 / 移除背景"));
-    janus::ui::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
+    janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -368,20 +365,17 @@ void MattingDialog::buildUi() {
 
     // ── B7-01 画布:原图 / 蒙版 / 结果胶囊 + 角标,底部处理状态条 ──
     m_canvas = new MattingCanvas(this);
-    m_canvas->setStageColor(janus::core::tokenColor(
-        janus::plugin::ThemeToken::Stage,
-        palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
-                                                            : janus::plugin::ThemeMode::Light));
+    applyTheme();
     body->addWidget(m_canvas, 1);
-    m_views = new janus::ui::CompareSegment(
+    m_views = new janus::uikit::CompareSegment(
         {QStringLiteral("matViewOriginal"), QStringLiteral("matViewMask"),
          QStringLiteral("matViewResult")}, m_canvas);
     m_views->setLabels({qtTrId("原图"), qtTrId("蒙版"), qtTrId("结果")});
     m_views->setAccessibleName(qtTrId("显示"));
-    connect(m_views, &janus::ui::CompareSegment::currentChanged,
+    connect(m_views, &janus::uikit::CompareSegment::currentChanged,
             this, &MattingDialog::setViewMode);
-    m_banner = new janus::ui::StageBanner(m_canvas);
-    connect(m_banner, &janus::ui::StageBanner::secondaryTriggered, this, [this] {
+    m_banner = new janus::uikit::StageBanner(m_canvas);
+    connect(m_banner, &janus::uikit::StageBanner::secondaryTriggered, this, [this] {
         // 处理中 = 停止;其余 = 收起。
         if (m_running && m_applying && m_jobCancel) {
             m_jobCancel->store(true, std::memory_order_release);
@@ -390,19 +384,19 @@ void MattingDialog::buildUi() {
             m_banner->dismiss();
         }
     });
-    connect(m_banner, &janus::ui::StageBanner::primaryTriggered, this, [this] {
+    connect(m_banner, &janus::uikit::StageBanner::primaryTriggered, this, [this] {
         m_banner->dismiss();
         if (m_mode == model::Mode::General) selectMode(int(model::Mode::Portrait));
     });
 
-    m_panel = new janus::ui::EditPanel(this);
+    m_panel = new janus::uikit::EditPanel(this);
     m_panel->setFixedWidth(360);
     m_panel->setHeader(qtTrId("抠图 / 移除背景"), qtTrId("图片不会上传"));
     body->addWidget(m_panel);
     m_controlsPanel = m_panel;
 
     // ---- 模式:三张单选卡 ----
-    auto* modeSec = new janus::ui::EditSection(qtTrId("模式"), m_panel);
+    auto* modeSec = new janus::uikit::EditSection(qtTrId("模式"), m_panel);
     m_modeHost = new QWidget(modeSec);
     m_modeHost->setObjectName(QStringLiteral("matMode"));
     m_modeHost->setAccessibleName(qtTrId("抠图模式"));
@@ -411,7 +405,7 @@ void MattingDialog::buildUi() {
     modeCol->setSpacing(6);
     m_modeGroup = new QButtonGroup(this);
     m_modeGroup->setExclusive(true);
-    const auto mb = [](qint64 bytes) { return QString::number((bytes + 999999) / 1000000); };
+    const auto mb = &janus::base::ceilMegabytesText;
     struct ModeSpec { model::Mode mode; const char* name; QString title; QString sub; };
     const ModeSpec modes[] = {
         {model::Mode::Classic, "matModeClassic", qtTrId("纯色背景"),
@@ -424,7 +418,7 @@ void MattingDialog::buildUi() {
              .arg(model::modelName(model::Mode::Portrait), mb(model::modelBytes(model::Mode::Portrait)))},
     };
     for (const ModeSpec& spec : modes) {
-        auto* card = new janus::ui::EditCard(spec.title, m_modeHost);
+        auto* card = new janus::uikit::EditCard(spec.title, m_modeHost);
         card->setObjectName(QLatin1String(spec.name));
         card->setSubtitle(spec.sub);
         card->setMinimumCardHeight(48);
@@ -439,9 +433,9 @@ void MattingDialog::buildUi() {
     m_panel->addSection(modeSec);
 
     // ---- 模型准备(T6,只在模型模式出现) ----
-    auto* modelSec = new janus::ui::EditSection(qtTrId("模型准备"), m_panel);
+    auto* modelSec = new janus::uikit::EditSection(qtTrId("模型准备"), m_panel);
     m_modelSection = modelSec;
-    m_modelCard = new janus::ui::ModelPrepCard(modelSec);
+    m_modelCard = new janus::uikit::ModelPrepCard(modelSec);
     m_modelCard->setAlternateAction(qtTrId("改用纯色背景"));
     m_installModel = m_modelCard->primaryButton();
     m_installModel->setObjectName(QStringLiteral("matInstallModel"));
@@ -452,17 +446,17 @@ void MattingDialog::buildUi() {
         description->setObjectName(QStringLiteral("matModelDescription"));
     if (QLabel* message = m_modelCard->messageLabel())
         message->setObjectName(QStringLiteral("matModelStatus"));
-    connect(m_modelCard, &janus::ui::ModelPrepCard::installRequested, this, &MattingDialog::installModel);
-    connect(m_modelCard, &janus::ui::ModelPrepCard::cancelRequested, this, [this] {
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::installRequested, this, &MattingDialog::installModel);
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::cancelRequested, this, [this] {
         if (m_jobCancel) m_jobCancel->store(true, std::memory_order_release);
     });
-    connect(m_modelCard, &janus::ui::ModelPrepCard::alternateRequested, this,
+    connect(m_modelCard, &janus::uikit::ModelPrepCard::alternateRequested, this,
             [this] { selectMode(int(model::Mode::Classic)); });
     modelSec->addWidget(m_modelCard);
     m_panel->addSection(modelSec);
 
     // ---- 背景取样(纯色模式) ----
-    auto* sampleSec = new janus::ui::EditSection(qtTrId("背景取样"), m_panel);
+    auto* sampleSec = new janus::uikit::EditSection(qtTrId("背景取样"), m_panel);
     m_sampleSection = sampleSec;
     m_classicControls = new QWidget(sampleSec);
     m_classicControls->setObjectName(QStringLiteral("matClassicControls"));
@@ -516,16 +510,16 @@ void MattingDialog::buildUi() {
     auto* toleranceLabel = new QLabel(qtTrId("容差"), m_classicControls);
     toleranceLabel->setProperty("janusRole", QStringLiteral("editRowLabel"));
     toleranceLabel->setFixedWidth(64);
-    m_tolerance = new janus::ui::JanusSlider(Qt::Horizontal, m_classicControls);
+    m_tolerance = new janus::uikit::JanusSlider(Qt::Horizontal, m_classicControls);
     m_tolerance->setObjectName(QStringLiteral("matTolerance"));
     m_tolerance->setAccessibleName(qtTrId("颜色容差"));
     m_tolerance->setRange(0, 255);
     m_tolerance->setValue(36);
-    m_tolerance->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    m_tolerance->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     m_tolerance->setToolTip(qtTrId("值越大，移除的相近背景颜色越多"));
     m_toleranceValue = new QLabel(QStringLiteral("36"), m_classicControls);
     m_toleranceValue->setObjectName(QStringLiteral("matToleranceValue"));
-    m_toleranceValue->setFont(monoFont(this));
+    m_toleranceValue->setFont(janus::plugin::monoFont(font(), 12));
     m_toleranceValue->setFixedWidth(46);
     m_toleranceValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     toleranceRow->addWidget(toleranceLabel);
@@ -536,17 +530,17 @@ void MattingDialog::buildUi() {
     m_panel->addSection(sampleSec);
 
     // ---- 边缘与输出 ----
-    auto* edgeSec = new janus::ui::EditSection(qtTrId("边缘与输出"), m_panel);
+    auto* edgeSec = new janus::uikit::EditSection(qtTrId("边缘与输出"), m_panel);
     m_edgeSection = edgeSec;
-    m_feather = new janus::ui::JanusSlider(Qt::Horizontal, edgeSec);
+    m_feather = new janus::uikit::JanusSlider(Qt::Horizontal, edgeSec);
     m_feather->setObjectName(QStringLiteral("matFeather"));
     m_feather->setRange(0, 40);
     m_feather->setValue(2);
-    m_feather->setKnobStyle(janus::ui::JanusSlider::KnobStyle::Outline);
+    m_feather->setKnobStyle(janus::uikit::JanusSlider::KnobStyle::Outline);
     m_feather->setToolTip(qtTrId("柔化前景边缘，单位为源图片像素"));
     m_featherValue = new QLabel(qtTrId("2 px"), edgeSec);
     m_featherValue->setObjectName(QStringLiteral("matFeatherValue"));
-    m_featherValue->setFont(monoFont(this));
+    m_featherValue->setFont(janus::plugin::monoFont(font(), 12));
     m_featherValue->setFixedWidth(46);
     m_featherValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     auto* featherRow = new QHBoxLayout;
@@ -554,12 +548,12 @@ void MattingDialog::buildUi() {
     featherRow->addWidget(m_featherValue);
     edgeSec->addRow(qtTrId("羽化"), featherRow);
     m_feather->setAccessibleName(qtTrId("边缘羽化"));
-    m_decontaminate = new janus::ui::EditSwitch(qtTrId("净化边缘颜色"), edgeSec);
+    m_decontaminate = new janus::uikit::EditSwitch(qtTrId("净化边缘颜色"), edgeSec);
     m_decontaminate->setObjectName(QStringLiteral("matDecontaminate"));
     m_decontaminate->setChecked(true);
     m_decontaminate->setToolTip(qtTrId("减少半透明边缘残留的背景色"));
     edgeSec->addRow(qtTrId("边缘"), m_decontaminate);
-    m_invert = new janus::ui::EditSwitch(qtTrId("交换保留与移除"), edgeSec);
+    m_invert = new janus::uikit::EditSwitch(qtTrId("交换保留与移除"), edgeSec);
     m_invert->setObjectName(QStringLiteral("matInvert"));
     m_invert->setAccessibleName(qtTrId("反相蒙版"));
     m_invert->setToolTip(qtTrId("交换保留区域和移除区域"));
@@ -617,7 +611,7 @@ void MattingDialog::buildUi() {
     m_panel->addSection(edgeSec);
 
     // ---- 统一底栏:状态行 + 取消 · 应用并另存为… · 应用 ----
-    m_footer = new janus::ui::EditFooter(this);
+    m_footer = new janus::uikit::EditFooter(this);
     m_footer->setHistoryVisible(false);
     root->addWidget(m_footer);
     m_status = m_footer->statusLabel();
@@ -704,7 +698,7 @@ void MattingDialog::updateModelStatus() {
         m_modeCards[int(mode)]->setTag(ready ? qtTrId("已就绪") : qtTrId("未安装"), ready);
     }
     if (!classic) {
-        const auto mb = [](qint64 bytes) { return QString::number((bytes + 999999) / 1000000); };
+        const auto mb = &janus::base::ceilMegabytesText;
         m_modelCard->setModelName(QStringLiteral("%1 · %2").arg(
             m_mode == model::Mode::General ? qtTrId("通用复杂背景") : qtTrId("人像发丝"),
             model::modelName(m_mode)));
@@ -718,8 +712,8 @@ void MattingDialog::updateModelStatus() {
         });
         m_modelCard->setInstallBytes(model::pendingDownloadBytes(m_mode));
         if (!m_installing)
-            m_modelCard->setState(state.available ? janus::ui::ModelPrepCard::State::Ready
-                                                  : janus::ui::ModelPrepCard::State::Missing,
+            m_modelCard->setState(state.available ? janus::uikit::ModelPrepCard::State::Ready
+                                                  : janus::uikit::ModelPrepCard::State::Missing,
                                   state.message);
     }
     m_installModel->setEnabled(!m_running && !m_applying);
@@ -743,7 +737,7 @@ void MattingDialog::installModel() {
     m_installProgress = std::make_shared<janus::ai::InstallProgress>();
     const auto progress = m_installProgress;
     setBusy(true, true);
-    m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+    m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
     m_installPoll->start();
     m_status->setText(qtTrId("正在下载并校验模型，首次安装可能需要几分钟…"));
     m_watcher->setFuture(QtConcurrent::run(
@@ -771,12 +765,12 @@ void MattingDialog::pollInstall() {
     if (!m_installProgress || !m_installing) return;
     const int phase = m_installProgress->phase.load(std::memory_order_relaxed);
     if (phase == int(janus::ai::InstallPhase::Downloading)) {
-        if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Downloading)
-            m_modelCard->setState(janus::ui::ModelPrepCard::State::Downloading);
+        if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Downloading)
+            m_modelCard->setState(janus::uikit::ModelPrepCard::State::Downloading);
         m_modelCard->setProgress(m_installProgress->done.load(std::memory_order_relaxed),
                                  m_installProgress->total.load(std::memory_order_relaxed));
-    } else if (m_modelCard->state() != janus::ui::ModelPrepCard::State::Verifying) {
-        m_modelCard->setState(janus::ui::ModelPrepCard::State::Verifying);
+    } else if (m_modelCard->state() != janus::uikit::ModelPrepCard::State::Verifying) {
+        m_modelCard->setState(janus::uikit::ModelPrepCard::State::Verifying);
     }
 }
 
@@ -1075,7 +1069,7 @@ void MattingDialog::finishWork() {
         setBusy(false);
         updateModelStatus();
         if (result.generation != m_generation) return;
-        using CardState = janus::ui::ModelPrepCard::State;
+        using CardState = janus::uikit::ModelPrepCard::State;
         if (result.cancelled) {
             m_status->setText(qtTrId("模型安装已取消。"));
         } else if (result.failed || !m_modelAvailable) {
@@ -1099,7 +1093,7 @@ void MattingDialog::finishWork() {
         if (result.cancelled && result.generation == m_generation) {
             // B7-05:用户停止全尺寸处理,图片保持不变。
             m_status->setText(qtTrId("已停止，图片没有变化。"));
-            m_banner->present(janus::ui::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
+            m_banner->present(janus::uikit::StageBanner::Tone::Info, qtTrId("已停止，图片没有变化"),
                               m_mode == model::Mode::General
                                   ? qtTrId("可以换「人像发丝」模式（更省内存）或稍后再试。") : QString(),
                               qtTrId("关闭"),
@@ -1168,7 +1162,7 @@ void MattingDialog::applyFullResolution() {
     // B7-05:全尺寸处理放在画布底部的状态条里,随时可停。
     const QString modeName = m_mode == model::Mode::Classic ? qtTrId("纯色背景")
         : m_mode == model::Mode::General ? qtTrId("通用复杂背景") : qtTrId("人像发丝");
-    m_banner->present(janus::ui::StageBanner::Tone::Busy, qtTrId("正在本机抠图…"),
+    m_banner->present(janus::uikit::StageBanner::Tone::Busy, qtTrId("正在本机抠图…"),
                       qtTrId("%1 · %2 × %3。耗时取决于电脑性能，可随时停止。")
                           .arg(modeName).arg(m_source.width()).arg(m_source.height()),
                       qtTrId("停止"));
@@ -1267,6 +1261,25 @@ void MattingDialog::closeEvent(QCloseEvent* event) {
         return;
     }
     QDialog::closeEvent(event);
+}
+
+void MattingDialog::changeEvent(QEvent* event) {
+    QDialog::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange
+        || event->type() == QEvent::ApplicationPaletteChange
+        || event->type() == QEvent::StyleChange) {
+        applyTheme();
+    }
+}
+
+void MattingDialog::applyTheme() {
+    if (m_applyingTheme) return;
+    m_applyingTheme = true;
+    const auto resetGuard = qScopeGuard([this] { m_applyingTheme = false; });
+    if (m_canvas) {
+        m_canvas->setStageColor(janus::uikit::tokenColor(
+            janus::plugin::ThemeToken::Stage, janus::plugin::themeMode()));
+    }
 }
 
 }  // namespace matting
