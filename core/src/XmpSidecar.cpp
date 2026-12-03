@@ -472,11 +472,20 @@ bool collectPathToNode(const XmlNode* cur, const XmlNode* target, QVector<const 
     return false;
 }
 
-XmlNode* ensureDescriptionNode(XmlDoc& doc, XmlNode** rdfOut, ManagedPrefixes& pfxOut) {
+const XmlNode* findRdfNode(const XmlDoc& doc) {
     if (!doc.rootElement) return nullptr;
-    XmlNode* rdf = (doc.rootElement->nsUri == kNsRdf && doc.rootElement->localName == QLatin1String("RDF"))
+    return (doc.rootElement->nsUri == kNsRdf && doc.rootElement->localName == QLatin1String("RDF"))
         ? doc.rootElement
         : doc.rootElement->findDescendant(kNsRdf, QStringLiteral("RDF"));
+}
+
+XmlNode* findRdfNodeMut(XmlDoc& doc) {
+    return const_cast<XmlNode*>(findRdfNode(doc));
+}
+
+XmlNode* ensureDescriptionNode(XmlDoc& doc, XmlNode** rdfOut, ManagedPrefixes& pfxOut) {
+    if (!doc.rootElement) return nullptr;
+    XmlNode* rdf = findRdfNodeMut(doc);
     if (!rdf) {
         auto newRdf = makeElement(kNsRdf, QStringLiteral("rdf"), QStringLiteral("RDF"));
         newRdf->ensureNsDecl(QStringLiteral("rdf"), kNsRdf);
@@ -517,44 +526,8 @@ bool isValidDiskImageTarget(const QString& imagePath, QString& errorOut) {
     return true;
 }
 
-}  // namespace
-
-QString sidecarPathForImage(const QString& imagePath) {
-    const QString trimmed = imagePath.trimmed();
-    if (trimmed.isEmpty()) return {};
-    return QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath()) + QStringLiteral(".xmp");
-}
-
-QString resolveSidecarPathForImage(const QString& imagePath) {
-    const QString primary = sidecarPathForImage(imagePath);
-    if (primary.isEmpty()) return {};
-    if (QFileInfo::exists(primary)) return primary;
-    const QFileInfo fi(imagePath);
-    const QString stemPath = QDir::cleanPath(
-        fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".xmp"));
-    if (QFileInfo::exists(stemPath)) return stemPath;
-    return primary;
-}
-
-XmpSnapshot captureXmpSnapshot(const QString& sidecarPath, QString* errorOut) {
+XmpSnapshot makeXmpSnapshot(const QFileInfo& fi, const QByteArray& bytes) {
     XmpSnapshot snap;
-    if (sidecarPath.isEmpty()) return snap;
-    const QFileInfo fi(sidecarPath);
-    if (!fi.exists()) return snap;
-    if (!fi.isFile()) {
-        if (errorOut) *errorOut = qtTrId("XMP 目标路径不是普通文件。");
-        return snap;
-    }
-    if (fi.size() > kMaxSidecarBytes) {
-        if (errorOut) *errorOut = qtTrId("XMP 文件超过大小限制（4 MB）。");
-        return snap;
-    }
-    QFile f(sidecarPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        if (errorOut) *errorOut = qtTrId("无法读取 XMP 文件：%1").arg(f.errorString());
-        return snap;
-    }
-    const QByteArray bytes = f.readAll();
     snap.existed = true;
     snap.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
     snap.size = bytes.size();
@@ -562,56 +535,53 @@ XmpSnapshot captureXmpSnapshot(const QString& sidecarPath, QString* errorOut) {
     return snap;
 }
 
-XmpReadResult readXmpSidecar(const QString& imagePath) {
-    XmpReadResult res;
-    QString targetErr;
-    if (!isValidDiskImageTarget(imagePath, targetErr)) {
-        res.status = XmpReadStatus::UnsupportedTarget;
-        res.error = targetErr;
-        return res;
-    }
+enum class SidecarReadOutcome {
+    Ok,
+    NotFound,
+    NotRegularFile,
+    TooLarge,
+    OpenFailed,
+};
 
-    res.sidecarPath = resolveSidecarPathForImage(imagePath);
-    const QFileInfo fi(res.sidecarPath);
-    if (!fi.exists()) {
-        res.status = XmpReadStatus::NotFound;
-        res.snapshot.existed = false;
-        return res;
-    }
+struct BoundedSidecarRead {
+    SidecarReadOutcome outcome = SidecarReadOutcome::NotFound;
+    QByteArray         bytes;
+    XmpSnapshot        snapshot;
+    QString            openError;
+};
+
+BoundedSidecarRead readBoundedSidecar(const QString& sidecarPath) {
+    BoundedSidecarRead out;
+    if (sidecarPath.isEmpty()) return out;
+    const QFileInfo fi(sidecarPath);
+    if (!fi.exists()) return out;
     if (!fi.isFile()) {
-        res.status = XmpReadStatus::IoError;
-        res.error = qtTrId("XMP 旁车路径不是普通文件。");
-        return res;
+        out.outcome = SidecarReadOutcome::NotRegularFile;
+        return out;
     }
     if (fi.size() > kMaxSidecarBytes) {
-        res.status = XmpReadStatus::IoError;
-        res.error = qtTrId("XMP 旁车文件过大（超过 4 MB）。");
-        return res;
+        out.outcome = SidecarReadOutcome::TooLarge;
+        return out;
     }
-
-    QFile f(res.sidecarPath);
+    QFile f(sidecarPath);
     if (!f.open(QIODevice::ReadOnly)) {
-        res.status = XmpReadStatus::IoError;
-        res.error = qtTrId("无法打开 XMP 文件：%1").arg(f.errorString());
-        return res;
+        out.outcome = SidecarReadOutcome::OpenFailed;
+        out.openError = f.errorString();
+        return out;
     }
-    const QByteArray bytes = f.readAll();
-    res.snapshot.existed = true;
-    res.snapshot.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
-    res.snapshot.size = bytes.size();
-    res.snapshot.sha256 = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
-
-    XmlDoc doc;
-    QString parseErr;
-    if (!parseXmlDocument(bytes, doc, parseErr)) {
-        res.status = XmpReadStatus::ParseError;
-        res.error = parseErr;
-        return res;
+    QByteArray bytes = f.read(kMaxSidecarBytes + 1);
+    if (bytes.size() > kMaxSidecarBytes) {
+        out.outcome = SidecarReadOutcome::TooLarge;
+        return out;
     }
+    out.outcome = SidecarReadOutcome::Ok;
+    out.bytes = std::move(bytes);
+    out.snapshot = makeXmpSnapshot(fi, out.bytes);
+    return out;
+}
 
-    const XmlNode* rdf = (doc.rootElement->nsUri == kNsRdf && doc.rootElement->localName == QLatin1String("RDF"))
-        ? doc.rootElement
-        : doc.rootElement->findDescendant(kNsRdf, QStringLiteral("RDF"));
+bool populateMetadataFromXmpDoc(const XmlDoc& doc, XmpMetadata& outMeta, QString& errorOut) {
+    const XmlNode* rdf = findRdfNode(doc);
     QVector<const XmlNode*> descriptions;
     if (rdf) {
         for (const auto& ch : rdf->children) {
@@ -622,9 +592,8 @@ XmpReadResult readXmpSidecar(const QString& imagePath) {
         }
     }
     if (descriptions.isEmpty()) {
-        res.status = XmpReadStatus::ParseError;
-        res.error = qtTrId("XMP 文件缺少 rdf:Description 节点。");
-        return res;
+        errorOut = qtTrId("XMP 文件缺少 rdf:Description 节点。");
+        return false;
     }
 
     bool ratingFound = false;
@@ -640,95 +609,31 @@ XmpReadResult readXmpSidecar(const QString& imagePath) {
                 bool ok = false;
                 const int val = ratingStr.toInt(&ok);
                 if (ok) {
-                    res.metadata.rating = std::clamp(val, 0, 5);
+                    outMeta.rating = std::clamp(val, 0, 5);
                     ratingFound = true;
                 }
             }
         }
-        if (res.metadata.title.isEmpty())
-            res.metadata.title = readAltText(desc, kNsDc, QStringLiteral("title"));
-        if (res.metadata.description.isEmpty())
-            res.metadata.description = readAltText(desc, kNsDc, QStringLiteral("description"));
+        if (outMeta.title.isEmpty())
+            outMeta.title = readAltText(desc, kNsDc, QStringLiteral("title"));
+        if (outMeta.description.isEmpty())
+            outMeta.description = readAltText(desc, kNsDc, QStringLiteral("description"));
         for (const QString& kw : readBagList(desc, kNsDc, QStringLiteral("subject")))
-            if (!res.metadata.keywords.contains(kw)) res.metadata.keywords.push_back(kw);
+            if (!outMeta.keywords.contains(kw)) outMeta.keywords.push_back(kw);
         for (const QString& hkw : readBagList(desc, kNsLr, QStringLiteral("hierarchicalSubject")))
-            if (!res.metadata.hierarchicalKeywords.contains(hkw))
-                res.metadata.hierarchicalKeywords.push_back(hkw);
+            if (!outMeta.hierarchicalKeywords.contains(hkw))
+                outMeta.hierarchicalKeywords.push_back(hkw);
     }
-    res.status = XmpReadStatus::Ok;
-    return res;
+    return true;
 }
 
-XmpWriteResult writeXmpSidecar(const QString& imagePath,
-                               const XmpMetadata& metadata,
-                               const XmpSnapshot& expectedSnapshot,
-                               XmpWritePolicy policy) {
-    XmpWriteResult res;
-    QString targetErr;
-    if (!isValidDiskImageTarget(imagePath, targetErr)) {
-        res.status = XmpWriteStatus::UnsupportedTarget;
-        res.error = targetErr;
-        return res;
-    }
-
-    res.sidecarPath = resolveSidecarPathForImage(imagePath);
-
-    // Single bounded read for both conflict snapshot verification and DOM parsing.
-    XmpSnapshot current;
-    QByteArray existingBytes;
-    const QFileInfo fi(res.sidecarPath);
-    if (fi.exists()) {
-        if (!fi.isFile()) {
-            res.status = XmpWriteStatus::IoError;
-            res.error = qtTrId("XMP 目标路径不是普通文件。");
-            return res;
-        }
-        QFile f(res.sidecarPath);
-        if (!f.open(QIODevice::ReadOnly)) {
-            res.status = XmpWriteStatus::IoError;
-            res.error = qtTrId("无法读取现有 XMP 文件：%1").arg(f.errorString());
-            return res;
-        }
-        existingBytes = f.read(kMaxSidecarBytes + 1);
-        if (existingBytes.size() > kMaxSidecarBytes) {
-            res.status = XmpWriteStatus::IoError;
-            res.error = qtTrId("XMP 文件超过大小限制（4 MB）。");
-            return res;
-        }
-        current.existed = true;
-        current.mtimeMs = fi.lastModified().toMSecsSinceEpoch();
-        current.size = existingBytes.size();
-        current.sha256 = QCryptographicHash::hash(existingBytes, QCryptographicHash::Sha256);
-    }
-
-    if (policy == XmpWritePolicy::CheckConflict && !expectedSnapshot.matches(current)) {
-        res.status = XmpWriteStatus::Conflict;
-        res.error = qtTrId("XMP 文件已被外部程序修改，请选择覆盖或重新加载外部版本。");
-        return res;
-    }
-
-    XmlDoc doc;
-    if (current.existed) {
-        QString parseErr;
-        if (!parseXmlDocument(existingBytes, doc, parseErr)) {
-            if (policy == XmpWritePolicy::CheckConflict) {
-                res.status = XmpWriteStatus::ParseError;
-                res.error = parseErr;
-                return res;
-            }
-            doc = createBlankXmpDocument();
-        }
-    } else {
-        doc = createBlankXmpDocument();
-    }
-
+bool applyMetadataToXmpDoc(XmlDoc& doc, const XmpMetadata& metadata, QString& errorOut) {
     XmlNode* rdf = nullptr;
     ManagedPrefixes pfx;
     XmlNode* desc = ensureDescriptionNode(doc, &rdf, pfx);
     if (!desc) {
-        res.status = XmpWriteStatus::ParseError;
-        res.error = qtTrId("无法构造 XMP rdf:Description 节点。");
-        return res;
+        errorOut = qtTrId("无法构造 XMP rdf:Description 节点。");
+        return false;
     }
 
     // Clear stale copies of managed fields from secondary rdf:Description blocks
@@ -778,6 +683,156 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
 
     writeBagList(desc, pfx.rdf, kNsDc, pfx.dc, QStringLiteral("subject"), flatSubjects);
     writeBagList(desc, pfx.rdf, kNsLr, pfx.lr, QStringLiteral("hierarchicalSubject"), hierClean);
+    return true;
+}
+
+}  // namespace
+
+QString sidecarPathForImage(const QString& imagePath) {
+    const QString trimmed = imagePath.trimmed();
+    if (trimmed.isEmpty()) return {};
+    return QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath()) + QStringLiteral(".xmp");
+}
+
+QString resolveSidecarPathForImage(const QString& imagePath) {
+    const QString primary = sidecarPathForImage(imagePath);
+    if (primary.isEmpty()) return {};
+    if (QFileInfo::exists(primary)) return primary;
+    const QFileInfo fi(imagePath);
+    const QString stemPath = QDir::cleanPath(
+        fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName() + QStringLiteral(".xmp"));
+    if (QFileInfo::exists(stemPath)) return stemPath;
+    return primary;
+}
+
+XmpSnapshot captureXmpSnapshot(const QString& sidecarPath, QString* errorOut) {
+    const BoundedSidecarRead rd = readBoundedSidecar(sidecarPath);
+    switch (rd.outcome) {
+    case SidecarReadOutcome::Ok:
+        return rd.snapshot;
+    case SidecarReadOutcome::NotFound:
+        return {};
+    case SidecarReadOutcome::NotRegularFile:
+        if (errorOut) *errorOut = qtTrId("XMP 目标路径不是普通文件。");
+        return {};
+    case SidecarReadOutcome::TooLarge:
+        if (errorOut) *errorOut = qtTrId("XMP 文件超过大小限制（4 MB）。");
+        return {};
+    case SidecarReadOutcome::OpenFailed:
+        if (errorOut) *errorOut = qtTrId("无法读取 XMP 文件：%1").arg(rd.openError);
+        return {};
+    }
+    return {};
+}
+
+XmpReadResult readXmpSidecar(const QString& imagePath) {
+    XmpReadResult res;
+    QString targetErr;
+    if (!isValidDiskImageTarget(imagePath, targetErr)) {
+        res.status = XmpReadStatus::UnsupportedTarget;
+        res.error = targetErr;
+        return res;
+    }
+
+    res.sidecarPath = resolveSidecarPathForImage(imagePath);
+    const BoundedSidecarRead rd = readBoundedSidecar(res.sidecarPath);
+    switch (rd.outcome) {
+    case SidecarReadOutcome::NotFound:
+        res.status = XmpReadStatus::NotFound;
+        res.snapshot.existed = false;
+        return res;
+    case SidecarReadOutcome::NotRegularFile:
+        res.status = XmpReadStatus::IoError;
+        res.error = qtTrId("XMP 旁车路径不是普通文件。");
+        return res;
+    case SidecarReadOutcome::TooLarge:
+        res.status = XmpReadStatus::IoError;
+        res.error = qtTrId("XMP 旁车文件过大（超过 4 MB）。");
+        return res;
+    case SidecarReadOutcome::OpenFailed:
+        res.status = XmpReadStatus::IoError;
+        res.error = qtTrId("无法打开 XMP 文件：%1").arg(rd.openError);
+        return res;
+    case SidecarReadOutcome::Ok:
+        break;
+    }
+    res.snapshot = rd.snapshot;
+
+    XmlDoc doc;
+    QString parseErr;
+    if (!parseXmlDocument(rd.bytes, doc, parseErr)
+        || !populateMetadataFromXmpDoc(doc, res.metadata, parseErr)) {
+        res.status = XmpReadStatus::ParseError;
+        res.error = parseErr;
+        return res;
+    }
+
+    res.status = XmpReadStatus::Ok;
+    return res;
+}
+
+XmpWriteResult writeXmpSidecar(const QString& imagePath,
+                               const XmpMetadata& metadata,
+                               const XmpSnapshot& expectedSnapshot,
+                               XmpWritePolicy policy) {
+    XmpWriteResult res;
+    QString targetErr;
+    if (!isValidDiskImageTarget(imagePath, targetErr)) {
+        res.status = XmpWriteStatus::UnsupportedTarget;
+        res.error = targetErr;
+        return res;
+    }
+
+    res.sidecarPath = resolveSidecarPathForImage(imagePath);
+
+    // Single bounded read for both conflict snapshot verification and DOM parsing.
+    const BoundedSidecarRead rd = readBoundedSidecar(res.sidecarPath);
+    switch (rd.outcome) {
+    case SidecarReadOutcome::NotRegularFile:
+        res.status = XmpWriteStatus::IoError;
+        res.error = qtTrId("XMP 目标路径不是普通文件。");
+        return res;
+    case SidecarReadOutcome::OpenFailed:
+        res.status = XmpWriteStatus::IoError;
+        res.error = qtTrId("无法读取现有 XMP 文件：%1").arg(rd.openError);
+        return res;
+    case SidecarReadOutcome::TooLarge:
+        res.status = XmpWriteStatus::IoError;
+        res.error = qtTrId("XMP 文件超过大小限制（4 MB）。");
+        return res;
+    case SidecarReadOutcome::NotFound:
+    case SidecarReadOutcome::Ok:
+        break;
+    }
+    const XmpSnapshot& current = rd.snapshot;
+
+    if (policy == XmpWritePolicy::CheckConflict && !expectedSnapshot.matches(current)) {
+        res.status = XmpWriteStatus::Conflict;
+        res.error = qtTrId("XMP 文件已被外部程序修改，请选择覆盖或重新加载外部版本。");
+        return res;
+    }
+
+    XmlDoc doc;
+    if (current.existed) {
+        QString parseErr;
+        if (!parseXmlDocument(rd.bytes, doc, parseErr)) {
+            if (policy == XmpWritePolicy::CheckConflict) {
+                res.status = XmpWriteStatus::ParseError;
+                res.error = parseErr;
+                return res;
+            }
+            doc = createBlankXmpDocument();
+        }
+    } else {
+        doc = createBlankXmpDocument();
+    }
+
+    QString applyErr;
+    if (!applyMetadataToXmpDoc(doc, metadata, applyErr)) {
+        res.status = XmpWriteStatus::ParseError;
+        res.error = applyErr;
+        return res;
+    }
 
     QByteArray payload;
     if (!serializeXmlDocument(doc, payload)) {
@@ -793,10 +848,7 @@ XmpWriteResult writeXmpSidecar(const QString& imagePath,
         return res;
     }
 
-    res.newSnapshot.existed = true;
-    res.newSnapshot.size = payload.size();
-    res.newSnapshot.sha256 = QCryptographicHash::hash(payload, QCryptographicHash::Sha256);
-    res.newSnapshot.mtimeMs = QFileInfo(res.sidecarPath).lastModified().toMSecsSinceEpoch();
+    res.newSnapshot = makeXmpSnapshot(QFileInfo(res.sidecarPath), payload);
     res.status = XmpWriteStatus::Ok;
     return res;
 }

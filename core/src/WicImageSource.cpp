@@ -4,6 +4,7 @@
 #include "WicRuntime.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <QColorSpace>
 #include <QFileInfo>
@@ -321,13 +322,19 @@ bool WicImageSource::canHandle(const QByteArray& magic,
         QByteArray("GIF8", 4),
         QByteArray("BM", 2),
         QByteArray("RIFF", 4),                   // WebP 容器
-        QByteArray::fromHex("49492A00"),         // TIFF LE
-        QByteArray::fromHex("4D4D002A"),         // TIFF BE
         QByteArray::fromHex("4949BC"),           // JXR(II\xBC,前置实证)
         QByteArray("DDS ", 4),
     };
     for (const auto& m : kMagics)
         if (magic.startsWith(m)) return true;
+    if (!isRawExtension(ext)) {
+        static const QList<QByteArray> kTiffMagics{
+            QByteArray::fromHex("49492A00"),     // TIFF LE
+            QByteArray::fromHex("4D4D002A"),     // TIFF BE
+        };
+        for (const auto& m : kTiffMagics)
+            if (magic.startsWith(m)) return true;
+    }
     return hasIsoBmffImageBrand(magic);
 }
 

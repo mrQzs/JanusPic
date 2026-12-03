@@ -1,18 +1,18 @@
 #pragma once
 
-#include "janus/core/janus_core_export.h"
+#include "janus/uikit/janus_uikit_export.h"
 #include "janus/plugin/ThemeTypes.h"
 
 #include <QColor>
 #include <QGradient>
 
-namespace janus::core {
+namespace janus::uikit {
 
 // Resolve a design token to its sRGB color for the given mode.
 // Light = 「绿白」(metal cyan + white), Dark = 「红黑」(metal crimson + black).
 // Each theme has ONE accent family: the AccentCyan* and AccentMagenta* slots
 // (kept for the plugin ABI) resolve to the same values.
-JANUS_CORE_API QColor tokenColor(janus::plugin::ThemeToken token,
+JANUS_UI_KIT_API QColor tokenColor(janus::plugin::ThemeToken token,
                                  janus::plugin::ThemeMode mode);
 
 // App-internal tokens the plugin-visible ThemeToken set cannot carry (that
@@ -41,7 +41,7 @@ enum class ChromeToken {
     Count
 };
 
-JANUS_CORE_API QColor chromeColor(ChromeToken token,
+JANUS_UI_KIT_API QColor chromeColor(ChromeToken token,
                                   janus::plugin::ThemeMode mode);
 
 // The two brand-metal bars. The title bar wears the theme's own metal and the
@@ -70,10 +70,10 @@ struct MetalBarPalette {
     QColor inactive;               // wash laid over the bar while the window is inactive
 };
 
-JANUS_CORE_API MetalBarPalette metalBarPalette(MetalBar bar,
+JANUS_UI_KIT_API MetalBarPalette metalBarPalette(MetalBar bar,
                                                janus::plugin::ThemeMode mode);
 
 // WCAG 2.x contrast ratio of two opaque sRGB colors (1.0 – 21.0).
-JANUS_CORE_API double contrastRatio(const QColor& a, const QColor& b);
+JANUS_UI_KIT_API double contrastRatio(const QColor& a, const QColor& b);
 
-}  // namespace janus::core
+}  // namespace janus::uikit

@@ -1,6 +1,7 @@
 #include "QtImageSource.h"
 
 #include "janus/base/ThreadPoolTuning.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <QFileInfo>
 #include <QImageReader>
@@ -103,11 +104,17 @@ bool QtImageSource::canHandle(const QByteArray& magic,
         QByteArray("GIF8", 4),
         QByteArray("BM", 2),
         QByteArray("RIFF", 4),                   // WebP 容器
-        QByteArray::fromHex("49492A00"),         // TIFF LE
-        QByteArray::fromHex("4D4D002A"),         // TIFF BE
     };
     for (const auto& m : kMagics)
         if (magic.startsWith(m)) return true;
+    if (!isRawExtension(ext)) {
+        static const QList<QByteArray> kTiffMagics{
+            QByteArray::fromHex("49492A00"),     // TIFF LE
+            QByteArray::fromHex("4D4D002A"),     // TIFF BE
+        };
+        for (const auto& m : kTiffMagics)
+            if (magic.startsWith(m)) return true;
+    }
     return false;
 }
 
@@ -145,7 +152,8 @@ QStringList QtImageSource::supportedExtensions() const {
         // 绕护栏(先例 P37 svg;tQtImageSource 锁契约)。
         if (ext == QStringLiteral("heic") || ext == QStringLiteral("heif") ||
             ext == QStringLiteral("hif") || ext == QStringLiteral("avif") ||
-            ext == QStringLiteral("jxl") || ext == QStringLiteral("tga"))
+            ext == QStringLiteral("jxl") || ext == QStringLiteral("tga") ||
+            isRawExtension(ext))
             continue;
         out << ext;
     }

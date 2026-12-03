@@ -1,4 +1,5 @@
 #include "janus/core/LibraryIndexStore.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -44,19 +45,34 @@ void setErr(QString* out, const QString& msg) {
     if (out) *out = msg;
 }
 
-QSet<QString> defaultImageExtensionsUpper() {
-    return {
-        QStringLiteral("JPG"),  QStringLiteral("JPEG"), QStringLiteral("PNG"),
-        QStringLiteral("BMP"),  QStringLiteral("GIF"),  QStringLiteral("WEBP"),
-        QStringLiteral("TIF"),  QStringLiteral("TIFF"), QStringLiteral("AVIF"),
-        QStringLiteral("HEIC"), QStringLiteral("HEIF"), QStringLiteral("JXL"),
-        QStringLiteral("PSD"),  QStringLiteral("PSB"),  QStringLiteral("EXR"),
-        QStringLiteral("SVG"),  QStringLiteral("SVGZ"), QStringLiteral("ICO"),
-        QStringLiteral("DNG"),  QStringLiteral("CR2"),  QStringLiteral("CR3"),
-        QStringLiteral("NEF"),  QStringLiteral("ARW"),  QStringLiteral("RAF"),
-        QStringLiteral("ORF"),  QStringLiteral("RW2"),  QStringLiteral("PEF"),
-        QStringLiteral("SRW"),
-    };
+LibraryRoot hydrateRoot(const QSqlQuery& q) {
+    LibraryRoot r;
+    r.id = q.value(0).toLongLong();
+    r.path = q.value(1).toString();
+    r.label = q.value(2).toString();
+    r.addedAt = q.value(3).toLongLong();
+    r.lastScanAt = q.value(4).toLongLong();
+    r.fileCount = q.value(5).toInt();
+    const QFileInfo fi(r.path);
+    r.online = fi.exists() && fi.isDir();
+    return r;
+}
+
+IndexedFileRecord hydrateIndexedFile(const QSqlQuery& q) {
+    IndexedFileRecord f;
+    f.id = q.value(0).toLongLong();
+    f.rootId = q.value(1).toLongLong();
+    f.relPath = q.value(2).toString();
+    f.absPath = q.value(3).toString();
+    f.fileName = q.value(4).toString();
+    f.ext = q.value(5).toString();
+    f.fileSize = q.value(6).toLongLong();
+    f.mtimeMs = q.value(7).toLongLong();
+    f.rating = q.value(8).toInt();
+    f.verdict = q.value(9).toInt();
+    f.title = q.value(10).toString();
+    f.description = q.value(11).toString();
+    return f;
 }
 
 bool sameNormalizedPath(const QString& a, const QString& b) {
@@ -88,6 +104,206 @@ bool isSqlCorruptionError(const QSqlError& err) {
            || text.contains(QLatin1String("not a database"))
            || text.contains(QLatin1String("file is encrypted"))
            || text.contains(QLatin1String("database disk image is malformed"));
+}
+
+struct ExistingScanMeta {
+    qint64  id = 0;
+    QString relPath;
+    qint64  fileSize = 0;
+    qint64  mtimeMs = 0;
+    bool    seen = false;
+};
+
+QString scanExistingKey(const QString& rel) {
+#ifdef Q_OS_WIN
+    return rel.toLower();
+#else
+    return rel;
+#endif
+}
+
+struct ScanTxBatch {
+    QSqlDatabase& db;
+    bool inTx = false;
+    int  pendingWrites = 0;
+
+    bool begin(LibraryScanResult& res) {
+        if (inTx) return true;
+        if (!db.transaction()) {
+            res.status = LibraryScanResult::Status::DbError;
+            res.error = sqlErr(db.lastError(), qtTrId("无法开启索引写入事务。"));
+            return false;
+        }
+        inTx = true;
+        return true;
+    }
+
+    bool commit(LibraryScanResult& res) {
+        if (!inTx) return true;
+        if (!db.commit()) {
+            rollback();
+            res.status = LibraryScanResult::Status::DbError;
+            res.error = sqlErr(db.lastError(), qtTrId("提交索引写入失败。"));
+            return false;
+        }
+        inTx = false;
+        pendingWrites = 0;
+        return true;
+    }
+
+    void rollback() {
+        if (inTx) db.rollback();
+        inTx = false;
+        pendingWrites = 0;
+    }
+};
+
+bool loadExistingScanSnapshot(QSqlDatabase& db, qint64 rootId,
+                              QHash<QString, ExistingScanMeta>& existing,
+                              LibraryScanResult& res) {
+    QSqlQuery sel(db);
+    sel.prepare(QStringLiteral(
+        "SELECT id, rel_path, file_size, mtime_ms FROM indexed_files WHERE root_id = ?"));
+    sel.addBindValue(rootId);
+    if (!sel.exec()) {
+        res.status = LibraryScanResult::Status::DbError;
+        res.error = sqlErr(sel.lastError(), qtTrId("读取既有索引记录失败。"));
+        return false;
+    }
+    while (sel.next()) {
+        ExistingScanMeta m;
+        m.id = sel.value(0).toLongLong();
+        m.relPath = sel.value(1).toString();
+        m.fileSize = sel.value(2).toLongLong();
+        m.mtimeMs = sel.value(3).toLongLong();
+        existing.insert(scanExistingKey(m.relPath), m);
+    }
+    return true;
+}
+
+void emitScanProgress(qint64 rootId, const LibraryScanResult& res, bool pausedNow,
+                      const std::function<void(const LibraryScanProgress&)>& onProgress) {
+    if (!onProgress) return;
+    LibraryScanProgress p;
+    p.rootId = rootId;
+    p.scanned = res.scanned;
+    p.added = res.added;
+    p.updated = res.updated;
+    p.skipped = res.skipped;
+    p.removed = res.removed;
+    p.paused = pausedNow;
+    onProgress(p);
+}
+
+bool pollScanControl(LibraryScanControl* control, ScanTxBatch& tx, qint64 rootId,
+                     LibraryScanResult& res,
+                     const std::function<void(const LibraryScanProgress&)>& onProgress) {
+    if (!control) return true;
+    if (control->isPaused() && !control->isCancelled()) {
+        if (!tx.commit(res)) return false;
+        emitScanProgress(rootId, res, true, onProgress);
+        control->waitIfPaused();
+        if (!control->isCancelled()) emitScanProgress(rootId, res, false, onProgress);
+    }
+    if (control->isCancelled()) {
+        if (!tx.commit(res)) return false;
+        res.status = LibraryScanResult::Status::Cancelled;
+        return false;
+    }
+    return true;
+}
+
+bool upsertScannedFile(ScanTxBatch& tx, QSqlQuery& ins, QSqlQuery& upd, qint64 rootId,
+                       const QFileInfo& fi, const QString& ext, const QString& normAbs,
+                       const QString& relPath, QHash<QString, ExistingScanMeta>& existing,
+                       LibraryScanResult& res) {
+    const qint64 fsize = fi.size();
+    const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    ++res.scanned;
+
+    auto found = existing.find(scanExistingKey(relPath));
+    if (found != existing.end()) {
+        found->seen = true;
+        if (found->fileSize == fsize && found->mtimeMs == mtimeMs
+            && found->relPath == relPath) {
+            ++res.skipped;
+            return true;
+        }
+        if (!tx.begin(res)) return false;
+        upd.addBindValue(relPath);
+        upd.addBindValue(normAbs);
+        upd.addBindValue(fi.fileName());
+        upd.addBindValue(ext);
+        upd.addBindValue(fsize);
+        upd.addBindValue(mtimeMs);
+        upd.addBindValue(found->id);
+        if (!upd.exec()) {
+            tx.rollback();
+            res.status = LibraryScanResult::Status::DbError;
+            res.error = sqlErr(upd.lastError(), qtTrId("更新索引文件记录失败。"));
+            return false;
+        }
+        found->relPath = relPath;
+        ++res.updated;
+        ++tx.pendingWrites;
+        return true;
+    }
+
+    if (!tx.begin(res)) return false;
+    ins.addBindValue(rootId);
+    ins.addBindValue(relPath);
+    ins.addBindValue(normAbs);
+    ins.addBindValue(fi.fileName());
+    ins.addBindValue(ext);
+    ins.addBindValue(fsize);
+    ins.addBindValue(mtimeMs);
+    if (!ins.exec()) {
+        tx.rollback();
+        res.status = LibraryScanResult::Status::DbError;
+        res.error = sqlErr(ins.lastError(), qtTrId("写入索引文件记录失败。"));
+        return false;
+    }
+    ++res.added;
+    ++tx.pendingWrites;
+    return true;
+}
+
+bool pruneStaleAndStampRoot(ScanTxBatch& tx, qint64 rootId,
+                            const QHash<QString, ExistingScanMeta>& existing,
+                            LibraryScanResult& res) {
+    QVector<qint64> toDelete;
+    for (auto itEx = existing.cbegin(); itEx != existing.cend(); ++itEx) {
+        if (!itEx.value().seen) toDelete.push_back(itEx.value().id);
+    }
+
+    if (!tx.begin(res)) return false;
+    if (!toDelete.isEmpty()) {
+        QSqlQuery del(tx.db);
+        del.prepare(QStringLiteral("DELETE FROM indexed_files WHERE id = ?"));
+        for (qint64 id : toDelete) {
+            del.addBindValue(id);
+            if (!del.exec()) {
+                tx.rollback();
+                res.status = LibraryScanResult::Status::DbError;
+                res.error = sqlErr(del.lastError(), qtTrId("清理已删除文件索引失败。"));
+                return false;
+            }
+            ++res.removed;
+        }
+    }
+
+    QSqlQuery stamp(tx.db);
+    stamp.prepare(QStringLiteral("UPDATE library_roots SET last_scan_at = ? WHERE id = ?"));
+    stamp.addBindValue(QDateTime::currentMSecsSinceEpoch());
+    stamp.addBindValue(rootId);
+    if (!stamp.exec()) {
+        tx.rollback();
+        res.status = LibraryScanResult::Status::DbError;
+        res.error = sqlErr(stamp.lastError(), qtTrId("更新图库扫描时间失败。"));
+        return false;
+    }
+
+    return tx.commit(res);
 }
 
 }  // namespace
@@ -514,16 +730,7 @@ QVector<LibraryRoot> LibraryIndexStore::roots() const {
         return out;
     }
     while (q.next()) {
-        LibraryRoot r;
-        r.id = q.value(0).toLongLong();
-        r.path = q.value(1).toString();
-        r.label = q.value(2).toString();
-        r.addedAt = q.value(3).toLongLong();
-        r.lastScanAt = q.value(4).toLongLong();
-        r.fileCount = q.value(5).toInt();
-        const QFileInfo fi(r.path);
-        r.online = fi.exists() && fi.isDir();
-        out.push_back(r);
+        out.push_back(hydrateRoot(q));
     }
     return out;
 }
@@ -538,16 +745,7 @@ std::optional<LibraryRoot> LibraryIndexStore::rootById(qint64 rootId) const {
         " FROM library_roots r WHERE r.id = ?"));
     q.addBindValue(rootId);
     if (!q.exec() || !q.next()) return std::nullopt;
-    LibraryRoot r;
-    r.id = q.value(0).toLongLong();
-    r.path = q.value(1).toString();
-    r.label = q.value(2).toString();
-    r.addedAt = q.value(3).toLongLong();
-    r.lastScanAt = q.value(4).toLongLong();
-    r.fileCount = q.value(5).toInt();
-    const QFileInfo fi(r.path);
-    r.online = fi.exists() && fi.isDir();
-    return r;
+    return hydrateRoot(q);
 }
 
 QVector<IndexedFileRecord> LibraryIndexStore::filesInRoot(qint64 rootId) const {
@@ -562,20 +760,7 @@ QVector<IndexedFileRecord> LibraryIndexStore::filesInRoot(qint64 rootId) const {
     q.addBindValue(rootId);
     if (!q.exec()) return out;
     while (q.next()) {
-        IndexedFileRecord f;
-        f.id = q.value(0).toLongLong();
-        f.rootId = q.value(1).toLongLong();
-        f.relPath = q.value(2).toString();
-        f.absPath = q.value(3).toString();
-        f.fileName = q.value(4).toString();
-        f.ext = q.value(5).toString();
-        f.fileSize = q.value(6).toLongLong();
-        f.mtimeMs = q.value(7).toLongLong();
-        f.rating = q.value(8).toInt();
-        f.verdict = q.value(9).toInt();
-        f.title = q.value(10).toString();
-        f.description = q.value(11).toString();
-        out.push_back(f);
+        out.push_back(hydrateIndexedFile(q));
     }
     return out;
 }
@@ -599,20 +784,7 @@ std::optional<IndexedFileRecord> LibraryIndexStore::fileByPath(const QString& ab
 #endif
     q.addBindValue(norm);
     if (!q.exec() || !q.next()) return std::nullopt;
-    IndexedFileRecord f;
-    f.id = q.value(0).toLongLong();
-    f.rootId = q.value(1).toLongLong();
-    f.relPath = q.value(2).toString();
-    f.absPath = q.value(3).toString();
-    f.fileName = q.value(4).toString();
-    f.ext = q.value(5).toString();
-    f.fileSize = q.value(6).toLongLong();
-    f.mtimeMs = q.value(7).toLongLong();
-    f.rating = q.value(8).toInt();
-    f.verdict = q.value(9).toInt();
-    f.title = q.value(10).toString();
-    f.description = q.value(11).toString();
-    return f;
+    return hydrateIndexedFile(q);
 }
 
 int LibraryIndexStore::totalIndexedFiles() const {
@@ -654,42 +826,9 @@ LibraryScanResult LibraryIndexStore::scanRoot(
     const QSet<QString> exts =
         supportedExtsUpper.isEmpty() ? defaultImageExtensionsUpper() : supportedExtsUpper;
 
-    struct ExistingMeta {
-        qint64  id = 0;
-        QString relPath;
-        qint64  fileSize = 0;
-        qint64  mtimeMs = 0;
-        bool    seen = false;
-    };
-    QHash<QString, ExistingMeta> existing;
-    auto existingKey = [](const QString& rel) -> QString {
-#ifdef Q_OS_WIN
-        return rel.toLower();
-#else
-        return rel;
-#endif
-    };
-
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    {
-        QSqlQuery sel(db);
-        sel.prepare(QStringLiteral(
-            "SELECT id, rel_path, file_size, mtime_ms FROM indexed_files WHERE root_id = ?"));
-        sel.addBindValue(rootId);
-        if (!sel.exec()) {
-            res.status = LibraryScanResult::Status::DbError;
-            res.error = sqlErr(sel.lastError(), qtTrId("读取既有索引记录失败。"));
-            return res;
-        }
-        while (sel.next()) {
-            ExistingMeta m;
-            m.id = sel.value(0).toLongLong();
-            m.relPath = sel.value(1).toString();
-            m.fileSize = sel.value(2).toLongLong();
-            m.mtimeMs = sel.value(3).toLongLong();
-            existing.insert(existingKey(m.relPath), m);
-        }
-    }
+    QHash<QString, ExistingScanMeta> existing;
+    if (!loadExistingScanSnapshot(db, rootId, existing, res)) return res;
 
     const QDir rootDir(rootOpt->path);
     QDirIterator it(rootOpt->path, QDir::Files | QDir::Readable | QDir::NoSymLinks,
@@ -705,59 +844,9 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         "UPDATE indexed_files SET rel_path = ?, abs_path = ?, file_name = ?, ext = ?, file_size = ?, mtime_ms = ?"
         " WHERE id = ?"));
 
-    bool inTx = false;
-    int pendingWrites = 0;
-    auto beginTxIfNeeded = [&]() -> bool {
-        if (inTx) return true;
-        if (!db.transaction()) {
-            res.status = LibraryScanResult::Status::DbError;
-            res.error = sqlErr(db.lastError(), qtTrId("无法开启索引写入事务。"));
-            return false;
-        }
-        inTx = true;
-        return true;
-    };
-    auto commitTxIfNeeded = [&]() -> bool {
-        if (!inTx) return true;
-        if (!db.commit()) {
-            db.rollback();
-            inTx = false;
-            res.status = LibraryScanResult::Status::DbError;
-            res.error = sqlErr(db.lastError(), qtTrId("提交索引写入失败。"));
-            return false;
-        }
-        inTx = false;
-        pendingWrites = 0;
-        return true;
-    };
-
-    auto emitProgress = [&](bool pausedNow) {
-        if (!onProgress) return;
-        LibraryScanProgress p;
-        p.rootId = rootId;
-        p.scanned = res.scanned;
-        p.added = res.added;
-        p.updated = res.updated;
-        p.skipped = res.skipped;
-        p.removed = res.removed;
-        p.paused = pausedNow;
-        onProgress(p);
-    };
-
+    ScanTxBatch tx{db};
     while (it.hasNext()) {
-        if (control) {
-            if (control->isPaused() && !control->isCancelled()) {
-                if (!commitTxIfNeeded()) return res;
-                emitProgress(true);
-                control->waitIfPaused();
-                if (!control->isCancelled()) emitProgress(false);
-            }
-            if (control->isCancelled()) {
-                if (!commitTxIfNeeded()) return res;
-                res.status = LibraryScanResult::Status::Cancelled;
-                return res;
-            }
-        }
+        if (!pollScanControl(control, tx, rootId, res, onProgress)) return res;
 
         const QString filePath = it.next();
         const QFileInfo fi = it.fileInfo();
@@ -768,62 +857,15 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         const QString relPath = QDir::cleanPath(rootDir.relativeFilePath(normAbs));
         if (relPath.isEmpty() || relPath.startsWith(QLatin1String(".."))) continue;
 
-        const qint64 fsize = fi.size();
-        const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
-        ++res.scanned;
-
-        auto found = existing.find(existingKey(relPath));
-        if (found != existing.end()) {
-            found->seen = true;
-            if (found->fileSize == fsize && found->mtimeMs == mtimeMs
-                && found->relPath == relPath) {
-                ++res.skipped;
-            } else {
-                if (!beginTxIfNeeded()) return res;
-                upd.addBindValue(relPath);
-                upd.addBindValue(normAbs);
-                upd.addBindValue(fi.fileName());
-                upd.addBindValue(ext);
-                upd.addBindValue(fsize);
-                upd.addBindValue(mtimeMs);
-                upd.addBindValue(found->id);
-                if (!upd.exec()) {
-                    db.rollback();
-                    res.status = LibraryScanResult::Status::DbError;
-                    res.error = sqlErr(upd.lastError(), qtTrId("更新索引文件记录失败。"));
-                    return res;
-                }
-                found->relPath = relPath;
-                ++res.updated;
-                ++pendingWrites;
-            }
-        } else {
-            if (!beginTxIfNeeded()) return res;
-            ins.addBindValue(rootId);
-            ins.addBindValue(relPath);
-            ins.addBindValue(normAbs);
-            ins.addBindValue(fi.fileName());
-            ins.addBindValue(ext);
-            ins.addBindValue(fsize);
-            ins.addBindValue(mtimeMs);
-            if (!ins.exec()) {
-                db.rollback();
-                res.status = LibraryScanResult::Status::DbError;
-                res.error = sqlErr(ins.lastError(), qtTrId("写入索引文件记录失败。"));
-                return res;
-            }
-            ++res.added;
-            ++pendingWrites;
+        if (!upsertScannedFile(tx, ins, upd, rootId, fi, ext, normAbs, relPath, existing, res)) {
+            return res;
         }
-
-        if (pendingWrites >= 256) {
-            if (!commitTxIfNeeded()) return res;
-        }
-        if ((res.scanned % 32) == 0) emitProgress(false);
+        if (tx.pendingWrites >= 256 && !tx.commit(res)) return res;
+        if ((res.scanned % 32) == 0) emitScanProgress(rootId, res, false, onProgress);
     }
 
     if (control && control->isCancelled()) {
-        if (!commitTxIfNeeded()) return res;
+        if (!tx.commit(res)) return res;
         res.status = LibraryScanResult::Status::Cancelled;
         return res;
     }
@@ -831,46 +873,14 @@ LibraryScanResult LibraryIndexStore::scanRoot(
     // Never prune rows if the drive vanished mid-scan.
     const QFileInfo postCheck(rootOpt->path);
     if (!postCheck.exists() || !postCheck.isDir()) {
-        if (!commitTxIfNeeded()) return res;
+        if (!tx.commit(res)) return res;
         res.status = LibraryScanResult::Status::Offline;
         res.error = qtTrId("扫描期间图库位置「%1」已断开，已保留既有索引。").arg(rootOpt->label);
         return res;
     }
 
-    QVector<qint64> toDelete;
-    for (auto itEx = existing.cbegin(); itEx != existing.cend(); ++itEx) {
-        if (!itEx.value().seen) toDelete.push_back(itEx.value().id);
-    }
-
-    if (!beginTxIfNeeded()) return res;
-    if (!toDelete.isEmpty()) {
-        QSqlQuery del(db);
-        del.prepare(QStringLiteral("DELETE FROM indexed_files WHERE id = ?"));
-        for (qint64 id : toDelete) {
-            del.addBindValue(id);
-            if (!del.exec()) {
-                db.rollback();
-                res.status = LibraryScanResult::Status::DbError;
-                res.error = sqlErr(del.lastError(), qtTrId("清理已删除文件索引失败。"));
-                return res;
-            }
-            ++res.removed;
-        }
-    }
-
-    QSqlQuery stamp(db);
-    stamp.prepare(QStringLiteral("UPDATE library_roots SET last_scan_at = ? WHERE id = ?"));
-    stamp.addBindValue(QDateTime::currentMSecsSinceEpoch());
-    stamp.addBindValue(rootId);
-    if (!stamp.exec()) {
-        db.rollback();
-        res.status = LibraryScanResult::Status::DbError;
-        res.error = sqlErr(stamp.lastError(), qtTrId("更新图库扫描时间失败。"));
-        return res;
-    }
-
-    if (!commitTxIfNeeded()) return res;
-    emitProgress(false);
+    if (!pruneStaleAndStampRoot(tx, rootId, existing, res)) return res;
+    emitScanProgress(rootId, res, false, onProgress);
     res.status = LibraryScanResult::Status::Ok;
     return res;
 }
@@ -1450,40 +1460,186 @@ int LibraryIndexStore::addKeywordsToFiles(const QStringList& absPaths,
     }
 
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    QVector<qint64> validKwIds;
-    for (qint64 kid : keywordIds) {
-        if (kid <= 0) continue;
-        QSqlQuery chk(db);
-        chk.prepare(QStringLiteral("SELECT 1 FROM keywords WHERE id = ?"));
-        chk.addBindValue(kid);
-        if (chk.exec() && chk.next() && !validKwIds.contains(kid))
-            validKwIds.push_back(kid);
-    }
-    if (validKwIds.isEmpty()) {
-        setErr(errorOut, qtTrId("所选关键词不存在。"));
-        return 0;
-    }
-
-    QVector<qint64> fileIds;
-    QString firstFileErr;
-    for (const QString& p : absPaths) {
-        QString fErr;
-        const qint64 fid = ensureFileIndexed(p, &fErr);
-        if (fid > 0) {
-            if (!fileIds.contains(fid)) fileIds.push_back(fid);
-        } else if (firstFileErr.isEmpty()) {
-            firstFileErr = fErr;
-        }
-    }
-    if (fileIds.isEmpty()) {
-        setErr(errorOut, firstFileErr.isEmpty() ? qtTrId("没有可打标的已索引文件。") : firstFileErr);
-        return 0;
-    }
-
     if (!db.transaction()) {
         setErr(errorOut, sqlErr(db.lastError(), qtTrId("无法开启打标事务。")));
         return 0;
     }
+
+    QVector<qint64> requestedKwIds;
+    requestedKwIds.reserve(keywordIds.size());
+    for (qint64 kid : keywordIds) {
+        if (kid > 0 && !requestedKwIds.contains(kid)) requestedKwIds.push_back(kid);
+    }
+    if (requestedKwIds.isEmpty()) {
+        db.rollback();
+        setErr(errorOut, qtTrId("所选关键词不存在。"));
+        return 0;
+    }
+
+    constexpr int kBatchChunk = 200;
+    QSet<qint64> existingKwSet;
+    for (int offset = 0; offset < requestedKwIds.size(); offset += kBatchChunk) {
+        const int count = std::min(kBatchChunk, int(requestedKwIds.size()) - offset);
+        QStringList placeholders;
+        placeholders.reserve(count);
+        for (int i = 0; i < count; ++i) placeholders.push_back(QStringLiteral("?"));
+        QSqlQuery chk(db);
+        chk.prepare(QStringLiteral("SELECT id FROM keywords WHERE id IN (%1)")
+                        .arg(placeholders.join(QLatin1Char(','))));
+        for (int i = 0; i < count; ++i) chk.addBindValue(requestedKwIds.at(offset + i));
+        if (!chk.exec()) {
+            db.rollback();
+            setErr(errorOut, sqlErr(chk.lastError(), qtTrId("所选关键词不存在。")));
+            return 0;
+        }
+        while (chk.next()) existingKwSet.insert(chk.value(0).toLongLong());
+    }
+
+    QVector<qint64> validKwIds;
+    validKwIds.reserve(existingKwSet.size());
+    for (qint64 kid : requestedKwIds) {
+        if (existingKwSet.contains(kid)) validKwIds.push_back(kid);
+    }
+    if (validKwIds.isEmpty()) {
+        db.rollback();
+        setErr(errorOut, qtTrId("所选关键词不存在。"));
+        return 0;
+    }
+
+    auto pathKey = [](const QString& p) -> QString {
+#ifdef Q_OS_WIN
+        return p.toCaseFolded();
+#else
+        return p;
+#endif
+    };
+
+    QString firstFileErr;
+    QStringList uniqueNormPaths;
+    uniqueNormPaths.reserve(absPaths.size());
+    QSet<QString> seenKeys;
+    for (const QString& p : absPaths) {
+        const QString norm = normalizeFilePath(p);
+        if (norm.isEmpty()) {
+            if (firstFileErr.isEmpty()) firstFileErr = qtTrId("文件路径无效。");
+            continue;
+        }
+        const QString key = pathKey(norm);
+        if (!seenKeys.contains(key)) {
+            seenKeys.insert(key);
+            uniqueNormPaths.push_back(norm);
+        }
+    }
+
+    QHash<QString, qint64> existingFiles;
+    for (int offset = 0; offset < uniqueNormPaths.size(); offset += kBatchChunk) {
+        const int count = std::min(kBatchChunk, int(uniqueNormPaths.size()) - offset);
+        QStringList placeholders;
+        placeholders.reserve(count);
+        for (int i = 0; i < count; ++i) placeholders.push_back(QStringLiteral("?"));
+        QSqlQuery lookup(db);
+#ifdef Q_OS_WIN
+        lookup.prepare(QStringLiteral(
+            "SELECT id, abs_path FROM indexed_files WHERE abs_path COLLATE NOCASE IN (%1)")
+                           .arg(placeholders.join(QLatin1Char(','))));
+#else
+        lookup.prepare(QStringLiteral(
+            "SELECT id, abs_path FROM indexed_files WHERE abs_path IN (%1)")
+                           .arg(placeholders.join(QLatin1Char(','))));
+#endif
+        for (int i = 0; i < count; ++i) lookup.addBindValue(uniqueNormPaths.at(offset + i));
+        if (!lookup.exec()) {
+            db.rollback();
+            setErr(errorOut, sqlErr(lookup.lastError(), qtTrId("登记索引文件失败。")));
+            return 0;
+        }
+        while (lookup.next()) {
+            existingFiles.insert(pathKey(lookup.value(1).toString()), lookup.value(0).toLongLong());
+        }
+    }
+
+    bool rootsLoaded = false;
+    QVector<QPair<qint64, QString>> rootPaths;
+    QSqlQuery insFile(db);
+    bool insFilePrepared = false;
+
+    QVector<qint64> fileIds;
+    fileIds.reserve(uniqueNormPaths.size());
+    for (const QString& norm : uniqueNormPaths) {
+        const auto found = existingFiles.constFind(pathKey(norm));
+        if (found != existingFiles.constEnd()) {
+            if (!fileIds.contains(found.value())) fileIds.push_back(found.value());
+            continue;
+        }
+
+        const QFileInfo fi(norm);
+        if (!fi.exists() || !fi.isFile()) {
+            if (firstFileErr.isEmpty())
+                firstFileErr = qtTrId("文件不存在或处于离线位置，无法建立索引记录。");
+            continue;
+        }
+
+        if (!rootsLoaded) {
+            QSqlQuery rq(db);
+            if (!rq.exec(QStringLiteral(
+                    "SELECT id, path FROM library_roots ORDER BY added_at ASC, id ASC"))) {
+                db.rollback();
+                setErr(errorOut, sqlErr(rq.lastError(), qtTrId("登记索引文件失败。")));
+                return 0;
+            }
+            while (rq.next()) {
+                rootPaths.push_back({rq.value(0).toLongLong(), rq.value(1).toString()});
+            }
+            rootsLoaded = true;
+        }
+
+        qint64 matchedRootId = 0;
+        QString matchedRootPath;
+        for (const auto& rp : rootPaths) {
+            const QString pref = rp.second.endsWith(QLatin1Char('/'))
+                                     ? rp.second
+                                     : rp.second + QLatin1Char('/');
+            if (norm.startsWith(pref, kPathSensitivity)) {
+                matchedRootId = rp.first;
+                matchedRootPath = rp.second;
+                break;
+            }
+        }
+        if (matchedRootId <= 0) {
+            if (firstFileErr.isEmpty())
+                firstFileErr = qtTrId("文件不在已添加的图库位置中，请先将该目录添加到「图库位置」。");
+            continue;
+        }
+
+        if (!insFilePrepared) {
+            insFile.prepare(QStringLiteral(
+                "INSERT INTO indexed_files(root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms)"
+                " VALUES(?, ?, ?, ?, ?, ?, ?)"));
+            insFilePrepared = true;
+        }
+        const QString rel = QDir::cleanPath(QDir(matchedRootPath).relativeFilePath(norm));
+        insFile.addBindValue(matchedRootId);
+        insFile.addBindValue(rel);
+        insFile.addBindValue(norm);
+        insFile.addBindValue(fi.fileName());
+        insFile.addBindValue(fi.suffix().toUpper());
+        insFile.addBindValue(fi.size());
+        insFile.addBindValue(fi.lastModified().toMSecsSinceEpoch());
+        if (!insFile.exec()) {
+            db.rollback();
+            setErr(errorOut, sqlErr(insFile.lastError(), qtTrId("登记索引文件失败。")));
+            return 0;
+        }
+        const qint64 fid = insFile.lastInsertId().toLongLong();
+        if (fid > 0 && !fileIds.contains(fid)) fileIds.push_back(fid);
+    }
+
+    if (fileIds.isEmpty()) {
+        db.rollback();
+        setErr(errorOut, firstFileErr.isEmpty() ? qtTrId("没有可打标的已索引文件。") : firstFileErr);
+        return 0;
+    }
+
     QSqlQuery ins(db);
     ins.prepare(QStringLiteral(
         "INSERT OR IGNORE INTO file_keywords(file_id, keyword_id) VALUES(?, ?)"));
@@ -1561,22 +1717,58 @@ QVector<KeywordNode> LibraryIndexStore::keywordsForFile(const QString& absPath) 
     const auto fileOpt = fileByPath(absPath);
     if (!fileOpt) return out;
 
-    const QVector<KeywordNode> all = keywords();
-    QHash<qint64, KeywordNode> byId;
-    for (const KeywordNode& n : all) byId.insert(n.id, n);
-
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("SELECT keyword_id FROM file_keywords WHERE file_id = ?"));
+    q.prepare(QStringLiteral(
+        "WITH RECURSIVE anc(id, parent_id, name) AS ("
+        " SELECT k.id, COALESCE(k.parent_id, 0), k.name"
+        " FROM file_keywords fk JOIN keywords k ON k.id = fk.keyword_id"
+        " WHERE fk.file_id = ?"
+        " UNION"
+        " SELECT k.id, COALESCE(k.parent_id, 0), k.name"
+        " FROM keywords k JOIN anc a ON k.id = a.parent_id"
+        ")"
+        " SELECT a.id, a.parent_id, a.name,"
+        " EXISTS(SELECT 1 FROM file_keywords fk WHERE fk.file_id = ? AND fk.keyword_id = a.id),"
+        " CASE WHEN EXISTS(SELECT 1 FROM file_keywords fk WHERE fk.file_id = ? AND fk.keyword_id = a.id)"
+        " THEN (SELECT COUNT(*) FROM file_keywords fk2 WHERE fk2.keyword_id = a.id) ELSE 0 END"
+        " FROM anc a"));
+    q.addBindValue(fileOpt->id);
+    q.addBindValue(fileOpt->id);
     q.addBindValue(fileOpt->id);
     if (!q.exec()) return out;
+
+    QHash<qint64, KeywordNode> byId;
+    QVector<qint64> assignedIds;
     while (q.next()) {
-        const qint64 kid = q.value(0).toLongLong();
-        auto it = byId.constFind(kid);
-        if (it != byId.constEnd()) out.push_back(it.value());
+        KeywordNode n;
+        n.id = q.value(0).toLongLong();
+        n.parentId = q.value(1).toLongLong();
+        n.name = q.value(2).toString();
+        const bool assigned = q.value(3).toInt() != 0;
+        n.directFileCount = q.value(4).toInt();
+        byId.insert(n.id, n);
+        if (assigned) assignedIds.push_back(n.id);
+    }
+
+    out.reserve(assignedIds.size());
+    for (qint64 id : assignedIds) {
+        KeywordNode n = byId.value(id);
+        QStringList chain;
+        qint64 cur = n.id;
+        int guard = 0;
+        while (cur > 0 && guard++ < 64) {
+            const auto it = byId.constFind(cur);
+            if (it == byId.constEnd()) break;
+            chain.prepend(it->name);
+            cur = it->parentId;
+        }
+        n.fullPath = chain.join(QLatin1Char('|'));
+        out.push_back(std::move(n));
     }
     std::sort(out.begin(), out.end(), [](const KeywordNode& a, const KeywordNode& b) {
-        return QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive) < 0;
+        const int cmp = QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a.id < b.id;
     });
     return out;
 }
@@ -1666,8 +1858,14 @@ QVector<IndexedFileRecord> LibraryIndexStore::queryFiles(const LibraryFilter& fi
     const QString ext = filter.extUpper.trimmed().toUpper();
     if (!ext.isEmpty()) {
         if (ext == QLatin1String("RAW")) {
-            sql += QStringLiteral(
-                " AND f.ext IN ('ARW','CR2','CR3','NEF','DNG','RAF','ORF','RW2','PEF','SRW')");
+            const QStringList& raws = rawExtensionsUpper();
+            QStringList placeholders;
+            placeholders.reserve(raws.size());
+            for (const QString& r : raws) {
+                placeholders.push_back(QStringLiteral("?"));
+                binds.push_back(r);
+            }
+            sql += QStringLiteral(" AND f.ext IN (%1)").arg(placeholders.join(QLatin1Char(',')));
         } else if (ext == QLatin1String("JPG") || ext == QLatin1String("JPEG")) {
             sql += QStringLiteral(" AND f.ext IN ('JPG','JPEG')");
         } else if (ext == QLatin1String("TIF") || ext == QLatin1String("TIFF")) {
@@ -1713,20 +1911,7 @@ QVector<IndexedFileRecord> LibraryIndexStore::queryFiles(const LibraryFilter& fi
         return out;
     }
     while (q.next()) {
-        IndexedFileRecord f;
-        f.id = q.value(0).toLongLong();
-        f.rootId = q.value(1).toLongLong();
-        f.relPath = q.value(2).toString();
-        f.absPath = q.value(3).toString();
-        f.fileName = q.value(4).toString();
-        f.ext = q.value(5).toString();
-        f.fileSize = q.value(6).toLongLong();
-        f.mtimeMs = q.value(7).toLongLong();
-        f.rating = q.value(8).toInt();
-        f.verdict = q.value(9).toInt();
-        f.title = q.value(10).toString();
-        f.description = q.value(11).toString();
-        out.push_back(f);
+        out.push_back(hydrateIndexedFile(q));
     }
     return out;
 }

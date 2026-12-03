@@ -1,11 +1,11 @@
-#include "janus/core/OklchColor.h"
+#include "janus/uikit/OklchColor.h"
 
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
 
-namespace janus::core {
+namespace janus::uikit {
 
 namespace {
 double linearToSrgb(double c) {
@@ -40,4 +40,4 @@ QColor oklchToSrgb(double L, double C, double H, double alpha) {
     return QColor(to8bit(rLin), to8bit(gLin), to8bit(bLin), alpha8);
 }
 
-}  // namespace janus::core
+}  // namespace janus::uikit

@@ -5,6 +5,7 @@
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <tiffio.h>
 
@@ -509,6 +510,7 @@ QImage TiffImageStream::decodeFrame(const QString& filePath, quint64 offset) {
 
 bool TiffImageSource::canHandle(const QByteArray& magic, const QString& filePath) const {
     const QString ext = QFileInfo(filePath).suffix().toLower();
+    if (isRawExtension(ext)) return false;
     return ext == QStringLiteral("tif") || ext == QStringLiteral("tiff") || hasTiffMagic(magic);
 }
 

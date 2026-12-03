@@ -1,5 +1,6 @@
 #include "janus/core/ImageMetadata.h"
 
+#include "LibExifLoader.h"
 #include "janus/core/MetadataPrivacy.h"
 
 #if JANUS_HAS_LIBEXIF
@@ -7,7 +8,6 @@
 #include <libexif/exif-data.h>
 #include <libexif/exif-entry.h>
 #include <libexif/exif-ifd.h>
-#include <libexif/exif-loader.h>
 #include <libexif/exif-tag.h>
 #include <libexif/exif-utils.h>
 #endif
@@ -86,24 +86,7 @@ void collectContent(ExifContent* content, void* userData) {
 // 用 ExifLoader 从内存分块喂入：避免 exif_data_new_from_file 的 fopen 对
 // Windows Unicode 路径的限制，并在拿到足够数据后提前停止（不整块读大图）。
 ExifData* loadExif(const QString& filePath) {
-    QFile f(filePath);
-    if (!f.open(QIODevice::ReadOnly)) return nullptr;
-
-    ExifLoader* loader = exif_loader_new();
-    if (!loader) return nullptr;
-
-    constexpr qint64 kChunk = 64 * 1024;
-    QByteArray chunk;
-    while (!(chunk = f.read(kChunk)).isEmpty()) {
-        const auto more = exif_loader_write(
-            loader, reinterpret_cast<unsigned char*>(chunk.data()),
-            static_cast<unsigned int>(chunk.size()));
-        if (more == 0) break;   // loader 已拿到完整 EXIF 块
-    }
-
-    ExifData* data = exif_loader_get_data(loader);   // 调用方负责 unref
-    exif_loader_unref(loader);
-    return data;
+    return detail::loadExifFromFile(filePath);
 }
 
 }  // namespace
@@ -163,6 +146,40 @@ QString exposureSummary(const ImageMetadata& meta) {
     if (!meta.fNumber.isEmpty())      parts << meta.fNumber;
     if (!meta.isoSpeed.isEmpty())     parts << QStringLiteral("ISO ") + meta.isoSpeed;
     return parts.join(QStringLiteral(" · "));
+}
+
+QString formatExifCaption(const ImageMetadata& meta,
+                          const ExifCaptionOptions& opts) {
+    if (opts.requireHasExif && !meta.hasExif) return {};
+    if (opts.requireCameraModel && meta.cameraModel.isEmpty()) return {};
+
+    QStringList parts;
+    if (!meta.cameraModel.isEmpty()) {
+        parts << meta.cameraModel;
+    } else if (opts.fallbackCameraMake && !meta.cameraMake.isEmpty()) {
+        parts << meta.cameraMake;
+    }
+    if (opts.includeFocalLength && !meta.focalLength.isEmpty()) parts << meta.focalLength;
+    if (opts.includeFNumber && !meta.fNumber.isEmpty())          parts << meta.fNumber;
+    if (opts.includeExposureTime && !meta.exposureTime.isEmpty()) parts << meta.exposureTime;
+    if (opts.includeIso && !meta.isoSpeed.isEmpty())             parts << (QStringLiteral("ISO ") + meta.isoSpeed);
+    return parts.join(opts.separator);
+}
+
+FrameExifCaptions formatFrameExifCaptions(const ImageMetadata& meta) {
+    if (!meta.hasExif) return {};
+    ExifCaptionOptions line1Opts;
+    line1Opts.requireHasExif = true;
+    line1Opts.fallbackCameraMake = true;
+    line1Opts.includeFocalLength = false;
+    line1Opts.separator = QStringLiteral("  ·  ");
+
+    QStringList line2Parts;
+    if (!meta.focalLength.isEmpty()) line2Parts << meta.focalLength;
+    if (!meta.lens.isEmpty())        line2Parts << meta.lens;
+
+    return {formatExifCaption(meta, line1Opts),
+            line2Parts.join(QStringLiteral("  ·  "))};
 }
 
 }  // namespace janus::core

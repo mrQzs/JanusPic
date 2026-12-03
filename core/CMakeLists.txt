@@ -29,24 +29,17 @@ set(_public_headers
     include/janus/core/FrameCache.h
     include/janus/core/CoreContext.h
     include/janus/core/ScopedContextFactory.h
-    include/janus/core/OklchColor.h
-    include/janus/core/ThemeTokens.h
-    include/janus/core/ThemeStyleSheet.h
     include/janus/core/ArchiveBrowseSession.h
     include/janus/core/SystemThumbnailer.h
     include/janus/core/VideoThumbnailer.h
 )
 
 set(_sources
-    resources/janus_theme.qrc      # S-MAIN:QSS 资源(勾图标;AUTORCC 编入)
     src/ApngDecoder.cpp
     src/CoreContext.cpp
     src/ScopedPluginContext.cpp
     src/ScopedPluginContext.h
     src/ScopedContextFactory.cpp
-    src/OklchColor.cpp
-    src/ThemeTokens.cpp
-    src/ThemeStyleSheet.cpp
     src/DirectoryNavigator.cpp
     src/DirectoryNavigator.h
     src/DocumentSession.cpp
@@ -65,6 +58,9 @@ set(_sources
     src/ImageMetadata.cpp
     src/MetadataPrivacy.cpp
     src/ImageAttributes.cpp
+    src/BinaryCodecUtils.h
+    src/LibExifLoader.h
+    src/PyramidSampling.h
     src/LibraryIndexStore.cpp
     src/XmpSidecar.cpp
     src/ImageSourceRegistry.cpp

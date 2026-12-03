@@ -1,5 +1,6 @@
 #include "TgaImageSource.h"
 
+#include "BinaryCodecUtils.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 
@@ -42,9 +43,7 @@ struct TgaHeader {
     int  cmEntryBytes()  const noexcept { return (int(cmEntrySize) + 7) / 8; }
 };
 
-inline quint16 loadLe16(const unsigned char* p) noexcept {
-    return quint16(quint16(p[0]) | (quint16(p[1]) << 8));
-}
+using detail::loadLe16;
 
 inline int expand5To8(int v) noexcept {
     return (v << 3) | (v >> 2);

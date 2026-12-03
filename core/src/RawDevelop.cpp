@@ -1,6 +1,7 @@
 #include "janus/core/RawDevelop.h"
 
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <QFileInfo>
 #include <QtConcurrentMap>
@@ -159,16 +160,7 @@ RawDevelopParams RawDevelopParams::fromMap(const QVariantMap& m) {
 }
 
 bool isRawPath(const QString& path) {
-    static const QStringList kExt = {
-        QStringLiteral("3fr"), QStringLiteral("ari"), QStringLiteral("arw"), QStringLiteral("bay"),
-        QStringLiteral("cr2"), QStringLiteral("cr3"), QStringLiteral("crw"), QStringLiteral("dcr"),
-        QStringLiteral("dng"), QStringLiteral("erf"), QStringLiteral("fff"), QStringLiteral("iiq"),
-        QStringLiteral("k25"), QStringLiteral("kdc"), QStringLiteral("mef"), QStringLiteral("mos"),
-        QStringLiteral("mrw"), QStringLiteral("nef"), QStringLiteral("nrw"), QStringLiteral("orf"),
-        QStringLiteral("pef"), QStringLiteral("raf"), QStringLiteral("raw"), QStringLiteral("rwl"),
-        QStringLiteral("rw2"), QStringLiteral("sr2"), QStringLiteral("srf"), QStringLiteral("srw"),
-        QStringLiteral("x3f")};
-    return kExt.contains(QFileInfo(path).suffix().toLower());
+    return isRawExtension(QFileInfo(path).suffix());
 }
 
 QImage decodeRaw(const QString& path, const RawDevelopParams& p, bool halfSize,

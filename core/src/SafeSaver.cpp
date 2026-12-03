@@ -1,5 +1,6 @@
 #include "janus/core/SafeSaver.h"
 
+#include "LibExifLoader.h"
 #include "janus/core/ImageExportSafety.h"
 
 #if JANUS_HAS_LIBEXIF
@@ -7,7 +8,6 @@
 #include <libexif/exif-data.h>
 #include <libexif/exif-entry.h>
 #include <libexif/exif-ifd.h>
-#include <libexif/exif-loader.h>
 #include <libexif/exif-mem.h>
 #include <libexif/exif-tag.h>
 #endif
@@ -54,24 +54,7 @@ void exifFree(void* p) {
 // 与 ImageMetadata.cpp 同法：ExifLoader 分块喂入，绕开 fopen 对 Windows
 // Unicode 路径的限制，拿到完整 EXIF 块即提前停止。
 ExifData* loadExif(const QString& filePath) {
-    QFile f(filePath);
-    if (!f.open(QIODevice::ReadOnly)) return nullptr;
-
-    ExifLoader* loader = exif_loader_new();
-    if (!loader) return nullptr;
-
-    constexpr qint64 kChunk = 64 * 1024;
-    QByteArray chunk;
-    while (!(chunk = f.read(kChunk)).isEmpty()) {
-        const auto more = exif_loader_write(
-            loader, reinterpret_cast<unsigned char*>(chunk.data()),
-            static_cast<unsigned int>(chunk.size()));
-        if (more == 0) break;
-    }
-
-    ExifData* data = exif_loader_get_data(loader);   // 调用方负责 unref
-    exif_loader_unref(loader);
-    return data;
+    return detail::loadExifFromFile(filePath);
 }
 
 // 把 src 中 (ifd, tag) 条目按原始字节复制进 dst。dst 与 src 字节序一致时

@@ -5,9 +5,10 @@
     "core": { "root": "core", "headers": "janus/core", "allows": ["base", "sdk"] },
     "imgkernel": { "root": "libs/imgkernel", "headers": "janus/imgkernel", "allows": ["base"] },
     "ai": { "root": "libs/ai", "headers": "janus/ai", "allows": ["base"] },
-    "ui": { "root": "ui", "headers": "janus/ui", "allows": ["base", "sdk", "core"] },
+    "ui-kit": { "root": "ui-kit", "headers": "janus/uikit", "allows": ["base", "sdk", "core"] },
+    "ui": { "root": "ui", "headers": "janus/ui", "allows": ["base", "sdk", "core", "ui-kit"] },
     "app": { "root": "app", "headers": "", "allows": ["base", "sdk", "core", "ui"] },
-    "plugins": { "root": "plugins", "headers": "", "allows": ["base", "sdk", "core", "ui", "imgkernel", "ai"] },
+    "plugins": { "root": "plugins", "headers": "", "allows": ["base", "sdk", "core", "ui-kit", "imgkernel", "ai"] },
     "shell": { "root": "shell", "headers": "", "allows": [] },
     "tests": { "root": "tests", "headers": "", "allows": [] }
   },

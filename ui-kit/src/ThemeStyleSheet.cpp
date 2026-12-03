@@ -1,9 +1,9 @@
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QHash>
 
-namespace janus::core {
+namespace janus::uikit {
 
 namespace {
 using janus::plugin::ThemeAccent;
@@ -32,15 +32,9 @@ AccentSet accentTokens(ThemeAccent a) {
             ThemeToken::AccentCyanLine};
 }
 
-}  // namespace
 
-QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
-    // 兼容转发:保住旧双参导出符号(外部插件 ABI),字号取 100% 基准。
-    return generateStyleSheet(mode, accent, 100);
-}
-
-QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
-                           int fontScalePercent) {
+QHash<QString, QString> buildStyleTokens(ThemeMode mode, ThemeAccent accent,
+                                         int fontScalePercent) {
     const AccentSet acc = accentTokens(accent);
     const QColor accentBase = tokenColor(acc.base, mode);
     const auto chrome = [mode](ChromeToken t) { return css(chromeColor(t, mode)); };
@@ -144,8 +138,17 @@ QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
     v["font-size-md"]   = scaledPx(14.0);
     v["font-size-lg"]   = scaledPx(16.0);
     v["font-size-xl"]   = scaledPx(20.0);
-    // Baseline app-chrome stylesheet. %marker% tokens are replaced below.
-    QString qss = QStringLiteral(R"(
+    return v;
+}
+
+void applyStyleTokens(QString& qss, const QHash<QString, QString>& tokens) {
+    for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
+        qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
+}
+
+void appendBaseAndChromeQss(QString& qss) {
+    // Baseline app-chrome stylesheet. %marker% tokens are replaced in applyStyleTokens.
+    qss += QStringLiteral(R"(
 QWidget {
     background-color: %surface%;
     color: %text%;
@@ -212,7 +215,11 @@ QPushButton:default:pressed { background-color: %accent-press%; }
 QPushButton:disabled, QPushButton:default:disabled {
     background-color: %surface-sunken%; color: %text-faint%; border-color: %hairline%;
 }
-QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
+)");
+}
+
+void appendInputsAndSegmentsQss(QString& qss) {
+    qss += QStringLiteral(R"(QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
     background-color: %surface-raised%;
     color: %text%;
     border: 1px solid %hairline-strong%;
@@ -286,7 +293,9 @@ QPushButton[janusSegmentPos="last"]  { border-top-right-radius: 6px; border-bott
 QPushButton[janusSegmentPos="mid"]   { border-left: none; border-right: none; }
 QPushButton[janusSegmentPos="only"]  { border-radius: 6px; }   /* 单段:两侧皆圆角 */
 )");
-    // Keep each literal below MSVC's string-literal size limit.
+}
+
+void appendFindBarQss(QString& qss) {
     qss += QStringLiteral(R"(
 /* 紧凑图标按钮(对齐设计稿 .iconbtn):qbar 动作键 + 步进器 −/+。 */
 QToolButton[janusQuickBtn="true"], QPushButton[janusQuickBtn="true"] {
@@ -314,7 +323,9 @@ QLabel#findCountLabel {
 QLabel#findCountLabel[janusRole="warning"] { color: %warning%; }
 QLabel#findCountLabel[janusRole="danger"] { color: %danger%; }
 )");
-    // MSVC 单个字符串字面量上限约 16K 字符(C2026),样式表分段拼接。
+}
+
+void appendCanvasAndQuickBarQss(QString& qss) {
     qss += QStringLiteral(R"(
 /* 画布底部短提示(B2-10「已切换到…  撤销」):raised 底、发丝描边代阴影(不挂阴影效果,
    画布在下面持续刷新);操作是强调色文字按钮。 */
@@ -356,7 +367,8 @@ QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid
 #quickBar QToolButton#qbMode:focus, #quickBar QToolButton#qbMode:open,
 #quickBar QToolButton#qbMore:focus { border-color: %accent-ring%; }
 #quickBar QToolButton#qbMore:open { background: %accent-soft%; }
-#quickBar QToolButton#qbEdit {
+)");
+    qss += QStringLiteral(R"(#quickBar QToolButton#qbEdit {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %accent-fill-top%, stop:0.55 %accent%, stop:1 %accent-fill-bottom%);
     color: %text-on-accent%; border: 1px solid %accent-line%;
     font-weight: 600; padding: 3px 26px 3px 9px; border-radius: 6px;
@@ -398,7 +410,11 @@ QFrame#sbSep { background-color: %status-sep%; border: none; margin: 0px; }
    提亮(QIcon::Active),不铺方形洗色。 */
 QToolButton[janusWinBtn="true"] { background: transparent; border: none; border-radius: 0; }
 QToolButton[janusWinBtn="true"]:hover, QToolButton[janusWinBtn="true"]:pressed { background: transparent; }
-/* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
+)");
+}
+
+void appendNavAndSettingsFormQss(QString& qss) {
+    qss += QStringLiteral(R"(/* 导航纵栏(设置窗等浮层对话框,设计 .pf-nav):sunken 底、右缘 hairline;
    条目圆角胶囊;:hover 在前 :selected 在后——同特异度下后者胜出,选中行
    悬停仍保 accent-soft。 */
 QListWidget[janusNavRail="true"] {
@@ -463,7 +479,11 @@ QLineEdit#settingsSearch {
     color: %text%;
 }
 QLineEdit#settingsSearch:focus { border: 1px solid %accent-ring%; }
-/* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。
+)");
+}
+
+void appendFormControlsAndDockQss(QString& qss) {
+    qss += QStringLiteral(R"(/* 联动锁钮(设计 .mlock):sunken 小方钮,锁定态 accent-soft。
    (关联磁贴 QSS 段已随 S-SETTINGS 片1 富卡自绘化移除。) */
 QToolButton[janusLockBtn="true"] {
     background-color: %surface-sunken%;
@@ -525,7 +545,10 @@ QWidget[janusDockControls="true"] {
     border-bottom: 1px solid %hairline%;
 }
 )");
-    // MSVC 单个字符串字面量上限 16 KB:新段落另起一块。
+}
+
+void appendDockAndHistoryQss(QString& qss) {
+    // MSVC 单个字符串字面量上限 16 KB:按子系统拆分为 <= 6 KB 的原始字面量。
     qss += QStringLiteral(R"(
 /* B7-T4 编辑记录抽屉:画布右侧,左边一道发丝线;每步一张卡,像素步骤 / 停用淡显,缺插件警示描边。 */
 QFrame#editHistoryPanel { background-color: %surface%; border-left: 1px solid %hairline%; }
@@ -599,7 +622,9 @@ QToolButton[janusMiniSel="true"]:focus {
     border-color: %accent-ring%;
 }
 )");
+}
 
+void appendPrimaryAndTaskCardQss(QString& qss) {
     // M2 页(截图与办公):同一窗口里多个强调按钮(janusPrimary,与 :default 同画法),
     // 以及按语气上色的状态条 janusMsg = info / success / warning / danger。
     qss += QStringLiteral(R"(
@@ -630,7 +655,9 @@ QFrame#taskCard QLabel#taskCardReadout { color: %text-muted%; }
 QFrame#taskCard QToolButton { background: transparent; border: none; padding: 0px 2px; color: %accent-ink%; font-weight: 600; }
 QFrame#taskCard QToolButton:hover { text-decoration: underline; }
 )");
+}
 
+void appendEditAndAiStageQss(QString& qss) {
     // M4 页(编辑):B6-01 模板套件——舞台、参数栏、分节、凹槽分段、标签芯片、
     // 统一底栏、预览上的对比胶囊与读数胶囊(浮层底不随主题)。
     qss += QStringLiteral(R"(
@@ -706,7 +733,9 @@ QLabel#stageBannerTitle { font-weight: 600; }
 QFrame[janusEditNote="true"] QLabel#editNoteText { color: %text-muted%; font-size: %font-size-sm%; }
 QFrame[janusEditNote="true"][janusMsg="plain"] QLabel#editNoteText { color: %text-faint%; }
 )");
+}
 
+void appendReaderAndOutputQss(QString& qss) {
     // B8 阅读:主窗口打开压缩包、停在封面时画布右上角的书册信息卡。
     qss += QStringLiteral(R"(
 QFrame#bookInfoCard { background-color: %surface-raised%; border: 1px solid %hairline%; border-radius: 12px; }
@@ -757,7 +786,9 @@ QLabel#longImageHint {
     padding: 6px 14px; font-size: %font-size-sm%;
 }
 )");
+}
 
+void appendBatchDialogQss(QString& qss) {
     // B9 批量处理:三栏卡片、流水线步骤卡、虚线「添加操作」、结果读数块、来源条。
     qss += QStringLiteral(R"(
 QWidget[janusBatchBody="true"] { background-color: %chrome%; }
@@ -785,7 +816,9 @@ QFrame[janusSourceBar="true"] { background-color: %accent-soft%; border: none; b
 QFrame[janusSourceBar="true"] QLabel { background: transparent; }
 QLineEdit[janusInvalid="true"] { border: 1px solid %danger%; }
 )");
+}
 
+void appendSettingsAndHubQss(QString& qss) {
     // B10 设置:组是细边圆角卡(组名小字 muted),组间留白;页标题;搜索框读数;
     // 搜索命中行铺底;「也在其他页」虚线跳转卡;无结果态标题。
     qss += QStringLiteral(R"(
@@ -895,7 +928,9 @@ QLabel[janusRole="hubTrust"] {
     background-color: %surface-sunken%; border-radius: 8px; padding: 9px 11px; color: %text-muted%; font-size: %font-size-sm%;
 }
 )");
+}
 
+void appendTrayProAndTabsQss(QString& qss) {
     // B11-03 托盘快捷面板:圆角表面与金属头由 TrayFlyoutPanel 自绘,这里只给子件。
     // 面板与子件先整体透底(否则全局 QWidget 铺底盖住自绘圆角),再按角色上色。
     qss += QStringLiteral(R"(
@@ -1023,9 +1058,35 @@ QToolButton#tabBarAddButton {
 QToolButton#tabBarAddButton:hover { background-color: %hover-wash%; }
 QToolButton#tabBarAddButton:pressed { background-color: %press-wash%; }
 )");
+}
 
-    for (auto it = v.cbegin(); it != v.cend(); ++it)
-        qss.replace(QStringLiteral("%") + it.key() + QStringLiteral("%"), it.value());
+}  // namespace
+
+QString generateStyleSheet(ThemeMode mode, ThemeAccent accent) {
+    // 兼容转发:保住旧双参导出符号(外部插件 ABI),字号取 100% 基准。
+    return generateStyleSheet(mode, accent, 100);
+}
+
+QString generateStyleSheet(ThemeMode mode, ThemeAccent accent,
+                           int fontScalePercent) {
+    const QHash<QString, QString> tokens =
+        buildStyleTokens(mode, accent, fontScalePercent);
+    QString qss;
+    qss.reserve(52 * 1024);
+    appendBaseAndChromeQss(qss);
+    appendInputsAndSegmentsQss(qss);
+    appendFindBarQss(qss);
+    appendCanvasAndQuickBarQss(qss);
+    appendNavAndSettingsFormQss(qss);
+    appendFormControlsAndDockQss(qss);
+    appendDockAndHistoryQss(qss);
+    appendPrimaryAndTaskCardQss(qss);
+    appendEditAndAiStageQss(qss);
+    appendReaderAndOutputQss(qss);
+    appendBatchDialogQss(qss);
+    appendSettingsAndHubQss(qss);
+    appendTrayProAndTabsQss(qss);
+    applyStyleTokens(qss, tokens);
     return qss;
 }
 
@@ -1059,4 +1120,4 @@ QPalette buildPalette(ThemeMode mode, ThemeAccent accent) {
     return p;
 }
 
-}  // namespace janus::core
+}  // namespace janus::uikit

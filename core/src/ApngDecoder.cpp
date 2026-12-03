@@ -166,6 +166,286 @@ void clearRegion(QImage& canvas, const QRect& r) {
 
 bool cancelled(const std::atomic<bool>* cancel) { return cancelledFlag(cancel); }
 
+enum class IdatPhase { Before, In, After };
+
+struct Span {
+    qint64 off = 0;
+    qint64 len = 0;
+};
+
+struct PendingFrame {
+    FcTL          fc;
+    QVector<Span> spans;      // 已剥 fdAT 序列号/原生 IDAT payload
+    qint64        total = 0;
+    bool          fromIdat = false;
+    bool hasData() const { return total > 0; }
+};
+
+struct ApngParseState {
+    qint64                canvasW = 0;
+    qint64                canvasH = 0;
+    QByteArray            ihdrTail;
+    quint8                colorType = 0;
+    qint64                declaredFrames = -1;
+    quint32               loops = 0;
+    QByteArray            plte;
+    QByteArray            trns;
+    bool                  sawPlte = false;
+    bool                  sawTrns = false;
+    IdatPhase             idatPhase = IdatPhase::Before;
+    bool                  sawIdat = false;
+    bool                  open = false;
+    QVector<PendingFrame> frames;
+    QVector<quint32>      seqs;    // fcTL/fdAT 出现序,须 0..N-1 连续
+};
+
+bool parseApngIhdr(const QByteArray& data, const Chunk& ihdrChunk, ApngParseState& st) {
+    if (ihdrChunk.type != "IHDR" || ihdrChunk.len != 13) return false;
+    if (!crcOk(data, ihdrChunk)) return false;
+
+    const auto* ihdrP =
+        reinterpret_cast<const uchar*>(data.constData() + ihdrChunk.dataOff);
+    st.canvasW = be32(ihdrP);
+    st.canvasH = be32(ihdrP + 4);
+    if (st.canvasW < 1 || st.canvasH < 1 || st.canvasW > kMaxCanvasEdge ||
+        st.canvasH > kMaxCanvasEdge || st.canvasW * st.canvasH > kMaxCanvasPx)
+        return false;
+    st.ihdrTail = data.mid(int(ihdrChunk.dataOff + 8), 5);
+    st.colorType = quint8(st.ihdrTail.at(1));
+    return true;
+}
+
+bool handleApngControlChunk(const QByteArray& data, const Chunk& c, const uchar* p,
+                            ApngParseState& st) {
+    if (c.type == "acTL") {
+        if (st.sawIdat || st.open || st.declaredFrames >= 0 || c.len != 8 ||
+            !crcOk(data, c))
+            return false;
+        st.declaredFrames = qint64(be32(p));
+        st.loops          = be32(p + 4);
+        return st.declaredFrames >= 1 && st.declaredFrames <= kMaxFrames;
+    }
+    if (c.type == "PLTE") {
+        // 须先于任何帧数据;唯一性用独立哨兵(四审中4:零长块可穿透
+        // isEmpty 判定);长度 3..768 且 3 的倍数;灰度色型禁 PLTE。
+        if (st.sawIdat || st.sawPlte || !crcOk(data, c)) return false;
+        if (st.colorType == 0 || st.colorType == 4) return false;
+        if (c.len < 3 || c.len > 768 || c.len % 3 != 0) return false;
+        st.sawPlte = true;
+        st.plte = data.mid(int(c.dataOff), int(c.len));
+        return true;
+    }
+    if (c.type == "tRNS") {
+        // 长度按色型:灰度=2/真彩=6/索引≤PLTE 条目数(须先有 PLTE);
+        // 带 alpha 色型(4/6)禁 tRNS。
+        if (st.sawIdat || st.sawTrns || !crcOk(data, c)) return false;
+        if (st.colorType == 4 || st.colorType == 6) return false;
+        if (st.colorType == 0 && c.len != 2) return false;
+        if (st.colorType == 2 && c.len != 6) return false;
+        if (st.colorType == 3 &&
+            (!st.sawPlte || c.len < 1 || c.len > st.plte.size() / 3))
+            return false;
+        st.sawTrns = true;
+        st.trns = data.mid(int(c.dataOff), int(c.len));
+        return true;
+    }
+    if (c.type == "fcTL") {
+        if (st.declaredFrames < 0) return false;           // fcTL 先于 acTL
+        if (c.len != 26 || !crcOk(data, c)) return false;
+        if (st.open && !st.frames.last().hasData()) return false;  // 空帧
+        FcTL fc;
+        fc.seq = be32(p);      fc.w = be32(p + 4);  fc.h = be32(p + 8);
+        fc.x = be32(p + 12);   fc.y = be32(p + 16);
+        fc.delayNum = be16(p + 20); fc.delayDen = be16(p + 22);
+        fc.dispose = p[24];    fc.blend = p[25];
+        st.seqs += fc.seq;
+        if (fc.dispose > 2 || fc.blend > 1) return false;
+        if (fc.w < 1 || fc.h < 1 ||
+            qint64(fc.x) + qint64(fc.w) > st.canvasW ||
+            qint64(fc.y) + qint64(fc.h) > st.canvasH)
+            return false;
+        st.frames += PendingFrame{fc, {}, 0, false};
+        st.open = true;
+        return true;
+    }
+    return false;
+}
+
+bool handleApngDataChunk(const QByteArray& data, const Chunk& c, const uchar* p,
+                         ApngParseState& st) {
+    if (c.type == "IDAT") {
+        if (st.declaredFrames < 0) return false;   // acTL 须在 IDAT 前
+        if (st.idatPhase == IdatPhase::After) return false;  // run 已结束
+        if (!crcOk(data, c)) return false;
+        if (st.idatPhase == IdatPhase::Before) {     // 首个 IDAT 定结构
+            st.idatPhase = IdatPhase::In;
+            st.sawIdat   = true;
+            if (st.open && st.frames.size() == 1 && !st.frames[0].hasData())
+                st.frames[0].fromIdat = true;        // 结构A:默认图属动画
+        }
+        if (st.open && st.frames.last().fromIdat) {
+            st.frames.last().spans += Span{c.dataOff, c.len};
+            st.frames.last().total += c.len;
+        }
+        // 结构B:IDAT 前无 fcTL,默认图不属动画,数据丢弃。
+        return true;
+    }
+    if (c.type == "fdAT") {
+        if (st.declaredFrames < 0) return false;           // fdAT 先于 acTL
+        // 五审中1:fdAT 必须晚于默认图 IDAT run(规范排序)——否则
+        // 「fcTL+fdAT 先行、IDAT 殿后」的畸形文件会把 fdAT 错当首帧、
+        // 把真默认图丢弃,与标准解码器行为不一致。
+        if (!st.sawIdat || st.idatPhase != IdatPhase::After) return false;
+        if (c.len < 4 || !crcOk(data, c)) return false;
+        if (!st.open || st.frames.last().fromIdat) return false;
+        st.seqs += be32(p);
+        st.frames.last().spans += Span{c.dataOff + 4, c.len - 4};
+        st.frames.last().total += c.len - 4;
+        return true;
+    }
+    return false;
+}
+
+bool validateApngState(const ApngParseState& st) {
+    if (st.declaredFrames < 0 || !st.sawIdat) return false;       // 非 APNG/缺 IDAT
+    if (qint64(st.frames.size()) != st.declaredFrames) return false;
+    if (st.frames.isEmpty() || !st.frames.last().hasData()) return false;
+    for (int i = 0; i < st.seqs.size(); ++i)                     // 序列号连续
+        if (st.seqs[i] != quint32(i)) return false;
+    // 结构A:首帧(默认图)fcTL 必须全画布 0,0(规范限制)。
+    if (st.frames[0].fromIdat &&
+        (st.frames[0].fc.x != 0 || st.frames[0].fc.y != 0 ||
+         st.frames[0].fc.w != st.canvasW || st.frames[0].fc.h != st.canvasH))
+        return false;
+
+    // 峰值总闸(计费口径见 kPeakBudget 注释),解码/分配前拒绝。
+    if ((qint64(st.frames.size()) + 5) * st.canvasW * st.canvasH * 4 > kPeakBudget)
+        return false;
+    return true;
+}
+
+bool collectApngState(const QByteArray& data, const QVector<Chunk>& chunks,
+                      const std::atomic<bool>* cancel, ApngParseState& st) {
+    // 一遍收集(三审中1 + 四审中2 状态机口径):acTL 唯一且在首个 IDAT/
+    // fcTL 前;PLTE/tRNS 唯一、长度按色型校验且先于任何帧数据;未知关键块
+    // /重复 IHDR 拒绝;IDAT run 三相(Before→In→After,离开后不得再现,
+    // 非连续 IDAT/结构B 默认图后再出 IDAT 均拒);IEND 校 CRC。所有被消费
+    // 或重封装的块校验源 CRC(三审中2:重组会「洗白」CRC)。帧数据以
+    // (offset,len) span 记录,零拷贝(四审高1:字节侧峰值=输入+重组缓冲)。
+    for (int i = 1; i < chunks.size(); ++i) {
+        if (cancelled(cancel)) return false;   // 三审高2:预解析期即可退
+        const Chunk& c = chunks[i];
+        const auto* p =
+            reinterpret_cast<const uchar*>(data.constData() + c.dataOff);
+        if (c.type != "IDAT" && st.idatPhase == IdatPhase::In)
+            st.idatPhase = IdatPhase::After;        // IDAT run 结束(须连续)
+        if (c.type == "IHDR") return false;                 // 重复 IHDR
+        if (c.type == "acTL" || c.type == "PLTE" || c.type == "tRNS" || c.type == "fcTL") {
+            if (!handleApngControlChunk(data, c, p, st)) return false;
+        } else if (c.type == "IDAT" || c.type == "fdAT") {
+            if (!handleApngDataChunk(data, c, p, st)) return false;
+        } else if (c.type == "IEND") {
+            if (c.len != 0 || !crcOk(data, c)) return false;
+        } else if ((c.type.at(0) & 0x20) == 0) {
+            return false;                           // 未知关键块(PNG 规范)
+        }
+        // 其余未知辅助块:忽略且不进重组(不消费故不校 CRC)。
+    }
+    return validateApngState(st);
+}
+
+QImage decodeApngFrameImage(const QByteArray& data, const ApngParseState& st,
+                            const PendingFrame& f, const std::atomic<bool>* cancel) {
+    if (cancelled(cancel)) return {};
+    if (!f.hasData()) return {};
+    // 重组缓冲精确 reserve 后原位追加(四审高1:无 makeChunk 整块临时
+    // 副本、无扩容翻倍;帧数据自 spans 直取,字节侧峰值=输入+本缓冲)。
+    const qint64 pngTotal = 8 + 25 +
+                            (st.sawPlte ? 12 + st.plte.size() : 0) +
+                            (st.sawTrns ? 12 + st.trns.size() : 0) +
+                            12 + f.total + 12;
+    if (pngTotal > kMaxFramePng) return {};
+    static const QByteArray kPngSig("\x89PNG\r\n\x1A\n", 8);
+    QByteArray ihdrPay;
+    putBE32(ihdrPay, f.fc.w);
+    putBE32(ihdrPay, f.fc.h);
+    ihdrPay += st.ihdrTail;
+    QByteArray png;
+    png.reserve(int(pngTotal));
+    png += kPngSig;
+    png += makeChunk("IHDR", ihdrPay);
+    if (st.sawPlte) png += makeChunk("PLTE", st.plte);
+    if (st.sawTrns) png += makeChunk("tRNS", st.trns);
+    {   // IDAT:长度+类型先行,spans 原位拼接,CRC 对区间计算。
+        putBE32(png, quint32(f.total));
+        const qint64 tpOff = png.size();
+        png += QByteArray("IDAT", 4);
+        for (const auto& s : f.spans)
+            png.append(data.constData() + s.off, int(s.len));
+        putBE32(png, pngCrc(png.constData() + tpOff, png.size() - tpOff));
+    }
+    png += makeChunk("IEND", QByteArray());
+    if (qint64(png.size()) > kMaxFramePng) return {};
+
+    if (cancelled(cancel)) return {};    // fromData 前(三审高2)
+    QImage raw = QImage::fromData(png, "PNG");
+    if (cancelled(cancel)) return {};    // fromData 后(四审中1:
+                                         // 取消若发生在解码期间,
+                                         // 不再继续转换/合成/快照)
+    if (raw.isNull() || raw.width() != int(f.fc.w) ||
+        raw.height() != int(f.fc.h))
+        return {};
+    return raw.convertToFormat(QImage::Format_ARGB32);
+}
+
+bool scanFrameAlpha(const QImage& img, const std::atomic<bool>* cancel, bool& outHasAlpha) {
+    if (outHasAlpha) return true;
+    if (cancelled(cancel)) return false;
+    for (int y = 0; y < img.height() && !outHasAlpha; ++y) {
+        if ((y & 0x3F) == 0 && y != 0 && cancelled(cancel))
+            return false;
+        const auto* line =
+            reinterpret_cast<const quint32*>(img.constScanLine(y));
+        for (int x = 0; x < img.width(); ++x) {
+            if ((line[x] >> 24) != 0xFFu) {
+                outHasAlpha = true;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+bool compositeAndDisposeApngFrame(QImage& canvas, const QImage& raw, const FcTL& fc,
+                                  int frameIndex, const std::atomic<bool>* cancel,
+                                  ApngResult& result) {
+    const QRect region(int(fc.x), int(fc.y), int(fc.w), int(fc.h));
+    // dispose=PREVIOUS 须帧后还原;首帧按 BACKGROUND(规范)。
+    quint8 dispose = fc.dispose;
+    if (frameIndex == 0 && dispose == 2) dispose = 1;
+    QImage saved;
+    if (dispose == 2) saved = canvas.copy(region);
+
+    if (fc.blend == 0) blitSource(canvas, raw, region.x(), region.y());
+    else               blitOver(canvas, raw, region.x(), region.y());
+
+    const quint16 den = fc.delayDen == 0 ? 100 : fc.delayDen;
+    ApngFrame outFrame;
+    outFrame.image   = canvas.copy();
+    outFrame.delayMs = int(1000.0 * fc.delayNum / den);
+    // S-SETTINGS 确认轮修正:随组帧实测「任一帧含透明」(worker 线程,
+    // 已判真后跳过;不透明序列每帧一次早退扫描,量级远小于组帧 blit)。
+    // 画布恒 ARGB32,顶字节即 Alpha。三轮修正(低):扫描前与每 64 行
+    // 检查取消——「置位即尽早返回 invalid」契约覆盖本扫描段。
+    if (!scanFrameAlpha(outFrame.image, cancel, result.anyFrameHasAlpha))
+        return false;
+    result.frames += outFrame;
+
+    if (dispose == 1)      clearRegion(canvas, region);
+    else if (dispose == 2) blitSource(canvas, saved, region.x(), region.y());
+    return true;
+}
+
 }  // namespace
 
 ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
@@ -174,234 +454,26 @@ ApngResult decodeApng(const QByteArray& data, const std::atomic<bool>* cancel) {
 
     QVector<Chunk> chunks;
     if (!walkChunks(data, chunks, cancel)) return invalid;
-    if (chunks[0].type != "IHDR" || chunks[0].len != 13) return invalid;
-    if (!crcOk(data, chunks[0])) return invalid;
 
-    const auto* ihdrP =
-        reinterpret_cast<const uchar*>(data.constData() + chunks[0].dataOff);
-    const qint64 canvasW = be32(ihdrP);
-    const qint64 canvasH = be32(ihdrP + 4);
-    if (canvasW < 1 || canvasH < 1 || canvasW > kMaxCanvasEdge ||
-        canvasH > kMaxCanvasEdge || canvasW * canvasH > kMaxCanvasPx)
-        return invalid;
-    const QByteArray ihdrTail = data.mid(int(chunks[0].dataOff + 8), 5);
+    ApngParseState st;
+    if (!parseApngIhdr(data, chunks[0], st)) return invalid;
+    if (!collectApngState(data, chunks, cancel, st)) return invalid;
 
-    // 一遍收集(三审中1 + 四审中2 状态机口径):acTL 唯一且在首个 IDAT/
-    // fcTL 前;PLTE/tRNS 唯一、长度按色型校验且先于任何帧数据;未知关键块
-    // /重复 IHDR 拒绝;IDAT run 三相(Before→In→After,离开后不得再现,
-    // 非连续 IDAT/结构B 默认图后再出 IDAT 均拒);IEND 校 CRC。所有被消费
-    // 或重封装的块校验源 CRC(三审中2:重组会「洗白」CRC)。帧数据以
-    // (offset,len) span 记录,零拷贝(四审高1:字节侧峰值=输入+重组缓冲)。
-    const quint8 colorType = quint8(ihdrTail.at(1));
-    qint64 declaredFrames = -1;
-    quint32 loops = 0;
-    QByteArray plte, trns;
-    bool sawPlte = false, sawTrns = false;
-    enum class IdatPhase { Before, In, After };
-    IdatPhase idatPhase = IdatPhase::Before;
-    bool sawIdat = false;
-    struct Span { qint64 off; qint64 len; };
-    struct PendingFrame {
-        FcTL          fc;
-        QVector<Span> spans;      // 已剥 fdAT 序列号/原生 IDAT payload
-        qint64        total = 0;
-        bool          fromIdat = false;
-        bool hasData() const { return total > 0; }
-    };
-    QVector<PendingFrame> frames;
-    QVector<quint32> seqs;    // fcTL/fdAT 出现序,须 0..N-1 连续
-    bool open = false;        // 当前有未关闭的 fcTL
-
-    for (int i = 1; i < chunks.size(); ++i) {
-        if (cancelled(cancel)) return invalid;   // 三审高2:预解析期即可退
-        const Chunk& c = chunks[i];
-        const auto* p =
-            reinterpret_cast<const uchar*>(data.constData() + c.dataOff);
-        if (c.type != "IDAT" && idatPhase == IdatPhase::In)
-            idatPhase = IdatPhase::After;        // IDAT run 结束(须连续)
-        if (c.type == "IHDR") return invalid;                 // 重复 IHDR
-        if (c.type == "acTL") {
-            if (sawIdat || open || declaredFrames >= 0 || c.len != 8 ||
-                !crcOk(data, c))
-                return invalid;
-            declaredFrames = qint64(be32(p));
-            loops          = be32(p + 4);
-            if (declaredFrames < 1 || declaredFrames > kMaxFrames) return invalid;
-        } else if (c.type == "PLTE") {
-            // 须先于任何帧数据;唯一性用独立哨兵(四审中4:零长块可穿透
-            // isEmpty 判定);长度 3..768 且 3 的倍数;灰度色型禁 PLTE。
-            if (sawIdat || sawPlte || !crcOk(data, c)) return invalid;
-            if (colorType == 0 || colorType == 4) return invalid;
-            if (c.len < 3 || c.len > 768 || c.len % 3 != 0) return invalid;
-            sawPlte = true;
-            plte = data.mid(int(c.dataOff), int(c.len));
-        } else if (c.type == "tRNS") {
-            // 长度按色型:灰度=2/真彩=6/索引≤PLTE 条目数(须先有 PLTE);
-            // 带 alpha 色型(4/6)禁 tRNS。
-            if (sawIdat || sawTrns || !crcOk(data, c)) return invalid;
-            if (colorType == 4 || colorType == 6) return invalid;
-            if (colorType == 0 && c.len != 2) return invalid;
-            if (colorType == 2 && c.len != 6) return invalid;
-            if (colorType == 3 &&
-                (!sawPlte || c.len < 1 || c.len > plte.size() / 3))
-                return invalid;
-            sawTrns = true;
-            trns = data.mid(int(c.dataOff), int(c.len));
-        } else if (c.type == "fcTL") {
-            if (declaredFrames < 0) return invalid;           // fcTL 先于 acTL
-            if (c.len != 26 || !crcOk(data, c)) return invalid;
-            if (open && !frames.last().hasData()) return invalid;  // 空帧
-            FcTL fc;
-            fc.seq = be32(p);      fc.w = be32(p + 4);  fc.h = be32(p + 8);
-            fc.x = be32(p + 12);   fc.y = be32(p + 16);
-            fc.delayNum = be16(p + 20); fc.delayDen = be16(p + 22);
-            fc.dispose = p[24];    fc.blend = p[25];
-            seqs += fc.seq;
-            if (fc.dispose > 2 || fc.blend > 1) return invalid;
-            if (fc.w < 1 || fc.h < 1 ||
-                qint64(fc.x) + fc.w > canvasW || qint64(fc.y) + fc.h > canvasH)
-                return invalid;
-            frames += PendingFrame{fc, {}, 0, false};
-            open = true;
-        } else if (c.type == "IDAT") {
-            if (declaredFrames < 0) return invalid;   // acTL 须在 IDAT 前
-            if (idatPhase == IdatPhase::After) return invalid;  // run 已结束
-            if (!crcOk(data, c)) return invalid;
-            if (idatPhase == IdatPhase::Before) {     // 首个 IDAT 定结构
-                idatPhase = IdatPhase::In;
-                sawIdat   = true;
-                if (open && frames.size() == 1 && !frames[0].hasData())
-                    frames[0].fromIdat = true;        // 结构A:默认图属动画
-            }
-            if (open && frames.last().fromIdat) {
-                frames.last().spans += Span{c.dataOff, c.len};
-                frames.last().total += c.len;
-            }
-            // 结构B:IDAT 前无 fcTL,默认图不属动画,数据丢弃。
-        } else if (c.type == "fdAT") {
-            if (declaredFrames < 0) return invalid;           // fdAT 先于 acTL
-            // 五审中1:fdAT 必须晚于默认图 IDAT run(规范排序)——否则
-            // 「fcTL+fdAT 先行、IDAT 殿后」的畸形文件会把 fdAT 错当首帧、
-            // 把真默认图丢弃,与标准解码器行为不一致。
-            if (!sawIdat || idatPhase != IdatPhase::After) return invalid;
-            if (c.len < 4 || !crcOk(data, c)) return invalid;
-            if (!open || frames.last().fromIdat) return invalid;
-            seqs += be32(p);
-            frames.last().spans += Span{c.dataOff + 4, c.len - 4};
-            frames.last().total += c.len - 4;
-        } else if (c.type == "IEND") {
-            if (c.len != 0 || !crcOk(data, c)) return invalid;
-        } else if ((c.type.at(0) & 0x20) == 0) {
-            return invalid;                           // 未知关键块(PNG 规范)
-        }
-        // 其余未知辅助块:忽略且不进重组(不消费故不校 CRC)。
-    }
-
-    if (declaredFrames < 0 || !sawIdat) return invalid;       // 非 APNG/缺 IDAT
-    if (qint64(frames.size()) != declaredFrames) return invalid;
-    if (frames.isEmpty() || !frames.last().hasData()) return invalid;
-    for (int i = 0; i < seqs.size(); ++i)                     // 序列号连续
-        if (seqs[i] != quint32(i)) return invalid;
-    // 结构A:首帧(默认图)fcTL 必须全画布 0,0(规范限制)。
-    if (frames[0].fromIdat &&
-        (frames[0].fc.x != 0 || frames[0].fc.y != 0 ||
-         frames[0].fc.w != canvasW || frames[0].fc.h != canvasH))
-        return invalid;
-
-    // 峰值总闸(计费口径见 kPeakBudget 注释),解码/分配前拒绝。
-    if ((qint64(frames.size()) + 5) * canvasW * canvasH * 4 > kPeakBudget)
-        return invalid;
-
-    QImage canvas(int(canvasW), int(canvasH), QImage::Format_ARGB32);
+    QImage canvas(int(st.canvasW), int(st.canvasH), QImage::Format_ARGB32);
     if (canvas.isNull()) return invalid;
     canvas.fill(Qt::transparent);
 
     ApngResult result;
-    result.loopCount = int(qMin<quint32>(loops, quint32(INT_MAX)));
-    const QByteArray sig("\x89PNG\r\n\x1A\n", 8);
+    result.loopCount = int(qMin<quint32>(st.loops, quint32(INT_MAX)));
 
-    for (int i = 0; i < frames.size(); ++i) {
+    for (int i = 0; i < st.frames.size(); ++i) {
         // 协作式取消(二审高4):世代闸只丢结果不省算力,重型解码须在逐帧
         // 边界检查取消旗标,快速切图时旧任务尽早让出 CPU/内存。
-        if (cancelled(cancel)) return invalid;
-        const PendingFrame& f = frames[i];
-        if (!f.hasData()) return invalid;
-        // 重组缓冲精确 reserve 后原位追加(四审高1:无 makeChunk 整块临时
-        // 副本、无扩容翻倍;帧数据自 spans 直取,字节侧峰值=输入+本缓冲)。
-        const qint64 pngTotal = 8 + 25 +
-                                (sawPlte ? 12 + plte.size() : 0) +
-                                (sawTrns ? 12 + trns.size() : 0) +
-                                12 + f.total + 12;
-        if (pngTotal > kMaxFramePng) return invalid;
-        QByteArray ihdrPay;
-        putBE32(ihdrPay, f.fc.w);
-        putBE32(ihdrPay, f.fc.h);
-        ihdrPay += ihdrTail;
-        QByteArray png;
-        png.reserve(int(pngTotal));
-        png += sig;
-        png += makeChunk("IHDR", ihdrPay);
-        if (sawPlte) png += makeChunk("PLTE", plte);
-        if (sawTrns) png += makeChunk("tRNS", trns);
-        {   // IDAT:长度+类型先行,spans 原位拼接,CRC 对区间计算。
-            putBE32(png, quint32(f.total));
-            const qint64 tpOff = png.size();
-            png += QByteArray("IDAT", 4);
-            for (const auto& s : f.spans)
-                png.append(data.constData() + s.off, int(s.len));
-            putBE32(png, pngCrc(png.constData() + tpOff, png.size() - tpOff));
-        }
-        png += makeChunk("IEND", QByteArray());
-        if (qint64(png.size()) > kMaxFramePng) return invalid;
-
-        if (cancelled(cancel)) return invalid;    // fromData 前(三审高2)
-        QImage raw = QImage::fromData(png, "PNG");
-        if (cancelled(cancel)) return invalid;    // fromData 后(四审中1:
-                                                  // 取消若发生在解码期间,
-                                                  // 不再继续转换/合成/快照)
-        if (raw.isNull() || raw.width() != int(f.fc.w) ||
-            raw.height() != int(f.fc.h))
-            return invalid;
-        raw = raw.convertToFormat(QImage::Format_ARGB32);
+        const PendingFrame& f = st.frames[i];
+        const QImage raw = decodeApngFrameImage(data, st, f, cancel);
         if (raw.isNull()) return invalid;
-
-        const QRect region(int(f.fc.x), int(f.fc.y), int(f.fc.w), int(f.fc.h));
-        // dispose=PREVIOUS 须帧后还原;首帧按 BACKGROUND(规范)。
-        quint8 dispose = f.fc.dispose;
-        if (i == 0 && dispose == 2) dispose = 1;
-        QImage saved;
-        if (dispose == 2) saved = canvas.copy(region);
-
-        if (f.fc.blend == 0) blitSource(canvas, raw, region.x(), region.y());
-        else                 blitOver(canvas, raw, region.x(), region.y());
-
-        const quint16 den = f.fc.delayDen == 0 ? 100 : f.fc.delayDen;
-        ApngFrame outFrame;
-        outFrame.image   = canvas.copy();
-        outFrame.delayMs = int(1000.0 * f.fc.delayNum / den);
-        // S-SETTINGS 确认轮修正:随组帧实测「任一帧含透明」(worker 线程,
-        // 已判真后跳过;不透明序列每帧一次早退扫描,量级远小于组帧 blit)。
-        // 画布恒 ARGB32,顶字节即 Alpha。三轮修正(低):扫描前与每 64 行
-        // 检查取消——「置位即尽早返回 invalid」契约覆盖本扫描段。
-        if (!result.anyFrameHasAlpha) {
-            if (cancelled(cancel)) return invalid;
-            const QImage& fi = outFrame.image;
-            for (int y = 0; y < fi.height() && !result.anyFrameHasAlpha; ++y) {
-                if ((y & 0x3F) == 0 && y != 0 && cancelled(cancel))
-                    return invalid;
-                const auto* line =
-                    reinterpret_cast<const quint32*>(fi.constScanLine(y));
-                for (int x = 0; x < fi.width(); ++x)
-                    if ((line[x] >> 24) != 0xFFu) {
-                        result.anyFrameHasAlpha = true;
-                        break;
-                    }
-            }
-        }
-        result.frames += outFrame;
-
-        if (dispose == 1)      clearRegion(canvas, region);
-        else if (dispose == 2) blitSource(canvas, saved, region.x(), region.y());
+        if (!compositeAndDisposeApngFrame(canvas, raw, f.fc, i, cancel, result))
+            return invalid;
     }
     if (cancelled(cancel)) return invalid;   // 三轮修正(低):成功返回前终检
     return result;

@@ -2,6 +2,7 @@
 
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <libraw/libraw.h>
 
@@ -105,44 +106,10 @@ QImage thumbToImage(const libraw_processed_image_t& thumb) {
     return {};
 }
 
-QStringList rawExtensions() {
-    return {
-        QStringLiteral("3fr"),
-        QStringLiteral("ari"),
-        QStringLiteral("arw"),
-        QStringLiteral("bay"),
-        QStringLiteral("cr2"),
-        QStringLiteral("cr3"),
-        QStringLiteral("crw"),
-        QStringLiteral("dcr"),
-        QStringLiteral("dng"),
-        QStringLiteral("erf"),
-        QStringLiteral("fff"),
-        QStringLiteral("iiq"),
-        QStringLiteral("k25"),
-        QStringLiteral("kdc"),
-        QStringLiteral("mef"),
-        QStringLiteral("mos"),
-        QStringLiteral("mrw"),
-        QStringLiteral("nef"),
-        QStringLiteral("nrw"),
-        QStringLiteral("orf"),
-        QStringLiteral("pef"),
-        QStringLiteral("raf"),
-        QStringLiteral("raw"),
-        QStringLiteral("rwl"),
-        QStringLiteral("rw2"),
-        QStringLiteral("sr2"),
-        QStringLiteral("srf"),
-        QStringLiteral("srw"),
-        QStringLiteral("x3f"),
-    };
-}
-
 }  // namespace
 
 bool RawImageSource::canHandle(const QByteArray& /*magic*/, const QString& filePath) const {
-    return rawExtensions().contains(normalizedExtension(filePath));
+    return isRawExtension(normalizedExtension(filePath));
 }
 
 std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {

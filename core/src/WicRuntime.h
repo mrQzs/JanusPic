@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/base/Win32ComScope.h"
+
 #include <wrl/client.h>
 
 struct IWICImagingFactory;
@@ -21,8 +23,8 @@ public:
     // 按 MTA 请求初始化本线程 COM。S_OK/S_FALSE 记账,析构在同一调用栈
     // 配对 CoUninitialize;RPC_E_CHANGED_MODE(线程已 STA)不记账不配对,
     // COM 已可用。
-    ComCallGuard();
-    ~ComCallGuard();
+    ComCallGuard() = default;
+    ~ComCallGuard() = default;
     ComCallGuard(const ComCallGuard&)            = delete;
     ComCallGuard& operator=(const ComCallGuard&) = delete;
 
@@ -30,7 +32,7 @@ public:
     bool usable() const noexcept;
 
 private:
-    long m_hr = 0;   // HRESULT
+    janus::base::ComApartmentScope m_scope{janus::base::ComApartmentModel::Mta};
 };
 
 // 新建 WIC 工厂(即建即弃,调用方 ComPtr 作用域持有,不做任何缓存——

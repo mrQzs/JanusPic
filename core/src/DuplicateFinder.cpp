@@ -2,6 +2,7 @@
 
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/ImageAttributes.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -24,14 +25,6 @@ constexpr int kFlatLumaTolerance = 12;
 
 bool isCanceled(const std::atomic_bool* cancel) noexcept {
     return cancel && cancel->load(std::memory_order_relaxed);
-}
-
-QString normalizePathKey(const QString& path) {
-    QString norm = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-#ifdef Q_OS_WIN
-    norm = norm.toLower();
-#endif
-    return norm;
 }
 
 qint64 pixelArea(const QSize& s) noexcept {
@@ -129,10 +122,7 @@ QSet<QString> supportedExtensionSet(IImageSourceRegistry* sources) {
         }
     }
     if (exts.isEmpty()) {
-        for (const char* def : {"jpg", "jpeg", "png", "webp", "bmp", "gif",
-                                "tif", "tiff", "tga", "dds", "heic", "avif", "jxl"}) {
-            exts.insert(QLatin1String(def));
-        }
+        return defaultFallbackExtensionsLower();
     }
     return exts;
 }

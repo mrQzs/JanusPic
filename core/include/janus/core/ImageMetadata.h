@@ -52,4 +52,24 @@ JANUS_CORE_API ImageMetadata readImageMetadata(const QString& filePath);
 // HUD 曝光行与幻灯片信息层共用（设计 P06 / 幻灯片顶栏 EXIF 行）。
 JANUS_CORE_API QString exposureSummary(const ImageMetadata& meta);
 
+struct JANUS_CORE_API ExifCaptionOptions {
+    bool requireHasExif = true;
+    bool requireCameraModel = false;
+    bool fallbackCameraMake = true;
+    bool includeFocalLength = false;
+    bool includeFNumber = true;
+    bool includeExposureTime = true;
+    bool includeIso = true;
+    QString separator = QStringLiteral(" · ");
+};
+
+struct JANUS_CORE_API FrameExifCaptions {
+    QString line1;
+    QString line2;
+};
+
+JANUS_CORE_API QString formatExifCaption(const ImageMetadata& meta,
+                                         const ExifCaptionOptions& opts = {});
+JANUS_CORE_API FrameExifCaptions formatFrameExifCaptions(const ImageMetadata& meta);
+
 }  // namespace janus::core

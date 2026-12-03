@@ -5,15 +5,8 @@
 
 namespace janus::core::wic {
 
-ComCallGuard::ComCallGuard()
-    : m_hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
-
-ComCallGuard::~ComCallGuard() {
-    if (m_hr == S_OK || m_hr == S_FALSE) CoUninitialize();
-}
-
 bool ComCallGuard::usable() const noexcept {
-    return m_hr == S_OK || m_hr == S_FALSE || m_hr == RPC_E_CHANGED_MODE;
+    return m_scope.usable();
 }
 
 Microsoft::WRL::ComPtr<IWICImagingFactory> createFactory() {

@@ -1,5 +1,7 @@
 #include "janus/core/MetadataPrivacy.h"
 
+#include "BinaryCodecUtils.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
@@ -62,57 +64,13 @@ constexpr quint16 kTiffDouble    = 12;
 
 enum class ContainerKind { Unknown, Jpeg, Png, WebP };
 
-inline quint16 readU16(const unsigned char* p, bool le) noexcept {
-    return le ? quint16(quint16(p[0]) | (quint16(p[1]) << 8))
-              : quint16((quint16(p[0]) << 8) | quint16(p[1]));
-}
-
-inline quint32 readU32(const unsigned char* p, bool le) noexcept {
-    return le ? (quint32(p[0]) | (quint32(p[1]) << 8) | (quint32(p[2]) << 16) | (quint32(p[3]) << 24))
-              : ((quint32(p[0]) << 24) | (quint32(p[1]) << 16) | (quint32(p[2]) << 8) | quint32(p[3]));
-}
-
-inline void writeU16(unsigned char* p, quint16 v, bool le) noexcept {
-    if (le) {
-        p[0] = static_cast<unsigned char>(v & 0xFFU);
-        p[1] = static_cast<unsigned char>((v >> 8) & 0xFFU);
-    } else {
-        p[0] = static_cast<unsigned char>((v >> 8) & 0xFFU);
-        p[1] = static_cast<unsigned char>(v & 0xFFU);
-    }
-}
-
-inline void writeU32(unsigned char* p, quint32 v, bool le) noexcept {
-    if (le) {
-        p[0] = static_cast<unsigned char>(v & 0xFFU);
-        p[1] = static_cast<unsigned char>((v >> 8) & 0xFFU);
-        p[2] = static_cast<unsigned char>((v >> 16) & 0xFFU);
-        p[3] = static_cast<unsigned char>((v >> 24) & 0xFFU);
-    } else {
-        p[0] = static_cast<unsigned char>((v >> 24) & 0xFFU);
-        p[1] = static_cast<unsigned char>((v >> 16) & 0xFFU);
-        p[2] = static_cast<unsigned char>((v >> 8) & 0xFFU);
-        p[3] = static_cast<unsigned char>(v & 0xFFU);
-    }
-}
-
-inline void appendBe32(QByteArray& out, quint32 v) {
-    unsigned char b[4];
-    writeU32(b, v, false);
-    out.append(reinterpret_cast<const char*>(b), 4);
-}
-
-inline void appendLe32(QByteArray& out, quint32 v) {
-    unsigned char b[4];
-    writeU32(b, v, true);
-    out.append(reinterpret_cast<const char*>(b), 4);
-}
-
-inline void appendLe16(QByteArray& out, quint16 v) {
-    unsigned char b[2];
-    writeU16(b, v, true);
-    out.append(reinterpret_cast<const char*>(b), 2);
-}
+using detail::appendBe32;
+using detail::appendLe16;
+using detail::appendLe32;
+using detail::readU16;
+using detail::readU32;
+using detail::writeU16;
+using detail::writeU32;
 
 quint32 tiffTypeSize(quint16 type) noexcept {
     switch (type) {

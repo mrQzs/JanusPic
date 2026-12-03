@@ -78,19 +78,12 @@ class ScopedPluginContext::RecordingServices final : public jp::IServiceLocator 
 public:
     explicit RecordingServices(jp::IServiceLocator* real) : m_real(real) {}
 
-    void registerServiceVoid(const QString& iface, void* svc) override {
-        if (m_sealed || !m_real) return;   // 复审五轮 4-1:封闭后拒绝新增注册
-        m_real->registerServiceVoid(iface, svc);
-        if (!m_ifaces.contains(iface)) m_ifaces.push_back(iface);
+    template <typename Iface>
+    void unregisterService() {
+        jp::IServiceLocator::unregisterService<Iface>();
     }
+
     void seal() noexcept { m_sealed = true; }
-    void* getServiceVoid(const QString& iface) const override {
-        return m_real ? m_real->getServiceVoid(iface) : nullptr;
-    }
-    void unregisterService(const QString& iface) override {
-        if (m_real) m_real->unregisterService(iface);
-        m_ifaces.removeOne(iface);
-    }
 
     bool rollback() {
         // 复审 Re-3 / 4-4:逐项隔离、返回完整性、只剔除已确认移除项(理由同上)。
@@ -99,13 +92,30 @@ public:
         for (auto it = m_ifaces.rbegin(); it != m_ifaces.rend(); ++it) {
             bool removed = false;
             if (m_real) {
-                try { m_real->unregisterService(*it); removed = true; }
+                try {
+                    jp::IServiceLocator::forwardUnregisterService(m_real, *it);
+                    removed = true;
+                }
                 catch (...) { complete = false; }
             }
             if (!removed) remaining.push_front(*it);
         }
         m_ifaces = std::move(remaining);
         return complete;
+    }
+
+protected:
+    void registerServiceVoid(const QString& iface, void* svc) override {
+        if (m_sealed || !m_real) return;   // 复审五轮 4-1:封闭后拒绝新增注册
+        jp::IServiceLocator::forwardRegisterService(m_real, iface, svc);
+        if (!m_ifaces.contains(iface)) m_ifaces.push_back(iface);
+    }
+    void* getServiceVoid(const QString& iface) const override {
+        return jp::IServiceLocator::forwardGetService(m_real, iface);
+    }
+    void unregisterService(const QString& iface) override {
+        jp::IServiceLocator::forwardUnregisterService(m_real, iface);
+        m_ifaces.removeOne(iface);
     }
 
 private:

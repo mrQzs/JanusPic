@@ -1,11 +1,11 @@
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QtGlobal>
 
 #include <array>
 #include <cmath>
 
-namespace janus::core {
+namespace janus::uikit {
 
 namespace {
 using janus::plugin::ThemeMode;
@@ -254,4 +254,4 @@ double contrastRatio(const QColor& a, const QColor& b) {
     return (hi + 0.05) / (lo + 0.05);
 }
 
-}  // namespace janus::core
+}  // namespace janus::uikit

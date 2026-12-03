@@ -1,5 +1,6 @@
 #include "DdsImageSource.h"
 
+#include "BinaryCodecUtils.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 
@@ -118,49 +119,11 @@ struct DdsHeader {
     MaskChannel rMask, gMask, bMask, aMask;
 };
 
-inline quint16 loadLe16(const unsigned char* p) noexcept {
-    return quint16(quint16(p[0]) | (quint16(p[1]) << 8));
-}
-
-inline quint32 loadLe32(const unsigned char* p) noexcept {
-    return quint32(p[0])
-         | (quint32(p[1]) << 8)
-         | (quint32(p[2]) << 16)
-         | (quint32(p[3]) << 24);
-}
-
-inline quint64 loadLe64(const unsigned char* p) noexcept {
-    quint64 v = 0;
-    for (int i = 7; i >= 0; --i) v = (v << 8) | quint64(p[i]);
-    return v;
-}
-
-float halfToFloat(quint16 h) noexcept {
-    const quint32 sign = quint32(h & 0x8000U) << 16;
-    quint32 exp = (h >> 10) & 0x1FU;
-    quint32 mant = h & 0x03FFU;
-    quint32 bits = 0;
-    if (exp == 0) {
-        if (mant == 0) {
-            bits = sign;
-        } else {
-            exp = 127 - 14;
-            while ((mant & 0x0400U) == 0) {
-                mant <<= 1;
-                --exp;
-            }
-            mant &= 0x03FFU;
-            bits = sign | (exp << 23) | (mant << 13);
-        }
-    } else if (exp == 31) {
-        bits = sign | 0x7F800000U | (mant << 13);
-    } else {
-        bits = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
-    }
-    float out = 0.0f;
-    std::memcpy(&out, &bits, sizeof(out));
-    return out;
-}
+using detail::downsampleFloatRgba;
+using detail::halfToFloat;
+using detail::loadLe16;
+using detail::loadLe32;
+using detail::loadLe64;
 
 float sanitizeFloat(float v) noexcept {
     if (std::isnan(v)) return 0.0f;
@@ -483,6 +446,19 @@ void decodeBc1ColorBlock(const unsigned char* blk, bool allowTransparent,
     }
 }
 
+quint64 loadLe48(const unsigned char* p) noexcept {
+    quint64 bits = 0;
+    for (int i = 5; i >= 0; --i) bits = (bits << 8) | quint64(p[i]);
+    return bits;
+}
+
+float loadLeFloat32(const unsigned char* p) noexcept {
+    const quint32 bits = loadLe32(p);
+    float v = 0.0f;
+    std::memcpy(&v, &bits, sizeof(v));
+    return sanitizeFloat(v);
+}
+
 void decodeBc4UnormBlock(const unsigned char* blk, std::array<quint8, 16>& out) noexcept {
     int table[8];
     table[0] = blk[0];
@@ -498,8 +474,7 @@ void decodeBc4UnormBlock(const unsigned char* blk, std::array<quint8, 16>& out) 
         table[6] = 0;
         table[7] = 255;
     }
-    quint64 bits = 0;
-    for (int i = 5; i >= 0; --i) bits = (bits << 8) | quint64(blk[2 + i]);
+    const quint64 bits = loadLe48(blk + 2);
     for (int i = 0; i < 16; ++i) {
         out[size_t(i)] = quint8(table[(bits >> (3 * i)) & 0x7ULL]);
     }
@@ -520,50 +495,233 @@ void decodeBc4SnormBlock(const unsigned char* blk, std::array<quint8, 16>& out) 
         table[6] = -127;
         table[7] = 127;
     }
-    quint64 bits = 0;
-    for (int i = 5; i >= 0; --i) bits = (bits << 8) | quint64(blk[2 + i]);
+    const quint64 bits = loadLe48(blk + 2);
     for (int i = 0; i < 16; ++i) {
         const int s = table[(bits >> (3 * i)) & 0x7ULL];
         out[size_t(i)] = quint8(std::clamp((s + 127) * 255 / 254, 0, 255));
     }
 }
 
-QImage downsampleFloatRgba(const QImage& full, const QSize& dstSize) {
-    QImage scaled(dstSize, QImage::Format_RGBA32FPx4);
-    if (scaled.isNull()) return full;
-    const int sw = full.width();
-    const int sh = full.height();
-    const int dw = dstSize.width();
-    const int dh = dstSize.height();
-    const double sxScale = double(sw) / double(dw);
-    const double syScale = double(sh) / double(dh);
-    for (int dy = 0; dy < dh; ++dy) {
-        const double fy = (dy + 0.5) * syScale - 0.5;
-        const int y0 = std::clamp(int(std::floor(fy)), 0, sh - 1);
-        const int y1 = std::clamp(y0 + 1, 0, sh - 1);
-        const float wy = float(std::clamp(fy - y0, 0.0, 1.0));
-        const auto* r0 = reinterpret_cast<const float*>(full.constScanLine(y0));
-        const auto* r1 = reinterpret_cast<const float*>(full.constScanLine(y1));
-        auto* dst = reinterpret_cast<float*>(scaled.scanLine(dy));
-        for (int dx = 0; dx < dw; ++dx) {
-            const double fx = (dx + 0.5) * sxScale - 0.5;
-            const int x0 = std::clamp(int(std::floor(fx)), 0, sw - 1);
-            const int x1 = std::clamp(x0 + 1, 0, sw - 1);
-            const float wx = float(std::clamp(fx - x0, 0.0, 1.0));
-            const float* p00 = r0 + size_t(x0) * 4;
-            const float* p10 = r0 + size_t(x1) * 4;
-            const float* p01 = r1 + size_t(x0) * 4;
-            const float* p11 = r1 + size_t(x1) * 4;
-            float* outPx = dst + size_t(dx) * 4;
-            for (int c = 0; c < 4; ++c) {
-                const float top = p00[c] + (p10[c] - p00[c]) * wx;
-                const float bot = p01[c] + (p11[c] - p01[c]) * wx;
-                outPx[c] = top + (bot - top) * wy;
+bool readDdsLevel0Payload(const QString& filePath, const DdsHeader& header, QByteArray& outPayload) {
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const quint64 required = level0PayloadBytes(header);
+    const qint64 fileSize = f.size();
+    if (header.dataOffset < 0 || fileSize < header.dataOffset
+        || required > quint64(fileSize - header.dataOffset)) {
+        return false;
+    }
+    if (!f.seek(header.dataOffset)) return false;
+    outPayload = f.read(qint64(required));
+    return quint64(outPayload.size()) == required;
+}
+
+void decodeDdsFloatPixel(DdsKind kind, const unsigned char* src, size_t px, float (&rgba)[4]) noexcept {
+    rgba[0] = 0.0f;
+    rgba[1] = 0.0f;
+    rgba[2] = 0.0f;
+    rgba[3] = 1.0f;
+    switch (kind) {
+    case DdsKind::R16Float: {
+        const float v = sanitizeFloat(halfToFloat(loadLe16(src + px * 2)));
+        rgba[0] = rgba[1] = rgba[2] = v;
+        break;
+    }
+    case DdsKind::Rg16Float: {
+        const auto* p = src + px * 4;
+        rgba[0] = sanitizeFloat(halfToFloat(loadLe16(p)));
+        rgba[1] = sanitizeFloat(halfToFloat(loadLe16(p + 2)));
+        break;
+    }
+    case DdsKind::Rgba16Float: {
+        const auto* p = src + px * 8;
+        rgba[0] = sanitizeFloat(halfToFloat(loadLe16(p)));
+        rgba[1] = sanitizeFloat(halfToFloat(loadLe16(p + 2)));
+        rgba[2] = sanitizeFloat(halfToFloat(loadLe16(p + 4)));
+        rgba[3] = std::clamp(sanitizeFloat(halfToFloat(loadLe16(p + 6))), 0.0f, 1.0f);
+        break;
+    }
+    case DdsKind::R32Float: {
+        const float v = loadLeFloat32(src + px * 4);
+        rgba[0] = rgba[1] = rgba[2] = v;
+        break;
+    }
+    case DdsKind::Rg32Float: {
+        const auto* p = src + px * 8;
+        rgba[0] = loadLeFloat32(p);
+        rgba[1] = loadLeFloat32(p + 4);
+        break;
+    }
+    case DdsKind::Rgba32Float: {
+        const auto* p = src + px * 16;
+        rgba[0] = loadLeFloat32(p);
+        rgba[1] = loadLeFloat32(p + 4);
+        rgba[2] = loadLeFloat32(p + 8);
+        rgba[3] = std::clamp(loadLeFloat32(p + 12), 0.0f, 1.0f);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+QImage decodeDdsFloatSurface(const DdsHeader& header, const unsigned char* src) {
+    const int w = int(header.width);
+    const int h = int(header.height);
+    QImage out(w, h, QImage::Format_RGBA32FPx4);
+    if (out.isNull()) return {};
+    for (int y = 0; y < h; ++y) {
+        auto* dst = reinterpret_cast<float*>(out.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            const size_t px = size_t(y) * size_t(w) + size_t(x);
+            float rgba[4];
+            decodeDdsFloatPixel(header.kind, src, px, rgba);
+            dst[size_t(x) * 4 + 0] = rgba[0];
+            dst[size_t(x) * 4 + 1] = rgba[1];
+            dst[size_t(x) * 4 + 2] = rgba[2];
+            dst[size_t(x) * 4 + 3] = rgba[3];
+        }
+    }
+    out.setColorSpace(QColorSpace::SRgbLinear);
+    return out;
+}
+
+QImage decodeDdsRgba16UnormSurface(int w, int h, const unsigned char* src) {
+    QImage out(w, h, QImage::Format_RGBA64);
+    if (out.isNull()) return {};
+    for (int y = 0; y < h; ++y) {
+        auto* dst = reinterpret_cast<QRgba64*>(out.scanLine(y));
+        const auto* row = src + size_t(y) * size_t(w) * 8;
+        for (int x = 0; x < w; ++x) {
+            const auto* p = row + size_t(x) * 8;
+            dst[x] = qRgba64(loadLe16(p), loadLe16(p + 2), loadLe16(p + 4), loadLe16(p + 6));
+        }
+    }
+    out.setColorSpace(QColorSpace::SRgb);
+    return out;
+}
+
+QImage decodeDdsBitMaskSurface(const DdsHeader& header, const unsigned char* src, QImage::Format fmt) {
+    const int w = int(header.width);
+    const int h = int(header.height);
+    QImage out(w, h, fmt);
+    if (out.isNull()) return {};
+    const int bpp = header.bitCount / 8;
+    for (int y = 0; y < h; ++y) {
+        auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
+        const auto* row = src + size_t(y) * size_t(w) * size_t(bpp);
+        for (int x = 0; x < w; ++x) {
+            const auto* p = row + size_t(x) * size_t(bpp);
+            quint32 val = 0;
+            for (int k = 0; k < bpp; ++k) val |= quint32(p[k]) << (8 * k);
+            int r = 0, g = 0, b = 0;
+            const int a = extractMaskedChannel(val, header.aMask, 255);
+            if (header.isLuminance) {
+                r = g = b = extractMaskedChannel(val, header.rMask, 0);
+            } else if (header.rMask.mask == 0 && header.gMask.mask == 0
+                       && header.bMask.mask == 0) {
+                // Alpha-only DDS surface.
+                r = g = b = 255;
+            } else {
+                r = extractMaskedChannel(val, header.rMask, 0);
+                g = extractMaskedChannel(val, header.gMask, 0);
+                b = extractMaskedChannel(val, header.bMask, 0);
+            }
+            dst[x] = qRgba(r, g, b, a);
+        }
+    }
+    out.setColorSpace(QColorSpace::SRgb);
+    return out;
+}
+
+void decodeBcBlock(DdsKind kind, const unsigned char* blk, std::array<QRgb, 16>& colors) noexcept {
+    std::array<quint8, 16> ch0{};
+    std::array<quint8, 16> ch1{};
+    switch (kind) {
+    case DdsKind::Bc1:
+        decodeBc1ColorBlock(blk, true, colors);
+        break;
+    case DdsKind::Bc2: {
+        const quint64 alphaBits = loadLe64(blk);
+        decodeBc1ColorBlock(blk + 8, false, colors);
+        for (int i = 0; i < 16; ++i) {
+            const int a4 = int((alphaBits >> (4 * i)) & 0xFULL);
+            const int a8 = (a4 << 4) | a4;
+            colors[size_t(i)] = (colors[size_t(i)] & 0x00FFFFFFU) | (quint32(a8) << 24);
+        }
+        break;
+    }
+    case DdsKind::Bc3: {
+        decodeBc4UnormBlock(blk, ch0);
+        decodeBc1ColorBlock(blk + 8, false, colors);
+        for (int i = 0; i < 16; ++i) {
+            colors[size_t(i)] = (colors[size_t(i)] & 0x00FFFFFFU)
+                              | (quint32(ch0[size_t(i)]) << 24);
+        }
+        break;
+    }
+    case DdsKind::Bc4Unorm:
+    case DdsKind::Bc4Snorm: {
+        if (kind == DdsKind::Bc4Unorm) decodeBc4UnormBlock(blk, ch0);
+        else decodeBc4SnormBlock(blk, ch0);
+        for (int i = 0; i < 16; ++i) {
+            const int v = ch0[size_t(i)];
+            colors[size_t(i)] = qRgba(v, v, v, 255);
+        }
+        break;
+    }
+    case DdsKind::Bc5Unorm:
+    case DdsKind::Bc5Snorm: {
+        if (kind == DdsKind::Bc5Unorm) {
+            decodeBc4UnormBlock(blk, ch0);
+            decodeBc4UnormBlock(blk + 8, ch1);
+        } else {
+            decodeBc4SnormBlock(blk, ch0);
+            decodeBc4SnormBlock(blk + 8, ch1);
+        }
+        for (int i = 0; i < 16; ++i) {
+            colors[size_t(i)] = qRgba(ch0[size_t(i)], ch1[size_t(i)], 0, 255);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+QImage decodeDdsBlockCompressedSurface(const DdsHeader& header, const unsigned char* src,
+                                       QImage::Format fmt) {
+    const int w = int(header.width);
+    const int h = int(header.height);
+    QImage out(w, h, fmt);
+    if (out.isNull()) return {};
+
+    const int bxCount = (w + 3) / 4;
+    const int byCount = (h + 3) / 4;
+    const size_t blockStride =
+        (header.kind == DdsKind::Bc1 || header.kind == DdsKind::Bc4Unorm
+         || header.kind == DdsKind::Bc4Snorm)
+            ? 8 : 16;
+
+    std::array<QRgb, 16> colors{};
+    for (int by = 0; by < byCount; ++by) {
+        for (int bx = 0; bx < bxCount; ++bx) {
+            const auto* blk = src + (size_t(by) * size_t(bxCount) + size_t(bx)) * blockStride;
+            decodeBcBlock(header.kind, blk, colors);
+            for (int py = 0; py < 4; ++py) {
+                const int y = by * 4 + py;
+                if (y >= h) break;
+                auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
+                for (int px = 0; px < 4; ++px) {
+                    const int x = bx * 4 + px;
+                    if (x >= w) break;
+                    dst[x] = colors[size_t(py * 4 + px)];
+                }
             }
         }
     }
-    scaled.setColorSpace(full.colorSpace());
-    return scaled;
+    out.setColorSpace(QColorSpace::SRgb);
+    return out;
 }
 
 class DdsImageStream final : public IImageStream {
@@ -580,215 +738,23 @@ public:
         if (index != 0) return {};
         janus::base::HeavyWorkPermit permit;
 
-        QFile f(m_filePath);
-        if (!f.open(QIODevice::ReadOnly)) return {};
-        const quint64 required = level0PayloadBytes(m_header);
-        if (m_header.dataOffset < 0 || quint64(f.size()) < quint64(m_header.dataOffset) + required) {
-            return {};
-        }
-        if (!f.seek(m_header.dataOffset)) return {};
-        const QByteArray payload = f.read(qint64(required));
-        if (quint64(payload.size()) != required) return {};
+        QByteArray payload;
+        if (!readDdsLevel0Payload(m_filePath, m_header, payload)) return {};
 
         const auto* src = reinterpret_cast<const unsigned char*>(payload.constData());
-        const int w = int(m_header.width);
-        const int h = int(m_header.height);
-
         if (isFloatKind(m_header.kind)) {
-            QImage out(w, h, QImage::Format_RGBA32FPx4);
-            if (out.isNull()) return {};
-            for (int y = 0; y < h; ++y) {
-                auto* dst = reinterpret_cast<float*>(out.scanLine(y));
-                for (int x = 0; x < w; ++x) {
-                    const size_t px = size_t(y) * size_t(w) + size_t(x);
-                    float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f;
-                    switch (m_header.kind) {
-                    case DdsKind::R16Float: {
-                        const float v = sanitizeFloat(halfToFloat(loadLe16(src + px * 2)));
-                        r = g = b = v;
-                        break;
-                    }
-                    case DdsKind::Rg16Float: {
-                        const auto* p = src + px * 4;
-                        r = sanitizeFloat(halfToFloat(loadLe16(p)));
-                        g = sanitizeFloat(halfToFloat(loadLe16(p + 2)));
-                        break;
-                    }
-                    case DdsKind::Rgba16Float: {
-                        const auto* p = src + px * 8;
-                        r = sanitizeFloat(halfToFloat(loadLe16(p)));
-                        g = sanitizeFloat(halfToFloat(loadLe16(p + 2)));
-                        b = sanitizeFloat(halfToFloat(loadLe16(p + 4)));
-                        a = std::clamp(sanitizeFloat(halfToFloat(loadLe16(p + 6))), 0.0f, 1.0f);
-                        break;
-                    }
-                    case DdsKind::R32Float: {
-                        float v = 0.0f;
-                        std::memcpy(&v, src + px * 4, 4);
-                        r = g = b = sanitizeFloat(v);
-                        break;
-                    }
-                    case DdsKind::Rg32Float: {
-                        float vr = 0.0f, vg = 0.0f;
-                        std::memcpy(&vr, src + px * 8, 4);
-                        std::memcpy(&vg, src + px * 8 + 4, 4);
-                        r = sanitizeFloat(vr);
-                        g = sanitizeFloat(vg);
-                        break;
-                    }
-                    case DdsKind::Rgba32Float: {
-                        float v[4]{};
-                        std::memcpy(v, src + px * 16, 16);
-                        r = sanitizeFloat(v[0]);
-                        g = sanitizeFloat(v[1]);
-                        b = sanitizeFloat(v[2]);
-                        a = std::clamp(sanitizeFloat(v[3]), 0.0f, 1.0f);
-                        break;
-                    }
-                    default:
-                        break;
-                    }
-                    dst[size_t(x) * 4 + 0] = r;
-                    dst[size_t(x) * 4 + 1] = g;
-                    dst[size_t(x) * 4 + 2] = b;
-                    dst[size_t(x) * 4 + 3] = a;
-                }
-            }
-            out.setColorSpace(QColorSpace::SRgbLinear);
-            return out;
+            return decodeDdsFloatSurface(m_header, src);
         }
-
         if (m_header.kind == DdsKind::Rgba16Unorm) {
-            QImage out(w, h, QImage::Format_RGBA64);
-            if (out.isNull()) return {};
-            for (int y = 0; y < h; ++y) {
-                auto* dst = reinterpret_cast<QRgba64*>(out.scanLine(y));
-                const auto* row = src + size_t(y) * size_t(w) * 8;
-                for (int x = 0; x < w; ++x) {
-                    const auto* p = row + size_t(x) * 8;
-                    dst[x] = qRgba64(loadLe16(p), loadLe16(p + 2), loadLe16(p + 4), loadLe16(p + 6));
-                }
-            }
-            out.setColorSpace(QColorSpace::SRgb);
-            return out;
+            return decodeDdsRgba16UnormSurface(int(m_header.width), int(m_header.height), src);
         }
-
         const QImage::Format fmt = m_header.premulAlpha
                                        ? QImage::Format_ARGB32_Premultiplied
                                        : QImage::Format_ARGB32;
-        QImage out(w, h, fmt);
-        if (out.isNull()) return {};
-
         if (m_header.kind == DdsKind::BitMask) {
-            const int bpp = m_header.bitCount / 8;
-            for (int y = 0; y < h; ++y) {
-                auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
-                const auto* row = src + size_t(y) * size_t(w) * size_t(bpp);
-                for (int x = 0; x < w; ++x) {
-                    const auto* p = row + size_t(x) * size_t(bpp);
-                    quint32 val = 0;
-                    for (int k = 0; k < bpp; ++k) val |= quint32(p[k]) << (8 * k);
-                    int r = 0, g = 0, b = 0;
-                    const int a = extractMaskedChannel(val, m_header.aMask, 255);
-                    if (m_header.isLuminance) {
-                        r = g = b = extractMaskedChannel(val, m_header.rMask, 0);
-                    } else if (m_header.rMask.mask == 0 && m_header.gMask.mask == 0
-                               && m_header.bMask.mask == 0) {
-                        // Alpha-only DDS surface.
-                        r = g = b = 255;
-                    } else {
-                        r = extractMaskedChannel(val, m_header.rMask, 0);
-                        g = extractMaskedChannel(val, m_header.gMask, 0);
-                        b = extractMaskedChannel(val, m_header.bMask, 0);
-                    }
-                    dst[x] = qRgba(r, g, b, a);
-                }
-            }
-            out.setColorSpace(QColorSpace::SRgb);
-            return out;
+            return decodeDdsBitMaskSurface(m_header, src, fmt);
         }
-
-        // Block-compressed BC1..BC5
-        const int bxCount = (w + 3) / 4;
-        const int byCount = (h + 3) / 4;
-        const size_t blockStride =
-            (m_header.kind == DdsKind::Bc1 || m_header.kind == DdsKind::Bc4Unorm
-             || m_header.kind == DdsKind::Bc4Snorm)
-                ? 8 : 16;
-
-        std::array<QRgb, 16> colors{};
-        std::array<quint8, 16> ch0{};
-        std::array<quint8, 16> ch1{};
-
-        for (int by = 0; by < byCount; ++by) {
-            for (int bx = 0; bx < bxCount; ++bx) {
-                const auto* blk = src + (size_t(by) * size_t(bxCount) + size_t(bx)) * blockStride;
-                switch (m_header.kind) {
-                case DdsKind::Bc1:
-                    decodeBc1ColorBlock(blk, true, colors);
-                    break;
-                case DdsKind::Bc2: {
-                    const quint64 alphaBits = loadLe64(blk);
-                    decodeBc1ColorBlock(blk + 8, false, colors);
-                    for (int i = 0; i < 16; ++i) {
-                        const int a4 = int((alphaBits >> (4 * i)) & 0xFULL);
-                        const int a8 = (a4 << 4) | a4;
-                        colors[size_t(i)] = (colors[size_t(i)] & 0x00FFFFFFU) | (quint32(a8) << 24);
-                    }
-                    break;
-                }
-                case DdsKind::Bc3: {
-                    decodeBc4UnormBlock(blk, ch0);
-                    decodeBc1ColorBlock(blk + 8, false, colors);
-                    for (int i = 0; i < 16; ++i) {
-                        colors[size_t(i)] = (colors[size_t(i)] & 0x00FFFFFFU)
-                                          | (quint32(ch0[size_t(i)]) << 24);
-                    }
-                    break;
-                }
-                case DdsKind::Bc4Unorm:
-                case DdsKind::Bc4Snorm: {
-                    if (m_header.kind == DdsKind::Bc4Unorm) decodeBc4UnormBlock(blk, ch0);
-                    else decodeBc4SnormBlock(blk, ch0);
-                    for (int i = 0; i < 16; ++i) {
-                        const int v = ch0[size_t(i)];
-                        colors[size_t(i)] = qRgba(v, v, v, 255);
-                    }
-                    break;
-                }
-                case DdsKind::Bc5Unorm:
-                case DdsKind::Bc5Snorm: {
-                    if (m_header.kind == DdsKind::Bc5Unorm) {
-                        decodeBc4UnormBlock(blk, ch0);
-                        decodeBc4UnormBlock(blk + 8, ch1);
-                    } else {
-                        decodeBc4SnormBlock(blk, ch0);
-                        decodeBc4SnormBlock(blk + 8, ch1);
-                    }
-                    for (int i = 0; i < 16; ++i) {
-                        colors[size_t(i)] = qRgba(ch0[size_t(i)], ch1[size_t(i)], 0, 255);
-                    }
-                    break;
-                }
-                default:
-                    break;
-                }
-
-                for (int py = 0; py < 4; ++py) {
-                    const int y = by * 4 + py;
-                    if (y >= h) break;
-                    auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
-                    for (int px = 0; px < 4; ++px) {
-                        const int x = bx * 4 + px;
-                        if (x >= w) break;
-                        dst[x] = colors[size_t(py * 4 + px)];
-                    }
-                }
-            }
-        }
-
-        out.setColorSpace(QColorSpace::SRgb);
-        return out;
+        return decodeDdsBlockCompressedSurface(m_header, src, fmt);
     }
 
     QImage readFrameScaled(int index, const QSize& targetSize) override {

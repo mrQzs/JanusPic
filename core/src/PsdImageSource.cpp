@@ -1,5 +1,6 @@
 #include "PsdImageSource.h"
 
+#include "BinaryCodecUtils.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 
@@ -41,43 +42,9 @@ struct PsdHeader {
     QByteArray iccProfile;
 };
 
-class PsdDiagnosticStream final : public IImageStream, public IDiagnosticImageStream {
-public:
-    explicit PsdDiagnosticStream(QString error, QSize size = {})
-        : m_error(std::move(error)), m_size(size) {}
-
-    QSize   size() const noexcept override { return m_size; }
-    int     frameCount() const noexcept override { return 1; }
-    QImage  readFrame(int) override { return {}; }
-    QString lastError() const override { return m_error; }
-
-private:
-    QString m_error;
-    QSize   m_size;
-};
-
-bool readBe16(QFile& f, quint16& out) {
-    unsigned char buf[2];
-    if (f.read(reinterpret_cast<char*>(buf), 2) != 2) return false;
-    out = quint16((quint16(buf[0]) << 8) | quint16(buf[1]));
-    return true;
-}
-
-bool readBe32(QFile& f, quint32& out) {
-    unsigned char buf[4];
-    if (f.read(reinterpret_cast<char*>(buf), 4) != 4) return false;
-    out = (quint32(buf[0]) << 24) | (quint32(buf[1]) << 16)
-        | (quint32(buf[2]) << 8) | quint32(buf[3]);
-    return true;
-}
-
-bool readBe64(QFile& f, quint64& out) {
-    unsigned char buf[8];
-    if (f.read(reinterpret_cast<char*>(buf), 8) != 8) return false;
-    out = 0;
-    for (int i = 0; i < 8; ++i) out = (out << 8) | quint64(buf[i]);
-    return true;
-}
+using detail::readBe16;
+using detail::readBe32;
+using detail::readBe64;
 
 bool skipBytes(QFile& f, quint64 count, qint64 fileSize) {
     const qint64 pos = f.pos();
@@ -490,7 +457,7 @@ std::unique_ptr<IImageStream> PsdImageSource::open(const QString& filePath) {
     PsdHeader hdr;
     QString error;
     if (!parsePsdHeader(f, hdr, error))
-        return std::make_unique<PsdDiagnosticStream>(error);
+        return std::make_unique<detail::DiagnosticImageStream>(error);
     return std::make_unique<PsdImageStream>(filePath, std::move(hdr));
 }
 
