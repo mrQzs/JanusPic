@@ -150,6 +150,7 @@ private:
     QFont        m_monoSmall;
     QFont        m_slotFont;
     int          m_appliedDark = -1;       // 已套用的主题(-1 未套用);只在明暗切换时重设样式表
+    bool         m_applyingTheme = false;
     bool         m_draggingSplit = false;
 };
 

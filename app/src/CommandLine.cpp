@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "CommandLine.h"
+#include "janus/base/TranslationManager.h"
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
@@ -43,8 +44,10 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
     const QCommandLineOption browse(
         QStringLiteral("browse"),
         qtTrId("在文件浏览窗中打开：文件夹直接进入，文件则进入所在文件夹并选中它。"));
+    const QCommandLineOption quit(
+        QStringLiteral("quit"), qtTrId("请求已运行的 JanusPic 实例退出。"));
     parser.addOptions({trayStart, slideshow, fullscreen, sort, descending,
-                       language, newInstance, browse});
+                       language, newInstance, browse, quit});
 
     if (!parser.parse(arguments)) {
         out.result = CommandLineOptions::Result::Error;
@@ -71,6 +74,13 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
     out.descending = parser.isSet(descending);
     out.newInstance = parser.isSet(newInstance);
     out.browse = parser.isSet(browse);
+    out.quit = parser.isSet(quit);
+    if (out.quit && (out.newInstance || out.slideshow || out.fullscreen
+                     || out.browse || out.trayStart)) {
+        out.result = CommandLineOptions::Result::Error;
+        out.message = qtTrId("--quit 不能与其他启动模式选项同时使用。");
+        return out;
+    }
     if (out.slideshow && out.fullscreen) {
         out.result = CommandLineOptions::Result::Error;
         out.message = qtTrId("--slideshow 与 --fullscreen 不能同时使用。");
@@ -97,22 +107,15 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
     }
 
     if (parser.isSet(language)) {
-        QString locale = parser.value(language).trimmed().replace(
-            QLatin1Char('-'), QLatin1Char('_'));
-        if (locale.compare(QLatin1String("system"), Qt::CaseInsensitive) == 0)
-            locale = QStringLiteral("system");
-        else if (locale.compare(QLatin1String("zh"), Qt::CaseInsensitive) == 0
-                 || locale.compare(QLatin1String("zh_CN"), Qt::CaseInsensitive) == 0)
-            locale = QStringLiteral("zh_CN");
-        else if (locale.compare(QLatin1String("en"), Qt::CaseInsensitive) == 0
-                 || locale.compare(QLatin1String("en_US"), Qt::CaseInsensitive) == 0)
-            locale = QStringLiteral("en_US");
-        else {
+        const auto locale =
+            janus::base::TranslationManager::tryNormalizePreference(
+                parser.value(language));
+        if (!locale) {
             out.result = CommandLineOptions::Result::Error;
             out.message = qtTrId("不支持的界面语言“%1”。").arg(parser.value(language));
             return out;
         }
-        out.language = locale;
+        out.language = *locale;
     }
 
     const QDir base(workingDirectory.isEmpty()

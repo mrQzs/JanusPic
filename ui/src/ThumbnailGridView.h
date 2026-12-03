@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BrowseModel.h"
 #include "ThumbnailPixmapCache.h"
 
 #include <QAbstractScrollArea>
@@ -13,7 +14,6 @@
 
 namespace janus::ui {
 
-class BrowseModel;
 class ThumbnailLoader;
 
 // 虚拟化分组缩略图网格：从 BrowseModel 计算几何，仅绘制可视行，仅为可视单元请求缩略图。
@@ -86,6 +86,27 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;
 
 private:
+    struct GridPaintPalette;
+    struct GridPaintContext;
+
+    void paintGroupHeader(GridPaintContext& ctx, int group, int y) const;
+    void paintCell(GridPaintContext& ctx, const BrowseModel::Entry& entry,
+                   const QRect& thumbRect, const QRect& cellFull);
+    void paintCellFrame(QPainter& p, const GridPaintPalette& pal,
+                        const QRect& cellFull, bool selected,
+                        bool hovered) const;
+    void paintFolderThumbnail(QPainter& p, const GridPaintPalette& pal,
+                              const QRect& thumbRect, int childCount) const;
+    void paintMediaThumbnail(GridPaintContext& ctx,
+                             const BrowseModel::Entry& entry,
+                             const QRect& thumbRect, bool visibleImage);
+    void paintCellOverlays(GridPaintContext& ctx,
+                           const BrowseModel::Entry& entry,
+                           const QRect& thumbRect, bool selected);
+    void paintCellCaption(GridPaintContext& ctx,
+                          const BrowseModel::Entry& entry,
+                          int x, int thumbBottom) const;
+
     void relayout();
     void synchronizeVisibleDemand();
     void updateDeliveredCell(const QString& path);

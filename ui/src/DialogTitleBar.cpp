@@ -2,8 +2,8 @@
 
 #include "BrandBadge.h"
 #include "MetalBar.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -12,12 +12,13 @@
 #include <QWindow>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mode,
                                bool showBadge, QWidget* parent)
     : QWidget(parent), m_mode(mode) {
-    using janus::core::MetalBar;
-    const auto bar = janus::core::metalBarPalette(MetalBar::Title, mode);
+    using janus::uikit::MetalBar;
+    const auto bar = janus::uikit::metalBarPalette(MetalBar::Title, mode);
     setObjectName(QStringLiteral("dialogTitleBar"));
     setFixedHeight(36);
     m_decor = new MetalBarDecor(this, MetalEdge::Bottom, bar);
@@ -59,7 +60,7 @@ DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mo
 
 void DialogTitleBar::refreshBadge() {
     if (!m_badge) return;
-    const auto bar = janus::core::metalBarPalette(janus::core::MetalBar::Title, m_mode);
+    const auto bar = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, m_mode);
     m_badge->setPixmap(BrandBadge::composeBadge(m_badge->width(), devicePixelRatioF(),
                                                 bar.badge, bar.badgeRing));
 }

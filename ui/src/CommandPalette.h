@@ -17,6 +17,19 @@ namespace janus::core { class ICoreContext; }
 
 namespace janus::ui {
 
+struct PaletteColors {
+    QColor text       = QColor(0x20, 0x22, 0x26);
+    QColor textFaint  = QColor(0x8a, 0x8f, 0x98);
+    QColor accent     = QColor(0x00, 0x72, 0xa8);   // accent.ink:选中标题、命中字、选中标
+    QColor accentFill = QColor(0x52, 0xe4, 0xfc);   // accent.fill:选中行图标块
+    QColor accentSoft = QColor(0xdd, 0xf7, 0xfc);
+    QColor onAccent   = QColor(0xff, 0xff, 0xff);
+    QColor sunken     = QColor(0xf1, 0xf2, 0xf4);
+    QColor hairline   = QColor(0xe2, 0xe4, 0xe8);
+    QColor warning    = QColor(0x9a, 0x58, 0x00);
+    QColor hover      = QColor(0xf1, 0xf2, 0xf4);
+};
+
 // 看图态命令面板浮层：MainWindow 的子控件，覆盖整窗 + scrim。内部类（非导出）。
 class CommandPalette : public QWidget {
     Q_OBJECT
@@ -34,6 +47,7 @@ public:
     void    setQueryForTest(const QString& q);
     bool    activateCurrentForTest();         // 执行当前；有命令触发返回 true
     void    activateRowForTest(int row);      // 模拟点击第 row 行（验证非命令行不误触发）
+    const PaletteColors& colorsForTest() const { return m_colors; }
 
 signals:
     void commandExecuted(const QString& id);
@@ -73,6 +87,7 @@ private:
     QList<QPointer<QMenu>> m_observedMenus;
     QStringList           m_recentIds;
     QColor                m_scrim;
+    PaletteColors         m_colors;
 };
 
 }  // namespace janus::ui

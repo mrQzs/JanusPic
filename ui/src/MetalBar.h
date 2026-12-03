@@ -1,6 +1,6 @@
 #pragma once
 
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QObject>
 #include <QPixmap>
@@ -21,7 +21,7 @@ enum class MetalEdge { Bottom, Top };   // 交界发丝线在哪条边:标题栏
 // 一次性画完整条金属栏(主题卡预览等小尺寸直接调用)。拉丝纹理按画布 DPR
 // 生成设备像素级细纹,贴片缓存复用。
 void paintMetalBar(QPainter& p, const QRectF& rect,
-                   const janus::core::MetalBarPalette& pal, MetalEdge edge);
+                   const janus::uikit::MetalBarPalette& pal, MetalEdge edge);
 
 // 装到栏控件上(标题栏 QMenuBar / 状态栏):
 // - 在控件自身绘制前贴金属底色。底色按「尺寸 × DPR × 色板」缓存成位图,
@@ -36,10 +36,10 @@ class MetalBarDecor final : public QObject {
     Q_OBJECT
 public:
     MetalBarDecor(QWidget* bar, MetalEdge edge,
-                  const janus::core::MetalBarPalette& palette);
+                  const janus::uikit::MetalBarPalette& palette);
 
-    void setPalette(const janus::core::MetalBarPalette& palette);
-    const janus::core::MetalBarPalette& palette() const { return m_palette; }
+    void setPalette(const janus::uikit::MetalBarPalette& palette);
+    const janus::uikit::MetalBarPalette& palette() const { return m_palette; }
     bool inactiveOverlayVisible() const;   // 测试用:失焦叠层是否在显示
     QWidget* castStrip() const { return m_cast; }   // 测试用:投影 / 光晕条
     int cacheBuilds() const { return m_cacheBuilds; }   // 测试用:底色缓存重建次数
@@ -57,7 +57,7 @@ private:
     QWidget*                     m_overlay = nullptr;
     QPointer<QWidget>            m_cast;
     MetalEdge                    m_edge;
-    janus::core::MetalBarPalette m_palette;
+    janus::uikit::MetalBarPalette m_palette;
     QPixmap                      m_cache;
     QSize                        m_cacheSize;          // 建缓存时的逻辑尺寸
     qreal                        m_cacheDpr = 0.0;     // 建缓存时的 DPR

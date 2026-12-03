@@ -1,4 +1,5 @@
 #include "janus/ui/WindowsOpenWithController.h"
+#include "janus/base/Win32ComScope.h"
 
 // Adapted from Snow Image Viewer platform/windows_open_with.cpp at
 // mg-chao/snow-apps@4079db7160efcf9dff2c4ba413131dbe74659bb2.
@@ -24,25 +25,9 @@ QString translated(const char* source) {
 }
 
 #ifdef Q_OS_WIN
-QString hresultCode(HRESULT result) {
-    return QStringLiteral("0x%1").arg(static_cast<quint32>(result), 8, 16,
-                                        QLatin1Char('0'));
-}
-
-QString hresultMessage(HRESULT result) {
-    std::array<wchar_t, 512> buffer{};
-    DWORD messageId = static_cast<DWORD>(result);
-    if (HRESULT_FACILITY(result) == FACILITY_WIN32)
-        messageId = HRESULT_CODE(result);
-    const DWORD length = FormatMessageW(
-        FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, messageId, 0,
-        buffer.data(), static_cast<DWORD>(buffer.size()), nullptr);
-    return length == 0 ? QString() : QString::fromWCharArray(buffer.data(), length).trimmed();
-}
-
 QString nativeError(HRESULT result) {
-    const QString code = hresultCode(result);
-    const QString detail = hresultMessage(result);
+    const QString code = janus::base::hresultCode(result);
+    const QString detail = janus::base::hresultMessage(result);
     return detail.isEmpty() ? translated("Windows 打开方式失败（%1）。").arg(code)
                             : translated("%1（%2）").arg(detail, code);
 }

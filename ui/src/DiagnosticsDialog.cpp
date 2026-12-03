@@ -1,7 +1,8 @@
 #include "DiagnosticsDialog.h"
 
 #include "FileAssociation.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -258,8 +259,7 @@ void DiagnosticsDialog::reload() {
     const QColor warning = color(ThemeToken::Warning);
     QColor warningSoft = warning;
     warningSoft.setAlpha(mode() == ThemeMode::Dark ? 46 : 30);
-    QFont mono = font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")});
+    const QFont mono = janus::plugin::monoFont(font());
     m_table->clear();
     for (const QString& ext : fileassoc::allFormats()) {
         const bool associated = m_registered.contains(ext);

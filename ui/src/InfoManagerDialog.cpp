@@ -7,8 +7,9 @@
 #include "PluginHubModel.h"
 #include "PluginStatusPill.h"
 #include "SettingsForm.h"   // JanusSwitch
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QGridLayout>
@@ -40,20 +41,14 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
-QFont monoFont(const QFont& base, int px, bool bold = false) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                   QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    f.setPixelSize(px);
-    if (bold) f.setWeight(QFont::DemiBold);
-    return f;
-}
+using janus::plugin::monoFont;
 
 QColor themeColor(const QWidget* w, janus::plugin::ThemeToken t) {
-    return janus::core::tokenColor(t, themeModeOf(w));
+    return janus::uikit::tokenColor(t, themeModeOf(w));
 }
 
 // 小标题(属性分组 / 历史日期组):11px 600 次级字色,略拉字距。
@@ -261,7 +256,7 @@ QWidget* InfoManagerDialog::buildPropertiesPage(const QString& filePath,
     auto* name = new QLabel(fileName, aside);
     name->setObjectName(QStringLiteral("propName"));
     name->setWordWrap(true);
-    name->setFont(monoFont(name->font(), 13, true));
+    name->setFont(monoFont(name->font(), 13, QFont::DemiBold));
     auto* dims = new QLabel(aside);
     dims->setObjectName(QStringLiteral("propDims"));
     dims->setFont(monoFont(dims->font(), 11));

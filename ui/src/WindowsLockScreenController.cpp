@@ -3,6 +3,8 @@
 // JanusPic changes: use QImage/QSaveFile instead of Snow's image service,
 // retain only the lock-screen target, and return a Qt future result.
 #include "janus/ui/WindowsLockScreenController.h"
+#include "janus/base/Win32ComScope.h"
+#include "janus/base/WinRtApartmentScope.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -32,38 +34,24 @@ QString lockScreenTr(const char* sourceText) {
 }
 
 #if defined(Q_OS_WIN)
-QString hresultCode(HRESULT result) {
-    return QStringLiteral("0x%1")
-        .arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0')).toUpper();
-}
-
 QString hresultMessage(HRESULT result) {
     try {
         const auto error = winrt::hresult_error(result);
-        return QString::fromWCharArray(error.message().c_str()).trimmed();
+        const QString msg = QString::fromWCharArray(error.message().c_str()).trimmed();
+        if (!msg.isEmpty()) return msg;
     } catch (...) {
-        return {};
     }
+    return janus::base::hresultMessage(result);
 }
 
 void setHresultError(QString* errorMessage, const QString& operation, HRESULT result) {
     if (!errorMessage) return;
     const QString detail = hresultMessage(result);
+    const QString code = janus::base::hresultCode(result, true);
     *errorMessage = detail.isEmpty()
-        ? QStringLiteral("%1 (%2)。").arg(operation, hresultCode(result))
-        : QStringLiteral("%1：%2 (%3)。").arg(operation, detail, hresultCode(result));
+        ? QStringLiteral("%1 (%2)。").arg(operation, code)
+        : QStringLiteral("%1：%2 (%3)。").arg(operation, detail, code);
 }
-
-class WindowsRuntimeApartment final {
-public:
-    WindowsRuntimeApartment() : result_(RoInitialize(RO_INIT_MULTITHREADED)) {}
-    ~WindowsRuntimeApartment() {
-        if (SUCCEEDED(result_)) RoUninitialize();
-    }
-    HRESULT result() const { return result_; }
-private:
-    HRESULT result_ = E_UNEXPECTED;
-};
 #endif
 
 QString saveCompatibleImage(const QImage& image, QString* errorMessage) {
@@ -139,8 +127,8 @@ WindowsLockScreenResult setImageInWorker(const QImage& image) {
     if (imagePath.isEmpty()) return result;
 
 #if defined(Q_OS_WIN)
-    const WindowsRuntimeApartment apartment;
-    if (FAILED(apartment.result())) {
+    const janus::base::WinRtApartmentScope apartment(janus::base::WinRtApartmentModel::Mta);
+    if (!apartment.usable()) {
         setHresultError(&result.errorMessage, lockScreenTr("Windows Runtime 初始化失败"), apartment.result());
         QFile::remove(imagePath);
         return result;

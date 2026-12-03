@@ -1,6 +1,6 @@
 #include <QCoreApplication>
 #include "CanvasBanner.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -11,6 +11,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 CanvasBanner::CanvasBanner(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("canvasBanner"));

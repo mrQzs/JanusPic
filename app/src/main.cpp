@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QString>
 #include <QTextStream>
@@ -19,11 +20,13 @@
 #include <memory>
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
+#include "janus/base/NetworkProxyPolicy.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/TranslationManager.h"
 #include "janus/base/Logger.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/base/SingleInstanceGuard.h"
+#include "janus/base/TempSessionCleanup.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
@@ -100,8 +103,14 @@ int main(int argc, char** argv) {
         if (relaunch) QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
     });
 
+    const QString configDir = qEnvironmentVariable("JANUS_CONFIG_DIR");
+    if (!configDir.isEmpty()) {
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, configDir);
+    }
+
     janus::base::ConfigStore config(QStringLiteral("JanusPic"),
                                     QStringLiteral("JanusPic"));
+    janus::base::ScopedNetworkProxyConfig networkProxyGuard(&config);
 
     // Install translations before constructing any widget or plugin.  A CLI
     // language override is per-run; the settings value remains untouched.
@@ -152,6 +161,24 @@ int main(int argc, char** argv) {
         logger.warn("janus.app", QStringLiteral("CLI target does not exist: %1")
                                      .arg(missing));
     janus::base::SingleInstanceGuard instanceGuard(QStringLiteral("JanusPic"));
+    if (cli.quit) {
+        if (instanceGuard.tryBecomePrimary()) {
+            logger.info("janus.app",
+                        QStringLiteral("quit requested, no primary instance running"));
+            return 0;
+        }
+        janus::base::LaunchRequest request;
+        request.quit = true;
+        if (instanceGuard.sendRequestToPrimary(request)) {
+            logger.info("janus.app",
+                        QStringLiteral("sent quit request to primary instance"));
+            return 0;
+        }
+        logger.warn("janus.app",
+                    QStringLiteral("failed to send quit request (%1)")
+                        .arg(instanceGuard.lastError()));
+        return 1;
+    }
     if (!cli.newInstance
         && config.get(QStringLiteral("ui/general/singleInstance"), true).toBool()) {
         if (!instanceGuard.tryBecomePrimary()) {
@@ -193,6 +220,12 @@ int main(int argc, char** argv) {
         logger.warn("janus.app", QStringLiteral("crash dumps disabled: %1")
                                       .arg(crashHandler.message));
     }
+
+    // Must outlive CoreContext, plugins, and MainWindow so screenshots/downloaded
+    // cleanup runs only after decode pools and watchers drain, and before
+    // instanceGuard unlocks / relaunchOnExit respawns.
+    janus::base::TempSessionCleanup tempCleanup(
+        janus::base::TempSessionCleanup::defaultRootDir(), &logger);
 
     janus::core::CoreContext ctx(&logger, &config);
     ctx.registerBuiltinImageSources();
@@ -338,6 +371,12 @@ int main(int argc, char** argv) {
     QObject::connect(&instanceGuard,
                      &janus::base::SingleInstanceGuard::requestReceived,
                      &window, [&window, &ctx, &browseTo](const janus::base::LaunchRequest& request) {
+                         if (request.quit) {
+                             QMetaObject::invokeMethod(&window,
+                                                       &janus::ui::MainWindow::requestQuit,
+                                                       Qt::QueuedConnection);
+                             return;
+                         }
                          // 先离驻留:驻留时浏览窗已销毁(residencyEntered),不在驻留态里留着它。
                          window.leaveResidencyAndShow();
                          if (request.browse) {
@@ -358,10 +397,10 @@ int main(int argc, char** argv) {
                              for (const QString& p : request.paths) window.openImage(p);
                          }
                          if (request.slideshow)
-                             QMetaObject::invokeMethod(&window, "onSlideshow",
+                             QMetaObject::invokeMethod(&window, &janus::ui::MainWindow::onSlideshow,
                                                        Qt::QueuedConnection);
                          else if (request.fullscreen)
-                             QMetaObject::invokeMethod(&window, "onActionFullScreen",
+                             QMetaObject::invokeMethod(&window, &janus::ui::MainWindow::onActionFullScreen,
                                                        Qt::QueuedConnection);
                      });
 
@@ -404,7 +443,8 @@ int main(int argc, char** argv) {
     }
 
     if (cli.slideshow)
-        QMetaObject::invokeMethod(&window, "onSlideshow", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(&window, &janus::ui::MainWindow::onSlideshow,
+                                  Qt::QueuedConnection);
     if (cli.browse && !silentTrayLaunch) browseTo(cliPaths);   // 主窗之后显示,浏览窗在前
 
     const int rc = app.exec();

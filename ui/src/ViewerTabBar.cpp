@@ -1,5 +1,5 @@
 #include "ViewerTabBar.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QCoreApplication>
 #include <QHBoxLayout>
@@ -10,6 +10,7 @@
 #include <QToolButton>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 

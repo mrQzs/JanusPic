@@ -1,6 +1,7 @@
 #pragma once
 
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QColor>
 #include <QFont>
@@ -16,19 +17,18 @@ namespace janus::ui {
 // 插件状态胶囊:插件中心(B11-01)与信息与管理 ▸ 插件管理(S17)同一画法,状态词与色调
 // 由 PluginHubModel 的 hubStatusText / hubStatusTone 给。on 绿 / fail 红 / restart 黄 /
 // off 灰(凹底 + 发丝描边)。
-inline janus::plugin::ThemeMode hubPillModeOf(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
-                                                                  : janus::plugin::ThemeMode::Light;
+inline janus::plugin::ThemeMode hubPillModeOf(const QWidget*) {
+    return janus::plugin::themeMode();
 }
 
 inline QColor hubToneColor(const QWidget* w, const QString& tone) {
     using janus::plugin::ThemeToken;
     const auto mode = hubPillModeOf(w);
-    if (tone == QLatin1String("on")) return janus::core::tokenColor(ThemeToken::Success, mode);
-    if (tone == QLatin1String("fail")) return janus::core::tokenColor(ThemeToken::Danger, mode);
+    if (tone == QLatin1String("on")) return janus::uikit::tokenColor(ThemeToken::Success, mode);
+    if (tone == QLatin1String("fail")) return janus::uikit::tokenColor(ThemeToken::Danger, mode);
     if (tone == QLatin1String("restart") || tone == QLatin1String("missing"))
-        return janus::core::tokenColor(ThemeToken::Warning, mode);
-    return janus::core::tokenColor(ThemeToken::TextMuted, mode);
+        return janus::uikit::tokenColor(ThemeToken::Warning, mode);
+    return janus::uikit::tokenColor(ThemeToken::TextMuted, mode);
 }
 
 // 胶囊画在 cell 左侧、垂直居中;返回胶囊宽度。
@@ -46,9 +46,9 @@ inline int paintHubStatusPill(QPainter* p, const QWidget* w, const QRect& cell, 
     soft.setAlpha(mode == janus::plugin::ThemeMode::Dark ? 46 : 30);
     const bool off = tone == QLatin1String("off");
     const bool missing = tone == QLatin1String("missing");   // 设计:「未找到」只描边、不铺底
-    p->setPen(off ? QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1)
+    p->setPen(off ? QPen(janus::uikit::tokenColor(ThemeToken::Hairline, mode), 1)
               : missing ? QPen(c, 1) : QPen(Qt::NoPen));
-    p->setBrush(off ? janus::core::tokenColor(ThemeToken::SurfaceSunken, mode)
+    p->setBrush(off ? janus::uikit::tokenColor(ThemeToken::SurfaceSunken, mode)
                 : missing ? QBrush(Qt::NoBrush) : QBrush(soft));
     p->drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), h / 2.0, h / 2.0);
     p->setPen(Qt::NoPen);

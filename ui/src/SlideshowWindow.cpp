@@ -2,14 +2,15 @@
 #include "SlideshowWindow.h"
 #include "UiPerf.h"
 #include <QScopeGuard>
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"   // S-SLIDE 片2:UI-Kit 药丸滑杆
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"   // S-SLIDE 片2:UI-Kit 药丸滑杆
 #include "SegmentedControl.h"       // S-SLIDE 片2:转场/顺序段选
 #include "SettingsForm.h"           // S-SLIDE 片2:JanusSwitch 胶囊开关
 #include "SlideshowController.h"
 #include "SlideshowImageLoader.h"
 #include "SlideshowMusicController.h"
-#include "janus/core/ThemeTokens.h"   // HUD 选中态取画布浮层强调色
+#include "janus/uikit/ThemeTokens.h"   // HUD 选中态取画布浮层强调色
+#include "janus/plugin/IThemeService.h"
 #include <QGuiApplication>
 #include "janus/plugin/IFavoritesService.h"
 #include <QCloseEvent>
@@ -35,16 +36,15 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
 // 放映 HUD 在深色浮层上:强调色取 overlay.accent(绿白青 #52E4FC、红黑亮绯
 // #FF4F9D),按应用调色板明暗判当前主题(本窗不持主题服务)。
 QColor overlayAccent() {
-    const bool dark = QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
-    return janus::core::chromeColor(janus::core::ChromeToken::OverlayAccent,
-                                    dark ? janus::plugin::ThemeMode::Dark
-                                         : janus::plugin::ThemeMode::Light);
+    return janus::uikit::chromeColor(janus::uikit::ChromeToken::OverlayAccent,
+                                    janus::plugin::themeMode());
 }
 constexpr const char* kDarkBg = "#05070a";
 
@@ -221,9 +221,8 @@ SlideshowWindow::SlideshowWindow(janus::core::IImageSourceRegistry* sources,
             "QPushButton#ssErrorSkip { background: %1; color: %2; border-color: %1;"
             " font-weight: 600; }")
             .arg(overlayAccent().name(),
-                 janus::core::chromeColor(janus::core::ChromeToken::OverlayAccentInk,
-                     QGuiApplication::palette().color(QPalette::Window).lightness() < 128
-                         ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light).name()));
+                 janus::uikit::chromeColor(janus::uikit::ChromeToken::OverlayAccentInk,
+                                          janus::plugin::themeMode()).name()));
         auto* el = new QVBoxLayout(m_errorCard);
         el->setSpacing(qRound(fh * 0.55));
         auto* icon = new QLabel(m_errorCard);

@@ -1,5 +1,7 @@
 #include "ViewerTabModel.h"
 
+#include "janus/core/ImageAttributes.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -48,13 +50,7 @@ int ViewerTabModel::indexOfId(quint64 id) const noexcept {
 }
 
 QString ViewerTabModel::normalizedPathKey(const QString& path) {
-    if (path.isEmpty()) return {};
-    const QString cleaned = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-#ifdef Q_OS_WIN
-    return cleaned.toCaseFolded();
-#else
-    return cleaned;
-#endif
+    return janus::core::normalizePathKey(path);
 }
 
 int ViewerTabModel::findByPath(const QString& path) const {

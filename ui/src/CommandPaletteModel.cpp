@@ -166,20 +166,29 @@ int fuzzyScore(const QString& query, const QString& title,
     return byTitle;                             // title 子序列(200) 或 -1
 }
 
-QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteCommand>& all) {
-    QList<QPair<int, PaletteCommand>> scored;
+QList<int> rankCommandIndices(const QString& query, const QList<PaletteCommand>& all) {
+    QList<QPair<int, int>> scored;
     scored.reserve(all.size());
-    for (const auto& c : all) {
+    for (int i = 0; i < all.size(); ++i) {
+        const auto& c = all.at(i);
         const int s = fuzzyScore(
             query, c.title,
             c.keywords + QLatin1Char(' ') + c.pluginCode);
-        if (s >= 0) scored.append({s, c});
+        if (s >= 0) scored.append({s, i});
     }
     std::stable_sort(scored.begin(), scored.end(),
                      [](const auto& a, const auto& b) { return a.first > b.first; });
-    QList<PaletteCommand> out;
+    QList<int> out;
     out.reserve(scored.size());
     for (const auto& p : scored) out.append(p.second);
+    return out;
+}
+
+QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteCommand>& all) {
+    const QList<int> indices = rankCommandIndices(query, all);
+    QList<PaletteCommand> out;
+    out.reserve(indices.size());
+    for (int idx : indices) out.append(all.at(idx));
     return out;
 }
 
@@ -376,8 +385,8 @@ int editDistance(const QString& a, const QString& b) {
 }
 }  // namespace
 
-QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteCommand>& all,
-                                   int limit) {
+QList<int> nearCommandIndices(const QString& query, const QList<PaletteCommand>& all,
+                              int limit) {
     const QString q = query.trimmed().toCaseFolded();
     if (q.isEmpty() || limit <= 0) return {};
     static const QRegularExpression kSplit(QStringLiteral("[^\\p{L}\\p{N}]+"));
@@ -419,11 +428,21 @@ QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteComm
         if (a.score != b.score) return a.score > b.score;
         return all.at(a.index).title.size() < all.at(b.index).title.size();
     });
-    QList<PaletteCommand> out;
+    QList<int> out;
+    out.reserve(qMin(limit, hits.size()));
     for (const Hit& h : std::as_const(hits)) {
-        out.append(all.at(h.index));
+        out.append(h.index);
         if (out.size() >= limit) break;
     }
+    return out;
+}
+
+QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteCommand>& all,
+                                   int limit) {
+    const QList<int> indices = nearCommandIndices(query, all, limit);
+    QList<PaletteCommand> out;
+    out.reserve(indices.size());
+    for (int idx : indices) out.append(all.at(idx));
     return out;
 }
 

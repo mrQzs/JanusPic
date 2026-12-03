@@ -6,7 +6,6 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QNetworkAccessManager>
-#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
@@ -15,6 +14,7 @@
 #include <QUuid>
 #include <QVersionNumber>
 #include <QtConcurrent>
+#include "janus/base/NetworkProxyPolicy.h"
 #include "janus/base/ThreadPoolTuning.h"
 
 #ifdef Q_OS_WIN
@@ -96,7 +96,7 @@ bool startInstallerProcess(const QString& path) {
 
 UpdateInstaller::UpdateInstaller(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
-    m_nam->setProxy(QNetworkProxy::NoProxy);
+    janus::base::applyNetworkProxy(*m_nam);
 }
 
 UpdateInstaller::~UpdateInstaller() {
@@ -172,6 +172,7 @@ void UpdateInstaller::download(const UpdateRelease& release) {
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("JanusPic/%1 updater")
                           .arg(QCoreApplication::applicationVersion()));
+    janus::base::applyNetworkProxy(*m_nam);
     m_reply = m_nam->get(request);
     m_reply->setReadBufferSize(1 << 20);
 

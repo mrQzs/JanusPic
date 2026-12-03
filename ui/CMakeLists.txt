@@ -1,23 +1,13 @@
 set(_public_headers
     include/janus/ui/ApplicationTray.h
-    include/janus/ui/ScreenshotSession.h
     include/janus/ui/FileBrowserWindow.h
     include/janus/ui/GpuProbe.h
-    include/janus/ui/IconRepository.h
-    include/janus/ui/JanusSlider.h
-    include/janus/ui/EditToolKit.h
-    include/janus/ui/IThumbnailStripUiService.h
-    include/janus/ui/IDocumentChangeUiService.h
     include/janus/ui/MainWindow.h
     include/janus/ui/ThemeService.h
-    include/janus/ui/IEditOperation.h
 )
 
 set(_sources
     src/ApplicationTray.cpp
-    src/ScreenshotSession.cpp
-    src/ScreenshotCapture.cpp
-    src/ScreenshotCapture.h
     src/AerialOverlay.cpp
     src/AerialOverlay.h
     src/AnimationProbe.cpp
@@ -32,8 +22,6 @@ set(_sources
     src/JanusStatusBar.h
     src/SegmentedControl.cpp
     src/SegmentedControl.h
-    src/JanusSlider.cpp
-    src/EditToolKit.cpp
     src/ThumbSizeSelector.cpp
     src/ThumbSizeSelector.h
     src/AboutDialog.cpp
@@ -83,7 +71,6 @@ set(_sources
     src/RatingStars.cpp
     src/RatingStars.h
     src/GpuProbe.cpp
-    src/IconRepository.cpp
     src/MetalBar.cpp
     src/MetalBar.h
     src/WindowControls.cpp
@@ -113,6 +100,10 @@ set(_sources
     src/VideoThumbQueue.h
     src/FloatToolbar.cpp
     src/FloatToolbar.h
+    src/ImageCompareRenderer.cpp
+    src/ImageCompareRenderer.h
+    src/ImageCropController.cpp
+    src/ImageCropController.h
     src/ImageView.cpp
     src/DailyToolbarLayoutDialog.cpp
     src/DailyToolbarLayoutDialog.h
@@ -152,6 +143,8 @@ set(_sources
     src/PluginMarketWidget.h
     src/DualPageController.cpp
     src/DualPageController.h
+    src/DualPageContinuousLayout.cpp
+    src/DualPageContinuousLayout.h
     src/DualPageWindow.cpp
     src/DualPageWindow.h
     src/PrintLayout.cpp
@@ -207,7 +200,15 @@ set(_sources
     src/ViewerTabModel.h
     src/ViewerTabBar.cpp
     src/ViewerTabBar.h
+    src/MainWindowImpl.h
     src/MainWindow.cpp
+    src/MainWindowMenus.cpp
+    src/MainWindowQuickBar.cpp
+    src/MainWindowTabs.cpp
+    src/MainWindowHostServices.cpp
+    src/MainWindowDocument.cpp
+    src/MainWindowOverlays.cpp
+    src/MainWindowEditAndFileOps.cpp
     src/ThemeService.cpp
     src/BrowseModel.cpp
     src/BrowseModel.h
@@ -254,7 +255,7 @@ set(_sources
 janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
-    PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base
+    PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base janus::janus-ui-kit
     PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets Qt6::Multimedia Qt6::GuiPrivate
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
@@ -271,7 +272,7 @@ qt_add_shaders(janus-ui janus_residency_shaders
 
 # 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
 # user32:片F4 设为壁纸(WallpaperSetter::applySystem 的 SystemParametersInfoW)。
-# shell32:文件关联注册后 SHChangeNotify 刷新外壳(SettingsDialog)。
+# shell32:文件关联注册后 SHChangeNotify 刷新外壳(FileAssociation)。
 # ole32:F34 DefaultAppProbe 经 COM(IApplicationAssociationRegistration)探测
 #        当前默认应用(CoCreateInstance/CoTaskMemFree)。
 # shlwapi:B11-T1 诊断页 AssocQueryStringW 取各扩展名的默认应用名。

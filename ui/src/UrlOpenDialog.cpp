@@ -1,10 +1,12 @@
 #include <QCoreApplication>
 #include "UrlOpenDialog.h"
 #include "UrlImageFetcher.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/QuickSaver.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -26,15 +28,18 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
 // 字节读数:MB 一位小数,<1MB 退 KB(设计 §5「0.0 / 2.4 MB」口径)。
 QString fmtBytes(qint64 bytes) {
-    if (bytes < 0) return QStringLiteral("—");
-    if (bytes >= 1024 * 1024)
-        return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
-    return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 0);
+    janus::base::BinarySizeFormatOptions opts;
+    opts.mbDecimals = 1;
+    opts.minUnitKb = true;
+    opts.negativeText = QStringLiteral("—");
+    opts.capAtMegabytes = true;
+    return janus::base::formatBinaryDataSize(bytes, opts);
 }
 
 }  // namespace
@@ -79,10 +84,7 @@ UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
     m_input->setPlaceholderText(QStringLiteral("https://…/photo.jpg"));
     m_input->setClearButtonEnabled(true);    // 设计清空钮 → Qt 内建
     m_input->setAccessibleName(qtTrId("图片网址"));
-    QFont mono = m_input->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"),
-                      QStringLiteral("Consolas")});
-    m_input->setFont(mono);
+    m_input->setFont(plugin::monoFont(m_input->font()));
     // 前缀 link 图标(设计输入行前缀)。
     m_input->addAction(
         IconRepository::icon(QStringLiteral("link"),
@@ -154,9 +156,7 @@ UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
     m_speed = new QLabel(m_loadingBox);
     m_speed->setObjectName(QStringLiteral("urlOpenSpeed"));
     m_speed->setProperty("janusRole", QStringLiteral("rowDesc"));
-    QFont bmono = m_bytes->font();
-    bmono.setFamilies({QStringLiteral("JetBrains Mono"),
-                       QStringLiteral("Consolas")});
+    const QFont bmono = plugin::monoFont(m_bytes->font());
     m_bytes->setFont(bmono);
     m_speed->setFont(bmono);
     brow->addWidget(m_bytes);
@@ -194,10 +194,7 @@ UrlOpenDialog::UrlOpenDialog(base::IConfigStore* cfg, QWidget* parent)
     m_okMeta = new QLabel(m_successBox);
     m_okMeta->setObjectName(QStringLiteral("urlOpenOkMeta"));
     m_okMeta->setProperty("janusRole", QStringLiteral("rowDesc"));
-    QFont smono = m_okMeta->font();
-    smono.setFamilies({QStringLiteral("JetBrains Mono"),
-                       QStringLiteral("Consolas")});
-    m_okMeta->setFont(smono);
+    m_okMeta->setFont(plugin::monoFont(m_okMeta->font()));
     scol->addWidget(m_okMeta);
     scol->addStretch(1);
     sv->addLayout(scol, 1);
@@ -405,10 +402,8 @@ void UrlOpenDialog::showSuccess(const QString& localPath) {
         : IconRepository::pixmap(QStringLiteral("image"),
                                  palette().color(QPalette::PlaceholderText),
                                  th / 2));
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    const QColor ok = core::tokenColor(
-        plugin::ThemeToken::Success,
-        dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light);
+    const QColor ok = uikit::tokenColor(
+        plugin::ThemeToken::Success, plugin::themeMode());
     if (auto* line = findChild<QLabel*>(QStringLiteral("urlOpenOkLine")))
         line->setText(qtTrId("<b style='color:%1'>下载完成</b>")
                           .arg(ok.name()));
@@ -508,8 +503,7 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
         returnToInput();
         return;
     }
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    const auto mode = dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+    const auto mode = plugin::themeMode();
     const int fh = fontMetrics().height();
     QString iconId;
     QColor tone;
@@ -520,7 +514,7 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
         case UrlImageFetcher::FailKind::NotImage:
             stage = Stage::ErrType;
             iconId = QStringLiteral("file-off");
-            tone = core::tokenColor(plugin::ThemeToken::Danger, mode);
+            tone = uikit::tokenColor(plugin::ThemeToken::Danger, mode);
             title = qtTrId("这不是图片文件");
             body = qtTrId("服务器返回的不是图片。请在浏览器里右键图片，选「复制图片地址」后再粘贴。");
             m_input->setStyleSheet(QStringLiteral("QLineEdit#urlOpenInput{border:1px solid %1;}")
@@ -529,7 +523,7 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
         case UrlImageFetcher::FailKind::Unsupported:
             stage = Stage::ErrUnsup;
             iconId = QStringLiteral("alert");
-            tone = core::tokenColor(plugin::ThemeToken::Warning, mode);
+            tone = uikit::tokenColor(plugin::ThemeToken::Warning, mode);
             title = qtTrId("格式不受支持");
             body = qtTrId(
                        "检测到 %1,当前未启用该解码器。可在「设置 → 插件」中"
@@ -541,7 +535,7 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
         default:
             stage = Stage::ErrNet;
             iconId = QStringLiteral("x-circle");
-            tone = core::tokenColor(plugin::ThemeToken::Danger, mode);
+            tone = uikit::tokenColor(plugin::ThemeToken::Danger, mode);
             title = error.isEmpty() ? qtTrId("下载失败")
                                     : qtTrId("下载失败：%1").arg(error.toHtmlEscaped());
             // 确认轮低:本地 IO/超限类失败首句改中性,不误导「查网络」。
@@ -627,9 +621,7 @@ void UrlOpenDialog::rebuildRecentList() {
     });
     caprow->addWidget(clearBtn);
     v->addLayout(caprow);
-    QFont mono = font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"),
-                      QStringLiteral("Consolas")});
+    const QFont mono = plugin::monoFont(font());
     for (const QString& u : urls) {
         auto* row = new QPushButton(m_recentBox);
         row->setObjectName(QStringLiteral("urlOpenRecentRow"));

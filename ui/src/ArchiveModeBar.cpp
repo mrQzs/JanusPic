@@ -1,6 +1,6 @@
 ﻿#include "ArchiveModeBar.h"
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -14,6 +14,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 // 轻量 shimmer 条(设计 @janusShim:高亮带 180px 周期左→右扫过)。仅加载态
 // 可见;visible 才跑表,隐藏即停(不空转)。

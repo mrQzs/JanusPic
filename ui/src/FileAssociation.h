@@ -1,7 +1,7 @@
 #pragma once
 
 // F34 片1 纯核心:文件关联格式目录 + 关联状态纯逻辑 + 当前默认应用探测 +
-// 注销全部关联。与 SettingsDialog::registerFileAssociations 对称。
+// 注册与注销全部关联。
 // 落地设计见 docs/UI缺口落地与一致性返工路线图.md(Part A · F34)。
 //
 // 分层意图(与 COM 解耦以求可测):
@@ -12,12 +12,13 @@
 #include <QString>
 #include <QStringList>
 #include <QList>
+#include <QScopeGuard>
 #include <functional>
 #include <vector>
 
 namespace janus::ui::fileassoc {
 
-// ProgId 单一真源(须与 SettingsDialog::registerFileAssociations 写入的一致)。
+// ProgId 单一真源(注册与回读/注销共用)。
 QString progId();
 
 // 一个格式条目(设计 .fmt 磁贴单元,S-SETTINGS 片1):一卡辖一或多个扩展
@@ -84,6 +85,28 @@ public:
     QStringList defaultExtensions(const QStringList& exts) const;
 };
 
+namespace detail {
+template <typename CreateRegFn, typename QueryFn, typename ReleaseFn>
+QStringList collectDefaultExtensions(const QStringList& exts,
+                                     bool comUsable,
+                                     CreateRegFn&& createReg,
+                                     QueryFn&& queryExt,
+                                     ReleaseFn&& releaseReg) {
+    QStringList out;
+    if (exts.isEmpty()) return out;
+    auto* reg = comUsable ? createReg() : nullptr;
+    const auto guard = qScopeGuard([&] {
+        if (reg) releaseReg(reg);
+    });
+    for (const QString& raw : exts) {
+        const QString e = raw.trimmed().toLower();
+        if (e.isEmpty()) continue;
+        if (queryExt(reg, e)) out << raw;
+    }
+    return out;
+}
+}  // namespace detail
+
 // 注册事实回读(片2 复核修正):先验全局锚点(ProgId open command +
 // 能力清单 ApplicationDescription(微软契约必需项)+ RegisteredApplications
 // 指针须指向由 softwareRoot 派生的本能力树,任一不符即全部未注册——外壳
@@ -105,6 +128,21 @@ QString defaultAppName(const QString& ext);
 
 // 首运行引导判定(纯,片4):「不再提示」未置且从未探测过才提示。
 bool shouldOfferOnboarding(bool dismissed, bool alreadyProbed);
+
+// 文件关联注册(HKCU,无需管理员):ProgId+OpenWithProgids 进「打开
+// 方式」候选;RegisteredApplications+Capabilities 进系统「默认应用」
+// 列表(缺后者时设置页搜不到本程序)。all 中未选的扩展名同步移除。
+// softwareRoot 缺省为真实 HKCU\Software,测试注入隔离根。返回「注册
+// 表视图回读一致」:sync 后 status + 全键回读,删除项用原生三态查询
+// 区分不存在/不可读(remove 失败与 ACL 拒读都不进 status,单靠它会
+// 谎报);不承诺磁盘即时持久化(Qt 忽略 RegFlushKey 返回值)。真实根
+// 无论成败一律广播 SHChangeNotify(部分写入也需外壳刷新),注入根
+// 不触全局通知。
+bool registerFileAssociations(
+    const QStringList& selected, const QStringList& all,
+    const QString& exePath,
+    const QString& softwareRoot =
+        QStringLiteral("HKEY_CURRENT_USER\\Software"));
 
 // 注销本程序全部文件关联(与 registerFileAssociations 对称):移除 ProgId 子树、
 // Capabilities 子树、RegisteredApplications 指针,并逐扩展删除 OpenWithProgids

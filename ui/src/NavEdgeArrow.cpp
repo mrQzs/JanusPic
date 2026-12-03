@@ -1,11 +1,12 @@
 #include <QCoreApplication>
 #include "NavEdgeArrow.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include <QPainter>
 #include <QPen>
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 NavEdgeArrow::NavEdgeArrow(Direction dir, QWidget* parent)
     : QAbstractButton(parent), m_dir(dir) {

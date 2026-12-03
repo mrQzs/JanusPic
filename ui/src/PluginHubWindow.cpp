@@ -3,15 +3,17 @@
 #include "PluginMarketWidget.h"
 #include "PluginStatusPill.h"
 #include "janus/base/ConfigStore.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
 #include "janus/plugin/PluginManager.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QColor>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFont>
 #include <QFrame>
 #include <QGridLayout>
@@ -25,6 +27,7 @@
 #include <QPainterPath>
 #include <QPixmapCache>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -35,6 +38,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 using janus::plugin::PluginState;
 using janus::plugin::ThemeMode;
@@ -69,10 +73,9 @@ HubView viewForRow(int row) {
     }
 }
 
-ThemeMode modeOf(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128 ? ThemeMode::Dark : ThemeMode::Light;
+QColor token(const QWidget*, ThemeToken t) {
+    return janus::uikit::tokenColor(t, janus::plugin::themeMode());
 }
-QColor token(const QWidget* w, ThemeToken t) { return janus::core::tokenColor(t, modeOf(w)); }
 
 // 每个插件一枚功能图标(同源 IconRepository);认不出的用分组图标。
 QString iconFor(const HubItem& h) {
@@ -127,7 +130,7 @@ protected:
         const QRectF track(0.5, (height() - s.height()) / 2.0 + 0.5, s.width() - 1, s.height() - 1);
         const bool on = isChecked();
         const QColor fill = on ? token(this, ThemeToken::AccentCyan) : token(this, ThemeToken::SurfaceSunken);
-        const QColor edge = on ? janus::core::chromeColor(janus::core::ChromeToken::AccentRing, modeOf(this))
+        const QColor edge = on ? janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing, janus::plugin::themeMode())
                                : token(this, ThemeToken::HairlineStrong);
         p.setPen(QPen(edge, hasFocus() ? 2 : 1));
         p.setBrush(fill);
@@ -136,7 +139,7 @@ protected:
         const qreal x = on ? track.right() - 3 - d : track.left() + 3;
         p.setPen(Qt::NoPen);
         p.setBrush(on ? token(this, ThemeToken::TextOnAccent)
-                      : (modeOf(this) == ThemeMode::Dark ? token(this, ThemeToken::TextFaint) : QColor(Qt::white)));
+                      : (janus::plugin::themeMode() == ThemeMode::Dark ? token(this, ThemeToken::TextFaint) : QColor(Qt::white)));
         p.drawEllipse(QRectF(x, track.top() + 3, d, d));
         if (!isEnabled()) p.fillRect(rect(), QColor(128, 128, 128, 60));
     }
@@ -171,7 +174,7 @@ protected:
             }
             if (sel) {
                 p->setPen(Qt::NoPen);
-                p->setBrush(janus::core::chromeColor(janus::core::ChromeToken::AccentRing, modeOf(this)));
+                p->setBrush(janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing, janus::plugin::themeMode()));
                 p->drawRect(QRectF(r.left() + 1, r.top() + 1, 3, r.height() - 2));
             }
             p->restore();
@@ -249,10 +252,8 @@ public:
                 break;
             }
             case ColVersion: {
-                QFont f(QStringLiteral("JetBrains Mono"));
-                f.setStyleHint(QFont::Monospace);
-                f.setPixelSize(qMax(10, qRound(opt.fontMetrics.height() * 0.68)));
-                p->setFont(f);
+                p->setFont(janus::plugin::monoFont(
+                    opt.font, qMax(10, qRound(opt.fontMetrics.height() * 0.68))));
                 p->setPen(token(w, ThemeToken::TextMuted));
                 p->drawText(r.adjusted(2, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
                 break;
@@ -296,7 +297,7 @@ public:
             p->drawRoundedRect(QRectF(r), 7, 7);
         }
         if (sel) {
-            p->setBrush(janus::core::chromeColor(janus::core::ChromeToken::AccentRing, modeOf(w)));
+            p->setBrush(janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing, janus::plugin::themeMode()));
             p->drawRoundedRect(QRectF(r.left(), r.top() + 7, 3, r.height() - 14), 1.5, 1.5);
         }
         int x = r.left() + 12;
@@ -522,6 +523,11 @@ PluginHubWindow::PluginHubWindow(janus::plugin::IPluginManager* plugins, QWidget
     connect(m_dRestart, &QPushButton::clicked, this, &PluginHubWindow::restartRequested);
     connect(m_dForget, &QPushButton::clicked, this, [this] {
         if (!m_config || m_detailId.isEmpty()) return;
+        bool isMissing = false;
+        for (const HubItem& h : std::as_const(m_items)) {
+            if (h.id == m_detailId && h.missing) { isMissing = true; break; }
+        }
+        if (!isMissing) return;
         QVariantMap known = m_config->get(QStringLiteral("plugins/known")).toMap();
         known.remove(m_detailId);
         m_config->set(QStringLiteral("plugins/known"), known);
@@ -704,11 +710,12 @@ void PluginHubWindow::clearDetail() {
     m_dName->clear();
     m_dVer->clear();
     m_dStatus->clear();
+    m_dIcon->clear();
     while (QLayoutItem* item = m_dKvGrid->takeAt(0)) {
         delete item->widget();
         delete item;
     }
-    for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart}) b->hide();
+    for (QPushButton* b : {m_dEnable, m_dCopy, m_dRescan, m_dRestart, m_dForget}) b->hide();
     m_dMsg->setProperty("janusHubMsg", QStringLiteral("off"));
     m_dMsg->style()->unpolish(m_dMsg);
     m_dMsg->style()->polish(m_dMsg);
@@ -881,6 +888,34 @@ QString PluginHubWindow::detailText() const {
 void PluginHubWindow::closeEvent(QCloseEvent* event) {
     if (m_market) m_market->shutdown();
     QWidget::closeEvent(event);
+}
+
+void PluginHubWindow::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange
+        || event->type() == QEvent::ApplicationPaletteChange
+        || event->type() == QEvent::StyleChange) {
+        applyTheme();
+    }
+}
+
+void PluginHubWindow::applyTheme() {
+    if (m_applyingTheme) return;
+    m_applyingTheme = true;
+    const auto resetGuard = qScopeGuard([this] { m_applyingTheme = false; });
+
+    if (m_dIcon && !m_detailId.isEmpty()) {
+        for (const HubItem& h : std::as_const(m_items)) {
+            if (h.id == m_detailId) {
+                const int fh = fontMetrics().height();
+                m_dIcon->setPixmap(cachedIcon(iconFor(h), token(this, ThemeToken::TextMuted),
+                                              qRound(fh * 1.2), devicePixelRatioF()));
+                break;
+            }
+        }
+    }
+    if (m_list && m_list->viewport()) m_list->viewport()->update();
+    if (m_nav && m_nav->viewport()) m_nav->viewport()->update();
 }
 
 }  // namespace janus::ui

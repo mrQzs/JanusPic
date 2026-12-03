@@ -42,6 +42,7 @@ public:
     int spreadIndex() const { return m_index; }
     Spread currentSpread() const;
     Spread spreadAt(int i) const;
+    Spread spreadForPage(int page) const;
     bool coverAlone() const { return m_coverAlone; }
     bool singlePage() const { return m_singlePage; }
     ReadDir direction() const { return m_dir; }

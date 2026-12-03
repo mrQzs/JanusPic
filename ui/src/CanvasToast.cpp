@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "CanvasToast.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -12,6 +13,7 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("canvasToast"));
@@ -27,11 +29,7 @@ CanvasToast::CanvasToast(QWidget* parent) : QFrame(parent) {
     row->addWidget(m_text);
     m_detail = new QLabel(this);
     m_detail->setObjectName(QStringLiteral("canvasToastDetail"));
-    QFont mono = m_detail->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas")});
-    mono.setPixelSize(12);
-    m_detail->setFont(mono);
+    m_detail->setFont(janus::plugin::monoFont(m_detail->font(), 12));
     m_detail->hide();
     row->addWidget(m_detail);
     m_action = new QToolButton(this);

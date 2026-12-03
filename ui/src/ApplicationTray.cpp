@@ -50,7 +50,7 @@ ApplicationTray::ApplicationTray(MainWindow& window,
     connect(&d->tray, &TrayController::openImageRequested, this, [this] {
         if (!d->window) return;
         d->window->leaveResidencyAndShow();
-        QMetaObject::invokeMethod(d->window.data(), "onActionOpen");
+        d->window->onActionOpen();
     });
     connect(&d->tray, &TrayController::screenshotRequested, this, [this] {
         if (!d->window) return;
@@ -63,7 +63,7 @@ ApplicationTray::ApplicationTray(MainWindow& window,
     connect(&d->tray, &TrayController::clipboardOpenRequested, this, [this] {
         if (!d->window) return;
         d->window->leaveResidencyAndShow();
-        QMetaObject::invokeMethod(d->window.data(), "onPasteClipboard");
+        d->window->onPasteClipboard();
     });
     // B11-03 剪贴板卡「标注 / 另存为…」:主窗口把剪贴板位图打开后再接着做。
     connect(&d->tray, &TrayController::clipboardAnnotateRequested, this, [this] {
@@ -88,8 +88,7 @@ ApplicationTray::ApplicationTray(MainWindow& window,
     connect(&d->tray, &TrayController::settingsRequested, this, [this] {
         if (!d->window) return;
         d->window->leaveResidencyAndShow();
-        QMetaObject::invokeMethod(d->window.data(), "openSettingsPage",
-                                 Q_ARG(QString, qtTrId("托盘与后台")));
+        d->window->openSettingsPage(qtTrId("托盘与后台"));
     });
     connect(&d->tray, &TrayController::quitRequested, this, [this] {
         if (d->window) d->window->requestQuit();

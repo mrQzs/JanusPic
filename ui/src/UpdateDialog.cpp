@@ -2,7 +2,8 @@
 
 #include "BrandBadge.h"
 #include "UpdateChecker.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/base/ByteSizeFormat.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -52,10 +53,10 @@ protected:
         for (int i = 0; i < names.size(); ++i) {
             const qreal x = i * (w + gap);
             const bool fail = i == m_failed, cur = i == m_current, done = i < m_done;
-            const QColor c = fail ? janus::core::tokenColor(ThemeToken::Danger, m_mode)
-                : done ? janus::core::tokenColor(ThemeToken::Success, m_mode)
-                : cur ? janus::core::chromeColor(janus::core::ChromeToken::AccentRing, m_mode)
-                : janus::core::tokenColor(ThemeToken::Hairline, m_mode);
+            const QColor c = fail ? janus::uikit::tokenColor(ThemeToken::Danger, m_mode)
+                : done ? janus::uikit::tokenColor(ThemeToken::Success, m_mode)
+                : cur ? janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentRing, m_mode)
+                : janus::uikit::tokenColor(ThemeToken::Hairline, m_mode);
             p.setPen(Qt::NoPen);
             p.setBrush(c);
             p.drawRoundedRect(QRectF(x, 0, w, 4), 2, 2);
@@ -63,8 +64,8 @@ protected:
             f.setPixelSize(qMax(10, qRound(fontMetrics().height() * 0.62)));
             f.setBold(cur || fail);
             p.setFont(f);
-            p.setPen(fail ? c : (done || cur) ? janus::core::tokenColor(ThemeToken::Text, m_mode)
-                                              : janus::core::tokenColor(ThemeToken::TextFaint, m_mode));
+            p.setPen(fail ? c : (done || cur) ? janus::uikit::tokenColor(ThemeToken::Text, m_mode)
+                                              : janus::uikit::tokenColor(ThemeToken::TextFaint, m_mode));
             p.drawText(QRectF(x, 8, w, height() - 8), Qt::AlignLeft | Qt::AlignTop, names.at(i));
         }
     }
@@ -86,7 +87,7 @@ BrandDialog::Frame frame() {
     return f;
 }
 QString mb(qint64 bytes) {
-    return QLocale().toString(bytes / 1048576.0, 'f', 1) + QStringLiteral(" MB");
+    return janus::base::formatMegabytes(bytes, 1, true);
 }
 }  // namespace
 

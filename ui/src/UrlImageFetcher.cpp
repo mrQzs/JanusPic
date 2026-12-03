@@ -6,9 +6,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include "janus/base/NetworkProxyPolicy.h"
 #include <QImageReader>
 #include <QNetworkAccessManager>
-#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
@@ -90,9 +90,8 @@ QString sniffRegistryFormat(const QByteArray& d) {
 UrlImageFetcher::UrlImageFetcher(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
     // 直连:系统代理(WPAD)自动探测可分钟级阻塞首请求(UpdateChecker 同款
-    // 教训,实测 file:// 也被拖入)。看图抓取是低频用户触发,代理网络失败
-    // 走 failed 即可,不值当引入探测阻塞面。
-    m_nam->setProxy(QNetworkProxy::NoProxy);
+    // 教训,实测 file:// 也被拖入)。统一策略默认直连,并支持显式代理配置。
+    janus::base::applyNetworkProxy(*m_nam);
 }
 
 void UrlImageFetcher::setMaxBytes(qint64 maxBytes) {
@@ -137,6 +136,7 @@ void UrlImageFetcher::fetch(const QUrl& url) {
                      QNetworkRequest::UserVerifiedRedirectPolicy);
     // 部分站点对空 UA 返 403;给一个中性标识降低被拒概率。
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("JanusPic"));
+    janus::base::applyNetworkProxy(*m_nam);
 
     m_inFlight = true;
     QNetworkReply* reply = m_nam->get(req);

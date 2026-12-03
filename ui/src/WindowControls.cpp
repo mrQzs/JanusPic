@@ -1,7 +1,7 @@
 #include <QCoreApplication>
 #include "WindowControls.h"
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -10,6 +10,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 WindowControls::WindowControls(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("windowControls"));

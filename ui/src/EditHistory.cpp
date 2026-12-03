@@ -9,6 +9,7 @@
 #include <utility>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 using core::EditRecord;
 using core::EditRecordStore;

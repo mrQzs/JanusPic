@@ -3,6 +3,7 @@
 #include "CompareController.h"
 #include "CullStore.h"
 #include "ThumbnailModel.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QFileInfo>
 #include <QPainter>
@@ -17,12 +18,8 @@ const char* const kLetters[] = {"A", "B", "C", "D"};
 CompareStripDelegate::CompareStripDelegate(CompareController* ctrl, CullStore* cull,
                                            ThumbnailModel* model, QObject* parent)
     : QStyledItemDelegate(parent), m_ctrl(ctrl), m_cull(cull), m_model(model) {
-    m_badgeFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-    m_badgeFont.setPixelSize(11);
-    m_badgeFont.setWeight(QFont::Bold);
-    m_barFont = m_badgeFont;
-    m_barFont.setPixelSize(10);
-    m_barFont.setWeight(QFont::Normal);
+    m_badgeFont = janus::plugin::monoFont(11, QFont::Bold);
+    m_barFont = janus::plugin::monoFont(10, QFont::Normal);
 }
 
 void CompareStripDelegate::setColors(const QColor& accent, const QColor& onAccent, const QColor& keep,

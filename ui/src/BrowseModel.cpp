@@ -2,6 +2,7 @@
 #include "BrowseModel.h"
 #include "UiPerf.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/ImageAttributes.h"
 #include <QCollator>
 #include <QDir>
 #include <QFileInfo>
@@ -19,9 +20,8 @@ namespace {
 const BrowseModel::Entry kEmptyEntry{};
 
 BrowseModel::Kind kindForExt(const QString& extUpper) {
-    static const QStringList raw = {"ARW","CR2","CR3","NEF","DNG","RAF","ORF","RW2","PEF","SRW"};
-    if (extUpper == "GIF") return BrowseModel::Kind::Gif;
-    if (raw.contains(extUpper)) return BrowseModel::Kind::Raw;
+    if (extUpper == QLatin1String("GIF")) return BrowseModel::Kind::Gif;
+    if (janus::core::isRawExtension(extUpper)) return BrowseModel::Kind::Raw;
     return BrowseModel::Kind::Image;
 }
 

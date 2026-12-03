@@ -3,8 +3,9 @@
 #include "TrayFlyoutPanel.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/RecentFiles.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
@@ -15,6 +16,7 @@
 #include <QSystemTrayIcon>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 constexpr const char* kClipboardCardKey = "ui/tray/clipboardCard";
@@ -131,10 +133,8 @@ void TrayController::setShortcutProvider(ShortcutProvider provider) {
 }
 
 void TrayController::refreshMenuChrome() {
-    using janus::plugin::ThemeMode;
-    const ThemeMode mode = QGuiApplication::palette().color(QPalette::Window).lightness() < 128
-        ? ThemeMode::Dark : ThemeMode::Light;
-    const QColor ink = janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
+    const janus::plugin::ThemeMode mode = janus::plugin::themeMode();
+    const QColor ink = janus::uikit::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
     for (QAction* a : m_menu->actions()) {
         const QString icon = a->property("trayIcon").toString();
         if (!icon.isEmpty()) a->setIcon(IconRepository::icon(icon, ink, 16));

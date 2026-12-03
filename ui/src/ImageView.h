@@ -10,12 +10,16 @@
                                          // TrayController 先例)
 
 #include "GestureRecognizer.h"   // F35 片5:值成员(增量识别)
+#include "ImageCompareRenderer.h"
+#include "ImageCropController.h"
 
 #include <QGraphicsView>
 #include <QHash>
 #include <QPixmap>
+#include <QPointer>
 #include <QSet>
 #include <QStringList>
+#include <QVector>
 
 #include <functional>
 
@@ -107,8 +111,9 @@ public:
     AnimPlaybackController* animPlayback() const { return m_animCtrl; }
     QImage orientedImage() const;   // 当前帧应用显示朝向（旋转/翻转）后的像素
     QImage currentSourceImage() const noexcept { return m_source; }   // 当前帧（含动画当前帧）
+    QImage displayedImage() const;   // 当前显示图（非金字塔 RHI / pixmap item，无则空）
     QImage displayedImageForTest() const;   // 16d:显示 pixmap 回读（高位深应已降 8）
-    QImage compareBeforeDisplayForTest() const { return m_compareBeforeDisplay; }   // 片F5:before 显示缓存回读
+    QImage compareBeforeDisplayForTest() const { return m_compare.beforeDisplay(); }   // 片F5:before 显示缓存回读
     // R1/T1.1:最近一次 QPixmap::fromImage 耗时(ms,-1=尚未发生)。观测数据,
     // 供「premul 预转换」立项决策(设计 R1:>16ms 才考虑),无行为分支。
     // 存储在 ImageView.cpp(非 inline)——头内 inline static 会在 janus-ui.dll
@@ -196,11 +201,11 @@ public:
     // 启停并喂入基态；关文档(clearImage)自动清态,换帧/撤销重做(setImage)保持态不变。
     void setCompareBefore(const QImage& beforeSource);   // 源空间原图；null 清除并重建缓存
     void setCompareEnabled(bool on);
-    bool compareEnabled() const noexcept { return m_compareEnabled; }
+    bool compareEnabled() const noexcept { return m_compare.enabled(); }
     // 真正可绘：已启用 且 有 before 且 有当前帧。
     bool compareActive()  const noexcept;
     void setCompareSplit(int percent);                   // 钳 [0,100]，默认 50
-    int  compareSplit()   const noexcept { return m_compareSplit; }
+    int  compareSplit()   const noexcept { return m_compare.split(); }
 
     // 片F6a:对比样式与分界方向 + 淡入淡出。
     // Split=硬分界(拖动分界揭示)；Fade=整幅按不透明度混合 before/after。
@@ -208,11 +213,11 @@ public:
     enum class CompareStyle { Split, Fade };
     enum class CompareAxis  { Vertical, Horizontal };
     void setCompareStyle(CompareStyle s);
-    CompareStyle compareStyle() const noexcept { return m_compareStyle; }
+    CompareStyle compareStyle() const noexcept { return static_cast<CompareStyle>(m_compare.style()); }
     void setCompareAxis(CompareAxis a);
-    CompareAxis  compareAxis()  const noexcept { return m_compareAxis; }
+    CompareAxis  compareAxis()  const noexcept { return static_cast<CompareAxis>(m_compare.axis()); }
     void setCompareFade(int percent);                    // before 不透明度 [0,100]，默认 50
-    int  compareFade()  const noexcept { return m_compareFade; }
+    int  compareFade()  const noexcept { return m_compare.fade(); }
 
     // B8-05 单张长图(高 ≥ 3 倍宽且 ≥ 1600 px):默认适应宽度,滚轮上下平移。
     bool isLongImage() const;
@@ -246,7 +251,7 @@ public slots:
     void setCropHint(const QString& action, const QString& hint, const QPixmap& icon,
                      int style);
     void cancelCropSelection();
-    bool cropSelectionActive() const noexcept { return m_cropMode; }
+    bool cropSelectionActive() const noexcept { return m_crop.isActive(); }
 
 signals:
     void exactSourcePresented(quint64 presentationToken);
@@ -355,7 +360,6 @@ private:
     qreal minimumScale() const;
     std::shared_ptr<const janus::core::IImagePyramid> m_pyramid;
     PyramidRenderer* m_renderer = nullptr;
-    PyramidRenderer* m_compareRenderer = nullptr;
     QImage m_pyramidPreview;
     QSize m_displaySize{0, 0};
     QPoint m_pendingPick{-1, -1};
@@ -426,15 +430,16 @@ private:
     void updateSourceAndDisplayBase(const QImage& img,
                                     bool keepAlphaVerdict = false);
     QImage orientedCopy(const QImage& base) const;         // 按当前朝向变换任意基准帧
+    void applyDisplayColorUpdate();
+    void attachViewportOverlayTracker();
+    void syncViewportOverlays();
     bool pickHitTest(const QPointF& viewportPos, QColor& outColor, QPoint& outImgPos) const;
     void  finishCropMode();                            // 退出圈选态（恢复拖拽/光标）
-    QRect cropBandRect(const QPoint& pos) const;       // 视口坐标圈选框（含比例锁定）
     QRect bandToSourceRect(const QRect& band) const;   // 视口框 → 源图像素矩形（钳制）
     void  rebuildCompareBefore();                      // 片F5:before 源 → 降8 + 当前朝向显示缓存
-    int   compareSeam() const;                         // 片F5/F6a:分界线视口坐标(竖→x、横→y)
-    int   comparePointerPos(const QPoint& p) const;    // 片F6a:指针在分界轴上的坐标(竖→x、横→y)
 
     janus::plugin::IThemeService* m_theme  = nullptr;   // 不拥有；主题取色源
+    bool                 m_applyingTheme   = false;
     QGraphicsScene*      m_scene           = nullptr;
     QGraphicsPixmapItem* m_item            = nullptr;
     QLabel*              m_placeholder     = nullptr;
@@ -458,14 +463,12 @@ private:
     quint64 m_animInstallGen = 0;   // 联审:装载重入世代(stop* 发信号期)
     base::PerfContext m_perfContext;
     bool m_perfPendingPaint = false;
-    QWidget*             m_rubber          = nullptr;  // B6-06 圈选浮层(提示胶囊 + 选框 + 角标,懒创建)
-    struct CropHint { QString action, hint; QPixmap icon; int style = 0; };
-    CropHint             m_cropHint;
-    bool                 m_cropMode        = false;
-    bool                 m_cropDragging    = false;
-    double               m_cropAspect      = 0.0;      // 0 = 自由比例
-    QPoint               m_cropOrigin;                 // 视口坐标
-    DragMode             m_dragModeBackup  = NoDrag;   // 圈选期间暂停平移
+    ImageCropController  m_crop;
+    ImageCompareRenderer m_compare;
+    QVector<QPointer<QWidget>> m_viewportOverlays;
+    QPointer<QWidget>    m_trackedViewport;
+    QObject*             m_viewportWatcher = nullptr;
+    qsizetype            m_viewportChildCount = -1;
     bool                 m_pickerMode      = false;
     bool                 m_wheelNavigates  = false;
     // 片2 棋盘格:开关 + 当前显示帧是否含 Alpha(setDisplayImage 逐帧更新,
@@ -494,15 +497,6 @@ private:
     int                  m_rotation        = 0;    // 0/90/180/270，顺时针
     bool                 m_flipH           = false;
     bool                 m_flipV           = false;
-    // 片F5(P24) Before/After 对比态。
-    QImage               m_compareBeforeSource;     // 源空间原图（真值,位深保留）
-    QImage               m_compareBeforeDisplay;    // 显示缓存（降8 + orientedCopy,逐帧免重算）
-    bool                 m_compareEnabled   = false;
-    int                  m_compareSplit     = 50;   // 分界线位置百分比 [0,100]
-    bool                 m_draggingCompare  = false;
-    CompareStyle         m_compareStyle     = CompareStyle::Split;      // 片F6a
-    CompareAxis          m_compareAxis      = CompareAxis::Vertical;    // 片F6a 分界方向
-    int                  m_compareFade      = 50;   // 片F6a 淡入淡出:before 不透明度 [0,100]
 
     void applyViewMemState(const ViewMemState& s);   // R1 终审:恢复共用体
     ViewMemState m_replaceState;                      // R1 终审:替换包夹快照

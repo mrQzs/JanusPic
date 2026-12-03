@@ -135,6 +135,11 @@ Spread DualPageController::spreadAt(int i) const {
     return (i >= 0 && i < m_spreads.size()) ? m_spreads[i] : Spread{};
 }
 
+Spread DualPageController::spreadForPage(int page) const {
+    if (m_spreads.isEmpty() || page < 0 || page >= m_pageCount) return {};
+    return spreadAt(spreadIndexOfPage(m_spreads, page));
+}
+
 double DualPageController::progress() const {
     if (m_spreads.isEmpty()) return 0.0;
     if (m_pageCount <= 1) return 1.0;

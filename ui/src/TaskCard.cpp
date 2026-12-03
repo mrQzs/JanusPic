@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "TaskCard.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -14,6 +15,7 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 TaskCard::TaskCard(QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("taskCard"));
@@ -32,11 +34,7 @@ TaskCard::TaskCard(QWidget* parent) : QFrame(parent) {
     row->addWidget(m_title, 1);
     m_readout = new QLabel(this);
     m_readout->setObjectName(QStringLiteral("taskCardReadout"));
-    QFont mono = m_readout->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas")});
-    mono.setPixelSize(12);
-    m_readout->setFont(mono);
+    m_readout->setFont(janus::plugin::monoFont(m_readout->font(), 12));
     row->addWidget(m_readout);
     m_view = new QToolButton(this);
     m_view->setObjectName(QStringLiteral("taskCardView"));

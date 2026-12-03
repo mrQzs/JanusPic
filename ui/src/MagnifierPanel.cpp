@@ -1,7 +1,8 @@
 #include <QCoreApplication>
 #include "MagnifierPanel.h"
 #include "SegmentedControl.h"
-#include "janus/core/OklchColor.h"
+#include "janus/uikit/OklchColor.h"
+#include "janus/plugin/IThemeService.h"
 #include <QAbstractButton>
 #include <QEnterEvent>
 #include <QGuiApplication>
@@ -19,6 +20,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
@@ -59,10 +61,8 @@ protected:
         }
         const QColor fg = active ? m_ink : hudText();
         if (m_g == Glyph::LetterP || m_g == Glyph::LetterG) {
-            QFont mono = font();
-            mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-            mono.setWeight(QFont::DemiBold);
-            mono.setPixelSize(std::max(9, qRound(height() * 0.5)));
+            QFont mono = janus::plugin::monoFont(
+                font(), std::max(9, qRound(height() * 0.5)), QFont::DemiBold);
             p.setFont(mono);
             p.setPen(fg);
             p.drawText(rect(), Qt::AlignCenter,
@@ -607,9 +607,8 @@ void MagnifierPanel::paintEvent(QPaintEvent*) {
     // ---- 底行:12px 色块 + HEX,坐标靠右(等宽 11)----
     {
         const QRect row = m_readoutRow;
-        QFont mono = font();
-        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-        mono.setPixelSize(std::max(9, qRound(fh * 0.65)));
+        const QFont mono = janus::plugin::monoFont(
+            font(), std::max(9, qRound(fh * 0.65)));
         p.setFont(mono);
         const int sw = std::max(10, qRound(fh * 0.7));
         const QRect swatch(row.x() + 2, row.y() + (row.height() - sw) / 2, sw, sw);

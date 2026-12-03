@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DualPageContinuousLayout.h"
 #include "DualPageController.h"
 #include "ImageLoadCoordinator.h"
 
@@ -21,6 +22,7 @@
 class QFrame;
 class QLabel;
 class QPushButton;
+class QSlider;
 class QTimer;
 class QVariantAnimation;
 
@@ -77,11 +79,11 @@ public:
     SpreadGeometry spreadGeometry() const;          // 当前跨页在当前画布下的页框(供单测)
 
     // B8-T1 连续长条:各页竖排、按列宽缩放、滚动阅读;只解码视口附近的页。
-    bool continuousMode() const noexcept { return m_continuous; }
+    bool continuousMode() const noexcept { return m_contLayout.isActive(); }
     void setContinuousMode(bool on);
     int  continuousPage() const;                    // 视口上 1/3 处那一页
     void scrollToPage(int page);                    // 该页顶贴顶栏下沿
-    int  pageGap() const noexcept { return m_gap; }
+    int  pageGap() const noexcept { return m_contLayout.gap(); }
     void setPageGap(int px);                        // 8..24 px,持久化
     QRect continuousPageRect(int page) const;       // widget 坐标(供单测)
     QRect continuousRetryRect(int page) const;      // 无法显示页上的「重试」;不是失败页 → 空
@@ -157,6 +159,7 @@ private:
     QVariantAnimation* m_turnAnim = nullptr;
     janus::plugin::ThemeMode m_mode = janus::plugin::ThemeMode::Light;
     QColor m_accent, m_accentInk, m_coverInk;
+    QColor m_accentFill, m_accentEdge, m_onAccent;
     QPixmap m_logoSource;                 // 金属版 Logo(资源缺失时为空,封面 / 顶栏就不画)
     QPixmap m_coverLogo;                  // 按封面尺寸缩好的 Logo
     qreal m_logoDpr = 0;                  // 顶栏 Logo 按哪个 DPR 缩的(变了才重缩)
@@ -168,6 +171,7 @@ private:
     QPushButton* m_doubleBtn = nullptr;
     QPushButton* m_contBtn = nullptr;         // B8-T1 连续
     QWidget* m_gapBox = nullptr;
+    QSlider* m_gapSlider = nullptr;
     QLabel* m_gapValue = nullptr;
     QPushButton* m_dirBtn = nullptr;
     QLabel* m_dirIcon = nullptr;
@@ -194,21 +198,9 @@ private:
     bool m_closeWhenIdle = false;
 
     // B8-T1 连续长条
-    bool m_continuous = false;
-    int m_gap = 8;
-    qreal m_scroll = 0;                       // 长条顶到窗口顶的距离
-    QVector<qreal> m_aspect;                  // 每页 高 / 宽;0 = 还没解出来(按已知页的均值估)
-    QVector<qreal> m_tops;                    // 各页顶的长条坐标;末项 = 长条总高
+    DualPageContinuousLayout m_contLayout;
     QHash<QString, int> m_pageOfPath;
-    QHash<int, QImage> m_contImages;          // 视口附近已解出的页
-    QHash<int, QPixmap> m_contScaled;         // 按当前列宽缩好的
-    int m_contScaledWidth = 0;
-    qreal m_contScaledDpr = 0;
-    int m_contLastPage = -1;
     QTimer* m_contLayoutTimer = nullptr;      // 新页到达时合并重排(解码回调可能在 request 里同步到达)
-    bool m_dragging = false;
-    QPoint m_dragFrom;
-    qreal m_dragScroll = 0;
 };
 
 }  // namespace janus::ui

@@ -2,8 +2,8 @@
 
 #include "janus/base/ConfigStore.h"
 #include "janus/core/SystemThumbnailer.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QButtonGroup>
 #include <QDateTime>
@@ -27,8 +27,9 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
-using janus::core::ChromeToken;
+using janus::uikit::ChromeToken;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
@@ -210,7 +211,7 @@ void RenameDialog::showProblem(const QString& text) {
 }
 
 void RenameDialog::styleField(bool focused) {
-    const QColor edge = focused ? janus::core::chromeColor(ChromeToken::AccentRing, mode())
+    const QColor edge = focused ? janus::uikit::chromeColor(ChromeToken::AccentRing, mode())
                                 : color(ThemeToken::HairlineStrong);
     m_field->setStyleSheet(QStringLiteral("QFrame#renameField { background: %1;"
                                           " border: 1px solid %2; border-radius: 6px; }")

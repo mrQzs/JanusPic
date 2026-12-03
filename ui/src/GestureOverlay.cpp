@@ -1,6 +1,6 @@
 #include <QCoreApplication>
 #include "GestureOverlay.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLinearGradient>
@@ -11,6 +11,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // 品牌轨迹色(设计稿 --janus-cyan → --janus-magenta);HUD/pop 深底走内联

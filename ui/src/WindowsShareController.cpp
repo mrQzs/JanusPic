@@ -2,6 +2,8 @@
 // mg-chao/snow-apps@4079db7160efcf9dff2c4ba413131dbe74659bb2.
 // JanusPic changes: namespace/API names, product strings, and Qt integration.
 #include "janus/ui/WindowsShareController.h"
+#include "janus/base/Win32ComScope.h"
+#include "janus/base/WinRtApartmentScope.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -65,31 +67,6 @@ using DataTransferManager = data_transfer::DataTransferManager;
 
 constexpr wchar_t kShareDescription[] = L"Image shared from JanusPic";
 constexpr wchar_t kShareDataError[] = L"JanusPic could not access the image to share it.";
-
-class WindowsRuntimeApartment final {
-  public:
-    WindowsRuntimeApartment() : result_(RoInitialize(RO_INIT_SINGLETHREADED)) {}
-
-    ~WindowsRuntimeApartment() {
-        // S_FALSE is successful and, like S_OK, must be balanced with RoUninitialize.
-        if (SUCCEEDED(result_)) {
-            RoUninitialize();
-        }
-    }
-
-    HRESULT result() const {
-        return result_;
-    }
-
-    // RPC_E_CHANGED_MODE means the thread was already initialized in another
-    // apartment. The Windows Runtime remains available, but this call is not balanced.
-    bool isUsable() const {
-        return SUCCEEDED(result_) || result_ == RPC_E_CHANGED_MODE;
-    }
-
-  private:
-    HRESULT result_ = E_UNEXPECTED;
-};
 
 struct ShareContent {
     std::uint64_t requestId = 0;
@@ -240,18 +217,15 @@ void populateShareData(const std::shared_ptr<ShareRequestQueue>& requests,
     }
 }
 
-QString hresultCode(HRESULT result) {
-    return QStringLiteral("0x%1").arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0'));
-}
-
 QString shareTr(const char* sourceText) {
     return QCoreApplication::translate("WindowsShareController", sourceText);
 }
 
 QString shareError(HRESULT result, const QString& detail) {
     const QString message = detail.trimmed();
-    return message.isEmpty() ? shareTr("Windows 分享失败（%1）。").arg(hresultCode(result))
-                             : shareTr("%1（%2）").arg(message, hresultCode(result));
+    const QString code = janus::base::hresultCode(result);
+    return message.isEmpty() ? shareTr("Windows 分享失败（%1）。").arg(code)
+                             : shareTr("%1（%2）").arg(message, code);
 }
 
 } // namespace
@@ -268,7 +242,7 @@ class WindowsShareController::Impl final {
         if (errorMessage) {
             errorMessage->clear();
         }
-        if (!apartment_.isUsable()) {
+        if (!apartment_.usable()) {
             setError(errorMessage, apartment_.result(),
                      shareTr("Windows 运行时初始化失败"));
             return false;
@@ -376,7 +350,7 @@ class WindowsShareController::Impl final {
         }
     }
 
-    WindowsRuntimeApartment apartment_;
+    janus::base::WinRtApartmentScope apartment_{janus::base::WinRtApartmentModel::Sta};
     HWND owner_ = nullptr;
     winrt::com_ptr<IDataTransferManagerInterop> interop_;
     DataTransferManager manager_{nullptr};

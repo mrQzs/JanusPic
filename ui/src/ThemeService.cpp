@@ -1,7 +1,7 @@
 #include "janus/ui/ThemeService.h"
 
-#include "janus/core/ThemeStyleSheet.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeStyleSheet.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
@@ -56,15 +56,15 @@ void ThemeService::setAccent(ThemeAccent accent) {
 }
 
 QColor ThemeService::color(janus::plugin::ThemeToken token) const {
-    return janus::core::tokenColor(token, m_mode);
+    return janus::uikit::tokenColor(token, m_mode);
 }
 
 void ThemeService::apply() {
     if (auto* app = qApp) {
-        app->setPalette(janus::core::buildPalette(m_mode, m_accent));
+        app->setPalette(janus::uikit::buildPalette(m_mode, m_accent));
         // 字号缩放随每次重应用从 config 取现值:明暗切换/品红编辑态重生成
         // QSS 时缩放不丢失,启动首次 apply 即生效持久化缩放。
-        app->setStyleSheet(janus::core::generateStyleSheet(
+        app->setStyleSheet(janus::uikit::generateStyleSheet(
             m_mode, m_accent, fontScalePercent()));
     }
 }

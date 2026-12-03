@@ -30,7 +30,7 @@ QColor transparentOf(QColor c) {
 
 // 拉丝纹理贴片:每行设备像素上一串随机长短的细丝,随机取亮丝或暗丝、强度
 // 0–100%。固定种子 → 每次生成一致(截图可复现);按「高 × DPR × 两色」缓存。
-QPixmap brushTile(const janus::core::MetalBarPalette& pal, int heightPx, qreal dpr) {
+QPixmap brushTile(const janus::uikit::MetalBarPalette& pal, int heightPx, qreal dpr) {
     static QHash<QString, QPixmap> s_tiles;   // GUI 线程独占
     const QString key = QStringLiteral("%1|%2|%3|%4")
                             .arg(heightPx).arg(qRound(dpr * 100))
@@ -124,7 +124,7 @@ private:
 }  // namespace
 
 void paintMetalBar(QPainter& p, const QRectF& r,
-                   const janus::core::MetalBarPalette& pal, MetalEdge edge) {
+                   const janus::uikit::MetalBarPalette& pal, MetalEdge edge) {
     if (r.isEmpty()) return;
     p.save();
     p.setClipRect(r, Qt::IntersectClip);
@@ -181,7 +181,7 @@ void paintMetalBar(QPainter& p, const QRectF& r,
 }
 
 MetalBarDecor::MetalBarDecor(QWidget* bar, MetalEdge edge,
-                             const janus::core::MetalBarPalette& palette)
+                             const janus::uikit::MetalBarPalette& palette)
     : QObject(bar), m_bar(bar), m_edge(edge), m_palette(palette) {
     if (!bar) return;
     auto* overlay = new InactiveOverlay(bar);
@@ -199,7 +199,7 @@ MetalBarDecor::MetalBarDecor(QWidget* bar, MetalEdge edge,
     syncCast();
 }
 
-void MetalBarDecor::setPalette(const janus::core::MetalBarPalette& palette) {
+void MetalBarDecor::setPalette(const janus::uikit::MetalBarPalette& palette) {
     m_palette = palette;
     m_cacheDirty = true;
     if (auto* overlay = static_cast<InactiveOverlay*>(m_overlay)) {

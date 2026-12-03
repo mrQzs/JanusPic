@@ -1,7 +1,7 @@
 #include "RawDevelopDialog.h"
 
-#include "janus/ui/EditToolKit.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/EditToolKit.h"
+#include "janus/uikit/JanusSlider.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,6 +14,7 @@
 #include <QtConcurrentRun>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 

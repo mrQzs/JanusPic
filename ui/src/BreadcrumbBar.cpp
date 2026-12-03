@@ -1,6 +1,6 @@
 ﻿#include "BreadcrumbBar.h"
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QDir>
 #include <QEvent>
@@ -11,6 +11,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 BreadcrumbBar::BreadcrumbBar(QWidget* parent) : QWidget(parent) {
     // S-BROWSE 片2(设计 .crumb):整条=凹陷槽(sunken 底+hairline 边+

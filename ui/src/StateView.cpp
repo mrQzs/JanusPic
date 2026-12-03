@@ -4,13 +4,15 @@
 #include <QStorageInfo>
 
 #include "BrandLogo.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/core/ImageAttributes.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include "ThumbnailLoader.h"
 #include "UiPerf.h"
 #include <QElapsedTimer>
@@ -38,6 +40,7 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // 把居中内容页包进透明滚动壳:窗口够高时内容照旧居中,窗口过矮时改为滚动而非
@@ -105,10 +108,7 @@ QStringList formatChipLabels(janus::core::IImageSourceRegistry* reg) {
         {"JXR",  {QStringLiteral("jxr"), QStringLiteral("wdp"),
                   QStringLiteral("hdp")}},
         {"DDS",  {QStringLiteral("dds")}},
-        {"RAW",  {QStringLiteral("arw"), QStringLiteral("cr2"),
-                  QStringLiteral("cr3"), QStringLiteral("nef"),
-                  QStringLiteral("raf"), QStringLiteral("dng"),
-                  QStringLiteral("orf"), QStringLiteral("rw2")}},
+        {"RAW",  janus::core::rawExtensions()},
     };
     // registry 缺席(纯展示场景)才回退设计清单;注册表在而交集空时如实
     // 显示空——终审低1:空交集回退全清单是假能力。
@@ -698,10 +698,13 @@ void StateView::showMessagePage(Kind kind, const QString& icon, bool warning, co
 
 namespace {
 QString sizeText(const QString& path) {
-    const qint64 bytes = QFileInfo(path).size();
-    if (bytes <= 0) return {};
-    if (bytes < 1024 * 1024) return QStringLiteral("%1 KB").arg(std::max<qint64>(1, bytes / 1024));
-    return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024.0), 0, 'f', 1);
+    janus::base::BinarySizeFormatOptions opts;
+    opts.mbDecimals = 1;
+    opts.minUnitKb = true;
+    opts.clampMinOneKb = true;
+    opts.emptyOnNonPositive = true;
+    opts.capAtMegabytes = true;
+    return janus::base::formatBinaryDataSize(QFileInfo(path).size(), opts);
 }
 }  // namespace
 
@@ -1077,7 +1080,7 @@ void StateView::applyTheme() {
         accLine  = ts->color(ThemeToken::AccentCyanLine);
     }
     // 强调字/图标/加载环用 accent.ink(青填充当图标只有 1.5:1)。
-    const QColor ink = ts ? janus::core::chromeColor(janus::core::ChromeToken::AccentInk,
+    const QColor ink = ts ? janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk,
                                                      ts->mode())
                           : QColor(0x00, 0x72, 0xa8);
     if (m_spinner) m_spinner->setColor(ink);          // 片1:conic 环 accent

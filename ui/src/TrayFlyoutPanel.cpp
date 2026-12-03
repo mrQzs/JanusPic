@@ -2,8 +2,9 @@
 #include "TrayFlyoutPanel.h"
 #include "BrandBadge.h"
 #include "MetalBar.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QCursor>
 #include <QFrame>
 #include <QGuiApplication>
@@ -28,6 +29,7 @@
 #include "janus/base/Logger.h"
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 using janus::plugin::ThemeMode;
@@ -297,17 +299,17 @@ QWidget* TrayFlyoutPanel::buildQuickButton(const QString& iconId,
 void TrayFlyoutPanel::refreshTheme() {
     // 主题看应用调色板(ThemeService 设的):面板自己的调色板会被 QSS 的透明底改写成透明,
     // 拿它判断深浅会把绿白误判成红黑。
-    const bool dark = QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+    const ThemeMode mode = janus::plugin::themeMode();
+    const bool dark = mode == ThemeMode::Dark;
     const qreal dpr = devicePixelRatioF();
     if (m_themeKnown && dark == m_dark && qFuzzyCompare(dpr, m_themeDpr)) return;
     m_themeKnown = true;
     m_dark = dark;
     m_themeDpr = dpr;
-    const ThemeMode mode = dark ? ThemeMode::Dark : ThemeMode::Light;
-    const auto bar = janus::core::metalBarPalette(janus::core::MetalBar::Title, mode);
+    const auto bar = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, mode);
     m_badge->setPixmap(BrandBadge::composeBadge(m_badge->width(), dpr, bar.badge, bar.badgeRing));
-    const QColor ink = janus::core::tokenColor(ThemeToken::Text, mode);
-    const QColor accentInk = janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode);
+    const QColor ink = janus::uikit::tokenColor(ThemeToken::Text, mode);
+    const QColor accentInk = janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk, mode);
     for (auto* b : findChildren<QToolButton*>()) {
         const QString icon = b->property("flyIcon").toString();
         if (!icon.isEmpty())
@@ -323,15 +325,15 @@ void TrayFlyoutPanel::refreshTheme() {
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r(QPointF(0, 0), QSizeF(logical));
         QLinearGradient g(r.topLeft(), r.bottomLeft());
-        g.setColorAt(0.0, janus::core::tokenColor(ThemeToken::SurfaceHover, mode));
-        g.setColorAt(1.0, janus::core::tokenColor(ThemeToken::HairlineStrong, mode));
+        g.setColorAt(0.0, janus::uikit::tokenColor(ThemeToken::SurfaceHover, mode));
+        g.setColorAt(1.0, janus::uikit::tokenColor(ThemeToken::HairlineStrong, mode));
         QPainterPath path;
         path.addRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         p.fillPath(path, g);
-        p.setPen(QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1));
+        p.setPen(QPen(janus::uikit::tokenColor(ThemeToken::Hairline, mode), 1));
         p.drawPath(path);
         const QPixmap icon = IconRepository::pixmap(QStringLiteral("clipboard"),
-            janus::core::tokenColor(ThemeToken::TextFaint, mode), 20, dpr);
+            janus::uikit::tokenColor(ThemeToken::TextFaint, mode), 20, dpr);
         p.drawPixmap(QPointF((logical.width() - 20) / 2.0, (logical.height() - 20) / 2.0), icon);
     }
     m_headerCache = QPixmap();
@@ -507,7 +509,7 @@ void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
     const ThemeMode mode = m_dark ? ThemeMode::Dark : ThemeMode::Light;
     QPainterPath path;
     path.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12);
-    p.fillPath(path, janus::core::tokenColor(ThemeToken::Surface, mode));
+    p.fillPath(path, janus::uikit::tokenColor(ThemeToken::Surface, mode));
 
     // 金属头:底色按「尺寸 × DPR × 主题」缓存成位图,常态重绘只是一次 drawPixmap;
     // 裁进面板圆角,不装 MetalBarDecor(Popup 没有失焦叠层与投影的落点)。
@@ -521,7 +523,7 @@ void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
         QPainter hp(&m_headerCache);
         hp.setRenderHint(QPainter::Antialiasing);
         paintMetalBar(hp, QRectF(QPointF(0, 0), QSizeF(header.size())),
-                      janus::core::metalBarPalette(janus::core::MetalBar::Title, mode),
+                      janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, mode),
                       MetalEdge::Bottom);
     }
     p.save();
@@ -529,7 +531,7 @@ void TrayFlyoutPanel::paintEvent(QPaintEvent*) {
     p.drawPixmap(header.topLeft(), m_headerCache);
     p.restore();
 
-    p.setPen(QPen(janus::core::tokenColor(ThemeToken::Hairline, mode), 1));
+    p.setPen(QPen(janus::uikit::tokenColor(ThemeToken::Hairline, mode), 1));
     p.setBrush(Qt::NoBrush);
     p.drawPath(path);
 }

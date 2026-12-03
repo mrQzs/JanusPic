@@ -1,6 +1,6 @@
 #include "RatingStars.h"
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -9,6 +9,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 constexpr int kStar = 15;      // 设计 15px

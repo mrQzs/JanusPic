@@ -549,29 +549,7 @@ protected:
             logical.translate(width() / 2.0f, height() / 2.0f);
             logical.scale(m_cpuTile.width() * scale / 2, -m_cpuTile.height() * scale / 2);
         }
-        QMatrix4x4 projection;
-        projection.ortho(0, float(width()), float(height()), 0, -1, 1);
-        const QMatrix4x4 mvp = rhi()->clipSpaceCorrMatrix() * projection * logical;
-        std::array<float, kUniformBytes / sizeof(float)> uniforms{};
-        std::copy_n(mvp.constData(), 16, uniforms.begin());
-        std::copy_n(logical.constData(), 16, uniforms.begin() + 16);
-        const auto writeColor = [&uniforms](int offset, const QColor &color) {
-            uniforms[offset] = color.redF();
-            uniforms[offset + 1] = color.greenF();
-            uniforms[offset + 2] = color.blueF();
-            uniforms[offset + 3] = 1;
-        };
-        writeColor(32, m_stage);
-        writeColor(36, m_checkerA);
-        writeColor(40, m_checkerB);
-        uniforms[44] = m_canvasBackground ? 1.0f : 0.0f;
-        uniforms[45] = m_checkerEnabled ? 1.0f : 0.0f;
-        uniforms[46] = float(m_checkerSide);
-        uniforms[48] = float(m_checkerOrigin.x());
-        uniforms[49] = float(m_checkerOrigin.y());
-        uniforms[52] = 1;
-        uniforms[53] = 1;
-        updates->updateDynamicBuffer(m_uniforms.get(), 0, kUniformBytes, uniforms.data());
+        uploadQuadUniforms(m_uniforms.get(), updates, logical, QRectF(0, 0, 1, 1), false);
         submitReadbacks(updates);
 
         cb->beginPass(renderTarget(), clearColor(), {1.0f, 0}, updates);
@@ -702,21 +680,10 @@ private:
         return entry;
     }
 
-    void updatePyramidUniforms(const GpuTile &tile, const QTransform &transform,
-                              QRhiResourceUpdateBatch *updates)
+    void uploadQuadUniforms(QRhiBuffer *buf, QRhiResourceUpdateBatch *updates,
+                            const QMatrix4x4 &logical, const QRectF &uvSubrect,
+                            bool premultiplied)
     {
-        const auto &metadata = tile.metadata;
-        const QRectF rect = metadata.sourceRect;
-        // Cancel large absolute source/pan coordinates in qreal first. A float
-        // source center above 2^24 would otherwise lose individual pixels and
-        // split neighboring tile edges during a one-to-one inspection.
-        const QPointF center = transform.map(rect.center());
-        QMatrix4x4 logical;
-        logical.setColumn(0, QVector4D(float(transform.m11() * rect.width() / 2),
-                                      float(transform.m12() * rect.width() / 2), 0, 0));
-        logical.setColumn(1, QVector4D(float(-transform.m21() * rect.height() / 2),
-                                      float(-transform.m22() * rect.height() / 2), 0, 0));
-        logical.setColumn(3, QVector4D(float(center.x()), float(center.y()), 0, 1));
         QMatrix4x4 projection;
         projection.ortho(0, float(width()), float(height()), 0, -1, 1);
         const QMatrix4x4 mvp = rhi()->clipSpaceCorrMatrix() * projection * logical;
@@ -735,14 +702,37 @@ private:
         uniforms[44] = m_canvasBackground ? 1.0f : 0.0f;
         uniforms[45] = m_checkerEnabled ? 1.0f : 0.0f;
         uniforms[46] = float(m_checkerSide);
-        uniforms[47] = 1; // CPU display tiles/overview already are premultiplied
+        uniforms[47] = premultiplied ? 1.0f : 0.0f;
         uniforms[48] = float(m_checkerOrigin.x());
         uniforms[49] = float(m_checkerOrigin.y());
-        uniforms[52] = float(metadata.coreRect.width()) / metadata.sampleRect.width();
-        uniforms[53] = float(metadata.coreRect.height()) / metadata.sampleRect.height();
-        uniforms[54] = float(metadata.coreRect.x() - metadata.sampleRect.x()) / metadata.sampleRect.width();
-        uniforms[55] = float(metadata.coreRect.y() - metadata.sampleRect.y()) / metadata.sampleRect.height();
-        updates->updateDynamicBuffer(tile.uniforms.get(), 0, kUniformBytes, uniforms.data());
+        uniforms[52] = float(uvSubrect.width());
+        uniforms[53] = float(uvSubrect.height());
+        uniforms[54] = float(uvSubrect.x());
+        uniforms[55] = float(uvSubrect.y());
+        updates->updateDynamicBuffer(buf, 0, kUniformBytes, uniforms.data());
+    }
+
+    void updatePyramidUniforms(const GpuTile &tile, const QTransform &transform,
+                              QRhiResourceUpdateBatch *updates)
+    {
+        const auto &metadata = tile.metadata;
+        const QRectF rect = metadata.sourceRect;
+        // Cancel large absolute source/pan coordinates in qreal first. A float
+        // source center above 2^24 would otherwise lose individual pixels and
+        // split neighboring tile edges during a one-to-one inspection.
+        const QPointF center = transform.map(rect.center());
+        QMatrix4x4 logical;
+        logical.setColumn(0, QVector4D(float(transform.m11() * rect.width() / 2),
+                                      float(transform.m12() * rect.width() / 2), 0, 0));
+        logical.setColumn(1, QVector4D(float(-transform.m21() * rect.height() / 2),
+                                      float(-transform.m22() * rect.height() / 2), 0, 0));
+        logical.setColumn(3, QVector4D(float(center.x()), float(center.y()), 0, 1));
+        const QRectF uvSubrect(
+            float(metadata.coreRect.x() - metadata.sampleRect.x()) / metadata.sampleRect.width(),
+            float(metadata.coreRect.y() - metadata.sampleRect.y()) / metadata.sampleRect.height(),
+            float(metadata.coreRect.width()) / metadata.sampleRect.width(),
+            float(metadata.coreRect.height()) / metadata.sampleRect.height());
+        uploadQuadUniforms(tile.uniforms.get(), updates, logical, uvSubrect, true);
     }
 
     void renderPyramid(QRhiCommandBuffer *cb)

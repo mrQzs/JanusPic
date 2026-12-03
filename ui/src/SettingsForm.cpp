@@ -1,8 +1,10 @@
 #include <QCoreApplication>
 #include "SettingsForm.h"
 #include "SettingsSearchIndex.h"
-#include "janus/core/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
-#include "janus/ui/IconRepository.h"
+#include "janus/base/ByteSizeFormat.h"
+#include "janus/uikit/ThemeTokens.h"   // 主题卡预览:目标模式令牌色
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include "MetalBar.h"                  // 主题卡预览:迷你金属标题栏/状态栏
 #include <algorithm>
 #include <QAbstractButton>
@@ -22,6 +24,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // 双色线性混合(off 轨道色 = 前景弱化叠底,palette 无 surface-active 角色)。
@@ -91,10 +94,10 @@ void JanusStepper::changeEvent(QEvent* e) {
 namespace {
 // 字节 → 人读(≥1GB 一位小数,其余取整 MB;图例与无障碍描述共用)。
 QString formatBytes(qint64 bytes) {
-    constexpr double kGb = 1024.0 * 1024 * 1024;
-    if (bytes >= qint64(kGb))
-        return QStringLiteral("%1 GB").arg(bytes / kGb, 0, 'f', 1);
-    return QStringLiteral("%1 MB").arg(qRound(bytes / (1024.0 * 1024)));
+    janus::base::BinarySizeFormatOptions opts;
+    opts.gbDecimals = 1;
+    opts.minUnitMb = true;
+    return janus::base::formatBinaryDataSize(bytes, opts);
 }
 
 // 复核修正(二轮中):上限(memory/cacheBudgetMB)只约束帧缓存;缩略图
@@ -137,7 +140,7 @@ QSize CacheUsageBar::minimumSizeHint() const {
 }
 
 void CacheUsageBar::paintEvent(QPaintEvent*) {
-    using janus::core::tokenColor;
+    using janus::uikit::tokenColor;
     using janus::plugin::ThemeMode;
     using janus::plugin::ThemeToken;
     QPainter p(this);
@@ -237,11 +240,11 @@ bool ThemeCard::hitButton(const QPoint& pos) const {
 }
 
 void ThemeCard::paintEvent(QPaintEvent*) {
-    using janus::core::ChromeToken;
-    using janus::core::MetalBar;
-    using janus::core::chromeColor;
-    using janus::core::metalBarPalette;
-    using janus::core::tokenColor;
+    using janus::uikit::ChromeToken;
+    using janus::uikit::MetalBar;
+    using janus::uikit::chromeColor;
+    using janus::uikit::metalBarPalette;
+    using janus::uikit::tokenColor;
     using janus::plugin::ThemeMode;
     using janus::plugin::ThemeToken;
     QPainter p(this);
@@ -389,12 +392,12 @@ void JanusSwitch::paintEvent(QPaintEvent*) {
 
     // 轨道(B10 SW):开 = 强调填充 + 1px accent.edge;关 = sunken 底 +
     // 1px strong 边(调色板无 sunken/strong 角色,按前景比例混出近似),悬停略深。
-    const bool dark = pal.color(QPalette::Window).lightness() < 128;
+    const bool dark = janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark;
     const QColor trackColor = on ? pal.color(QPalette::Highlight)
                                  : mixColor(pal.color(QPalette::Window),
                                             pal.color(QPalette::WindowText),
                                             underMouse() ? 0.08 : 0.04);
-    const QColor edge = on ? janus::core::tokenColor(
+    const QColor edge = on ? janus::uikit::tokenColor(
                                  janus::plugin::ThemeToken::AccentCyanLine,
                                  dark ? janus::plugin::ThemeMode::Dark
                                       : janus::plugin::ThemeMode::Light)
@@ -581,8 +584,7 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     const QRectF card = QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75);
     const qreal radius = fh * 0.5;   // 设计 radius-md 9px @ fm≈18
     QColor border;
-    const auto mode = pal.color(QPalette::Window).lightness() < 128 ? janus::plugin::ThemeMode::Dark
-                                                  : janus::plugin::ThemeMode::Light;
+    const auto mode = janus::plugin::themeMode();
     if (on) {
         border = pal.color(QPalette::Accent);
     } else {
@@ -591,7 +593,7 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
                           underMouse() ? 0.30 : 0.16);
     }
     p.setPen(QPen(border, on ? 1.5 : 1.0));
-    p.setBrush(on ? janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyanSoft, mode)
+    p.setBrush(on ? janus::uikit::tokenColor(janus::plugin::ThemeToken::AccentCyanSoft, mode)
                   : pal.color(QPalette::Base));
     p.drawRoundedRect(card, radius, radius);
     // 复核修正(中2):键盘焦点环独立于选中态——选中卡描边本就是 1.5px
@@ -611,7 +613,7 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     const QRectF box(card.left() + fh * 0.66, card.center().y() - boxD / 2,
                      boxD, boxD);
     if (on) {
-        p.setPen(QPen(janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyanLine, mode), 1));
+        p.setPen(QPen(janus::uikit::tokenColor(janus::plugin::ThemeToken::AccentCyanLine, mode), 1));
         p.setBrush(pal.color(QPalette::Highlight));
         p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), boxD * 0.22, boxD * 0.22);
         p.setPen(QPen(pal.color(QPalette::HighlightedText), qMax<qreal>(1.6, boxD * 0.14),
@@ -636,10 +638,7 @@ void AssocFormatTile::paintEvent(QPaintEvent*) {
     if (textW <= 0) return;   // 极窄兜底:只剩勾选框也不画越界文本
     QFont nameF = font();
     nameF.setWeight(QFont::Medium);
-    QFont extF = font();
-    extF.setFamilies({QStringLiteral("JetBrains Mono"),
-                      QStringLiteral("Consolas"),
-                      QStringLiteral("Microsoft YaHei")});
+    QFont extF = janus::plugin::monoFont(font());
     // 复核修正(低2):生产 QSS 用像素字号(pointSizeF() 为 -1),须分支
     // 处理,否则副行 82% 缩字在真样式下不生效(CacheUsageBar 同教训)。
     if (font().pixelSize() > 0)

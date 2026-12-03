@@ -1,6 +1,6 @@
 ﻿#include "ArchiveTreePanel.h"
 
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHeaderView>
@@ -11,6 +11,7 @@
 #include <functional>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 constexpr int kRelRole = Qt::UserRole;          // relPath

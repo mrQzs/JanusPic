@@ -1,6 +1,6 @@
 #include <QCoreApplication>
 #include "PagePill.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -10,6 +10,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 QToolButton* arrowButton(QWidget* parent, const QString& icon, const QString& name,

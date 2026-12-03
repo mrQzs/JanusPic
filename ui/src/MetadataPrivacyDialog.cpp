@@ -1,7 +1,7 @@
 #include "MetadataPrivacyDialog.h"
 
 #include "ConfirmDialog.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/ThemeTypes.h"
 
 #include <QCheckBox>
@@ -180,11 +180,11 @@ void MetadataPrivacyDialog::applyTheme() {
     if (m_applyingTheme) return;
     m_applyingTheme = true;
     const auto mode = themeModeOf(this);
-    const QColor bg = janus::core::tokenColor(janus::plugin::ThemeToken::Surface, mode);
-    const QColor text = janus::core::tokenColor(janus::plugin::ThemeToken::Text, mode);
-    const QColor border = janus::core::tokenColor(janus::plugin::ThemeToken::Hairline, mode);
-    const QColor accent = janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan, mode);
-    const QColor onAccent = janus::core::tokenColor(janus::plugin::ThemeToken::TextOnAccent, mode);
+    const QColor bg = janus::uikit::tokenColor(janus::plugin::ThemeToken::Surface, mode);
+    const QColor text = janus::uikit::tokenColor(janus::plugin::ThemeToken::Text, mode);
+    const QColor border = janus::uikit::tokenColor(janus::plugin::ThemeToken::Hairline, mode);
+    const QColor accent = janus::uikit::tokenColor(janus::plugin::ThemeToken::AccentCyan, mode);
+    const QColor onAccent = janus::uikit::tokenColor(janus::plugin::ThemeToken::TextOnAccent, mode);
 
     const QString qss = QStringLiteral(
         "QDialog#metadataPrivacyDialog { background:%1; color:%2; }"
@@ -221,12 +221,12 @@ void MetadataPrivacyDialog::reloadFields() {
     const auto mode = themeModeOf(this);
     if (m_fields.hasGps) {
         m_gpsBadge->setText(qtTrId("含 GPS 定位"));
-        const QColor warn = janus::core::tokenColor(janus::plugin::ThemeToken::Danger, mode);
+        const QColor warn = janus::uikit::tokenColor(janus::plugin::ThemeToken::Danger, mode);
         m_gpsBadge->setStyleSheet(QStringLiteral("color:%1; font-weight:600;").arg(warn.name()));
         m_removeGpsCheck->setChecked(true);
     } else {
         m_gpsBadge->setText(qtTrId("无 GPS 定位"));
-        const QColor okClr = janus::core::tokenColor(janus::plugin::ThemeToken::Success, mode);
+        const QColor okClr = janus::uikit::tokenColor(janus::plugin::ThemeToken::Success, mode);
         m_gpsBadge->setStyleSheet(QStringLiteral("color:%1; font-weight:600;").arg(okClr.name()));
         m_removeGpsCheck->setChecked(false);
     }
@@ -255,7 +255,7 @@ QString MetadataPrivacyDialog::pickCopyTarget(const QString& suffixTag) {
 
 void MetadataPrivacyDialog::setStatusMessage(const QString& text, bool isError) {
     const auto mode = themeModeOf(this);
-    const QColor clr = janus::core::tokenColor(
+    const QColor clr = janus::uikit::tokenColor(
         isError ? janus::plugin::ThemeToken::Danger : janus::plugin::ThemeToken::TextMuted, mode);
     m_statusLabel->setStyleSheet(QStringLiteral("color:%1;").arg(clr.name()));
     m_statusLabel->setText(text);

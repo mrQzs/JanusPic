@@ -1,5 +1,7 @@
 #include "AerialOverlay.h"
 
+#include "janus/plugin/IThemeService.h"
+
 #include <QFontDatabase>
 #include <QMouseEvent>
 #include <QPainter>
@@ -113,9 +115,7 @@ void AerialOverlay::paintEvent(QPaintEvent*) {
     }
     const QString footer = m_footerText.isEmpty() ? m_zoomText : m_footerText;
     if (!footer.isEmpty()) {
-        QFont mono = font();
-        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
-        if (m_strip) mono.setPixelSize(9);
+        const QFont mono = janus::plugin::monoFont(font(), m_strip ? 9 : -1);
         p.setFont(mono);
         p.setPen(m_strip ? QColor(0xA9, 0xAC, 0xB5) : QColor(0xF2, 0xF2, 0xF4));
         // 竖条比字窄:底行画满卡片宽并居中。

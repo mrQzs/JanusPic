@@ -5,8 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include "janus/base/NetworkProxyPolicy.h"
 #include <QNetworkAccessManager>
-#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QVersionNumber>
@@ -37,9 +37,8 @@ QStringList manifestNotes(const QJsonValue& value) {
 UpdateChecker::UpdateChecker(QObject* parent)
     : QObject(parent), m_nam(new QNetworkAccessManager(this)) {
     // 直连:Windows 系统代理(WPAD)自动探测可在部分环境阻塞分钟级,
-    // 会卡死首次请求(实测 file:// 也被拖入)。更新检查是低频单请求,
-    // 代理网络下失败静默即可,不值当为它引入探测阻塞面。
-    m_nam->setProxy(QNetworkProxy::NoProxy);
+    // 会卡死首次请求(实测 file:// 也被拖入)。统一策略默认直连,并支持显式代理配置。
+    janus::base::applyNetworkProxy(*m_nam);
 }
 
 QUrl UpdateChecker::officialEndpoint() {
@@ -81,6 +80,7 @@ void UpdateChecker::check(const QUrl& endpoint, const QString& currentVersion) {
                   QStringLiteral("JanusPic/%1 update-checker")
                       .arg(currentVersion));
     req.setTransferTimeout(8000);   // 慢网兜底:8s 超时走 failed
+    janus::base::applyNetworkProxy(*m_nam);
     m_inFlight = true;
     QNetworkReply* reply = m_nam->get(req);
     // 大小上限须在 Qt 把整个响应缓入无界内部缓冲之前生效(审查发现 O2):

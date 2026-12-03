@@ -1,6 +1,7 @@
 #include "ProgressDialog.h"
 
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
 
 #include <QCloseEvent>
 #include <QHBoxLayout>
@@ -37,8 +38,7 @@ ProgressDialog::ProgressDialog(const QString& title, const QString& head, QWidge
     root->addWidget(m_sub);
 
     // 进度条:6px 发丝轨道 + 强调环色填充(设计 B3-15);不确定型由 Qt 走忙碌动画。
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
-    const auto mode = dark ? plugin::ThemeMode::Dark : plugin::ThemeMode::Light;
+    const auto mode = plugin::themeMode();
     m_bar = new QProgressBar(this);
     m_bar->setObjectName(QStringLiteral("progressBar"));
     m_bar->setTextVisible(false);
@@ -47,12 +47,11 @@ ProgressDialog::ProgressDialog(const QString& title, const QString& head, QWidge
     m_bar->setStyleSheet(QStringLiteral(
         "QProgressBar#progressBar{border:none;border-radius:3px;background:%1;}"
         "QProgressBar#progressBar::chunk{border-radius:3px;background:%2;}")
-        .arg(core::tokenColor(plugin::ThemeToken::Hairline, mode).name(),
-             core::chromeColor(core::ChromeToken::AccentRing, mode).name()));
+        .arg(uikit::tokenColor(plugin::ThemeToken::Hairline, mode).name(),
+             uikit::chromeColor(uikit::ChromeToken::AccentRing, mode).name()));
     root->addWidget(m_bar);
 
-    QFont mono = font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas")});
+    const QFont mono = plugin::monoFont(font());
     auto* row = new QHBoxLayout();
     row->setSpacing(fh);
     m_detail = new QLabel(this);

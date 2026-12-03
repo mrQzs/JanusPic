@@ -1,6 +1,6 @@
 #pragma once
 
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 
 #include <QColor>
 #include <QPoint>
@@ -24,8 +24,8 @@ public:
     explicit JanusStatusBar(QWidget* parent = nullptr);
 
     // 金属栏材质(随主题):底色、段分隔、色块描边都取自它。
-    void setMetalPalette(const janus::core::MetalBarPalette& palette);
-    const janus::core::MetalBarPalette& metalPalette() const;
+    void setMetalPalette(const janus::uikit::MetalBarPalette& palette);
+    const janus::uikit::MetalBarPalette& metalPalette() const;
 
     // 消息区(B3-10):常驻信息行 / 临时消息(✓ 加粗,约 2 秒后换回信息行)/ 常驻警告(⚠ 加粗,
     // 到问题解决)。别处直接 showMessage 的定时消息到期、菜单悬停提示离开后,自动换回

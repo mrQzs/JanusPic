@@ -2,8 +2,8 @@
 #include "PlaybackBar.h"
 #include "AnimPlaybackController.h"
 #include "SegmentedControl.h"
-#include "janus/ui/IconRepository.h"
-#include "janus/ui/JanusSlider.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/uikit/JanusSlider.h"
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // HUD 深底固定暗色域(设计 --hud-bg/--hud-text/--hud-muted/--janus-cyan;

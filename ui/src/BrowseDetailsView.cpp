@@ -4,7 +4,8 @@
 #include "ThumbnailLoader.h"
 #include "UiPerf.h"
 #include "VideoThumbQueue.h"   // F27 片5:视频行缩略经进程级 Shell 队列
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QAbstractItemView>
 #include <QIcon>
 #include <QHeaderView>
@@ -21,6 +22,7 @@
 #include <QtMath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // 列索引：保证表头顺序与每条目 cells 构建顺序不会悄悄错位。
@@ -121,10 +123,7 @@ void rebuildInto(QTreeView* tree, BrowseModel* model,
             // 片4:数值列右对齐 + 尺寸列 mono(设计 .col-size/.col-dim)。
             cells[Col::Size]->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             cells[Col::Dim]->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            QFont mono = tree->font();
-            mono.setFamilies({QStringLiteral("JetBrains Mono"),
-                              QStringLiteral("Consolas")});
-            cells[Col::Dim]->setFont(mono);
+            cells[Col::Dim]->setFont(janus::plugin::monoFont(tree->font()));
             for (auto* cell : cells) cell->setEditable(false);
             groupItem->appendRow(cells);
         }

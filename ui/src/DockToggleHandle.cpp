@@ -1,12 +1,13 @@
 #include <QCoreApplication>
 #include "DockToggleHandle.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 DockToggleHandle::DockToggleHandle(QWidget* parent) : QAbstractButton(parent) {
     setObjectName(QStringLiteral("dockToggle"));

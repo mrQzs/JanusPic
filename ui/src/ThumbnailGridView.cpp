@@ -2,9 +2,11 @@
 #include "ThumbnailGridView.h"
 #include "UiPerf.h"
 #include "BrowseModel.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
 #include "ThumbnailLoader.h"
 #include "VideoThumbQueue.h"     // F27 片3:视频缩略共享队列
+#include "janus/core/ImageAttributes.h"
 #include "janus/core/VideoThumbnailer.h"   // F27:纯函数(时长/分辨率标签)
 #include <QCursor>
 #include <QHideEvent>
@@ -21,6 +23,7 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 constexpr int kGap = 14;
@@ -29,24 +32,16 @@ constexpr int kHeaderH = 34;
 constexpr int kCaptionH = 50;   // 名称行 + cmeta 行(W×H·大小 / N 项)
 
 bool isRawExt(const QString& ext) {
-    static const QStringList kRaw{
-        QStringLiteral("ARW"), QStringLiteral("CR2"), QStringLiteral("CR3"),
-        QStringLiteral("NEF"), QStringLiteral("RAF"), QStringLiteral("DNG"),
-        QStringLiteral("ORF"), QStringLiteral("RW2")};
-    return kRaw.contains(ext);
+    return janus::core::isRawExtension(ext);
 }
 }
 
 ThumbnailGridView::ThumbnailGridView(QWidget* parent) : QAbstractScrollArea(parent) {
     if (perf::observing()) setObjectName(QStringLiteral("perfThumbnailGrid"));
     // B5-01:名称 / 次行用等宽小字,组标题 600;字体一次建好,绘制时不新建。
-    m_nameFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                            QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    m_nameFont.setPixelSize(11);
-    m_metaFont = m_nameFont;
-    m_metaFont.setPixelSize(10);
-    m_badgeFont = m_metaFont;
-    m_badgeFont.setWeight(QFont::DemiBold);
+    m_nameFont = janus::plugin::monoFont(font(), 11);
+    m_metaFont = janus::plugin::monoFont(font(), 10);
+    m_badgeFont = janus::plugin::monoFont(font(), 10, QFont::DemiBold);
     m_headerFont = font();
     m_headerFont.setPixelSize(12);
     m_headerFont.setWeight(QFont::DemiBold);
@@ -317,73 +312,327 @@ void ThumbnailGridView::showEvent(QShowEvent* e) {
     viewport()->update();
 }
 
+struct ThumbnailGridView::GridPaintPalette {
+    QColor base;
+    QColor altBase;
+    QColor text;
+    QColor highlight;
+    QColor ring;
+    QColor ink;
+    QColor placeholder;
+    QColor mid;
+};
+
+struct ThumbnailGridView::GridPaintContext {
+    QPainter& p;
+    GridPaintPalette pal;
+    QFontMetrics headerFm;
+    QFontMetrics nameFm;
+    QFontMetrics metaFm;
+    QFontMetrics badgeFm;
+    QLocale locale;
+    QRegion dirtyRegion;
+    QRect viewportRect;
+    int scroll = 0;
+    bool observing = false;
+    int visibleImages = 0;
+    int drawnImages = 0;
+    int paintedCells = 0;
+};
+
+void ThumbnailGridView::paintGroupHeader(GridPaintContext& ctx, int group, int y) const {
+    QPainter& p = ctx.p;
+    const QRect head(kPad, y - ctx.scroll, ctx.viewportRect.width() - 2 * kPad, kHeaderH);
+    const QString title = m_model->groupTitle(group);
+    p.setFont(m_headerFont);
+    p.setPen(ctx.pal.text);
+    p.drawText(head, Qt::AlignVCenter, title);
+    int x = head.left() + ctx.headerFm.horizontalAdvance(title) + 8;
+    const QString count = QString::number(m_model->itemCount(group));
+    p.setFont(m_nameFont);
+    p.setPen(ctx.pal.placeholder);
+    p.drawText(QRect(x, head.top(), head.width(), head.height()), Qt::AlignVCenter, count);
+    x += ctx.nameFm.horizontalAdvance(count) + 10;
+    if (x < head.right()) {
+        p.setPen(QPen(ctx.pal.mid, 1));
+        p.drawLine(x, head.center().y(), head.right(), head.center().y());
+    }
+    p.setFont(font());
+}
+
+void ThumbnailGridView::paintCellFrame(QPainter& p, const GridPaintPalette& pal,
+                                       const QRect& cellFull, bool selected,
+                                       bool hovered) const {
+    if (!selected && !hovered) return;
+    const QRectF card = QRectF(cellFull).adjusted(-4, -4, 4, 2);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    if (selected) {
+        QColor selection = pal.highlight;
+        selection.setAlpha(46);
+        p.setPen(QPen(pal.ring, 1.5));
+        p.setBrush(selection);
+    } else {
+        p.setPen(QPen(pal.placeholder, 1));
+        p.setBrush(Qt::NoBrush);
+    }
+    p.drawRoundedRect(card.adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
+    p.setBrush(Qt::NoBrush);
+    p.setRenderHint(QPainter::Antialiasing, false);
+}
+
+void ThumbnailGridView::paintFolderThumbnail(QPainter& p, const GridPaintPalette& pal,
+                                             const QRect& thumbRect,
+                                             int childCount) const {
+    p.fillRect(thumbRect, pal.altBase);
+    const qreal iconEdge = thumbRect.width() * 0.46;
+    const qreal fscale = iconEdge / 24.0;
+    QColor fcolor = pal.ink;
+    fcolor.setAlpha(230);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(
+        thumbRect.x() + (thumbRect.width() - iconEdge) / 2.0,
+        thumbRect.y() + (thumbRect.height() - iconEdge) / 2.0);
+    p.scale(fscale, fscale);
+    QPainterPath fp;
+    fp.moveTo(3, 17);
+    fp.lineTo(3, 7);
+    fp.quadTo(3, 5, 5, 5);
+    fp.lineTo(8.6, 5);
+    fp.lineTo(10.6, 7);
+    fp.lineTo(19, 7);
+    fp.quadTo(21, 7, 21, 9);
+    fp.lineTo(21, 17);
+    fp.quadTo(21, 19, 19, 19);
+    fp.lineTo(5, 19);
+    fp.quadTo(3, 19, 3, 17);
+    p.setPen(QPen(fcolor, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(fp);
+    p.restore();
+
+    QString cnt = qtTrId("%1 项").arg(childCount);
+    const QFontMetrics pfm = p.fontMetrics();
+    const int ph = pfm.height() + 2;
+    const int maxPw = thumbRect.width() - 16;
+    int pw = pfm.horizontalAdvance(cnt) + 14;
+    if (pw > maxPw) {
+        cnt = pfm.elidedText(cnt, Qt::ElideRight, maxPw - 14);
+        pw = qMin(maxPw, qMax(ph, pfm.horizontalAdvance(cnt) + 14));
+    }
+    const QRect pill(thumbRect.right() - 8 - pw,
+                     thumbRect.bottom() - 7 - ph, pw, ph);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(pal.mid, 1));
+    p.setBrush(pal.base);
+    p.drawRoundedRect(pill, ph / 2.0, ph / 2.0);
+    p.setPen(pal.placeholder);
+    p.drawText(pill, Qt::AlignCenter, cnt);
+    p.setBrush(Qt::NoBrush);
+    p.setRenderHint(QPainter::Antialiasing, false);
+}
+
+void ThumbnailGridView::paintMediaThumbnail(GridPaintContext& ctx,
+                                            const BrowseModel::Entry& entry,
+                                            const QRect& thumbRect,
+                                            bool visibleImage) {
+    QPainter& p = ctx.p;
+    const bool isVideo = entry.kind == BrowseModel::Kind::Video;
+    if (const QPixmap* cached = m_cache.find(entry.path)) {
+        const QPixmap& pm = *cached;
+        const QSize s = pm.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
+        const QRect dst(thumbRect.x() + (thumbRect.width() - s.width()) / 2,
+                        thumbRect.y() + (thumbRect.height() - s.height()) / 2,
+                        s.width(), s.height());
+        QPainterPath round;
+        round.addRoundedRect(QRectF(dst), 5, 5);
+        p.save();
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setClipPath(round, Qt::IntersectClip);
+        p.drawPixmap(dst, pm);
+        p.restore();
+        if (visibleImage && !pm.isNull())
+            ++ctx.drawnImages;
+        if (isVideo) drawVideoAdornments(p, thumbRect, entry.path);
+    } else if (isVideo && m_videoFailed.contains(entry.path)) {
+        drawVideoPlaceholder(p, thumbRect);
+        drawVideoAdornments(p, thumbRect, entry.path);
+    } else {
+        p.fillRect(thumbRect, ctx.pal.altBase);
+        if (isVideo && !m_suspended) {
+            VideoThumbQueue::instance()->request(entry.path);
+            drawVideoAdornments(p, thumbRect, entry.path);
+        } else if (!isVideo && m_loader && !m_suspended
+                   && m_visibleImagePaths.contains(entry.path)) {
+            m_requested.insert(entry.path);
+            m_loader->request(entry.path, m_cellSize);
+        }
+    }
+}
+
+void ThumbnailGridView::paintCellOverlays(GridPaintContext& ctx,
+                                          const BrowseModel::Entry& entry,
+                                          const QRect& thumbRect,
+                                          bool selected) {
+    QPainter& p = ctx.p;
+    if (selected && entry.path == m_focusPath && m_selectedPaths.size() > 1) {
+        p.setPen(QPen(ctx.pal.ring, 1));
+        p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
+    }
+
+    const bool raw = !entry.isFolder && isRawExt(entry.ext);
+    const bool gif = !entry.isFolder && entry.ext == QStringLiteral("GIF");
+    if (raw || gif) {
+        const QString tag = raw ? QStringLiteral("RAW") : QStringLiteral("GIF");
+        const int bh = ctx.badgeFm.height() + 2;
+        const QRect badge(thumbRect.left() + 7, thumbRect.top() + 7,
+                          ctx.badgeFm.horizontalAdvance(tag) + 10, bh);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(18, 20, 23, 204));
+        p.drawRoundedRect(badge, 4, 4);
+        p.setFont(m_badgeFont);
+        p.setPen(QColor(0xF2, 0xF2, 0xF4));
+        p.drawText(badge, Qt::AlignCenter, tag);
+        // Restore base widget font before star/dot metrics that read p.fontMetrics().
+        p.setFont(font());
+        p.setBrush(Qt::NoBrush);
+        p.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (!entry.isFolder && m_starred.contains(entry.path)) {
+        const int starPx = p.fontMetrics().height() + 2;
+        if (m_starBadge.isNull()
+            || m_starBadge.deviceIndependentSize().toSize().width() != starPx) {
+            m_starBadge = IconRepository::pixmap(
+                QStringLiteral("favorite-on"), QColor(0xf6, 0xb7, 0x3c), starPx);
+        }
+        p.drawPixmap(thumbRect.right() - 7 - starPx + 1, thumbRect.top() + 7, m_starBadge);
+    }
+
+    const int rating =
+        entry.isFolder ? 0 : qBound(0, m_ratings.value(entry.path, 0), 5);
+    if (rating > 0) {
+        static const QColor kDotOff(255, 255, 255, 140);
+        const int dotPx = qMax(3, p.fontMetrics().height() / 4);
+        const int gap = 2;
+        const int dy = thumbRect.bottom() - 7 - dotPx;
+        int dx = thumbRect.left() + 7;
+        p.setPen(Qt::NoPen);
+        for (int i = 0; i < 5; ++i) {
+            p.setBrush(i < rating ? ctx.pal.ink : kDotOff);
+            p.drawEllipse(QRect(dx, dy, dotPx, dotPx));
+            dx += dotPx + gap;
+        }
+        p.setBrush(Qt::NoBrush);
+    }
+}
+
+void ThumbnailGridView::paintCellCaption(GridPaintContext& ctx,
+                                         const BrowseModel::Entry& entry,
+                                         int x, int thumbBottom) const {
+    QPainter& p = ctx.p;
+    p.setFont(m_nameFont);
+    p.setPen(ctx.pal.text);
+    p.drawText(QRect(x, thumbBottom + 4, m_cellSize, kCaptionH / 2 - 2),
+               Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+               ctx.nameFm.elidedText(entry.name, Qt::ElideMiddle, m_cellSize));
+
+    QString meta;
+    if (entry.isFolder) {
+        meta = qtTrId("文件夹");
+    } else if (entry.pixelSize.isValid()) {
+        meta = QStringLiteral("%1×%2 · %3")
+                   .arg(entry.pixelSize.width())
+                   .arg(entry.pixelSize.height())
+                   .arg(ctx.locale.formattedDataSize(entry.bytes, 1));
+    } else {
+        meta = ctx.locale.formattedDataSize(entry.bytes, 1);
+    }
+    p.setFont(m_metaFont);
+    p.setPen(ctx.pal.placeholder);
+    p.drawText(QRect(x, thumbBottom + kCaptionH / 2 + 2, m_cellSize, kCaptionH / 2 - 4),
+               Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+               ctx.metaFm.elidedText(meta, Qt::ElideRight, m_cellSize));
+    p.setFont(font());
+}
+
+void ThumbnailGridView::paintCell(GridPaintContext& ctx,
+                                  const BrowseModel::Entry& entry,
+                                  const QRect& thumbRect,
+                                  const QRect& cellFull) {
+    const bool visibleImage = ctx.observing && !entry.isFolder
+        && thumbRect.intersects(ctx.viewportRect);
+    if (visibleImage) ++ctx.visibleImages;
+    // Register before dirty-region culling so partial repaints preserve O(1) hit/hover rects.
+    m_visibleCellRect.insert(entry.path, cellFull);
+    if (!ctx.dirtyRegion.intersects(cellFull)) return;
+    ++ctx.paintedCells;
+
+    const bool selected = m_selectedPaths.contains(entry.path);
+    paintCellFrame(ctx.p, ctx.pal, cellFull, selected, entry.path == m_hoverPath);
+    if (entry.isFolder) {
+        paintFolderThumbnail(ctx.p, ctx.pal, thumbRect, entry.childCount);
+    } else {
+        paintMediaThumbnail(ctx, entry, thumbRect, visibleImage);
+    }
+    paintCellOverlays(ctx, entry, thumbRect, selected);
+    paintCellCaption(ctx, entry, thumbRect.x(), thumbRect.bottom());
+}
+
 void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
-    // Explicit cache clears can happen without a resize or model reset. Build
-    // fresh demand lazily here so a still-visible view can request pixels again.
     if (m_visibleImagePaths.isEmpty() && !m_suspended) synchronizeVisibleDemand();
     base::PerfScope scope("ui.browse.paint", perf::context(this));
-    const bool observing = perf::observing();
-    int visibleImages = 0, drawnImages = 0, paintedCells = 0;
+    QPainter p(viewport());
+    GridPaintContext ctx{
+        p,
+        {palette().color(QPalette::Base),
+         palette().color(QPalette::AlternateBase),
+         palette().color(QPalette::WindowText),
+         palette().color(QPalette::Highlight),
+         palette().color(QPalette::Accent),
+         palette().color(QPalette::Link),
+         palette().color(QPalette::PlaceholderText),
+         palette().color(QPalette::Mid)},
+        QFontMetrics(m_headerFont),
+        QFontMetrics(m_nameFont),
+        QFontMetrics(m_metaFont),
+        QFontMetrics(m_badgeFont),
+        QLocale(),
+        ev->region(),
+        viewport()->rect(),
+        verticalScrollBar()->value(),
+        perf::observing()
+    };
     const auto painted = qScopeGuard([&] {
-        if (!observing) return;
+        if (!ctx.observing) return;
         setProperty("perfPaintCount", property("perfPaintCount").toULongLong() + 1);
         perf::counter(this, "perfPaintedCells", "ui.browse.painted_cells",
-                      property("perfPaintedCells").toLongLong() + paintedCells);
-        // Final ready callbacks and scroll changes schedule full updates.
-        // A partial hover/metadata repaint cannot certify a new clear target.
-        // QRegion::contains(QRect) means overlap, unlike QRect::contains.
-        // Certify a full target only when no viewport pixel remains uncovered.
-        if (QRegion(viewport()->rect()).subtracted(ev->region()).isEmpty()) {
+                      property("perfPaintedCells").toLongLong() + ctx.paintedCells);
+        if (QRegion(ctx.viewportRect).subtracted(ev->region()).isEmpty()) {
             perf::counter(this, "perfFullPaintCount", "ui.browse.full_paint_count",
                           property("perfFullPaintCount").toLongLong() + 1);
-            const bool complete = visibleImages > 0 && drawnImages == visibleImages;
+            const bool complete = ctx.visibleImages > 0 && ctx.drawnImages == ctx.visibleImages;
             const bool previous = property("perfVisibleComplete").toBool();
             setProperty("perfVisibleComplete", complete);
-            setProperty("perfVisibleImageCount", visibleImages);
+            setProperty("perfVisibleImageCount", ctx.visibleImages);
             if (complete && !previous)
                 base::perfInstant("ui.browse.visible_complete_paint", perf::context(this));
         }
     });
-    QPainter p(viewport());
-    // 调色板色一次取出,在逐单元循环中复用。
-    const QColor base = palette().color(QPalette::Base);
-    const QColor altBase = palette().color(QPalette::AlternateBase);
-    const QColor text = palette().color(QPalette::WindowText);
-    const QColor highlight = palette().color(QPalette::Highlight);   // accent.fill(选中格底弱洗)
-    const QColor ring = palette().color(QPalette::Accent);           // accent.ring:悬停/选中描边
-    const QColor ink = palette().color(QPalette::Link);              // accent.ink:文件夹图标、评分点
-    // 复核中:尊重脏区——hover 局部失效时只重绘旧/新两格,不再整屏。
-    const QRect dirty = ev->rect();
-    p.fillRect(dirty, base);
-    m_visibleCellRect.clear();   // 可视矩形表每帧全量重建(中5)
+
+    p.fillRect(ev->rect(), ctx.pal.base);
+    m_visibleCellRect.clear();
     if (!m_model) return;
 
-    const int scroll = verticalScrollBar()->value();
-    const int vpTop = scroll, vpBot = scroll + viewport()->height();
-    // 假定 relayout() 已按当前 m_cellSize/宽度跑过(由 setCellSize/resizeEvent/rebuildFromModel 维护此不变量)。
+    const int vpTop = ctx.scroll;
+    const int vpBot = ctx.scroll + ctx.viewportRect.height();
     const int cellStride = rowPitch();
 
     int y = 0;
     for (int g = 0; g < m_model->groupCount(); ++g) {
-        // 分组标题(B5-01):600 标题 + 等宽条数 + 其后一条发丝线。
-        if (y + kHeaderH > vpTop && y < vpBot) {
-            const QRect head(kPad, y - scroll, viewport()->width() - 2 * kPad, kHeaderH);
-            const QString title = m_model->groupTitle(g);
-            p.setFont(m_headerFont);
-            p.setPen(text);
-            p.drawText(head, Qt::AlignVCenter, title);
-            int x = head.left() + QFontMetrics(m_headerFont).horizontalAdvance(title) + 8;
-            const QString count = QString::number(m_model->itemCount(g));
-            p.setFont(m_nameFont);
-            p.setPen(palette().color(QPalette::PlaceholderText));
-            p.drawText(QRect(x, head.top(), head.width(), head.height()), Qt::AlignVCenter, count);
-            x += QFontMetrics(m_nameFont).horizontalAdvance(count) + 10;
-            if (x < head.right()) {
-                p.setPen(QPen(palette().color(QPalette::Mid), 1));
-                p.drawLine(x, head.center().y(), head.right(), head.center().y());
-            }
-            p.setFont(font());
-        }
+        if (y + kHeaderH > vpTop && y < vpBot)
+            paintGroupHeader(ctx, g, y);
         y += kHeaderH;
 
         const int n = m_model->itemCount(g);
@@ -392,230 +641,16 @@ void ThumbnailGridView::paintEvent(QPaintEvent* ev) {
         const int last = std::min(rows - 1, (vpBot - 1 - y) / cellStride);
         for (int r = first; r <= last; ++r) {
             const int rowTop = y + r * cellStride;
-            if (rowTop + cellStride < vpTop || rowTop > vpBot) continue;   // 行不可见:跳过
+            if (rowTop + cellStride < vpTop || rowTop > vpBot) continue;
             for (int c = 0; c < m_cols; ++c) {
                 const int idx = r * m_cols + c;
                 if (idx >= n) break;
                 const auto& e = m_model->entryAt(g, idx);
                 const int x = kPad + c * (m_cellSize + kGap);
-                const QRect thumbRect(x, rowTop - scroll, m_cellSize, m_cellSize);
-                const QRect cellFull(x, rowTop - scroll, m_cellSize,
+                const QRect thumbRect(x, rowTop - ctx.scroll, m_cellSize, m_cellSize);
+                const QRect cellFull(x, rowTop - ctx.scroll, m_cellSize,
                                      m_cellSize + kCaptionH);
-                const bool visibleImage = observing && !e.isFolder
-                    && thumbRect.intersects(viewport()->rect());
-                if (visibleImage) ++visibleImages;
-                // 矩形表在脏区跳过**之前**登记:局部重绘帧也保全表。
-                m_visibleCellRect.insert(e.path, cellFull);
-                // 单元整体(含名称区)不在脏区:跳过,文本整形也省掉。
-                if (!ev->region().intersects(cellFull)) continue;
-                ++paintedCells;
-
-                const bool selected = m_selectedPaths.contains(e.path);
-                // B5-01 卡片:整格(缩略 + 两行字)圆角 8;选中 = 强调弱底 + 1.5px 强调环,
-                // 悬停 = 1px 次级字色环。
-                const QRectF card = QRectF(cellFull).adjusted(-4, -4, 4, 2);
-                if (selected || e.path == m_hoverPath) {
-                    p.setRenderHint(QPainter::Antialiasing, true);
-                    if (selected) {
-                        QColor selection = highlight;
-                        selection.setAlpha(46);
-                        p.setPen(QPen(ring, 1.5));
-                        p.setBrush(selection);
-                    } else {
-                        p.setPen(QPen(palette().color(QPalette::PlaceholderText), 1));
-                        p.setBrush(Qt::NoBrush);
-                    }
-                    p.drawRoundedRect(card.adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
-                    p.setBrush(Qt::NoBrush);
-                    p.setRenderHint(QPainter::Antialiasing, false);
-                }
-
-                // 缩略图(缓存命中即画,否则占位 + 请求)
-                if (!e.isFolder) {
-                    const bool isVideo = e.kind == BrowseModel::Kind::Video;
-                    if (const QPixmap* cached = m_cache.find(e.path)) {
-                        const QPixmap& pm = *cached;
-                        const QSize s = pm.size().scaled(thumbRect.size(), Qt::KeepAspectRatio);
-                        const QRect dst(thumbRect.x() + (thumbRect.width() - s.width()) / 2,
-                                        thumbRect.y() + (thumbRect.height() - s.height()) / 2,
-                                        s.width(), s.height());
-                        QPainterPath round;   // B5-01 缩略圆角 5
-                        round.addRoundedRect(QRectF(dst), 5, 5);
-                        p.save();
-                        p.setRenderHint(QPainter::Antialiasing, true);
-                        p.setClipPath(round, Qt::IntersectClip);
-                        p.drawPixmap(dst, pm);
-                        p.restore();
-                        if (visibleImage && !pm.isNull())
-                            ++drawnImages;
-                        if (isVideo) drawVideoAdornments(p, thumbRect, e.path);
-                    } else if (isVideo && m_videoFailed.contains(e.path)) {
-                        // F27 片3:失败占位(暗底+视频剪影,§2-T7)——绘制态
-                        // 而非缓存像素,随源切换清。
-                        drawVideoPlaceholder(p, thumbRect);
-                        drawVideoAdornments(p, thumbRect, e.path);
-                    } else {
-                        p.fillRect(thumbRect, altBase);
-                        if (isVideo && !m_suspended) {
-                            // F27:请求分流——视频走进程级共享队列(T5,
-                            // 尺寸固定 256,消费方降采样)。
-                            VideoThumbQueue::instance()->request(e.path);
-                            drawVideoAdornments(p, thumbRect, e.path);
-                        } else if (!isVideo && m_loader && !m_suspended
-                                   && m_visibleImagePaths.contains(e.path)) {
-                            m_requested.insert(e.path);
-                            m_loader->request(e.path, m_cellSize);   // 仅可视单元请求
-                        }
-                    }
-                } else {
-                    // S-BROWSE 片3(设计 .cell.folder):sunken 底 + 46% 青
-                    // 文件夹剪影(sw1.4,自绘 24 单位 path,免 IconRepository
-                    // 依赖=免直编目标扩链)+ 右下「N 项」计数药丸。
-                    p.fillRect(thumbRect, altBase);
-                    const qreal iconEdge = thumbRect.width() * 0.46;
-                    const qreal fscale = iconEdge / 24.0;
-                    QColor fcolor = ink;
-                    fcolor.setAlpha(230);
-                    p.save();
-                    p.setRenderHint(QPainter::Antialiasing);
-                    p.translate(
-                        thumbRect.x() + (thumbRect.width() - iconEdge) / 2.0,
-                        thumbRect.y() + (thumbRect.height() - iconEdge) / 2.0);
-                    p.scale(fscale, fscale);
-                    QPainterPath fp;   // 设计 #i-folder 折角剪影近似
-                    fp.moveTo(3, 17);
-                    fp.lineTo(3, 7);
-                    fp.quadTo(3, 5, 5, 5);
-                    fp.lineTo(8.6, 5);
-                    fp.lineTo(10.6, 7);
-                    fp.lineTo(19, 7);
-                    fp.quadTo(21, 7, 21, 9);
-                    fp.lineTo(21, 17);
-                    fp.quadTo(21, 19, 19, 19);
-                    fp.lineTo(5, 19);
-                    fp.quadTo(3, 19, 3, 17);
-                    p.setPen(QPen(fcolor, 1.4, Qt::SolidLine, Qt::RoundCap,
-                                  Qt::RoundJoin));
-                    p.setBrush(Qt::NoBrush);
-                    p.drawPath(fp);
-                    p.restore();
-                    // 计数药丸(设计 .fcount:right 8 bottom 7,raised 底
-                    // hairline 边 faint 字)。
-                    QString cnt = qtTrId("%1 项").arg(e.childCount);
-                    const QFontMetrics pfm = p.fontMetrics();
-                    const int ph = pfm.height() + 2;
-                    // 复核低:120px 小格/大字体下药丸钳到缩略区留边内,
-                    // 超宽文本省略,不压剪影不越格。
-                    const int maxPw = thumbRect.width() - 16;
-                    int pw = pfm.horizontalAdvance(cnt) + 14;
-                    if (pw > maxPw) {
-                        cnt = pfm.elidedText(cnt, Qt::ElideRight, maxPw - 14);
-                        // 终轮低3:钳制最后做——qMax 在外侧曾令极端大
-                        // 字体(ph>maxPw)再次突破上限。
-                        pw = qMin(maxPw, qMax(ph,
-                                              pfm.horizontalAdvance(cnt) + 14));
-                    }
-                    const QRect pill(thumbRect.right() - 8 - pw,
-                                     thumbRect.bottom() - 7 - ph, pw, ph);
-                    p.setRenderHint(QPainter::Antialiasing);
-                    p.setPen(QPen(palette().color(QPalette::Mid), 1));
-                    p.setBrush(base);
-                    p.drawRoundedRect(pill, ph / 2.0, ph / 2.0);
-                    p.setPen(palette().color(QPalette::PlaceholderText));
-                    p.drawText(pill, Qt::AlignCenter, cnt);
-                    p.setBrush(Qt::NoBrush);
-                    p.setRenderHint(QPainter::Antialiasing, false);
-                }
-                // 键盘焦点格:选中卡片里再给缩略图一圈细环,方向键移动时看得出落点。
-                if (selected && e.path == m_focusPath && m_selectedPaths.size() > 1) {
-                    p.setPen(QPen(ring, 1));
-                    p.drawRect(thumbRect.adjusted(0, 0, -1, -1));
-                }
-                // 徽标(设计 badge):RAW/GIF 左上角小签。
-                const bool raw = !e.isFolder && isRawExt(e.ext);
-                const bool gif = !e.isFolder && e.ext == QStringLiteral("GIF");
-                if (raw || gif) {
-                    const QString tag = raw ? QStringLiteral("RAW")
-                                            : QStringLiteral("GIF");
-                    const QFontMetrics fm(m_badgeFont);
-                    // B5-01:徽标在左上角,深底白字。
-                    const int bh = fm.height() + 2;
-                    const QRect badge(thumbRect.left() + 7, thumbRect.top() + 7,
-                                      fm.horizontalAdvance(tag) + 10, bh);
-                    p.setRenderHint(QPainter::Antialiasing, true);
-                    p.setPen(Qt::NoPen);
-                    p.setBrush(QColor(18, 20, 23, 204));
-                    p.drawRoundedRect(badge, 4, 4);
-                    p.setFont(m_badgeFont);
-                    p.setPen(QColor(0xF2, 0xF2, 0xF4));
-                    p.drawText(badge, Qt::AlignCenter, tag);
-                    p.setFont(font());
-                    p.setBrush(Qt::NoBrush);
-                    p.setRenderHint(QPainter::Antialiasing, false);
-                }
-                // B1 star 收藏角标(设计 badge star):右上角实心星,
-                // 底板压暗保证任意图上可读。尺寸随字高派生(自适应铁律)。
-                if (!e.isFolder && m_starred.contains(e.path)) {
-                    const int starPx = p.fontMetrics().height() + 2;
-                    if (m_starBadge.isNull()
-                        || m_starBadge.deviceIndependentSize().toSize().width()
-                               != starPx) {
-                        m_starBadge = IconRepository::pixmap(
-                            QStringLiteral("favorite-on"),
-                            QColor(0xf6, 0xb7, 0x3c), starPx);
-                    }
-                    // B5-01:星直接贴右上角,不再垫圆底。
-                    p.drawPixmap(thumbRect.right() - 7 - starPx + 1, thumbRect.top() + 7, m_starBadge);
-                }
-                // 片4 评分圆点(设计 .rating:左下 5 点,gap 2,on=accent 青,
-                // off 白 55%;与 RAW/GIF 徽标同角,共存时上移让位)。
-                const int rating =
-                    e.isFolder ? 0 : qBound(0, m_ratings.value(e.path, 0), 5);
-                if (rating > 0) {
-                    // 色/尺寸每帧常量,单元循环外不可得(fontH 依赖 painter),
-                    // 就地 static 化 off 色即可(Codex 片4低级项微优化)。
-                    static const QColor kDotOff(255, 255, 255, 140);
-                    const int fontH = p.fontMetrics().height();
-                    const int dotPx = qMax(3, fontH / 4);
-                    const int gap = 2;
-                    Q_UNUSED(fontH);
-                    const int dy = thumbRect.bottom() - 7 - dotPx;   // 徽标已移到左上,不再让位
-                    int dx = thumbRect.left() + 7;
-                    p.setPen(Qt::NoPen);
-                    for (int i = 0; i < 5; ++i) {
-                        p.setBrush(i < rating ? ink : kDotOff);
-                        p.drawEllipse(QRect(dx, dy, dotPx, dotPx));
-                        dx += dotPx + gap;
-                    }
-                    p.setBrush(Qt::NoBrush);
-                }
-                // 名称(B5-01):等宽 11px 左对齐,过长中间省略;+4 为名称区顶部内边距。
-                p.setFont(m_nameFont);
-                p.setPen(text);
-                p.drawText(QRect(x, thumbRect.bottom() + 4, m_cellSize,
-                                 kCaptionH / 2 - 2),
-                           Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                           QFontMetrics(m_nameFont).elidedText(e.name, Qt::ElideMiddle, m_cellSize));
-                // cmeta 行(设计):图片 W×H · 大小;文件夹 N 项。
-                QString meta;
-                if (e.isFolder) {
-                    meta = qtTrId("文件夹");   // 片3:计数迁右下药丸(设计)
-                } else {
-                    if (e.pixelSize.isValid())
-                        meta = QStringLiteral("%1×%2 · %3")
-                                   .arg(e.pixelSize.width())
-                                   .arg(e.pixelSize.height())
-                                   .arg(QLocale().formattedDataSize(e.bytes, 1));
-                    else
-                        meta = QLocale().formattedDataSize(e.bytes, 1);
-                }
-                p.setFont(m_metaFont);
-                p.setPen(palette().color(QPalette::PlaceholderText));
-                p.drawText(QRect(x, thumbRect.bottom() + kCaptionH / 2 + 2,
-                                 m_cellSize, kCaptionH / 2 - 4),
-                           Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
-                           QFontMetrics(m_metaFont).elidedText(meta, Qt::ElideRight, m_cellSize));
-                p.setFont(font());
+                paintCell(ctx, e, thumbRect, cellFull);
             }
         }
         y += rows * cellStride;

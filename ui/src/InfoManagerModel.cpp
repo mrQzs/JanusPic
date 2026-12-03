@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "InfoManagerModel.h"
+#include "janus/base/ByteSizeFormat.h"
 #include <QSet>
 #include <QDateTime>
 #include <QDir>
@@ -116,14 +117,11 @@ QStringList deriveTags(const janus::core::ImageMetadata& meta, const QString& fi
 }
 
 QString formatFileSize(qint64 bytes) {
-    constexpr double K = 1024.0;
-    if (bytes < static_cast<qint64>(K)) return QStringLiteral("%1 B").arg(bytes);
-    double v = bytes / K;
-    if (v < K) return QStringLiteral("%1 KB").arg(v, 0, 'f', 1);
-    v /= K;
-    if (v < K) return QStringLiteral("%1 MB").arg(v, 0, 'f', 1);
-    v /= K;
-    return QStringLiteral("%1 GB").arg(v, 0, 'f', 1);
+    janus::base::BinarySizeFormatOptions opts;
+    opts.kbDecimals = 1;
+    opts.mbDecimals = 1;
+    opts.gbDecimals = 1;
+    return janus::base::formatBinaryDataSize(bytes, opts);
 }
 
 HistoryBucket historyBucketOf(const QDateTime& when, const QDate& today) {

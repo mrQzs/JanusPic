@@ -1,9 +1,11 @@
 #include "DuplicateCleanerWindow.h"
 
 #include "ConfirmDialog.h"
+#include "janus/base/ByteSizeFormat.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/core/ImageAttributes.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/ThemeTypes.h"
 
 #include <QCheckBox>
@@ -36,20 +38,15 @@ constexpr int kRoleSize = Qt::UserRole + 2;
 constexpr int kMaxPreviewThumbs = 400;
 
 QString formatBytes(qint64 bytes) {
-    if (bytes < 1024) return QStringLiteral("%1 B").arg(bytes);
-    if (bytes < 1024LL * 1024) return QStringLiteral("%1 KB").arg(double(bytes) / 1024.0, 0, 'f', 1);
-    if (bytes < 1024LL * 1024 * 1024) {
-        return QStringLiteral("%1 MB").arg(double(bytes) / (1024.0 * 1024.0), 0, 'f', 2);
-    }
-    return QStringLiteral("%1 GB").arg(double(bytes) / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+    janus::base::BinarySizeFormatOptions opts;
+    opts.kbDecimals = 1;
+    opts.mbDecimals = 2;
+    opts.gbDecimals = 2;
+    return janus::base::formatBinaryDataSize(bytes, opts);
 }
 
 QString normalizeKey(const QString& path) {
-    QString k = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
-#ifdef Q_OS_WIN
-    k = k.toLower();
-#endif
-    return k;
+    return janus::core::normalizePathKey(path);
 }
 
 }  // namespace
@@ -237,14 +234,14 @@ void DuplicateCleanerWindow::applyTheme() {
     if (m_applyingTheme) return;
     m_applyingTheme = true;
     const auto mode = themeModeOf(this);
-    const QColor bg = janus::core::tokenColor(janus::plugin::ThemeToken::Surface, mode);
-    const QColor surface = janus::core::tokenColor(janus::plugin::ThemeToken::SurfaceRaised, mode);
-    const QColor text = janus::core::tokenColor(janus::plugin::ThemeToken::Text, mode);
-    const QColor muted = janus::core::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
-    const QColor border = janus::core::tokenColor(janus::plugin::ThemeToken::Hairline, mode);
-    const QColor accent = janus::core::tokenColor(janus::plugin::ThemeToken::AccentCyan, mode);
-    const QColor onAccent = janus::core::tokenColor(janus::plugin::ThemeToken::TextOnAccent, mode);
-    const QColor danger = janus::core::tokenColor(janus::plugin::ThemeToken::Danger, mode);
+    const QColor bg = janus::uikit::tokenColor(janus::plugin::ThemeToken::Surface, mode);
+    const QColor surface = janus::uikit::tokenColor(janus::plugin::ThemeToken::SurfaceRaised, mode);
+    const QColor text = janus::uikit::tokenColor(janus::plugin::ThemeToken::Text, mode);
+    const QColor muted = janus::uikit::tokenColor(janus::plugin::ThemeToken::TextMuted, mode);
+    const QColor border = janus::uikit::tokenColor(janus::plugin::ThemeToken::Hairline, mode);
+    const QColor accent = janus::uikit::tokenColor(janus::plugin::ThemeToken::AccentCyan, mode);
+    const QColor onAccent = janus::uikit::tokenColor(janus::plugin::ThemeToken::TextOnAccent, mode);
+    const QColor danger = janus::uikit::tokenColor(janus::plugin::ThemeToken::Danger, mode);
 
     const QString qss = QStringLiteral(
         "QWidget#duplicateCleanerWindow { background:%1; color:%3; }"

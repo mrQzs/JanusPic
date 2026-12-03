@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "FileAssociation.h"
+#include "janus/base/Win32ComScope.h"
 #include <algorithm>   // 复核修正 中1:familyClosure any_of
 #include <QSet>
 #include <QSettings>
@@ -151,22 +152,6 @@ AssocSummary computeAssocSummary(
 
 #ifdef Q_OS_WIN
 namespace {
-// 调用级 COM 公寓守卫:全部在正常调用栈构造/析构,零 TLS——janus-ui 是 DLL,
-// 在 TLS/loader-lock 语境调 CoUninitialize 是官方禁忌(参照 core WicRuntime
-// ComCallGuard 定案)。RPC_E_CHANGED_MODE(线程已 STA)不记账不配对。
-struct ComApartmentScope {
-    bool needUninit = false;
-    ComApartmentScope() {
-        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        needUninit = SUCCEEDED(hr);   // S_OK/S_FALSE 记账;RPC_E_CHANGED_MODE 不
-    }
-    ~ComApartmentScope() {
-        if (needUninit) CoUninitialize();
-    }
-    ComApartmentScope(const ComApartmentScope&) = delete;
-    ComApartmentScope& operator=(const ComApartmentScope&) = delete;
-};
-
 // HKCU UserChoice 回退:COM 建不起或无有效默认时读 Explorer\FileExts。
 bool userChoiceIsOurs(const QString& extLower) {
     QSettings fe(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows"
@@ -176,40 +161,65 @@ bool userChoiceIsOurs(const QString& extLower) {
         fe.value(QStringLiteral(".%1/UserChoice/ProgId").arg(extLower)).toString();
     return pid == progId();
 }
+
+bool queryDefaultWithInterface(IApplicationAssociationRegistration* reg,
+                               const QString& extLower) {
+    if (!reg) return userChoiceIsOurs(extLower);
+    LPWSTR cur = nullptr;
+    const QString dot = QStringLiteral(".") + extLower;
+    const HRESULT hr = reg->QueryCurrentDefault(
+        reinterpret_cast<const wchar_t*>(dot.utf16()),
+        AT_FILEEXTENSION, AL_EFFECTIVE, &cur);
+    if (SUCCEEDED(hr) && cur) {
+        const bool ours = (QString::fromWCharArray(cur) == progId());
+        CoTaskMemFree(cur);
+        return ours;
+    }
+    return userChoiceIsOurs(extLower);
+}
 }  // namespace
 
 bool DefaultAppProbe::isDefaultFor(const QString& ext) const {
     const QString e = ext.trimmed().toLower();
     if (e.isEmpty()) return false;
-    ComApartmentScope com;
+    const janus::base::ComApartmentScope com;
     IApplicationAssociationRegistration* reg = nullptr;
-    HRESULT hr = CoCreateInstance(CLSID_ApplicationAssociationRegistration,
-                                  nullptr, CLSCTX_INPROC_SERVER,
-                                  IID_PPV_ARGS(&reg));
-    if (FAILED(hr) || !reg) return userChoiceIsOurs(e);   // COM 不可用→回退
-    LPWSTR cur = nullptr;
-    const QString dot = QStringLiteral(".") + e;
-    hr = reg->QueryCurrentDefault(reinterpret_cast<const wchar_t*>(dot.utf16()),
-                                  AT_FILEEXTENSION, AL_EFFECTIVE, &cur);
-    bool ours;
-    if (SUCCEEDED(hr) && cur) {
-        ours = (QString::fromWCharArray(cur) == progId());
-        CoTaskMemFree(cur);
-    } else {
-        ours = userChoiceIsOurs(e);   // 无有效默认/查询失败→回退
+    if (com.usable()) {
+        const HRESULT hr = CoCreateInstance(
+            CLSID_ApplicationAssociationRegistration,
+            nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&reg));
+        if (FAILED(hr)) reg = nullptr;
     }
-    reg->Release();
-    return ours;
+    const auto guard = qScopeGuard([&] {
+        if (reg) reg->Release();
+    });
+    return queryDefaultWithInterface(reg, e);
 }
 #else
 bool DefaultAppProbe::isDefaultFor(const QString&) const { return false; }
 #endif
 
 QStringList DefaultAppProbe::defaultExtensions(const QStringList& exts) const {
-    QStringList out;
-    for (const QString& e : exts)
-        if (isDefaultFor(e)) out << e;
-    return out;
+#ifndef Q_OS_WIN
+    Q_UNUSED(exts);
+    return {};
+#else
+    if (exts.isEmpty()) return {};
+    const janus::base::ComApartmentScope com;
+    return detail::collectDefaultExtensions(
+        exts, com.usable(),
+        []() -> IApplicationAssociationRegistration* {
+            IApplicationAssociationRegistration* reg = nullptr;
+            const HRESULT hr = CoCreateInstance(
+                CLSID_ApplicationAssociationRegistration,
+                nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&reg));
+            return SUCCEEDED(hr) ? reg : nullptr;
+        },
+        [](IApplicationAssociationRegistration* reg, const QString& extLower) {
+            return queryDefaultWithInterface(reg, extLower);
+        },
+        [](IApplicationAssociationRegistration* reg) { reg->Release(); });
+#endif
 }
 
 // ───────────────────── registeredExtensions(注册事实回读) ─────────────────────
@@ -289,9 +299,9 @@ bool shouldOfferOnboarding(bool dismissed, bool alreadyProbed) {
 
 namespace {
 #ifdef Q_OS_WIN
-// 三态删除校验(参照 SettingsDialog 同款):ACL 拒读时 QSettings::contains()
-// 也返回 false,会把「不可读」伪装成「已删除」。原生查询区分
-// ERROR_FILE_NOT_FOUND(确实不存在)与拒读等(未确认,按未删计)。
+// 三态删除校验:ACL 拒读时 QSettings::contains() 也返回 false,会把「不可读」
+// 伪装成「已删除」。原生查询区分 ERROR_FILE_NOT_FOUND(确实不存在)与拒读等
+// (未确认,按未删计)。
 bool winValueDefinitelyAbsent(const QString& softwareRoot, const QString& subKey,
                               const QString& valueName) {
     HKEY hive = nullptr;
@@ -386,6 +396,111 @@ bool unregisterAllAssociations(const QString& softwareRoot) {
         ok = !sw.contains(QStringLiteral("Classes/JanusPic.Image/."))
           && !sw.contains(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
           && !sw.contains(QStringLiteral("RegisteredApplications/JanusPic"));
+#endif
+    return ok;
+}
+
+bool registerFileAssociations(const QStringList& selected, const QStringList& all,
+                              const QString& exePath,
+                              const QString& softwareRoot) {
+    QSettings sw(softwareRoot, QSettings::NativeFormat);
+    const QString pid = progId();
+    // ProgId(「打开方式」候选的落点)。类型图标用 exe 第二图标组——扁平版
+    // 文件类型图标(设计稿 B1-03,产品决定 2026-10-22;与安装器同指「exe,1」)。
+    // 早先指主程序 logo 时小图标/列表视图整片变 logo(用户实报),此后改用
+    // imageres 通用图标;现在主程序图标换金属版,关联文件独立用扁平版。
+    // 缩略图由系统 SystemFileAssociations 提供器渲染,不受关联影响。
+    sw.setValue(QStringLiteral("Classes/%1/.").arg(pid),
+                qtTrId("JanusPic 图片"));
+    const QString typeIcon = QStringLiteral("\"%1\",1").arg(exePath);
+    sw.setValue(QStringLiteral("Classes/%1/DefaultIcon/.").arg(pid),
+                typeIcon);
+    const QString cmd =
+        QStringLiteral("\"%1\" \"%2\"").arg(exePath, QStringLiteral("%1"));
+    sw.setValue(QStringLiteral("Classes/%1/shell/open/command/.").arg(pid),
+                cmd);
+    // 能力清单:系统「默认应用」列表只枚举 RegisteredApplications 指到的
+    // Capabilities(缺这段时设置页搜不到本程序——用户实报的空列表)。
+    const QString appIcon = QStringLiteral("\"%1\",0").arg(exePath);
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationName"),
+                QStringLiteral("JanusPic"));
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationDescription"),
+                qtTrId("JanusPic 图片查看器"));
+    sw.setValue(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"),
+                appIcon);
+    const auto openWithKey = [&pid](const QString& ext) {
+        return QStringLiteral("Classes/.%1/OpenWithProgids/%2")
+            .arg(ext, pid);
+    };
+    const auto capKey = [](const QString& ext) {
+        return QStringLiteral("JanusPic/Capabilities/FileAssociations/.%1")
+            .arg(ext);
+    };
+    for (const QString& ext : all) {
+        if (selected.contains(ext)) {
+            sw.setValue(openWithKey(ext), QString());
+            sw.setValue(capKey(ext), pid);
+        } else {
+            sw.remove(openWithKey(ext));
+            sw.remove(capKey(ext));
+        }
+    }
+    // RegisteredApplications 的值是 HKCU 下的相对路径(去掉根键名)。
+    QString rel = softwareRoot;
+    rel.remove(0, rel.indexOf(QLatin1Char('\\')) + 1);
+    const QString regVal = rel + QStringLiteral("\\JanusPic\\Capabilities");
+    sw.setValue(QStringLiteral("RegisteredApplications/JanusPic"), regVal);
+    sw.sync();
+    // status 只能报告写入错误;QSettings::remove() 失败仅告警不进 status
+    // (qsettings_win.cpp),故 sync 后全键回读校验。bool 语义=「注册表
+    // 视图回读一致」(Qt 忽略 RegFlushKey 返回值,不承诺即时持久化,
+    // 回读证明的是外壳可见状态)(Codex 复核二/三轮)。
+    bool ok = sw.status() == QSettings::NoError;
+    if (ok)
+        ok = sw.value(QStringLiteral("Classes/%1/.").arg(pid))
+                     .toString() == qtTrId("JanusPic 图片")
+          && sw.value(QStringLiteral("Classes/%1/DefaultIcon/.").arg(pid))
+                     .toString() == typeIcon
+          && sw.value(QStringLiteral(
+                          "Classes/%1/shell/open/command/.").arg(pid))
+                     .toString() == cmd
+          && sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationName"))
+                     .toString() == QLatin1String("JanusPic")
+          && !sw.value(QStringLiteral(
+                           "JanusPic/Capabilities/ApplicationDescription"))
+                  .toString().isEmpty()
+          && sw.value(QStringLiteral("JanusPic/Capabilities/ApplicationIcon"))
+                     .toString() == appIcon
+          && sw.value(QStringLiteral("RegisteredApplications/JanusPic"))
+                     .toString() == regVal;
+    for (const QString& ext : all) {
+        if (!ok) break;
+        if (selected.contains(ext)) {
+            ok = sw.contains(openWithKey(ext))
+              && sw.value(capKey(ext)).toString() == pid;
+        } else {
+#ifdef Q_OS_WIN
+            // contains()==false 分不清「不存在」与「不可读」(ACL 拒读
+            // 会伪装成删除成功),用原生三态校验(三轮中1)。
+            ok = winValueDefinitelyAbsent(softwareRoot,
+                     QStringLiteral("Classes\\.%1\\OpenWithProgids").arg(ext),
+                     pid)
+              && winValueDefinitelyAbsent(softwareRoot,
+                     QStringLiteral("JanusPic\\Capabilities\\FileAssociations"),
+                     QStringLiteral(".%1").arg(ext));
+#else
+            ok = !sw.contains(openWithKey(ext)) && !sw.contains(capKey(ext));
+#endif
+        }
+    }
+#ifdef Q_OS_WIN
+    // 通知外壳关联已变,否则「默认应用」/资源管理器要等重启才刷新。
+    // 真实根一律广播——失败也可能已部分写入,外壳同样需要刷新(二轮
+    // 中2)。QSettings 分不清「零变化」与「部分变化」,完全拒写时会白
+    // 广播一次(一次缓存失效),代价低于漏刷新部分写入,属已知取舍
+    // (三轮低2)。注入根(测试)不广播全局通知。
+    if (softwareRoot == QLatin1String("HKEY_CURRENT_USER\\Software"))
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 #endif
     return ok;
 }

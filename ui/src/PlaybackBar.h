@@ -6,10 +6,13 @@
 class QLabel;
 class QToolButton;
 
+namespace janus::uikit {
+class JanusSlider;
+}
+
 namespace janus::ui {
 
 class AnimPlaybackController;
-class JanusSlider;
 class SegmentedControl;
 
 // F18 HUD 片3:动图底部控制条(设计 动图播放.dc #playbar)。骨架仿

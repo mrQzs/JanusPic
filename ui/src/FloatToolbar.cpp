@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "FloatToolbar.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QCursor>
 #include <QEvent>
 #include <QFrame>
@@ -14,6 +15,7 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // HUD 配色(tokens.css --hud-*,跨主题恒定深底,同 fs-bar 基因;非 surface 浮层)。
@@ -41,9 +43,7 @@ public:
         m_label = label;
         m_key = key;
         m_labelFont = base;
-        m_keyFont = base;
-        m_keyFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                               QStringLiteral("Microsoft YaHei")});
+        m_keyFont = janus::plugin::monoFont(base);
         // 测试/外部回读口径:内容以动态属性暴露(气泡自绘无子控件可查)。
         setProperty("tipLabel", label);
         setProperty("tipKey", key);

@@ -1,8 +1,9 @@
 #include "ConfirmDialog.h"
 
 #include "janus/base/ConfigStore.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QFileInfo>
 #include <QLocale>
 
@@ -14,6 +15,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 using janus::plugin::ThemeMode;
 
@@ -172,7 +174,7 @@ bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names
     if (permanent) {   // B5-01:永久删除按钮用垃圾桶图标
         if (auto* accept = dialog.findChild<QPushButton*>(QStringLiteral("confirmAccept")))
             accept->setIcon(IconRepository::icon(QStringLiteral("trash"),
-                janus::core::tokenColor(janus::plugin::ThemeToken::Danger, mode), 14));
+                janus::uikit::tokenColor(janus::plugin::ThemeToken::Danger, mode), 14));
     }
     if (dialog.exec() != QDialog::Accepted) return false;
     if (!permanent && dialog.isChecked() && cfg)
@@ -180,9 +182,8 @@ bool confirmFileDelete(QWidget* parent, ThemeMode mode, const QStringList& names
     return true;
 }
 
-ThemeMode themeModeOf(const QWidget* widget) {
-    const QColor window = widget ? widget->palette().color(QPalette::Window) : QColor(Qt::white);
-    return window.lightness() < 128 ? ThemeMode::Dark : ThemeMode::Light;
+ThemeMode themeModeOf(const QWidget*) {
+    return janus::plugin::themeMode();
 }
 
 }  // namespace janus::ui

@@ -1,7 +1,8 @@
 #include <QCoreApplication>
 #include "JanusStatusBar.h"
 #include "MetalBar.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QAccessible>
 #include <QEvent>
 #include <QFrame>
@@ -13,15 +14,10 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
-// 等宽字体栈含 CJK 回退(与全局字体修复一致)。
-QFont monoFont(const QFont& base) {
-    QFont f = base;
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Microsoft YaHei")});
-    return f;
-}
+using janus::plugin::monoFont;
 
 // 段容器:左缘 1px 分隔 + 左右 12px 内距(全局 QSS 的 janusSbSeg 段规则)。
 QFrame* makeSegment(QWidget* parent, const QString& name) {
@@ -42,7 +38,7 @@ JanusStatusBar::JanusStatusBar(QWidget* parent) : QStatusBar(parent) {
     setAccessibleName(qtTrId("状态栏"));
     m_decor = new MetalBarDecor(
         this, MetalEdge::Top,
-        janus::core::metalBarPalette(janus::core::MetalBar::Status,
+        janus::uikit::metalBarPalette(janus::uikit::MetalBar::Status,
                                      janus::plugin::ThemeMode::Light));
 
     // 左侧常驻:「相机 · 日期」组(设计主界面稿,空则隐藏)。
@@ -212,13 +208,13 @@ void JanusStatusBar::paintEvent(QPaintEvent* e) {
     p.drawText(area, Qt::AlignLeading | Qt::AlignVCenter | Qt::TextSingleLine, shown);
 }
 
-void JanusStatusBar::setMetalPalette(const janus::core::MetalBarPalette& palette) {
+void JanusStatusBar::setMetalPalette(const janus::uikit::MetalBarPalette& palette) {
     if (m_decor) m_decor->setPalette(palette);
     relayoutSwatch();
     relayoutMagSwatch();
 }
 
-const janus::core::MetalBarPalette& JanusStatusBar::metalPalette() const {
+const janus::uikit::MetalBarPalette& JanusStatusBar::metalPalette() const {
     return m_decor->palette();
 }
 

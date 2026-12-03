@@ -59,6 +59,7 @@ void designMetaFor(const QString& cleanTitle, QString* keywords,
                    QString* pluginCode);
 
 // 过滤 score<0，按 score 降序（stable）。
+QList<int> rankCommandIndices(const QString& query, const QList<PaletteCommand>& all);
 QList<PaletteCommand> rankCommands(const QString& query, const QList<PaletteCommand>& all);
 
 // id 前缀 → 设计分类；未命中回退到 fallbackMenuTitle。
@@ -99,6 +100,8 @@ QString unavailableReasonFor(const PaletteCommand& command);
 
 // B10-01:搜不到时的「相近的功能」。中文按共有的字(至少一半),英文按单词的编辑
 // 距离(≤1,6 个字母以上 ≤2);只给可用的命令,命中多的在前。
+QList<int> nearCommandIndices(const QString& query, const QList<PaletteCommand>& all,
+                              int limit);
 QList<PaletteCommand> nearCommands(const QString& query, const QList<PaletteCommand>& all,
                                    int limit);
 

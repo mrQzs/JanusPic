@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "FullScreenBar.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QEvent>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
@@ -16,6 +17,7 @@
 #include <cmath>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
@@ -24,12 +26,7 @@ QColor withAlpha(QColor color, qreal alpha) {
     return color;
 }
 
-QFont monoFont(const QFont& base) {
-    QFont mono = base;
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas")});
-    return mono;
-}
+using janus::plugin::monoFont;
 
 // 控制条收起后底部的短把手(设计稿 fs=hidden):只作示意,不接鼠标、不进读屏。
 class FullScreenHandle final : public QWidget {

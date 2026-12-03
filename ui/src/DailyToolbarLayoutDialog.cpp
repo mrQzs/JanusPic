@@ -1,7 +1,7 @@
 #include "DailyToolbarLayoutDialog.h"
 
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QApplication>
 #include <QDrag>
@@ -34,8 +34,9 @@
 #include <functional>
 
 namespace janus::ui {
+using namespace janus::uikit;
 namespace {
-using janus::core::ChromeToken;
+using janus::uikit::ChromeToken;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
@@ -98,8 +99,8 @@ struct RowColors {
 };
 
 RowColors rowColors(ThemeMode mode) {
-    using janus::core::chromeColor;
-    using janus::core::tokenColor;
+    using janus::uikit::chromeColor;
+    using janus::uikit::tokenColor;
     return {tokenColor(ThemeToken::Text, mode),          tokenColor(ThemeToken::TextMuted, mode),
             tokenColor(ThemeToken::TextFaint, mode),     tokenColor(ThemeToken::Hairline, mode),
             tokenColor(ThemeToken::HairlineStrong, mode), tokenColor(ThemeToken::AccentCyanSoft, mode),

@@ -5,7 +5,8 @@
 #include <QFrame>
 #include <QPainter>
 #include <QStyledItemDelegate>
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
 #include <QApplication>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -61,13 +62,12 @@ public:
         (w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &opt, p, w);
         if (text.isEmpty() || !w) return;
         using janus::plugin::ThemeToken;
-        const auto mode = w->palette().color(QPalette::Window).lightness() < 128
-            ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
+        const auto mode = janus::plugin::themeMode();
         const QString tone = index.data(kToneRole).toString();
-        const QColor c = tone == QLatin1String("on") ? janus::core::tokenColor(ThemeToken::Success, mode)
-            : tone == QLatin1String("fail") ? janus::core::tokenColor(ThemeToken::Danger, mode)
-            : tone == QLatin1String("pending") ? janus::core::tokenColor(ThemeToken::Warning, mode)
-            : janus::core::chromeColor(janus::core::ChromeToken::AccentInk, mode);
+        const QColor c = tone == QLatin1String("on") ? janus::uikit::tokenColor(ThemeToken::Success, mode)
+            : tone == QLatin1String("fail") ? janus::uikit::tokenColor(ThemeToken::Danger, mode)
+            : tone == QLatin1String("pending") ? janus::uikit::tokenColor(ThemeToken::Warning, mode)
+            : janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk, mode);
         QColor bg = c;
         bg.setAlpha(mode == janus::plugin::ThemeMode::Dark ? 46 : 30);
         p->save();

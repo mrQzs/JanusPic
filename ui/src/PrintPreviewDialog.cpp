@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "PrintPreviewDialog.h"
+#include "janus/plugin/IThemeService.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -1113,7 +1114,7 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
-        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        const bool dark = janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark;
         p.fillRect(rect(), QColor(0, 0, 0, dark ? 140 : 102));
     }
     void mousePressEvent(QMouseEvent* e) override {
@@ -1133,7 +1134,7 @@ void PrintPreviewDialog::showFailure(bool pdf, const QString& target, const QStr
     m_failOverlay = overlay;
     overlay->setObjectName(QStringLiteral("printFailure"));
     overlay->setGeometry(rect());
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    const bool dark = janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark;
     const QColor danger = dark ? QColor(0xFF, 0x7A, 0x5C) : QColor(0xC0, 0x39, 0x1B);
     const int fh = fontMetrics().height();
     auto* card = new QFrame(overlay);
@@ -1182,11 +1183,7 @@ void PrintPreviewDialog::showFailure(bool pdf, const QString& target, const QStr
         winCode->setObjectName(QStringLiteral("printFailureCode"));
         winCode->setWordWrap(true);
         winCode->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        QFont mono = winCode->font();
-        mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                          QStringLiteral("Consolas")});
-        mono.setPixelSize(qRound(fh * 0.64));
-        winCode->setFont(mono);
+        winCode->setFont(janus::plugin::monoFont(winCode->font(), qRound(fh * 0.64)));
         winCode->setStyleSheet(QStringLiteral("color: %1;").arg(palette().color(QPalette::PlaceholderText).name()));
         texts->addWidget(winCode);
     }

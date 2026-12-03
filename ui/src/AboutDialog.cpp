@@ -3,8 +3,9 @@
 #include "BrandBadge.h"
 #include "BrandLogo.h"
 #include "DialogTitleBar.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -28,10 +29,11 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 
-using janus::core::ChromeToken;
+using janus::uikit::ChromeToken;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
@@ -152,7 +154,7 @@ QWidget* AboutDialog::buildBrandPanel() {
     tagText->setFont(tf);
     const int base = QFontInfo(font()).pixelSize();
     tagText->setStyleSheet(QStringLiteral("background: transparent; color: %1; font-size: %2px;")
-                               .arg(css(janus::core::tokenColor(ThemeToken::TextMuted, m_mode)))
+                               .arg(css(janus::uikit::tokenColor(ThemeToken::TextMuted, m_mode)))
                                .arg(std::max(9, qRound(base * 10.0 / 13.0))));
     tagRow->addWidget(rule());
     tagRow->addWidget(tagText);
@@ -163,11 +165,11 @@ QWidget* AboutDialog::buildBrandPanel() {
 }
 
 QWidget* AboutDialog::buildContent(const AboutInfo& info) {
-    using janus::core::tokenColor;
+    using janus::uikit::tokenColor;
     const QColor text  = tokenColor(ThemeToken::Text, m_mode);
     const QColor text2 = tokenColor(ThemeToken::TextMuted, m_mode);
     const QColor text3 = tokenColor(ThemeToken::TextFaint, m_mode);
-    const QColor ink   = janus::core::chromeColor(ChromeToken::AccentInk, m_mode);
+    const QColor ink   = janus::uikit::chromeColor(ChromeToken::AccentInk, m_mode);
     const int base = QFontInfo(font()).pixelSize();          // 设计 13px 对应的实际字号
     const auto px = [base](qreal design) { return std::max(8, qRound(base * design / 13.0)); };
     const auto style = [](const QColor& c, int size, int weight = 400) {
@@ -235,11 +237,7 @@ QWidget* AboutDialog::buildContent(const AboutInfo& info) {
         return label;
     };
     auto* version = new QLabel(QStringLiteral("%1 · %2").arg(info.version, info.platform), page);
-    QFont mono = version->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas")});
-    mono.setStyleHint(QFont::Monospace);
-    version->setFont(mono);
+    version->setFont(janus::plugin::monoFont(version->font()));
     version->setStyleSheet(style(text, px(12)) + QStringLiteral(
         " font-family: \"JetBrains Mono\", \"Cascadia Mono\", \"Consolas\", monospace;"));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -338,8 +336,8 @@ void AboutDialog::openTextFile(const QString& title, const QString& path, const 
 
 void AboutDialog::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(), janus::core::tokenColor(ThemeToken::Surface, m_mode));
-    p.setPen(janus::core::tokenColor(ThemeToken::Hairline, m_mode));
+    p.fillRect(rect(), janus::uikit::tokenColor(ThemeToken::Surface, m_mode));
+    p.setPen(janus::uikit::tokenColor(ThemeToken::Hairline, m_mode));
     p.setBrush(Qt::NoBrush);
     p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
 }

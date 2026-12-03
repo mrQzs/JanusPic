@@ -1,8 +1,8 @@
 #include "BrandDialog.h"
 
 #include "DialogTitleBar.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QFontInfo>
 #include <QHBoxLayout>
@@ -14,15 +14,16 @@
 #include <algorithm>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
-using janus::core::ChromeToken;
+using janus::uikit::ChromeToken;
 using janus::plugin::ThemeMode;
 using janus::plugin::ThemeToken;
 
 BrandDialog::BrandDialog(const Frame& frame, ThemeMode mode, QWidget* parent)
     : QDialog(parent, Qt::Dialog | Qt::FramelessWindowHint), m_mode(mode) {
-    using janus::core::chromeColor;
-    using janus::core::tokenColor;
+    using janus::uikit::chromeColor;
+    using janus::uikit::tokenColor;
     setWindowTitle(frame.title);
     setModal(true);
     setFixedWidth(frame.width);
@@ -128,7 +129,7 @@ void BrandDialog::setTitle(const QString& title) {
 void BrandDialog::setHeading(const QString& heading) { m_heading->setText(heading); }
 
 QColor BrandDialog::color(ThemeToken token) const {
-    return janus::core::tokenColor(token, m_mode);
+    return janus::uikit::tokenColor(token, m_mode);
 }
 
 int BrandDialog::px(qreal design) const {

@@ -1,5 +1,7 @@
 #include "ThumbSizeSelector.h"
 
+#include "janus/plugin/IThemeService.h"
+
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -23,11 +25,7 @@ ThumbSizeSelector::ThumbSizeSelector(int minPx, int maxPx, int stepPx, QWidget* 
     m_label = new QLabel(this);
     m_label->setObjectName(QStringLiteral("thumbSizeLabel"));
     m_label->setAlignment(Qt::AlignCenter);
-    // 等宽字体栈含 CJK 回退(与全局字体修复一致);宽度按内容自适应。
-    QFont f = m_label->font();
-    f.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                   QStringLiteral("Microsoft YaHei")});
-    m_label->setFont(f);
+    m_label->setFont(janus::plugin::monoFont(m_label->font()));
     m_inc = new QPushButton(QStringLiteral("+"), this);
     m_inc->setObjectName(QStringLiteral("thumbSizeInc"));
     m_inc->setProperty("janusQuickBtn", true);   // 紧凑图标按钮风格(全局 QSS)

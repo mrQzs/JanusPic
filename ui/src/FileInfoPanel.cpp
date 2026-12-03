@@ -2,7 +2,8 @@
 #include "FileInfoPanel.h"
 #include "CullStore.h"
 #include "janus/core/ImageMetadata.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
@@ -21,6 +22,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 class InputFrameFocusRelay final : public QObject {
@@ -152,12 +154,7 @@ void FileInfoPanel::showEntry(const BrowseModel::Entry& e) {
                                .arg(e.ext, dims, humanSize(e.bytes)), this);
     // 片2复核(低):.info-sub=xs+mono 专段,rowDesc(sm+UI 字体)语义漂移。
     sub->setProperty("janusRole", "infoSub");
-    {
-        QFont mono = sub->font();
-        mono.setFamilies({QStringLiteral("JetBrains Mono"),
-                          QStringLiteral("Consolas")});
-        sub->setFont(mono);
-    }
+    sub->setFont(janus::plugin::monoFont(sub->font()));
     m_body->addWidget(sub);
 
     m_body->addWidget(sectionTitle(qtTrId("文件"), this));

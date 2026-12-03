@@ -11,8 +11,9 @@
 #include "ConfirmDialog.h"
 #include "MetalBar.h"
 #include "janus/core/IImageSource.h"
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 #include <QButtonGroup>
 #include <QCloseEvent>
 #include <QDateTime>
@@ -44,6 +45,7 @@
 #endif
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 // B5-06 舞台几何:胶囊浮在顶部(画格从 56 起),左右 12、画格间距 8。
@@ -72,13 +74,9 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
     setWindowTitle(qtTrId("对比选片 — %1 张 · %2").arg(paths.size())
                        .arg(paths.isEmpty() ? QString()
                                             : QFileInfo(paths.first()).absoluteDir().dirName()));
-    m_monoFont.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                            QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    m_monoFont.setPixelSize(12);
-    m_monoSmall = m_monoFont;
-    m_monoSmall.setPixelSize(11);
-    m_slotFont = m_monoFont;
-    m_slotFont.setWeight(QFont::Bold);
+    m_monoFont = janus::plugin::monoFont(font(), 12);
+    m_monoSmall = janus::plugin::monoFont(font(), 11);
+    m_slotFont = janus::plugin::monoFont(font(), 12, QFont::Bold);
 
     m_ctrl = new CompareController(this);
     ImageLoadCoordinator::Options loadOptions;
@@ -303,23 +301,26 @@ CompareWindow::CompareWindow(janus::core::IImageSourceRegistry* sources,
 
 // 跟随应用主题:舞台 / 画格底、浮层强调色、采用 / 淘汰色;胶囊与芯片是浮层深底,两套主题一样。
 void CompareWindow::applyPalette() {
-    const bool dark = palette().color(QPalette::Window).lightness() < 128;
+    if (m_applyingTheme) return;
+    m_applyingTheme = true;
+    const auto resetGuard = qScopeGuard([this] { m_applyingTheme = false; });
+    const auto mode = janus::plugin::themeMode();
+    const bool dark = mode == janus::plugin::ThemeMode::Dark;
     m_appliedDark = dark ? 1 : 0;
-    const auto mode = dark ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
-    using janus::core::ChromeToken;
+    using janus::uikit::ChromeToken;
     using janus::plugin::ThemeToken;
-    m_pal.chrome = janus::core::chromeColor(ChromeToken::Chrome, mode);
-    m_pal.stage = janus::core::tokenColor(ThemeToken::Stage, mode);
+    m_pal.chrome = janus::uikit::chromeColor(ChromeToken::Chrome, mode);
+    m_pal.stage = janus::uikit::tokenColor(ThemeToken::Stage, mode);
     m_pal.pane = dark ? QColor(0x1E, 0x1E, 0x21) : QColor(0xD9, 0xD9, 0xDC);
-    m_pal.accent = janus::core::chromeColor(ChromeToken::OverlayAccent, mode);
-    m_pal.onAccent = janus::core::chromeColor(ChromeToken::OverlayAccentInk, mode);
-    m_pal.keep = janus::core::tokenColor(ThemeToken::Success, mode);
-    m_pal.reject = janus::core::tokenColor(ThemeToken::Danger, mode);
+    m_pal.accent = janus::uikit::chromeColor(ChromeToken::OverlayAccent, mode);
+    m_pal.onAccent = janus::uikit::chromeColor(ChromeToken::OverlayAccentInk, mode);
+    m_pal.keep = janus::uikit::tokenColor(ThemeToken::Success, mode);
+    m_pal.reject = janus::uikit::tokenColor(ThemeToken::Danger, mode);
     m_pal.pending = QColor(0x8B, 0x8E, 0x98);
     m_pal.star = QColor(0xF5, 0xC4, 0x51);
-    const QString surface = janus::core::tokenColor(ThemeToken::Surface, mode).name();
-    const QString hair = janus::core::tokenColor(ThemeToken::Hairline, mode).name();
-    setStyleSheet(QStringLiteral(
+    const QString surface = janus::uikit::tokenColor(ThemeToken::Surface, mode).name();
+    const QString hair = janus::uikit::tokenColor(ThemeToken::Hairline, mode).name();
+    const QString qss = QStringLiteral(
         "#compareWindow{background:%1;}"
         "#cmpTop{background:rgba(18,20,23,224);border:1px solid rgba(242,242,244,30);border-radius:19px;}"
         "#cmpTop QPushButton{color:#F2F2F4;background:rgba(242,242,244,26);border:0;border-radius:13px;"
@@ -335,11 +336,12 @@ void CompareWindow::applyPalette() {
         "font-size:12px;min-width:40px;}"
         "#cmpStripRow,#cullBar{background:%4;border-top:1px solid %5;}"
         "#compareStrip{background:transparent;border:0;}")
-        .arg(m_pal.stage.name(), m_pal.accent.name(), m_pal.onAccent.name(), surface, hair));
+        .arg(m_pal.stage.name(), m_pal.accent.name(), m_pal.onAccent.name(), surface, hair);
+    if (styleSheet() != qss) setStyleSheet(qss);
     if (auto* legend = findChild<QLabel*>(QStringLiteral("cmpLegend"))) {
         const QString dot = QStringLiteral("<span style=\"color:%1;\">●</span>&nbsp;%2");
         legend->setText(QStringLiteral("<span style=\"color:%1;font-size:11px;\">%2&nbsp;&nbsp;&nbsp;%3&nbsp;&nbsp;&nbsp;%4</span>")
-            .arg(janus::core::tokenColor(ThemeToken::TextFaint, mode).name(),
+            .arg(janus::uikit::tokenColor(ThemeToken::TextFaint, mode).name(),
                  dot.arg(m_pal.keep.name(), qtTrId("采用")),
                  dot.arg(m_pal.reject.name(), qtTrId("淘汰")),
                  dot.arg(m_pal.pending.name(), qtTrId("待定"))));
@@ -347,20 +349,21 @@ void CompareWindow::applyPalette() {
     if (auto* delegate = qobject_cast<CompareStripDelegate*>(m_strip ? m_strip->itemDelegate() : nullptr))
         delegate->setColors(m_pal.accent, m_pal.onAccent, m_pal.keep, m_pal.reject, m_pal.pending, m_pal.star);
     if (m_status) {
-        const auto metal = janus::core::metalBarPalette(janus::core::MetalBar::Status, mode);
+        const auto metal = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Status, mode);
         if (!m_statusDecor) m_statusDecor = new MetalBarDecor(m_status, MetalEdge::Top, metal);
         else m_statusDecor->setPalette(metal);
     }
     if (m_adoptBtn) {
-        const QColor ink = janus::core::tokenColor(ThemeToken::Text, mode);
+        const QColor ink = janus::uikit::tokenColor(ThemeToken::Text, mode);
         m_adoptBtn->setIcon(IconRepository::icon(QStringLiteral("check"), m_pal.keep, 14));
         m_rejectBtn->setIcon(IconRepository::icon(QStringLiteral("x-circle"), m_pal.reject, 14));
         m_bestBtn->setIcon(IconRepository::icon(QStringLiteral("favorite"), ink, 14));
+        const QString starQss = QStringLiteral(
+            "QPushButton{border:0;background:transparent;color:%1;font-size:18px;padding:0 1px;}"
+            "QPushButton:checked{color:%2;}").arg(janus::uikit::tokenColor(ThemeToken::HairlineStrong, mode).name(),
+                                                   m_pal.star.name());
         for (QPushButton* star : m_stars)
-            if (star) star->setStyleSheet(QStringLiteral(
-                "QPushButton{border:0;background:transparent;color:%1;font-size:18px;padding:0 1px;}"
-                "QPushButton:checked{color:%2;}").arg(janus::core::tokenColor(ThemeToken::HairlineStrong, mode).name(),
-                                                       m_pal.star.name()));
+            if (star && star->styleSheet() != starQss) star->setStyleSheet(starQss);
     }
     update();
 }
@@ -380,8 +383,10 @@ void CompareWindow::resizeEvent(QResizeEvent* e) {
 void CompareWindow::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
     // 设样式表本身也会触发调色板变化:只有明暗真的变了才重套,免得来回递归。
-    if (e->type() == QEvent::PaletteChange
-        && int(palette().color(QPalette::Window).lightness() < 128) != m_appliedDark)
+    if ((e->type() == QEvent::PaletteChange
+         || e->type() == QEvent::ApplicationPaletteChange
+         || e->type() == QEvent::StyleChange)
+        && int(janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark) != m_appliedDark)
         applyPalette();
 }
 
@@ -679,11 +684,7 @@ void CompareWindow::buildCullBar() {
     h->addStretch(1);
     m_cullCounts = new QLabel(m_cullBar);
     m_cullCounts->setObjectName(QStringLiteral("cullCounts"));
-    QFont mono = m_cullCounts->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Consolas"),
-                      QStringLiteral("Microsoft YaHei UI")});
-    mono.setPixelSize(12);
-    m_cullCounts->setFont(mono);
+    m_cullCounts->setFont(janus::plugin::monoFont(m_cullCounts->font(), 12));
     h->addWidget(m_cullCounts);
     m_exportBtn = new QPushButton(qtTrId("导出采用…"), m_cullBar);
     m_exportBtn->setObjectName(QStringLiteral("cullExport"));

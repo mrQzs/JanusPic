@@ -2,10 +2,10 @@
 #include "CommandPalette.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/core/ICoreContext.h"
-#include "janus/core/ThemeTokens.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/IconRepository.h"
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
@@ -21,10 +21,12 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmapCache>
+#include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 namespace janus::ui {
+using namespace janus::uikit;
 
 namespace {
 enum Roles {
@@ -63,21 +65,6 @@ const char* headerIconId(const QString& title) {
     };
     return kMap.value(title, nullptr);
 }
-
-// delegate 取色（applyTheme 写入；瞬时浮层，仅主线程读写——非计数器型可变 static）。
-struct PaletteColors {
-    QColor text       = QColor(0x20, 0x22, 0x26);
-    QColor textFaint  = QColor(0x8a, 0x8f, 0x98);
-    QColor accent     = QColor(0x00, 0x72, 0xa8);   // accent.ink:选中标题、命中字、选中标
-    QColor accentFill = QColor(0x52, 0xe4, 0xfc);   // accent.fill:选中行图标块
-    QColor accentSoft = QColor(0xdd, 0xf7, 0xfc);
-    QColor onAccent   = QColor(0xff, 0xff, 0xff);
-    QColor sunken     = QColor(0xf1, 0xf2, 0xf4);
-    QColor hairline   = QColor(0xe2, 0xe4, 0xe8);
-    QColor warning    = QColor(0x9a, 0x58, 0x00);
-    QColor hover      = QColor(0xf1, 0xf2, 0xf4);
-};
-PaletteColors g_colors;
 
 // 复核中1:全局 QSS 以 px 钉字号时 pointSizeF()==-1,按 point 缩放会被
 // Qt 忽略——像素/点两口径分别缩放。
@@ -394,8 +381,9 @@ QListWidgetItem* makeRow(const PaletteCommand& c, int cmdIndex, int matchStart, 
 // B10-01 功能组卡片:分类图标 + 组名 + 组里前几条命令(真数据)。悬停洗色,点按跳到该组。
 class GroupTile : public QAbstractButton {
 public:
-    GroupTile(const QString& name, const QString& examples, QWidget* parent)
-        : QAbstractButton(parent), m_examples(examples) {
+    GroupTile(const QString& name, const QString& examples,
+              const PaletteColors* colors, QWidget* parent)
+        : QAbstractButton(parent), m_examples(examples), m_c(colors) {
         setText(name);
         setAccessibleName(name);
         setAccessibleDescription(examples);
@@ -411,7 +399,8 @@ public:
 
 protected:
     void paintEvent(QPaintEvent*) override {
-        const PaletteColors& c = g_colors;
+        if (!m_c) return;
+        const PaletteColors& c = *m_c;
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
@@ -449,6 +438,7 @@ protected:
 
 private:
     QString m_examples;
+    const PaletteColors* m_c = nullptr;
 };
 }  // namespace
 
@@ -489,7 +479,7 @@ CommandPalette::CommandPalette(janus::core::ICoreContext* ctx, QWidget* parent)
     m_list->setUniformItemSizes(false);
     m_list->setSelectionMode(QAbstractItemView::SingleSelection);
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_list->setItemDelegate(new RowDelegate(&g_colors, m_list));
+    m_list->setItemDelegate(new RowDelegate(&m_colors, m_list));
 
     // S-CMD 片2(设计 .pal-foot):页脚=三组 hint(kbd chip+文字)+
     // 弹性间隔+右侧计数;40px,底色较面板体沉一层(QSS 段)。
@@ -598,9 +588,10 @@ void CommandPalette::setRecentIds(const QStringList& ids)           { m_recentId
 void CommandPalette::popup(const QString& query) {
     if (parentWidget()) setGeometry(parentWidget()->rect());
     applyTheme();
-    m_search->blockSignals(true);
-    m_search->setText(query);
-    m_search->blockSignals(false);
+    {
+        const QSignalBlocker blocker(m_search);
+        m_search->setText(query);
+    }
     rebuild();
     show();
     raise();
@@ -615,24 +606,24 @@ void CommandPalette::applyTheme() {
                    ? m_ctx->services()->get<IThemeService>() : nullptr;
     if (ts) {
         auto C = [&](ThemeToken t) { return ts->color(t); };
-        g_colors.text       = C(ThemeToken::Text);
-        g_colors.textFaint  = C(ThemeToken::TextFaint);
+        m_colors.text       = C(ThemeToken::Text);
+        m_colors.textFaint  = C(ThemeToken::TextFaint);
         // 强调字(选中标题/命中/模式胶囊)用 accent.ink;青填充当字只有 1.5:1。
-        g_colors.accent     = janus::core::chromeColor(janus::core::ChromeToken::AccentInk,
+        m_colors.accent     = janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk,
                                                        ts->mode());
-        g_colors.accentFill = C(ThemeToken::AccentCyan);
-        g_colors.accentSoft = C(ThemeToken::AccentCyanSoft);
-        g_colors.onAccent   = C(ThemeToken::TextOnAccent);
-        g_colors.sunken     = C(ThemeToken::SurfaceSunken);
-        g_colors.hairline   = C(ThemeToken::Hairline);
-        g_colors.warning    = C(ThemeToken::Warning);
-        g_colors.hover      = C(ThemeToken::SurfaceHover);
+        m_colors.accentFill = C(ThemeToken::AccentCyan);
+        m_colors.accentSoft = C(ThemeToken::AccentCyanSoft);
+        m_colors.onAccent   = C(ThemeToken::TextOnAccent);
+        m_colors.sunken     = C(ThemeToken::SurfaceSunken);
+        m_colors.hairline   = C(ThemeToken::Hairline);
+        m_colors.warning    = C(ThemeToken::Warning);
+        m_colors.hover      = C(ThemeToken::SurfaceHover);
         const QColor raised  = C(ThemeToken::SurfaceRaised);
         const QColor accLine = C(ThemeToken::AccentCyanLine);
         const QColor surface = C(ThemeToken::Surface);
         const QColor muted   = C(ThemeToken::TextMuted);
         // 命令面板遮罩 overlay.scrim(绿白黑 40%、红黑黑 55%)。
-        m_scrim = janus::core::chromeColor(janus::core::ChromeToken::Scrim, ts->mode());
+        m_scrim = janus::uikit::chromeColor(janus::uikit::ChromeToken::Scrim, ts->mode());
         // 片1:本地钉字号按应用字号缩放派生(S-STATES 同款口径);设计
         // 搜索框 20px、pill/chip 11px。accent-soft/line 暗色为半透明 →
         // HexArgb。
@@ -647,41 +638,63 @@ void CommandPalette::applyTheme() {
         const auto spx = [scale](int base) {
             return QStringLiteral("%1px").arg(qRound(base * scale / 100.0));
         };
-        m_panel->setStyleSheet(QStringLiteral(
-            "#cmdPalettePanel{background:%1;border:1px solid %2;border-radius:14px;}"
-            // 片1(设计 .pal-search):行容器持底线;输入框纯透明无边。
-            "#cmdPaletteSearchRow{border:none;border-bottom:1px solid %2;"
-            "background:transparent;}"
+        const QString hairName = m_colors.hairline.name();
+        const QString faintName = m_colors.textFaint.name();
+        const QString sunkenName = m_colors.sunken.name();
+        const QString px11 = spx(11);
+        const QString px20 = spx(20);
+        QString qss;
+        qss += QStringLiteral(
+            "#cmdPalettePanel{background:%1;border:1px solid %2;border-radius:14px;}")
+            .arg(raised.name(), hairName);
+        // 片1(设计 .pal-search):行容器持底线;输入框纯透明无边。
+        qss += QStringLiteral(
+            "#cmdPaletteSearchRow{border:none;border-bottom:1px solid %1;"
+            "background:transparent;}")
+            .arg(hairName);
+        qss += QStringLiteral(
             "#cmdPaletteSearch{border:none;border-radius:0;"
-            "background:transparent;padding:14px 0;font-size:%6;}"
-            "#cmdPaletteModePill{color:%4;background:%7;border:1px solid %8;"
-            "border-radius:10px;padding:3px 9px;font-size:%9;font-weight:500;}"
-            "#cmdPaletteEscChip{color:%3;background:%5;border:1px solid %2;"
-            "border-radius:4px;padding:3px 6px;font-size:%9;"
-            "font-family:'JetBrains Mono','Consolas',monospace;}"
-            "#cmdPaletteList{background:transparent;border:none;}"
-            // 片2(设计 .pal-foot):页脚 surface 沉一层+顶线;kbd chip
-            // =mono/sunken 底/1px 键帽感;hint 文字与计数 11px faint。
-            "#cmdPaletteFoot{background:%10;border:none;"
-            "border-top:1px solid %2;}"
-            "#cmdPaletteKeyChip{color:%11;background:%5;border:1px solid %2;"
-            "border-radius:4px;padding:2px 6px;font-size:%9;min-width:14px;"
-            "font-family:'JetBrains Mono','Consolas',monospace;}"
-            "#cmdPaletteHintText{color:%3;font-size:%9;background:transparent;}"
-            "#cmdPaletteCount{color:%3;font-size:%9;background:transparent;}")
-            .arg(raised.name(), g_colors.hairline.name(),
-                 g_colors.textFaint.name(), g_colors.accent.name(),
-                 g_colors.sunken.name(), spx(20),
-                 g_colors.accentSoft.name(QColor::HexArgb),
-                 accLine.name(QColor::HexArgb), spx(11))
-            .arg(surface.name(), muted.name()));
+            "background:transparent;padding:14px 0;font-size:%1;}")
+            .arg(px20);
+        qss += QStringLiteral(
+            "#cmdPaletteModePill{color:%1;background:%2;border:1px solid %3;"
+            "border-radius:10px;padding:3px 9px;font-weight:500;}")
+            .arg(m_colors.accent.name(),
+                 m_colors.accentSoft.name(QColor::HexArgb),
+                 accLine.name(QColor::HexArgb));
+        qss += QStringLiteral("#cmdPaletteModePill{font-size:%1;}").arg(px11);
+        qss += QStringLiteral(
+            "#cmdPaletteEscChip{color:%1;background:%2;border:1px solid %3;"
+            "border-radius:4px;padding:3px 6px;"
+            "font-family:'JetBrains Mono','Consolas',monospace;}")
+            .arg(faintName, sunkenName, hairName);
+        qss += QStringLiteral("#cmdPaletteEscChip{font-size:%1;}").arg(px11);
+        qss += QStringLiteral("#cmdPaletteList{background:transparent;border:none;}");
+        // 片2(设计 .pal-foot):页脚 surface 沉一层+顶线;kbd chip
+        // =mono/sunken 底/1px 键帽感;hint 文字与计数 11px faint。
+        qss += QStringLiteral(
+            "#cmdPaletteFoot{background:%1;border:none;border-top:1px solid %2;}")
+            .arg(surface.name(), hairName);
+        qss += QStringLiteral(
+            "#cmdPaletteKeyChip{color:%1;background:%2;border:1px solid %3;"
+            "border-radius:4px;padding:2px 6px;min-width:14px;"
+            "font-family:'JetBrains Mono','Consolas',monospace;}")
+            .arg(muted.name(), sunkenName, hairName);
+        qss += QStringLiteral("#cmdPaletteKeyChip{font-size:%1;}").arg(px11);
+        qss += QStringLiteral(
+            "#cmdPaletteHintText{color:%1;font-size:%2;background:transparent;}")
+            .arg(faintName, px11);
+        qss += QStringLiteral(
+            "#cmdPaletteCount{color:%1;font-size:%2;background:transparent;}")
+            .arg(faintName, px11);
+        m_panel->setStyleSheet(qss);
     } else {
         m_scrim = QColor(0, 0, 0, 110);
     }
     // 片1:放大镜按主题 faint 重染(无主题服务用默认 faint,DPR 适配)。
     if (m_searchIcon)
         m_searchIcon->setPixmap(IconRepository::pixmap(
-            QStringLiteral("search"), g_colors.textFaint, 20,
+            QStringLiteral("search"), m_colors.textFaint, 20,
             devicePixelRatioF()));
 }
 
@@ -728,17 +741,24 @@ void CommandPalette::rebuild() {
 
     if (q.isEmpty()) {
         // 最近执行
-        QList<PaletteCommand> recent;
-        for (const QString& id : m_recentIds)
-            for (const auto& c : m_commands)
-                if (c.id == id) { recent.append(c); break; }
-        if (!recent.isEmpty()) {
+        QHash<QString, int> idToIndex;
+        idToIndex.reserve(m_commands.size());
+        for (int i = 0; i < m_commands.size(); ++i) {
+            if (!idToIndex.contains(m_commands.at(i).id))
+                idToIndex.insert(m_commands.at(i).id, i);
+        }
+        QList<int> recentIndices;
+        recentIndices.reserve(m_recentIds.size());
+        for (const QString& id : m_recentIds) {
+            const auto it = idToIndex.constFind(id);
+            if (it != idToIndex.constEnd()) recentIndices.append(it.value());
+        }
+        if (!recentIndices.isEmpty()) {
             m_list->addItem(makeHeader(qtTrId("最近执行"),
                                        devicePixelRatioF(),
-                                       g_colors.textFaint));
-            for (const auto& c : recent) {
-                const int idx = m_commands.indexOf(c);
-                m_list->addItem(makeRow(c, idx, -1, 0, /*showCategory=*/true));
+                                       m_colors.textFaint));
+            for (int idx : recentIndices) {
+                m_list->addItem(makeRow(m_commands.at(idx), idx, -1, 0, /*showCategory=*/true));
             }
         }
         // 其余按固定分类序
@@ -757,7 +777,7 @@ void CommandPalette::rebuild() {
         }
         if (groups.size() > 1) {
             m_list->addItem(makeHeader(qtTrId("全部功能 · %1 个功能组").arg(groups.size()),
-                                       devicePixelRatioF(), g_colors.textFaint,
+                                       devicePixelRatioF(), m_colors.textFaint,
                                        qtTrId("全部功能")));
             auto* gridItem = new QListWidgetItem;
             gridItem->setData(IsHeaderRole, true);
@@ -773,7 +793,7 @@ void CommandPalette::rebuild() {
             for (int i = 0; i < m_commands.size(); ++i) {
                 if (m_commands[i].category != cat) continue;
                 if (!head) {
-                    auto* header = makeHeader(cat, devicePixelRatioF(), g_colors.textFaint);
+                    auto* header = makeHeader(cat, devicePixelRatioF(), m_colors.textFaint);
                     header->setData(CategoryKeyRole, cat);
                     m_list->addItem(header);
                     head = true;
@@ -790,28 +810,28 @@ void CommandPalette::rebuild() {
             m_list->addItem(makeRow(m_commands[i], i, -1, 0));
         }
     } else {
-        const auto ranked = rankCommands(q, m_commands);
-        noMatch = ranked.isEmpty();
-        if (ranked.isEmpty()) {
+        const QList<int> rankedIndices = rankCommandIndices(q, m_commands);
+        noMatch = rankedIndices.isEmpty();
+        if (rankedIndices.isEmpty()) {
             // 片3(设计 .pal-empty):空态改大块(34px search 图标+文案)。
             m_list->addItem(makeEmpty(
                 qtTrId("没有匹配「%1」的命令").arg(q),
-                devicePixelRatioF(), g_colors.textFaint));
+                devicePixelRatioF(), m_colors.textFaint));
             // B10-01:按字 / 拼写相近给几条能用的(没有就不出这一段)。
-            const auto near = nearCommands(q, m_commands, 3);
-            if (!near.isEmpty()) {
+            const QList<int> nearIndices = nearCommandIndices(q, m_commands, 3);
+            if (!nearIndices.isEmpty()) {
                 m_list->addItem(makeHeader(qtTrId("相近的功能"), devicePixelRatioF(),
-                                           g_colors.textFaint));
-                for (const auto& c : near)
-                    m_list->addItem(makeRow(c, m_commands.indexOf(c), -1, 0));
+                                           m_colors.textFaint));
+                for (int idx : nearIndices)
+                    m_list->addItem(makeRow(m_commands.at(idx), idx, -1, 0));
             }
         } else {
-            m_list->addItem(makeHeader(qtTrId("命令结果 · %1 项").arg(ranked.size()),
+            m_list->addItem(makeHeader(qtTrId("命令结果 · %1 项").arg(rankedIndices.size()),
                                        devicePixelRatioF(),
-                                       g_colors.textFaint, qtTrId("命令结果")));
+                                       m_colors.textFaint, qtTrId("命令结果")));
             const QString ql = q.toLower();
-            for (const auto& c : ranked) {
-                const int idx = m_commands.indexOf(c);
+            for (int idx : rankedIndices) {
+                const auto& c = m_commands.at(idx);
                 const int ms = c.title.toLower().indexOf(ql);
                 m_list->addItem(makeRow(c, idx, ms, ms >= 0 ? ql.size() : 0));
             }
@@ -842,7 +862,8 @@ QWidget* CommandPalette::buildGroupGrid(const QList<QPair<QString, QString>>& gr
     grid->setSpacing(6);
     constexpr int kColumns = 4;
     for (int i = 0; i < groups.size(); ++i) {
-        auto* tile = new GroupTile(groups.at(i).first, groups.at(i).second, host);
+        auto* tile = new GroupTile(groups.at(i).first, groups.at(i).second,
+                                   &m_colors, host);
         tile->setObjectName(QStringLiteral("cmdPaletteGroupTile"));
         const QString category = groups.at(i).first;
         connect(tile, &QAbstractButton::clicked, this, [this, category] { jumpToCategory(category); });

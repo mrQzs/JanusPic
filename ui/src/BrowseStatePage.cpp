@@ -1,7 +1,8 @@
 #include "BrowseStatePage.h"
 
-#include "janus/core/ThemeTokens.h"
-#include "janus/ui/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
+#include "janus/plugin/IThemeService.h"
+#include "janus/uikit/IconRepository.h"
 
 #include <QEvent>
 #include <QHBoxLayout>
@@ -10,13 +11,7 @@
 #include <QVBoxLayout>
 
 namespace janus::ui {
-
-namespace {
-janus::plugin::ThemeMode modeOf(const QWidget* w) {
-    return w->palette().color(QPalette::Window).lightness() < 128
-        ? janus::plugin::ThemeMode::Dark : janus::plugin::ThemeMode::Light;
-}
-}  // namespace
+using namespace janus::uikit;
 
 BrowseStatePage::BrowseStatePage(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("fbStatePage"));
@@ -49,11 +44,7 @@ BrowseStatePage::BrowseStatePage(QWidget* parent) : QWidget(parent) {
     m_path->setObjectName(QStringLiteral("fbStatePath"));
     m_path->setAlignment(Qt::AlignCenter);
     m_path->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    QFont mono = m_path->font();
-    mono.setFamilies({QStringLiteral("JetBrains Mono"), QStringLiteral("Cascadia Mono"),
-                      QStringLiteral("Consolas"), QStringLiteral("Microsoft YaHei UI")});
-    mono.setPixelSize(12);
-    m_path->setFont(mono);
+    m_path->setFont(janus::plugin::monoFont(m_path->font(), 12));
     col->addWidget(m_path, 0, Qt::AlignHCenter);
     col->addSpacing(6);
     auto* row = new QHBoxLayout;
@@ -96,21 +87,25 @@ void BrowseStatePage::present(const QString& iconId, bool warning, const QString
 
 void BrowseStatePage::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::PaletteChange) retint();
+    if (event->type() == QEvent::PaletteChange
+        || event->type() == QEvent::ApplicationPaletteChange)
+        retint();
 }
 
 void BrowseStatePage::retint() {
     using janus::plugin::ThemeToken;
-    const auto mode = modeOf(this);
-    const QColor tone = m_warning ? janus::core::tokenColor(ThemeToken::Warning, mode)
-                                  : janus::core::tokenColor(ThemeToken::TextMuted, mode);
-    QColor tileBg = m_warning ? tone : janus::core::tokenColor(ThemeToken::SurfaceSunken, mode);
+    const auto mode = janus::plugin::themeMode();
+    const QColor tone = m_warning ? janus::uikit::tokenColor(ThemeToken::Warning, mode)
+                                  : janus::uikit::tokenColor(ThemeToken::TextMuted, mode);
+    QColor tileBg = m_warning ? tone : janus::uikit::tokenColor(ThemeToken::SurfaceSunken, mode);
     if (m_warning) tileBg.setAlpha(36);
-    m_tile->setStyleSheet(QStringLiteral("QLabel#fbStateTile{background:rgba(%1,%2,%3,%4);border-radius:16px;}")
-        .arg(tileBg.red()).arg(tileBg.green()).arg(tileBg.blue()).arg(tileBg.alpha()));
+    const QString tileQss = QStringLiteral("QLabel#fbStateTile{background:rgba(%1,%2,%3,%4);border-radius:16px;}")
+        .arg(tileBg.red()).arg(tileBg.green()).arg(tileBg.blue()).arg(tileBg.alpha());
+    if (m_tile->styleSheet() != tileQss) m_tile->setStyleSheet(tileQss);
     if (!m_iconId.isEmpty()) m_tile->setPixmap(IconRepository::pixmap(m_iconId, tone, 30));
-    m_path->setStyleSheet(QStringLiteral("QLabel#fbStatePath{background:%1;border-radius:6px;padding:5px 10px;}")
-        .arg(janus::core::tokenColor(ThemeToken::SurfaceSunken, mode).name()));
+    const QString pathQss = QStringLiteral("QLabel#fbStatePath{background:%1;border-radius:6px;padding:5px 10px;}")
+        .arg(janus::uikit::tokenColor(ThemeToken::SurfaceSunken, mode).name());
+    if (m_path->styleSheet() != pathQss) m_path->setStyleSheet(pathQss);
 }
 
 }  // namespace janus::ui

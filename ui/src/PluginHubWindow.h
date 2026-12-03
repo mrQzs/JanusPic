@@ -51,8 +51,10 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
+    void applyTheme();
     void rebuild();                        // 按当前 view+query 重建主列表
     void refreshStats();                   // 重算底栏统计与左栏数量
     void showDetail(const HubItem& h);     // 渲染详情抽屉
@@ -96,6 +98,7 @@ private:
     QGridLayout*    m_dKvGrid = nullptr;
     QLabel*         m_dTrust = nullptr;
     QLabel*         m_foot = nullptr;
+    bool            m_applyingTheme = false;
 };
 
 }  // namespace janus::ui

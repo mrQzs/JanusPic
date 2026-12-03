@@ -1,7 +1,7 @@
 #pragma once
 
 #include "janus/core/EditRecord.h"
-#include "janus/ui/IEditOperation.h"
+#include "janus/uikit/IEditOperation.h"
 
 #include <QFutureWatcher>
 #include <QHash>
@@ -17,7 +17,7 @@ namespace janus::ui {
 
 // 按步骤重算要用到的东西的快照:交给工作线程,不再碰 EditHistory 本身。
 struct EditRenderContext {
-    QHash<QString, const IEditOperation*> operations;
+    QHash<QString, const uikit::IEditOperation*> operations;
     QHash<QUuid, QImage> rasterPixels;     // 内存里的像素步骤输出
     QString storeRoot;                     // 内存里没有时到记录目录读
     core::EditRecord record;
@@ -39,16 +39,16 @@ struct EditRenderResult {
 
 // B7-T4 宿主侧编辑记录(设计 docs/design/B7-T4-edit-history.md)。EditorSession 管像素和
 // 撤销;这里记「每个像素状态对应哪一摞步骤」,负责落盘、重开时找回。只在 GUI 线程使用。
-class EditHistory final : public QObject, public IEditOperationRegistry {
+class EditHistory final : public QObject, public uikit::IEditOperationRegistry {
     Q_OBJECT
 public:
     // storeRoot 为空 = 只记不落盘(测试默认如此)。
     explicit EditHistory(const QString& storeRoot, QObject* parent = nullptr);
     ~EditHistory() override;
 
-    bool registerOperation(IEditOperation* operation) override;
+    bool registerOperation(uikit::IEditOperation* operation) override;
     void unregisterOperation(const QString& id) override;
-    const IEditOperation* operation(const QString& id) const;
+    const uikit::IEditOperation* operation(const QString& id) const;
 
     // 打开文档时调用;返回上次留下、可以套用的记录(没有 / 原图被改过 / 不落盘 → 空)。
     // persistable = false(压缩包里的页等临时文件):只在本次会话里记。
@@ -112,7 +112,7 @@ private:
     void trimCache();
 
     std::unique_ptr<core::EditRecordStore> m_store;
-    QHash<QString, IEditOperation*> m_ops;
+    QHash<QString, uikit::IEditOperation*> m_ops;
     QHash<quint64, QVector<core::EditStep>> m_states;
     QHash<QUuid, QImage> m_rasterPixels;   // 还没写盘的像素步骤图;写完就放掉
     core::EditRecord m_record;             // 当前文档的记录头(路径、页、大小、指纹)
