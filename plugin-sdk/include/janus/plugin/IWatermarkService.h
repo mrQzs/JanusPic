@@ -13,6 +13,8 @@ namespace janus::plugin {
 // 纯接口（header-only），无导出符号。参数为 SDK 自包含 POD，不依赖插件内部类型。
 class IWatermarkService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IWatermarkService";
+
     virtual ~IWatermarkService() = default;
 
     enum class Anchor {

@@ -13,6 +13,8 @@ namespace janus::plugin {
 // AI backend without depending on plugin-private types.
 class IMattingService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IMattingService";
+
     virtual ~IMattingService() = default;
 
     enum class SampleMode {

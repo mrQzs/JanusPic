@@ -1,6 +1,8 @@
 #include "MarketIo.h"
 #include "MarketManifest.h"
 
+#include "janus/base/NetworkProxyPolicy.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
@@ -47,6 +49,7 @@ static QByteArray download(const QUrl& url, qint64 maximum, const std::atomic_bo
         error = qtTrId("市场下载地址必须为有效的 HTTPS 地址。"); return {};
     }
     QNetworkAccessManager manager;
+    janus::base::applyNetworkProxy(manager);
     QNetworkRequest request(url);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(30000);

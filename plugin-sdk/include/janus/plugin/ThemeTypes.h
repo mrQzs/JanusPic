@@ -17,7 +17,7 @@ enum class ThemeAccent { Viewer, Editor };
 // tests assert its value to catch accidental edits. The AccentCyan* and
 // AccentMagenta* slots both resolve to the active theme's accent family
 // (cyan in 绿白, crimson in 红黑). Source of truth: UI 设计简报 §2.7 and the
-// B1-01 design-system board; values live in core/src/ThemeTokens.cpp.
+// B1-01 design-system board; values live in ui-kit/src/ThemeTokens.cpp.
 enum class ThemeToken {
     Stage,
     StageEdge,

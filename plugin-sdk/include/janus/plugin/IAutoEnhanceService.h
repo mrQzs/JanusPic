@@ -13,6 +13,8 @@ namespace janus::plugin {
 // 专用 IAutoEnhanceService，语义一致（可被批处理调用）。
 class IAutoEnhanceService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IAutoEnhanceService";
+
     virtual ~IAutoEnhanceService() = default;
 
     enum class Strategy { GrayWorld, Retinex, Clahe };

@@ -12,6 +12,8 @@ namespace janus::plugin {
 // "favorites.changed"(payload {"path": QString, "favorited": bool})广播。
 class IFavoritesService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IFavoritesService";
+
     virtual ~IFavoritesService() = default;
 
     virtual bool contains(const QString& filePath) const = 0;

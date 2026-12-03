@@ -1,25 +1,35 @@
 set(_public_headers
     include/janus/base/PerfTrace.h
     include/janus/base/AutostartManager.h
+    include/janus/base/ByteSizeFormat.h
     include/janus/base/CrashHandler.h
+    include/janus/base/FutureResult.h
     include/janus/base/GlobalHotkeyManager.h
     include/janus/base/Logger.h
     include/janus/base/ConfigStore.h
+    include/janus/base/NetworkProxyPolicy.h
     include/janus/base/SingleInstanceGuard.h
+    include/janus/base/TempSessionCleanup.h
     include/janus/base/ThreadPoolTuning.h
     include/janus/base/TranslationManager.h
+    include/janus/base/Win32ComScope.h
+    include/janus/base/WinRtApartmentScope.h
 )
 
 set(_sources
     src/PerfTrace.cpp
     src/AutostartManager.cpp
+    src/ByteSizeFormat.cpp
     src/CrashHandler.cpp
     src/GlobalHotkeyManager.cpp
     src/Logger.cpp
     src/ConfigStore.cpp
+    src/NetworkProxyPolicy.cpp
     src/SingleInstanceGuard.cpp
+    src/TempSessionCleanup.cpp
     src/ThreadPoolTuning.cpp
     src/TranslationManager.cpp
+    src/Win32ComScope.cpp
 )
 
 # One QtCore-only implementation, shared by the host facade and standalone
@@ -55,6 +65,10 @@ janus_add_module(janus-base
 )
 
 target_compile_definitions(janus-base PRIVATE JANUS_BASE_BUILD)
+
+if(WIN32)
+    target_link_libraries(janus-base PRIVATE ole32)
+endif()
 
 if(JANUS_HAS_BREAKPAD AND WIN32)
     target_compile_definitions(janus-base PRIVATE

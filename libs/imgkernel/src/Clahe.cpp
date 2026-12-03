@@ -79,7 +79,8 @@ int reflect101(int i, int size) {
 
 QImage claheLab(const QImage& argb32, double clipLimit, const QSize& tiles) {
     if (argb32.isNull() || argb32.format() != QImage::Format_ARGB32 ||
-        clipLimit <= 0.0 || tiles.width() < 1 || tiles.height() < 1)
+        !std::isfinite(clipLimit) || clipLimit <= 0.0 ||
+        tiles.width() < 1 || tiles.height() < 1)
         return {};
     const int w = argb32.width(), h = argb32.height();
     const int tx = tiles.width(), ty = tiles.height();
@@ -102,7 +103,8 @@ QImage claheLab(const QImage& argb32, double clipLimit, const QSize& tiles) {
     const int tileW = (w + tx - 1) / tx;
     const int tileH = (h + ty - 1) / ty;
     const int tileArea = tileW * tileH;
-    const int clip = std::max(1, int(clipLimit * tileArea / 256.0));
+    const double rawClip = clipLimit * tileArea / 256.0;
+    const int clip = rawClip >= tileArea ? tileArea : std::max(1, int(rawClip));
 
     // 3) 每 tile:直方图 → clip 均匀回填 → CDF LUT。
     std::vector<quint8> lut(size_t(tx) * ty * 256);

@@ -2,6 +2,7 @@
 
 #include "janus/base/janus_base_export.h"
 
+#include <QMutex>
 #include <QString>
 #include <QVariant>
 #include <memory>
@@ -31,6 +32,7 @@ public:
     void     sync() override;
 
 private:
+    mutable QMutex m_mutex;
     std::unique_ptr<QSettings> m_settings;
 };
 

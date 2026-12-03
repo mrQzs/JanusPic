@@ -10,6 +10,8 @@ namespace janus::plugin {
 // 套用内置滤镜或自定义 .cube（规格 §P19 走相同 LUT 逻辑）。header-only。
 class IFilterService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IFilterService";
+
     virtual ~IFilterService() = default;
 
     virtual QStringList builtinFilters() const = 0;

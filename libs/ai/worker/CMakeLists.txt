@@ -3,6 +3,7 @@
 # handshake; neither the host nor its plug-ins link or load it.
 add_executable(JanusAiWorker
     MattingWorkerMain.cpp
+    OcrPostprocess.h
     WorkerQtGuiStartup.h
 )
 target_include_directories(JanusAiWorker PRIVATE

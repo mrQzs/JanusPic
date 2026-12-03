@@ -10,6 +10,8 @@ namespace janus::plugin {
 // 调用相同的加框逻辑（规格 §P18 IFrameService）。header-only 自包含。
 class IFrameService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IFrameService";
+
     virtual ~IFrameService() = default;
 
     enum class Fill { Solid, VerticalGradient };

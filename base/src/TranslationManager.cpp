@@ -4,9 +4,12 @@
 
 namespace janus::base {
 
-QString TranslationManager::normalizePreference(const QString& preference) {
+std::optional<QString> TranslationManager::tryNormalizePreference(
+    const QString& preference) {
     const QString value = preference.trimmed().replace(QLatin1Char('-'),
                                                         QLatin1Char('_'));
+    if (value.compare(QLatin1String("system"), Qt::CaseInsensitive) == 0)
+        return QStringLiteral("system");
     if (value.compare(QLatin1String("en"), Qt::CaseInsensitive) == 0
         || value.compare(QLatin1String("en_US"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("en_US");
@@ -14,7 +17,11 @@ QString TranslationManager::normalizePreference(const QString& preference) {
         || value.compare(QLatin1String("zh_CN"), Qt::CaseInsensitive) == 0
         || value.compare(QLatin1String("zh_Hans"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("zh_CN");
-    return QStringLiteral("system");
+    return std::nullopt;
+}
+
+QString TranslationManager::normalizePreference(const QString& preference) {
+    return tryNormalizePreference(preference).value_or(QStringLiteral("system"));
 }
 
 QString TranslationManager::resolveLanguage(const QString& preference,

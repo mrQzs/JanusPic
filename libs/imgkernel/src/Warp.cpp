@@ -67,6 +67,11 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
             const double ux = dx - m.ox, uy = dy - m.oy;
             const double rx = m.c * ux + m.s * uy + m.cx;
             const double ry = -m.s * ux + m.c * uy + m.cy;
+            if (!std::isfinite(rx) || !std::isfinite(ry) ||
+                rx < -4.0 || rx > w1 + 3.0 || ry < -4.0 || ry > h1 + 3.0) {
+                oline[dx] = Pixel(0);
+                continue;
+            }
             const int sx0 = int(std::floor(rx));
             const int sy0 = int(std::floor(ry));
             // 窗口 [s0-3, s0+4] 与图像无交 → BORDER_CONSTANT 全透明。

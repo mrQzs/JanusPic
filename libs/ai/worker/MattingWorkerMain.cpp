@@ -3,6 +3,7 @@
 #include "../src/PerfImageIo.h"
 #include "HalfLanczos.h"
 #include "InpaintSessionProfile.h"
+#include "OcrPostprocess.h"
 #include "OrtOptimizerObserver.h"
 #include "WorkerStartupProbe.h"
 #ifdef JANUS_AI_DELAY_QTGUI_DLL
@@ -32,7 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
-#include <queue>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -884,90 +885,114 @@ void writeResult(const QImage& alpha, const QString& path) {
 }
 
 // ---- B4-T2 Protocol 4: Local ONNX OCR (PP-OCRv4 DBNet Det + SVTR/CRNN Rec) ----
-void runOcrPipeline(const Request& request, const QImage& source,
-                    QByteArray detBytes, QByteArray recBytes) {
-    Runtime runtime(request.runtimePath);
-    const auto* api = runtime.api;
+struct OcrContext {
+    explicit OcrContext(const QString& runtimePath) : runtime(runtimePath) {}
+
+    Runtime runtime;
+    OrtOwner<OrtEnv> env{nullptr, {}};
+    OrtOwner<OrtSession> detSess{nullptr, {}};
+    OrtOwner<OrtSession> recSess{nullptr, {}};
+    OrtAllocator* alloc = nullptr;
+    OrtOwner<OrtMemoryInfo> mem{nullptr, {}};
+    QByteArray detInName;
+    QByteArray detOutName;
+    QByteArray recInName;
+    QByteArray recOutName;
+    QStringList charset;
+};
+
+struct OrtAllocGuard {
+    OrtAllocator* alloc = nullptr;
+    char* ptr = nullptr;
+    ~OrtAllocGuard() { if (alloc && ptr) alloc->Free(alloc, ptr); }
+};
+
+std::unique_ptr<OcrContext> initOcrContext(const Request& request,
+                                           QByteArray detBytes,
+                                           QByteArray recBytes) {
+    auto ctx = std::make_unique<OcrContext>(request.runtimePath);
+    const auto* api = ctx->runtime.api;
 
     OrtEnv* rawEnv = nullptr;
-    runtime.checked(api->CreateEnv(ORT_LOGGING_LEVEL_FATAL, "JanusAiWorkerOcr", &rawEnv),
-                    "runtime_initialization_failed");
-    auto env = own(rawEnv, api->ReleaseEnv);
-    runtime.checked(api->DisableTelemetryEvents(env.get()), "runtime_configuration_failed");
+    ctx->runtime.checked(api->CreateEnv(ORT_LOGGING_LEVEL_FATAL, "JanusAiWorkerOcr", &rawEnv),
+                         "runtime_initialization_failed");
+    ctx->env = own(rawEnv, api->ReleaseEnv);
+    ctx->runtime.checked(api->DisableTelemetryEvents(ctx->env.get()), "runtime_configuration_failed");
 
     auto makeSession = [&](QByteArray& modelBuf) {
         OrtSessionOptions* rawOpts = nullptr;
-        runtime.checked(api->CreateSessionOptions(&rawOpts), "runtime_configuration_failed");
+        ctx->runtime.checked(api->CreateSessionOptions(&rawOpts), "runtime_configuration_failed");
         auto opts = own(rawOpts, api->ReleaseSessionOptions);
-        runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "runtime_configuration_failed");
-        runtime.checked(api->SetSessionGraphOptimizationLevel(opts.get(), ORT_ENABLE_BASIC), "runtime_configuration_failed");
-        runtime.checked(api->DisableCpuMemArena(opts.get()), "runtime_configuration_failed");
-        runtime.checked(api->DisableMemPattern(opts.get()), "runtime_configuration_failed");
-        runtime.checked(api->SetIntraOpNumThreads(opts.get(), request.threads), "runtime_configuration_failed");
-        runtime.checked(api->SetInterOpNumThreads(opts.get(), 1), "runtime_configuration_failed");
-        runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.intra_op.allow_spinning", "0"),
-                        "runtime_configuration_failed");
-        runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.inter_op.allow_spinning", "0"),
-                        "runtime_configuration_failed");
+        ctx->runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL),
+                             "runtime_configuration_failed");
+        ctx->runtime.checked(api->SetSessionGraphOptimizationLevel(opts.get(), ORT_ENABLE_BASIC),
+                             "runtime_configuration_failed");
+        ctx->runtime.checked(api->DisableCpuMemArena(opts.get()), "runtime_configuration_failed");
+        ctx->runtime.checked(api->DisableMemPattern(opts.get()), "runtime_configuration_failed");
+        ctx->runtime.checked(api->SetIntraOpNumThreads(opts.get(), request.threads),
+                             "runtime_configuration_failed");
+        ctx->runtime.checked(api->SetInterOpNumThreads(opts.get(), 1), "runtime_configuration_failed");
+        ctx->runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.intra_op.allow_spinning", "0"),
+                             "runtime_configuration_failed");
+        ctx->runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.inter_op.allow_spinning", "0"),
+                             "runtime_configuration_failed");
         OrtSession* rawSess = nullptr;
-        runtime.checked(api->CreateSessionFromArray(env.get(), modelBuf.constData(),
-                                                    static_cast<size_t>(modelBuf.size()),
-                                                    opts.get(), &rawSess), "model_load_failed");
+        ctx->runtime.checked(api->CreateSessionFromArray(ctx->env.get(), modelBuf.constData(),
+                                                         static_cast<size_t>(modelBuf.size()),
+                                                         opts.get(), &rawSess),
+                             "model_load_failed");
         modelBuf.clear();
         modelBuf.squeeze();
         return own(rawSess, api->ReleaseSession);
     };
 
-    auto detSess = makeSession(detBytes);
-    auto recSess = makeSession(recBytes);
+    ctx->detSess = makeSession(detBytes);
+    ctx->recSess = makeSession(recBytes);
 
-    OrtAllocator* alloc = nullptr;
-    runtime.checked(api->GetAllocatorWithDefaultOptions(&alloc), "allocation_failed");
-
-    struct OrtAllocGuard {
-        OrtAllocator* alloc = nullptr;
-        char* ptr = nullptr;
-        ~OrtAllocGuard() { if (alloc && ptr) alloc->Free(alloc, ptr); }
-    };
+    ctx->runtime.checked(api->GetAllocatorWithDefaultOptions(&ctx->alloc), "allocation_failed");
 
     auto checkSingleIo = [&](OrtSession* sess) {
         size_t inCount = 0, outCount = 0;
-        runtime.checked(api->SessionGetInputCount(sess, &inCount), "invalid_model_input");
-        runtime.checked(api->SessionGetOutputCount(sess, &outCount), "invalid_model_output");
+        ctx->runtime.checked(api->SessionGetInputCount(sess, &inCount), "invalid_model_input");
+        ctx->runtime.checked(api->SessionGetOutputCount(sess, &outCount), "invalid_model_output");
         require(inCount == 1, "invalid_model_input");
         require(outCount == 1, "invalid_model_output");
     };
-    checkSingleIo(detSess.get());
-    checkSingleIo(recSess.get());
+    checkSingleIo(ctx->detSess.get());
+    checkSingleIo(ctx->recSess.get());
 
     auto getIoName = [&](OrtSession* sess, bool isInput) -> QByteArray {
-        OrtAllocGuard guard{alloc, nullptr};
+        OrtAllocGuard guard{ctx->alloc, nullptr};
         if (isInput)
-            runtime.checked(api->SessionGetInputName(sess, 0, alloc, &guard.ptr), "invalid_model_input");
+            ctx->runtime.checked(api->SessionGetInputName(sess, 0, ctx->alloc, &guard.ptr),
+                                 "invalid_model_input");
         else
-            runtime.checked(api->SessionGetOutputName(sess, 0, alloc, &guard.ptr), "invalid_model_output");
+            ctx->runtime.checked(api->SessionGetOutputName(sess, 0, ctx->alloc, &guard.ptr),
+                                 "invalid_model_output");
         require(guard.ptr != nullptr, isInput ? "invalid_model_input" : "invalid_model_output");
         return QByteArray(guard.ptr);
     };
 
-    const QByteArray detInName = getIoName(detSess.get(), true);
-    const QByteArray detOutName = getIoName(detSess.get(), false);
-    const QByteArray recInName = getIoName(recSess.get(), true);
-    const QByteArray recOutName = getIoName(recSess.get(), false);
+    ctx->detInName = getIoName(ctx->detSess.get(), true);
+    ctx->detOutName = getIoName(ctx->detSess.get(), false);
+    ctx->recInName = getIoName(ctx->recSess.get(), true);
+    ctx->recOutName = getIoName(ctx->recSess.get(), false);
 
     // Extract embedded RapidOCR character dictionary from rec model metadata.
-    QStringList charset;
-    charset.push_back(QString());   // index 0 = CTC blank
+    ctx->charset.push_back(QString());   // index 0 = CTC blank
     {
         OrtModelMetadata* rawMeta = nullptr;
-        runtime.checked(api->SessionGetModelMetadata(recSess.get(), &rawMeta), "invalid_model_contract");
+        ctx->runtime.checked(api->SessionGetModelMetadata(ctx->recSess.get(), &rawMeta),
+                             "invalid_model_contract");
         auto meta = own(rawMeta, api->ReleaseModelMetadata);
-        OrtAllocGuard rawChars{alloc, nullptr};
-        runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
-                            meta.get(), alloc, "character", &rawChars.ptr), "invalid_model_contract");
+        OrtAllocGuard rawChars{ctx->alloc, nullptr};
+        ctx->runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
+                                 meta.get(), ctx->alloc, "character", &rawChars.ptr),
+                             "invalid_model_contract");
         if (!rawChars.ptr) {
-            runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
-                                meta.get(), alloc, "dictionary", &rawChars.ptr), "invalid_model_contract");
+            ctx->runtime.checked(api->ModelMetadataLookupCustomMetadataMap(
+                                     meta.get(), ctx->alloc, "dictionary", &rawChars.ptr),
+                                 "invalid_model_contract");
         }
         require(rawChars.ptr != nullptr, "missing_ocr_dictionary");
         QString rawDict = QString::fromUtf8(rawChars.ptr);
@@ -976,13 +1001,21 @@ void runOcrPipeline(const Request& request, const QImage& source,
         const QStringList lines = rawDict.split(QLatin1Char('\n'));
         for (QString line : lines) {
             if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
-            charset.push_back(line);
+            ctx->charset.push_back(line);
         }
-        if (charset.isEmpty() || charset.last() != QLatin1String(" "))
-            charset.push_back(QStringLiteral(" "));   // PaddleOCR space token at end
+        if (ctx->charset.isEmpty() || ctx->charset.last() != QLatin1String(" "))
+            ctx->charset.push_back(QStringLiteral(" "));   // PaddleOCR space token at end
     }
 
-    // 1. DBNet detection preprocessing (max side 1280, multiples of 32, ImageNet mean/std).
+    OrtMemoryInfo* rawMem = nullptr;
+    ctx->runtime.checked(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &rawMem),
+                         "allocation_failed");
+    ctx->mem = own(rawMem, api->ReleaseMemoryInfo);
+    return ctx;
+}
+
+std::vector<janus::ai::detail::OcrTextBox> detectTextBoxes(OcrContext& ctx, const QImage& source) {
+    const auto* api = ctx.runtime.api;
     const int srcW = source.width();
     const int srcH = source.height();
     double ratio = 1.0;
@@ -1011,33 +1044,32 @@ void runOcrPipeline(const Request& request, const QImage& source,
         }
     }
 
-    OrtMemoryInfo* rawMem = nullptr;
-    runtime.checked(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &rawMem),
-                    "allocation_failed");
-    auto mem = own(rawMem, api->ReleaseMemoryInfo);
-
     const std::array<int64_t, 4> detDims{1, 3, detH, detW};
     OrtValue* rawDetIn = nullptr;
-    runtime.checked(api->CreateTensorWithDataAsOrtValue(
-                        mem.get(), detTensor.data(), detTensor.size() * sizeof(float),
-                        detDims.data(), detDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &rawDetIn),
-                    "input_tensor_failed");
+    ctx.runtime.checked(api->CreateTensorWithDataAsOrtValue(
+                            ctx.mem.get(), detTensor.data(), detTensor.size() * sizeof(float),
+                            detDims.data(), detDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+                            &rawDetIn),
+                        "input_tensor_failed");
     auto detInVal = own(rawDetIn, api->ReleaseValue);
-    const char* detInPtr = detInName.constData();
-    const char* detOutPtr = detOutName.constData();
+    const char* detInPtr = ctx.detInName.constData();
+    const char* detOutPtr = ctx.detOutName.constData();
     const OrtValue* detInputs[] = {detInVal.get()};
     OrtValue* rawDetOut = nullptr;
-    runtime.checked(api->Run(detSess.get(), nullptr, &detInPtr, detInputs, 1,
-                             &detOutPtr, 1, &rawDetOut), "inference_failed");
+    ctx.runtime.checked(api->Run(ctx.detSess.get(), nullptr, &detInPtr, detInputs, 1,
+                                 &detOutPtr, 1, &rawDetOut),
+                        "inference_failed");
     auto detOutVal = own(rawDetOut, api->ReleaseValue);
 
     OrtTensorTypeAndShapeInfo* rawDetOutInfo = nullptr;
-    runtime.checked(api->GetTensorTypeAndShape(detOutVal.get(), &rawDetOutInfo), "invalid_model_output");
+    ctx.runtime.checked(api->GetTensorTypeAndShape(detOutVal.get(), &rawDetOutInfo),
+                        "invalid_model_output");
     auto detOutInfo = own(rawDetOutInfo, api->ReleaseTensorTypeAndShapeInfo);
     ONNXTensorElementDataType detElemType = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
-    runtime.checked(api->GetTensorElementType(detOutInfo.get(), &detElemType), "invalid_model_output");
+    ctx.runtime.checked(api->GetTensorElementType(detOutInfo.get(), &detElemType),
+                        "invalid_model_output");
     require(detElemType == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, "invalid_model_output");
-    const auto detOutShape = tensorShape(runtime, detOutInfo.get());
+    const auto detOutShape = tensorShape(ctx.runtime, detOutInfo.get());
     require(detOutShape[0] == 1 && detOutShape[1] == 1
             && detOutShape[2] > 0 && detOutShape[2] <= 4096
             && detOutShape[3] > 0 && detOutShape[3] <= 4096,
@@ -1045,208 +1077,131 @@ void runOcrPipeline(const Request& request, const QImage& source,
     const int mapH = static_cast<int>(detOutShape[2]);
     const int mapW = static_cast<int>(detOutShape[3]);
     size_t detElemCount = 0;
-    runtime.checked(api->GetTensorShapeElementCount(detOutInfo.get(), &detElemCount), "invalid_model_output");
-    require(detElemCount == static_cast<size_t>(mapH) * static_cast<size_t>(mapW), "invalid_model_output");
+    ctx.runtime.checked(api->GetTensorShapeElementCount(detOutInfo.get(), &detElemCount),
+                        "invalid_model_output");
+    require(detElemCount == static_cast<size_t>(mapH) * static_cast<size_t>(mapW),
+            "invalid_model_output");
     float* probMap = nullptr;
-    runtime.checked(api->GetTensorMutableData(detOutVal.get(), reinterpret_cast<void**>(&probMap)),
-                    "invalid_model_output");
+    ctx.runtime.checked(api->GetTensorMutableData(detOutVal.get(),
+                                                  reinterpret_cast<void**>(&probMap)),
+                        "invalid_model_output");
     require(probMap != nullptr, "invalid_model_output");
 
-    // 2. Extract connected-component text boxes from DBNet probability map.
-    std::vector<uint8_t> visited(static_cast<size_t>(mapW) * static_cast<size_t>(mapH), 0);
-    struct Box { QRectF rect; double score = 0.0; };
-    std::vector<Box> boxes;
-    const double scaleX = double(srcW) / double(mapW);
-    const double scaleY = double(srcH) / double(mapH);
+    return janus::ai::detail::extractOcrTextBoxes(probMap, mapW, mapH, srcW, srcH);
+}
 
-    for (int y = 0; y < mapH; ++y) {
-        for (int x = 0; x < mapW; ++x) {
-            const size_t startIdx = static_cast<size_t>(y) * mapW + x;
-            const float startProb = probMap[startIdx];
-            if (visited[startIdx] || !std::isfinite(startProb) || startProb < 0.3f) continue;
-
-            int minX = x, maxX = x, minY = y, maxY = y;
-            double probSum = 0.0;
-            int count = 0;
-            std::queue<std::pair<int, int>> q;
-            q.push({x, y});
-            visited[startIdx] = 1;
-            while (!q.empty()) {
-                const auto [cx, cy] = q.front();
-                q.pop();
-                minX = std::min(minX, cx);
-                maxX = std::max(maxX, cx);
-                minY = std::min(minY, cy);
-                maxY = std::max(maxY, cy);
-                const float curProb = probMap[static_cast<size_t>(cy) * mapW + cx];
-                probSum += std::isfinite(curProb) ? double(std::clamp(curProb, 0.0f, 1.0f)) : 0.0;
-                ++count;
-                static constexpr int dx[4] = {1, -1, 0, 0};
-                static constexpr int dy[4] = {0, 0, 1, -1};
-                for (int d = 0; d < 4; ++d) {
-                    const int nx = cx + dx[d];
-                    const int ny = cy + dy[d];
-                    if (nx < 0 || nx >= mapW || ny < 0 || ny >= mapH) continue;
-                    const size_t nIdx = static_cast<size_t>(ny) * mapW + nx;
-                    const float nProb = probMap[nIdx];
-                    if (!visited[nIdx] && std::isfinite(nProb) && nProb >= 0.3f) {
-                        visited[nIdx] = 1;
-                        q.push({nx, ny});
-                    }
-                }
-            }
-            const int bw = maxX - minX + 1;
-            const int bh = maxY - minY + 1;
-            const double avgProb = count > 0 ? probSum / count : 0.0;
-            if (bw < 3 || bh < 3 || avgProb < 0.5) continue;
-
-            // DBNet shrinks ground-truth boxes; unclip outward proportional to short edge.
-            const double pad = std::max(2.0, std::min(double(bw), double(bh)) * 0.35);
-            const double ox1 = std::clamp((minX - pad) * scaleX, 0.0, double(srcW));
-            const double oy1 = std::clamp((minY - pad) * scaleY, 0.0, double(srcH));
-            const double ox2 = std::clamp((maxX + 1 + pad) * scaleX, 0.0, double(srcW));
-            const double oy2 = std::clamp((maxY + 1 + pad) * scaleY, 0.0, double(srcH));
-            if (ox2 - ox1 >= 4.0 && oy2 - oy1 >= 4.0)
-                boxes.push_back({QRectF(ox1, oy1, ox2 - ox1, oy2 - oy1), avgProb});
-        }
-    }
-
-    // Strict weak ordering reading-order sort: sort by (top, left), partition into line bands,
-    // then sort each line band strictly by (left, top).
-    std::sort(boxes.begin(), boxes.end(), [](const Box& a, const Box& b) {
-        if (a.rect.top() != b.rect.top()) return a.rect.top() < b.rect.top();
-        return a.rect.left() < b.rect.left();
-    });
-    size_t bandStart = 0;
-    while (bandStart < boxes.size()) {
-        const double anchorTop = boxes[bandStart].rect.top();
-        const double anchorH = boxes[bandStart].rect.height();
-        size_t bandEnd = bandStart + 1;
-        while (bandEnd < boxes.size()) {
-            const double tol = std::min(anchorH, boxes[bandEnd].rect.height()) * 0.5;
-            if (boxes[bandEnd].rect.top() - anchorTop > tol) break;
-            ++bandEnd;
-        }
-        std::sort(boxes.begin() + static_cast<ptrdiff_t>(bandStart),
-                  boxes.begin() + static_cast<ptrdiff_t>(bandEnd),
-                  [](const Box& a, const Box& b) {
-                      if (a.rect.left() != b.rect.left()) return a.rect.left() < b.rect.left();
-                      return a.rect.top() < b.rect.top();
-                  });
-        bandStart = bandEnd;
-    }
-
-    // 3. Recognize each cropped text box via SVTR/CRNN + CTC greedy decoding.
-    QJsonArray outLines;
-    const char* recInPtr = recInName.constData();
-    const char* recOutPtr = recOutName.constData();
+std::optional<QJsonObject> recognizeTextBox(OcrContext& ctx, const QImage& source,
+                                            const janus::ai::detail::OcrTextBox& box) {
+    const auto* api = ctx.runtime.api;
     constexpr int kRecH = 48;
     constexpr int kMinRecW = 48;
     constexpr int kMaxRecW = 1024;
-    const int maxBoxes = std::min<int>(static_cast<int>(boxes.size()), 512);
 
-    for (int bi = 0; bi < maxBoxes; ++bi) {
-        const QRect cropRect = boxes[bi].rect.toAlignedRect().intersected(source.rect());
-        if (cropRect.width() < 4 || cropRect.height() < 4) continue;
-        const QImage crop = source.copy(cropRect);
-        const int contentW = std::clamp(
-            static_cast<int>(std::ceil(double(crop.width()) * kRecH / double(crop.height()))),
-            1, kMaxRecW);
-        const int recW = std::max(contentW, kMinRecW);
-        const QImage resized = crop.scaled(contentW, kRecH, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                                   .convertToFormat(QImage::Format_RGB888);
-        if (resized.isNull()) continue;
+    const QRect cropRect = box.rect.toAlignedRect().intersected(source.rect());
+    if (cropRect.width() < 4 || cropRect.height() < 4) return std::nullopt;
+    const QImage crop = source.copy(cropRect);
+    const int contentW = std::clamp(
+        static_cast<int>(std::ceil(double(crop.width()) * kRecH / double(crop.height()))),
+        1, kMaxRecW);
+    const int recW = std::max(contentW, kMinRecW);
+    const QImage resized = crop.scaled(contentW, kRecH, Qt::IgnoreAspectRatio,
+                                       Qt::SmoothTransformation)
+                               .convertToFormat(QImage::Format_RGB888);
+    if (resized.isNull()) return std::nullopt;
 
-        const size_t recPixels = static_cast<size_t>(recW) * kRecH;
-        std::vector<float> recTensor(recPixels * 3, 0.0f);
-        for (int y = 0; y < kRecH; ++y) {
-            const uchar* row = resized.constScanLine(y);
-            for (int x = 0; x < contentW; ++x) {
-                const size_t idx = static_cast<size_t>(y) * recW + x;
-                recTensor[idx]                 = (row[x * 3 + 2] / 255.0f - 0.5f) / 0.5f;
-                recTensor[recPixels + idx]     = (row[x * 3 + 1] / 255.0f - 0.5f) / 0.5f;
-                recTensor[recPixels * 2 + idx] = (row[x * 3 + 0] / 255.0f - 0.5f) / 0.5f;
-            }
+    const size_t recPixels = static_cast<size_t>(recW) * kRecH;
+    std::vector<float> recTensor(recPixels * 3, 0.0f);
+    for (int y = 0; y < kRecH; ++y) {
+        const uchar* row = resized.constScanLine(y);
+        for (int x = 0; x < contentW; ++x) {
+            const size_t idx = static_cast<size_t>(y) * recW + x;
+            recTensor[idx]                 = (row[x * 3 + 2] / 255.0f - 0.5f) / 0.5f;
+            recTensor[recPixels + idx]     = (row[x * 3 + 1] / 255.0f - 0.5f) / 0.5f;
+            recTensor[recPixels * 2 + idx] = (row[x * 3 + 0] / 255.0f - 0.5f) / 0.5f;
         }
-
-        const std::array<int64_t, 4> recDims{1, 3, kRecH, recW};
-        OrtValue* rawRecIn = nullptr;
-        runtime.checked(api->CreateTensorWithDataAsOrtValue(
-                            mem.get(), recTensor.data(), recTensor.size() * sizeof(float),
-                            recDims.data(), recDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &rawRecIn),
-                        "input_tensor_failed");
-        auto recInVal = own(rawRecIn, api->ReleaseValue);
-        const OrtValue* recInputs[] = {recInVal.get()};
-        OrtValue* rawRecOut = nullptr;
-        runtime.checked(api->Run(recSess.get(), nullptr, &recInPtr, recInputs, 1,
-                                 &recOutPtr, 1, &rawRecOut), "inference_failed");
-        auto recOutVal = own(rawRecOut, api->ReleaseValue);
-
-        OrtTensorTypeAndShapeInfo* rawRecOutInfo = nullptr;
-        runtime.checked(api->GetTensorTypeAndShape(recOutVal.get(), &rawRecOutInfo), "invalid_model_output");
-        auto recOutInfo = own(rawRecOutInfo, api->ReleaseTensorTypeAndShapeInfo);
-        ONNXTensorElementDataType recElemType = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
-        runtime.checked(api->GetTensorElementType(recOutInfo.get(), &recElemType), "invalid_model_output");
-        require(recElemType == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, "invalid_model_output");
-        size_t dimsCount = 0;
-        runtime.checked(api->GetDimensionsCount(recOutInfo.get(), &dimsCount), "invalid_model_output");
-        require(dimsCount == 3, "invalid_model_output");
-        std::array<int64_t, 3> rShape{};
-        runtime.checked(api->GetDimensions(recOutInfo.get(), rShape.data(), rShape.size()), "invalid_model_output");
-        require(rShape[0] == 1 && rShape[1] > 0 && rShape[1] <= 4096
-                && rShape[2] > 1 && rShape[2] <= 65536, "invalid_model_output");
-        const int seqLen = static_cast<int>(rShape[1]);
-        const int numClasses = static_cast<int>(rShape[2]);
-        size_t recElemCount = 0;
-        runtime.checked(api->GetTensorShapeElementCount(recOutInfo.get(), &recElemCount), "invalid_model_output");
-        require(recElemCount == static_cast<size_t>(seqLen) * static_cast<size_t>(numClasses),
-                "invalid_model_output");
-
-        float* logits = nullptr;
-        runtime.checked(api->GetTensorMutableData(recOutVal.get(), reinterpret_cast<void**>(&logits)),
-                        "invalid_model_output");
-        require(logits != nullptr, "invalid_model_output");
-
-        QString decoded;
-        int prevIdx = 0;
-        double confSum = 0.0;
-        int confCount = 0;
-        for (int t = 0; t < seqLen; ++t) {
-            const float* step = logits + static_cast<size_t>(t) * numClasses;
-            int bestIdx = 0;
-            float bestVal = std::isfinite(step[0]) ? step[0] : -1e30f;
-            for (int c = 1; c < numClasses; ++c) {
-                if (std::isfinite(step[c]) && step[c] > bestVal) { bestVal = step[c]; bestIdx = c; }
-            }
-            if (bestIdx != 0 && bestIdx != prevIdx && bestIdx < charset.size()) {
-                decoded += charset.at(bestIdx);
-                confSum += std::isfinite(bestVal) ? std::clamp(double(bestVal), 0.0, 1.0) : 0.0;
-                ++confCount;
-            }
-            prevIdx = bestIdx;
-        }
-        const QString trimmed = decoded.trimmed();
-        if (trimmed.isEmpty()) continue;
-
-        const double score = confCount > 0 ? confSum / confCount : boxes[bi].score;
-        outLines.append(QJsonObject{
-            {QStringLiteral("text"), trimmed},
-            {QStringLiteral("x"), boxes[bi].rect.x()},
-            {QStringLiteral("y"), boxes[bi].rect.y()},
-            {QStringLiteral("w"), boxes[bi].rect.width()},
-            {QStringLiteral("h"), boxes[bi].rect.height()},
-            {QStringLiteral("score"), score},
-        });
     }
 
-    const QByteArray payload = QJsonDocument(QJsonObject{
-        {QStringLiteral("protocol"), 4},
-        {QStringLiteral("lines"), outLines},
-    }).toJson(QJsonDocument::Compact);
+    const std::array<int64_t, 4> recDims{1, 3, kRecH, recW};
+    OrtValue* rawRecIn = nullptr;
+    ctx.runtime.checked(api->CreateTensorWithDataAsOrtValue(
+                            ctx.mem.get(), recTensor.data(), recTensor.size() * sizeof(float),
+                            recDims.data(), recDims.size(), ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+                            &rawRecIn),
+                        "input_tensor_failed");
+    auto recInVal = own(rawRecIn, api->ReleaseValue);
+    const char* recInPtr = ctx.recInName.constData();
+    const char* recOutPtr = ctx.recOutName.constData();
+    const OrtValue* recInputs[] = {recInVal.get()};
+    OrtValue* rawRecOut = nullptr;
+    ctx.runtime.checked(api->Run(ctx.recSess.get(), nullptr, &recInPtr, recInputs, 1,
+                                 &recOutPtr, 1, &rawRecOut),
+                        "inference_failed");
+    auto recOutVal = own(rawRecOut, api->ReleaseValue);
 
-    QSaveFile out(request.outputPath);
+    OrtTensorTypeAndShapeInfo* rawRecOutInfo = nullptr;
+    ctx.runtime.checked(api->GetTensorTypeAndShape(recOutVal.get(), &rawRecOutInfo),
+                        "invalid_model_output");
+    auto recOutInfo = own(rawRecOutInfo, api->ReleaseTensorTypeAndShapeInfo);
+    ONNXTensorElementDataType recElemType = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+    ctx.runtime.checked(api->GetTensorElementType(recOutInfo.get(), &recElemType),
+                        "invalid_model_output");
+    require(recElemType == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, "invalid_model_output");
+    size_t dimsCount = 0;
+    ctx.runtime.checked(api->GetDimensionsCount(recOutInfo.get(), &dimsCount),
+                        "invalid_model_output");
+    require(dimsCount == 3, "invalid_model_output");
+    std::array<int64_t, 3> rShape{};
+    ctx.runtime.checked(api->GetDimensions(recOutInfo.get(), rShape.data(), rShape.size()),
+                        "invalid_model_output");
+    require(rShape[0] == 1 && rShape[1] > 0 && rShape[1] <= 4096
+            && rShape[2] > 1 && rShape[2] <= 65536,
+            "invalid_model_output");
+    const int seqLen = static_cast<int>(rShape[1]);
+    const int numClasses = static_cast<int>(rShape[2]);
+    size_t recElemCount = 0;
+    ctx.runtime.checked(api->GetTensorShapeElementCount(recOutInfo.get(), &recElemCount),
+                        "invalid_model_output");
+    require(recElemCount == static_cast<size_t>(seqLen) * static_cast<size_t>(numClasses),
+            "invalid_model_output");
+
+    float* logits = nullptr;
+    ctx.runtime.checked(api->GetTensorMutableData(recOutVal.get(),
+                                                  reinterpret_cast<void**>(&logits)),
+                        "invalid_model_output");
+    require(logits != nullptr, "invalid_model_output");
+
+    const auto decoded = janus::ai::detail::decodeCtcGreedy(
+        logits, seqLen, numClasses, ctx.charset, box.score);
+    if (decoded.text.isEmpty()) return std::nullopt;
+
+    return QJsonObject{
+        {QStringLiteral("text"), decoded.text},
+        {QStringLiteral("x"), box.rect.x()},
+        {QStringLiteral("y"), box.rect.y()},
+        {QStringLiteral("w"), box.rect.width()},
+        {QStringLiteral("h"), box.rect.height()},
+        {QStringLiteral("score"), decoded.score},
+    };
+}
+
+void writeOcrOutput(const QString& outputPath, const QJsonArray& outLines) {
+    const QByteArray payload = janus::ai::detail::serializeOcrLinesJson(outLines);
+    QSaveFile out(outputPath);
     require(out.open(QIODevice::WriteOnly) && out.write(payload) == payload.size() && out.commit(),
             "output_write_failed");
+}
+
+void runOcrPipeline(const Request& request, const QImage& source,
+                    QByteArray detBytes, QByteArray recBytes) {
+    auto ctx = initOcrContext(request, std::move(detBytes), std::move(recBytes));
+    const auto boxes = detectTextBoxes(*ctx, source);
+    QJsonArray outLines;
+    const int maxBoxes = std::min<int>(static_cast<int>(boxes.size()), 512);
+    for (int bi = 0; bi < maxBoxes; ++bi) {
+        if (const auto line = recognizeTextBox(*ctx, source, boxes[bi]))
+            outLines.append(*line);
+    }
+    writeOcrOutput(request.outputPath, outLines);
 }
 
 void respond(int protocol, bool ok, const char* code = nullptr) {

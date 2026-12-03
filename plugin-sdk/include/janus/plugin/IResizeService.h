@@ -10,6 +10,8 @@ namespace janus::plugin {
 // 纯接口（header-only），无导出符号。
 class IResizeService {
 public:
+    static constexpr const char* kInterfaceId = "janus.plugin.IResizeService";
+
     virtual ~IResizeService() = default;
 
     enum class Algorithm { Nearest, Bilinear, Bicubic, Lanczos };

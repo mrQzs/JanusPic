@@ -118,12 +118,13 @@ Run lloydOnce(std::span<const QVector3D> pts, int k, int iters, double eps,
                 float(sy[size_t(biggest)] / counts[size_t(biggest)]),
                 float(sz[size_t(biggest)] / counts[size_t(biggest)]));
             double far = -1.0;
-            size_t farIdx = 0;
+            size_t farIdx = pts.size();
             for (size_t i = 0; i < pts.size(); ++i) {
                 if (label[i] != biggest) continue;
                 const double d = dist2(pts[i], mean);
-                if (d > far) { far = d; farIdx = i; }
+                if (farIdx == pts.size() || d > far) { far = d; farIdx = i; }
             }
+            if (farIdx == pts.size()) continue;
             label[farIdx] = c;
             counts[size_t(c)]++;
             counts[size_t(biggest)]--;
@@ -178,7 +179,7 @@ KmeansResult kmeansPP(std::span<const QVector3D> pts, int k, int iters,
     Run best;
     for (int r = 0; r < restarts; ++r) {
         Run run = lloydOnce(pts, k, iters, eps, rng);
-        if (run.sse < best.sse) best = std::move(run);
+        if (r == 0 || run.sse < best.sse) best = std::move(run);
     }
     out.centers.reserve(k);
     out.counts.reserve(k);

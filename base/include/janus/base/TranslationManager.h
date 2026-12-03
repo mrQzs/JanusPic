@@ -4,6 +4,7 @@
 #include <QLocale>
 #include <QString>
 #include <QTranslator>
+#include <optional>
 
 class QCoreApplication;
 
@@ -15,6 +16,7 @@ namespace janus::base {
 // dialogs and buttons follow the same preference.
 class JANUS_BASE_API TranslationManager final {
 public:
+    static std::optional<QString> tryNormalizePreference(const QString& preference);
     static QString normalizePreference(const QString& preference);
     static QString resolveLanguage(const QString& preference,
                                    const QLocale& systemLocale = QLocale::system());
