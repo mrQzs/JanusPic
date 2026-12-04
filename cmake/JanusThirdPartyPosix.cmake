@@ -9,10 +9,14 @@ set(_janus_posix_bin_hints "")
 if(APPLE)
     foreach(_cand
         "$ENV{HOMEBREW_PREFIX}"
+        "$ENV{HOMEBREW_PREFIX}/opt/jpeg-turbo"
         "$ENV{HOME}/homebrew"
+        "$ENV{HOME}/homebrew/opt/jpeg-turbo"
         "$ENV{HOME}/janus-deps"
         "/opt/homebrew"
-        "/usr/local")
+        "/opt/homebrew/opt/jpeg-turbo"
+        "/usr/local"
+        "/usr/local/opt/jpeg-turbo")
         if(_cand AND EXISTS "${_cand}")
             list(APPEND _janus_posix_prefix_hints "${_cand}")
             if(EXISTS "${_cand}/bin")
@@ -359,4 +363,74 @@ if(JANUS_JPEGTRAN_EXECUTABLE)
 else()
     message(STATUS "JanusPic: jpegtran not found — lossless JPEG rotation disabled")
     set(JANUS_HAS_JPEGTRAN OFF)
+endif()
+
+# ----- turbojpeg (in-process lossless JPEG transform via tjTransform) -------
+set(_janus_turbojpeg_found FALSE)
+if(APPLE)
+    # Prefer static libturbojpeg.a on macOS when present (e.g. Homebrew keg-only
+    # arm64) so dylibs do not embed non-relocatable /Users/... install_names.
+    find_path(JANUS_TURBOJPEG_STATIC_INCLUDE_DIR turbojpeg.h
+        HINTS ${_janus_posix_prefix_hints}
+        PATH_SUFFIXES include)
+    find_library(JANUS_TURBOJPEG_STATIC_LIBRARY
+        NAMES libturbojpeg.a
+        HINTS ${_janus_posix_prefix_hints}
+        PATH_SUFFIXES lib)
+    if(JANUS_TURBOJPEG_STATIC_INCLUDE_DIR AND JANUS_TURBOJPEG_STATIC_LIBRARY)
+        add_library(janus::turbojpeg UNKNOWN IMPORTED)
+        set_target_properties(janus::turbojpeg PROPERTIES
+            IMPORTED_LOCATION "${JANUS_TURBOJPEG_STATIC_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${JANUS_TURBOJPEG_STATIC_INCLUDE_DIR}")
+        message(STATUS "JanusPic: turbojpeg -> ${JANUS_TURBOJPEG_STATIC_LIBRARY} (static)")
+        set(_janus_turbojpeg_found TRUE)
+    endif()
+endif()
+if(NOT _janus_turbojpeg_found)
+    find_package(libjpeg-turbo CONFIG QUIET HINTS ${_janus_posix_prefix_hints})
+    if(TARGET libjpeg-turbo::turbojpeg)
+        add_library(janus::turbojpeg INTERFACE IMPORTED)
+        set_target_properties(janus::turbojpeg PROPERTIES
+            INTERFACE_LINK_LIBRARIES "libjpeg-turbo::turbojpeg")
+        message(STATUS "JanusPic: turbojpeg -> libjpeg-turbo::turbojpeg")
+        set(_janus_turbojpeg_found TRUE)
+    elseif(TARGET libjpeg-turbo::turbojpeg-static)
+        add_library(janus::turbojpeg INTERFACE IMPORTED)
+        set_target_properties(janus::turbojpeg PROPERTIES
+            INTERFACE_LINK_LIBRARIES "libjpeg-turbo::turbojpeg-static")
+        message(STATUS "JanusPic: turbojpeg -> libjpeg-turbo::turbojpeg-static")
+        set(_janus_turbojpeg_found TRUE)
+    elseif(PkgConfig_FOUND)
+        pkg_check_modules(PC_LIBTURBOJPEG IMPORTED_TARGET QUIET libturbojpeg)
+        if(PC_LIBTURBOJPEG_FOUND AND TARGET PkgConfig::PC_LIBTURBOJPEG)
+            add_library(janus::turbojpeg INTERFACE IMPORTED)
+            set_target_properties(janus::turbojpeg PROPERTIES
+                INTERFACE_LINK_LIBRARIES "PkgConfig::PC_LIBTURBOJPEG")
+            message(STATUS "JanusPic: turbojpeg -> PkgConfig::PC_LIBTURBOJPEG (${PC_LIBTURBOJPEG_VERSION})")
+            set(_janus_turbojpeg_found TRUE)
+        endif()
+    endif()
+endif()
+if(NOT _janus_turbojpeg_found)
+    find_path(JANUS_TURBOJPEG_INCLUDE_DIR turbojpeg.h
+        HINTS ${_janus_posix_prefix_hints}
+        PATH_SUFFIXES include)
+    find_library(JANUS_TURBOJPEG_LIBRARY
+        NAMES turbojpeg libturbojpeg
+        HINTS ${_janus_posix_prefix_hints}
+        PATH_SUFFIXES lib)
+    if(JANUS_TURBOJPEG_INCLUDE_DIR AND JANUS_TURBOJPEG_LIBRARY)
+        add_library(janus::turbojpeg UNKNOWN IMPORTED)
+        set_target_properties(janus::turbojpeg PROPERTIES
+            IMPORTED_LOCATION "${JANUS_TURBOJPEG_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${JANUS_TURBOJPEG_INCLUDE_DIR}")
+        message(STATUS "JanusPic: turbojpeg -> ${JANUS_TURBOJPEG_LIBRARY}")
+        set(_janus_turbojpeg_found TRUE)
+    endif()
+endif()
+if(_janus_turbojpeg_found)
+    set(JANUS_HAS_TURBOJPEG ON)
+else()
+    message(STATUS "JanusPic: turbojpeg not found — in-process tjTransform disabled")
+    set(JANUS_HAS_TURBOJPEG OFF)
 endif()

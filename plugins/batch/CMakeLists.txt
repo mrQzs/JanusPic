@@ -1,3 +1,21 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(batch-engine
+        SOURCES
+            src/BatchEngine.cpp
+            src/BatchEngine.h
+            src/FolderWatch.cpp
+            src/FolderWatch.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    return()
+endif()
+
 janus_add_plugin(batch
     ID        com.janus.batch
     MANIFEST  plugin.json

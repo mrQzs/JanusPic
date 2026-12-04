@@ -1,3 +1,19 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(palette-engine
+        SOURCES
+            src/PaletteEngine.cpp
+            src/PaletteEngine.h
+        LINKS
+            Qt6::Core
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+            janus::imgkernel
+    )
+    return()
+endif()
+
 janus_add_plugin(palette
     ID        com.janus.palette
     MANIFEST  plugin.json

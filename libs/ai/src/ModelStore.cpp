@@ -21,12 +21,9 @@
 #include <QStorageInfo>
 #include <QTimer>
 #include <QUrl>
+#include "AiPlatformBackend.h"
 #include <cstdlib>
 #include <stdlib.h>
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <dxgi.h>
-#endif
 
 // Explicit resource initialization keeps this catalog in consumers of the
 // static library, even when the linker otherwise discards unreferenced qrcs.
@@ -45,7 +42,7 @@ Asset parseAsset(const QJsonObject& object) {
             object.value("sha256").toString(), object.value("size").toInteger(),
             object.value("archivePath").toString()};
 }
-struct Catalog { ModelSpec general, portrait, superResolution, inpainting; RuntimeSpec runtime, gpu; };
+struct Catalog { ModelSpec general, portrait, superResolution, inpainting; RuntimeSpec runtime, gpu; bool runtimeBundled = false, gpuBuiltin = false; };
 const Catalog& catalog() {
     static const Catalog value = [] {
         initAiResources();
@@ -78,22 +75,25 @@ const Catalog& catalog() {
             *destination = {model, id, object.value("displayName").toString(),
                 object.value("license").toString(), parseAsset(object)};
         }
-        const auto runtime = document.value("runtime").toObject();
+        const int schema = document.value("schemaVersion").toInt(1);
+        const QString triplet = platform::platformTriplet();
+        const auto runtime = schema >= 2 && document.value("runtimes").toObject().contains(triplet)
+            ? document.value("runtimes").toObject().value(triplet).toObject() : document.value("runtime").toObject();
+        result.runtimeBundled = runtime.value("bundled").toBool(false);
         result.runtime.version = runtime.value("version").toString();
         result.runtime.archive = parseAsset(runtime.value("archive").toObject());
-        for (const auto& item : runtime.value("files").toArray())
-            result.runtime.files.push_back(parseAsset(item.toObject()));
-        const auto gpu = document.value("gpuRuntime").toObject();
+        for (const auto& item : runtime.value("files").toArray()) result.runtime.files.push_back(parseAsset(item.toObject()));
+        const auto gpu = schema >= 2 && document.value("gpuRuntimes").toObject().contains(triplet)
+            ? document.value("gpuRuntimes").toObject().value(triplet).toObject() : document.value("gpuRuntime").toObject();
+        result.gpuBuiltin = gpu.value("builtin").toBool(false) || gpu.value("bundled").toBool(false);
         result.gpu.version = gpu.value("version").toString();
         result.gpu.archive = parseAsset(gpu.value("archive").toObject());
-        for (const auto& item : gpu.value("files").toArray())
-            result.gpu.files.push_back(parseAsset(item.toObject()));
-        if (result.gpu.files.isEmpty() || result.gpu.archive.sha256.size() != 64)
+        for (const auto& item : gpu.value("files").toArray()) result.gpu.files.push_back(parseAsset(item.toObject()));
+        if (!result.gpuBuiltin && (result.gpu.files.isEmpty() || result.gpu.archive.sha256.size() != 64))
             qFatal("Invalid embedded GPU runtime catalog");
         if (result.general.asset.sha256.size() != 64 || result.portrait.asset.sha256.size() != 64
-            || result.superResolution.asset.sha256.size() != 64
-            || result.inpainting.asset.sha256.size() != 64
-            || result.runtime.files.isEmpty() || result.runtime.archive.sha256.size() != 64)
+            || result.superResolution.asset.sha256.size() != 64 || result.inpainting.asset.sha256.size() != 64
+            || (!result.runtimeBundled && (result.runtime.files.isEmpty() || result.runtime.archive.sha256.size() != 64)))
             qFatal("Invalid embedded AI asset catalog");
         return result;
     }();
@@ -198,7 +198,7 @@ Result download(const Asset& asset, const QString& path, const std::atomic_bool*
 Result extractRuntime(const RuntimeSpec& spec, const QString& archivePath, const QString& destination,
                       const std::atomic_bool* cancel) {
     QFile file(archivePath);
-    if (!file.open(QIODevice::ReadOnly) || file.size() > 128LL * 1024 * 1024)
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 256LL * 1024 * 1024)
         return {qtTrId("无法读取模型运行库。")};
     const QByteArray bytes = file.readAll();
     mz_zip_archive archive{};
@@ -259,7 +259,7 @@ QString modelPath(ModelId id, const QString& root) {
     return rootPath(root) + QLatin1Char('/') + spec.id + QLatin1Char('/') + spec.asset.fileName;
 }
 QString runtimePath(const QString& root) {
-    return runtimeDirectory(root) + QStringLiteral("/onnxruntime.dll");
+    return runtimeDirectory(root) + QLatin1Char('/') + platform::sharedLibraryFileName(QStringLiteral("onnxruntime"));
 }
 qint64 pendingDownloadBytes(ModelId id, const QString& root) {
     qint64 bytes = hasSize(modelPath(id, root), modelSpec(id).asset) ? 0 : modelSpec(id).asset.size;
@@ -279,7 +279,7 @@ QString downloadDescription(ModelId id) {
         .arg((runtimeSpec().archive.size + 999999) / 1000000);
 }
 Status status(ModelId id, const QString& root) {
-    if (!QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/JanusAiWorker.exe")))
+    if (!QFileInfo::exists(qEnvironmentVariable("JANUS_AI_WORKER_PATH").isEmpty() ? platform::workerExecutablePath() : qEnvironmentVariable("JANUS_AI_WORKER_PATH")))
         return {false, qtTrId("模型处理程序缺失，请重新安装 JanusPic。")};
     if (!hasSize(modelPath(id, root), modelSpec(id).asset))
         return {false, qtTrId("此模型尚未安装，或文件不完整。")};
@@ -453,6 +453,7 @@ QString gpuRuntimeDirectory(const QString& root) {
 
 Footprint gpuRuntimeFootprint(const QString& root) {
     Footprint total;
+    if (gpuRuntimeSpec().files.isEmpty()) return total;
     bool anyMissing = false, anyBroken = false, anyPresent = false;
     for (const auto& asset : gpuRuntimeSpec().files) {
         const Footprint f = footprintOf(gpuRuntimeDirectory(root) + QLatin1Char('/') + asset.fileName, asset);
@@ -462,8 +463,7 @@ Footprint gpuRuntimeFootprint(const QString& root) {
         anyPresent = anyPresent || f.state != AssetState::Missing;
     }
     total.state = anyBroken || (anyMissing && anyPresent) ? AssetState::Broken
-                : anyMissing                              ? AssetState::Missing
-                                                          : AssetState::Ready;
+                : anyMissing                              ? AssetState::Missing : AssetState::Ready;
     return total;
 }
 
@@ -500,40 +500,39 @@ bool removeGpuRuntime(const QString& root) {
 }
 
 QVector<GpuAdapter> gpuAdapters() {
-    QVector<GpuAdapter> adapters;
-#ifdef Q_OS_WIN
-    IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return adapters;
-    IDXGIAdapter1* adapter = nullptr;
-    QSet<QString> seen;
-    for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-        DXGI_ADAPTER_DESC1 desc{};
-        const bool described = SUCCEEDED(adapter->GetDesc1(&desc));
-        // 远程桌面 / 串流软件的虚拟显示器会让同一块显卡在列表里重复出现(型号、子系统号都一样),只留第一个。
-        const QString identity = QStringLiteral("%1:%2:%3:%4").arg(desc.VendorId).arg(desc.DeviceId)
-                                     .arg(desc.SubSysId).arg(desc.Revision);
-        if (described && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-            && desc.VendorId != 0x1414   // 0x1414 = Microsoft Basic Render
-            && !seen.contains(identity)) {
-            seen.insert(identity);
-            GpuAdapter a;
-            a.index = int(i);
-            a.name = QString::fromWCharArray(desc.Description).trimmed();
-            a.dedicatedBytes = qint64(desc.DedicatedVideoMemory);
-            a.sharedBytes = qint64(desc.SharedSystemMemory);
-            a.integrated = a.dedicatedBytes < 512LL * 1024 * 1024;
-            LARGE_INTEGER umd{};
-            if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd)))
-                a.driverVersion = QStringLiteral("%1.%2.%3.%4").arg(HIWORD(umd.HighPart)).arg(LOWORD(umd.HighPart))
-                                      .arg(HIWORD(umd.LowPart)).arg(LOWORD(umd.LowPart));
-            adapters.push_back(a);
-        }
-        adapter->Release();
-    }
-    factory->Release();
-#endif
-    return adapters;
+    return platform::enumerateGpuAdapters();
 }
+// Platform-specific enumeration lives in libs/ai/src/platform/{win,macos,linux,harmony}/.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 QString devicePreferenceText(const DevicePreference& p) {
     switch (p.kind) {
@@ -593,7 +592,8 @@ void clearDeviceStatus(const QString& root) { QFile::remove(statusPath(root)); }
 ExecutionPlan executionPlan(const QString& root) {
     ExecutionPlan plan;
     const DevicePreference preference = devicePreference();
-    if (preference.kind == DeviceKind::Cpu || gpuRuntimeFootprint(root).state != AssetState::Ready) return plan;
+    const bool gpuReady = catalog().gpuBuiltin ? (runtimeFootprint(root).state == AssetState::Ready) : (gpuRuntimeFootprint(root).state == AssetState::Ready);
+    if (preference.kind == DeviceKind::Cpu || qEnvironmentVariableIntValue("JANUS_AI_FORCE_CPU") == 1 || !gpuReady) return plan;
     const QVector<GpuAdapter> adapters = gpuAdapters();
     if (preference.kind == DeviceKind::Gpu) {
         for (const GpuAdapter& a : adapters)

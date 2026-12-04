@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <future>
 
@@ -150,6 +152,56 @@ private slots:
         QVERIFY(corrupt.write("BAD!") == 4);
         corrupt.close();
         QVERIFY(!verify(id, nullptr, root.path()).succeeded());
+    }
+    void v2CatalogAndWorkerOverrideContract() {
+        QFile catalogFile(QStringLiteral(":/janus-ai/model-assets.json"));
+        QVERIFY(catalogFile.open(QIODevice::ReadOnly));
+        const QJsonObject rootObj = QJsonDocument::fromJson(catalogFile.readAll()).object();
+        QCOMPARE(rootObj.value(QStringLiteral("schemaVersion")).toInt(), 2);
+        const QJsonObject runtimes = rootObj.value(QStringLiteral("runtimes")).toObject();
+        const QJsonObject gpuRuntimes = rootObj.value(QStringLiteral("gpuRuntimes")).toObject();
+        for (const QString& triplet : {QStringLiteral("windows-x64"), QStringLiteral("darwin-arm64"),
+                                       QStringLiteral("darwin-x64"), QStringLiteral("linux-x64"),
+                                       QStringLiteral("linux-arm64"), QStringLiteral("harmony-arm64")}) {
+            QVERIFY2(runtimes.contains(triplet), qPrintable(triplet));
+            QVERIFY2(gpuRuntimes.contains(triplet), qPrintable(triplet));
+        }
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const auto sized = [](const QString& path, qint64 size) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QVERIFY(f.resize(size));
+        };
+        sized(modelPath(ModelId::PortraitMatting, tmp.path()), modelSpec(ModelId::PortraitMatting).asset.size);
+        for (const auto& asset : runtimeSpec().files)
+            sized(QFileInfo(runtimePath(tmp.path())).absolutePath() + QLatin1Char('/') + asset.fileName, asset.size);
+
+        const bool hadWorker = qEnvironmentVariableIsSet("JANUS_AI_WORKER_PATH");
+        const QByteArray prevWorker = qgetenv("JANUS_AI_WORKER_PATH");
+        const auto restoreWorker = qScopeGuard([&] {
+            if (hadWorker) qputenv("JANUS_AI_WORKER_PATH", prevWorker);
+            else qunsetenv("JANUS_AI_WORKER_PATH");
+        });
+
+        qputenv("JANUS_AI_WORKER_PATH", tmp.filePath(QStringLiteral("missing-worker")).toUtf8());
+        QVERIFY(!status(ModelId::PortraitMatting, tmp.path()).available);
+
+        const QString dummyWorker = tmp.filePath(QStringLiteral("fake-worker"));
+        sized(dummyWorker, 16);
+        qputenv("JANUS_AI_WORKER_PATH", dummyWorker.toUtf8());
+        QVERIFY(status(ModelId::PortraitMatting, tmp.path()).available);
+
+        const bool hadForceCpu = qEnvironmentVariableIsSet("JANUS_AI_FORCE_CPU");
+        const QByteArray prevForceCpu = qgetenv("JANUS_AI_FORCE_CPU");
+        const auto restoreCpu = qScopeGuard([&] {
+            if (hadForceCpu) qputenv("JANUS_AI_FORCE_CPU", prevForceCpu);
+            else qunsetenv("JANUS_AI_FORCE_CPU");
+        });
+        qputenv("JANUS_AI_FORCE_CPU", "1");
+        QVERIFY(!executionPlan(tmp.path()).gpu);
     }
 };
 #include "SuiteRunner.h"

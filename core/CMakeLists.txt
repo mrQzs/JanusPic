@@ -156,7 +156,7 @@ if(WIN32)
         src/platform/win/WicRuntime.h
         src/platform/win/WicImageSource.cpp
         src/platform/win/WicImageSource.h
-        src/platform/win/MonitorColorProfile_win.cpp
+        src/platform/win/DisplayColor_win.cpp
         src/platform/win/SystemThumbnailProvider_win.cpp
         src/platform/win/VideoThumbnailProvider_win.cpp
         src/platform/win/CharsetDecoder_win.cpp
@@ -165,16 +165,19 @@ if(WIN32)
 elseif(APPLE)
     list(APPEND _sources
         src/platform/macos/CharsetDecoder_mac.mm
+        src/platform/macos/DisplayColor_mac.mm
         src/platform/macos/CorePlatformBackend_mac.mm
     )
 elseif(JANUS_PLATFORM_HARMONY)
     list(APPEND _sources
         src/platform/harmony/CharsetDecoder_harmony.cpp
+        src/platform/harmony/DisplayColor_ohos.cpp
         src/platform/harmony/CorePlatformBackend_harmony.cpp
     )
 elseif(UNIX)
     list(APPEND _sources
         src/platform/linux/CharsetDecoder_linux.cpp
+        src/platform/linux/DisplayColor_linux.cpp
         src/platform/linux/CorePlatformBackend_linux.cpp
     )
 endif()
@@ -213,9 +216,17 @@ endif()
 # shell32/gdi32 在 MSVC 默认库,propsys 不在——显式全列防默认库策略变化。
 if(WIN32)
     target_link_libraries(janus-core PRIVATE windowscodecs ole32 shell32 gdi32 propsys mscms)
+elseif(APPLE)
+    find_package(Iconv REQUIRED)
+    target_link_libraries(janus-core PRIVATE Iconv::Iconv "-framework CoreGraphics" "-framework CoreFoundation" "-framework AppKit")
 elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
     find_package(Iconv REQUIRED)
-    target_link_libraries(janus-core PRIVATE Iconv::Iconv)
+    target_link_libraries(janus-core PRIVATE Iconv::Iconv ${CMAKE_DL_LIBS})
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(janus-core PRIVATE Qt6::DBus)
+        target_compile_definitions(janus-core PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。

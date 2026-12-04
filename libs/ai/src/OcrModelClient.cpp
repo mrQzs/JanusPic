@@ -5,7 +5,7 @@
 #include "WorkerProcess.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/base/ThreadPoolTuning.h"
-
+#include "AiPlatformBackend.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -305,7 +305,7 @@ QString ocrDownloadDescription(const QString& languageTag) {
 Status ocrModelStatus(const QString& languageTag, const QString& root) {
     const auto pkg = ocrModelPackage(languageTag);
     if (!pkg) return {false, qtTrId("不支持的本地 OCR 语言包：%1").arg(languageTag)};
-    if (!QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/JanusAiWorker.exe")))
+    if (!QFileInfo::exists(platform::workerExecutablePath()))
         return {false, qtTrId("本地推理程序 JanusAiWorker.exe 缺失，请重新安装 JanusPic。")};
     if (!hasExactSize(ocrDetModelPath(pkg->languageTag, root), pkg->detAsset)
         || !hasExactSize(ocrRecModelPath(pkg->languageTag, root), pkg->recAsset)) {
@@ -547,7 +547,7 @@ OcrInferenceResult recognizeWithLocalModel(const QImage& source,
         {QStringLiteral("recModelPath"), recPath},
         {QStringLiteral("recModelSha256"), pkg->recAsset.sha256},
         {QStringLiteral("runtimePath"), runtimePath(root)},
-        {QStringLiteral("runtimeSha256"), hashOf(runtimeSpec(), QStringLiteral("onnxruntime.dll"))},
+        {QStringLiteral("runtimeSha256"), hashOf(runtimeSpec(), platform::sharedLibraryFileName(QStringLiteral("onnxruntime")))},
         {QStringLiteral("inputPath"), inputPath},
         {QStringLiteral("outputPath"), outputPath},
         {QStringLiteral("threads"), qBound(1, janus::base::nestedWorkerLimit(), 4)},

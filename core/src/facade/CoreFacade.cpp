@@ -127,7 +127,10 @@ public:
             return;
         }
         const QImage img = doc->currentImage();
-        if (img.isNull()) return;
+        if (img.isNull()) {
+            editor.closed(doc->stateRevision());
+            return;
+        }
         const quint64 docRev = doc->stateRevision();
         if (editor.state() != janus::core::EditorSession::State::Ready
             || editor.version().document != docRev) {
@@ -289,9 +292,12 @@ bool CoreFacade::openImage(std::string_view pathUtf8) {
     }
     m_impl->waitForSessionIdle();
     m_impl->syncEditorFromDocument();
+    auto* doc = m_impl->context.document();
     const bool ok = !m_impl->lastDocumentError
-        && m_impl->context.document()->isOpen()
-        && m_impl->editor.state() == janus::core::EditorSession::State::Ready;
+        && doc->isOpen()
+        && !doc->currentImage().isNull()
+        && m_impl->editor.state() == janus::core::EditorSession::State::Ready
+        && m_impl->editor.version().document == doc->stateRevision();
     if (!ok) {
         closeDocument();
     }

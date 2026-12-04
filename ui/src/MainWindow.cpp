@@ -245,16 +245,16 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     const bool gpuCanvas = d->m_ctx && d->m_ctx->config()
         && d->m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool();
-#ifdef Q_OS_WIN
-    // D3D11 child rendering keeps the raster viewport and ordinary overlays.
-    // Backend failure and unsupported sources fall back inside ImageView.
-    d->m_view = new ImageView(this);
-    d->m_view->setRhiCanvasEnabled(gpuCanvas);
-#else
-    const bool glCanvas = gpuCanvas && GpuProbe::supported();
-    d->m_view = new ImageView(this, glCanvas ? new QOpenGLWidget : nullptr);
-    if (glCanvas) d->m_view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
-#endif
+    if (gpuCanvas && ImageView::rhiCanvasSupported()) {
+        d->m_view = new ImageView(this);
+        d->m_view->setRhiCanvasEnabled(true);
+    } else {
+        const bool glCanvas = gpuCanvas && !GpuProbe::usesDirect3D11Platform()
+            && !GpuProbe::isSoftwareBackendOverride() && GpuProbe::supported();
+        d->m_view = new ImageView(this, glCanvas ? new QOpenGLWidget : nullptr);
+        if (glCanvas)
+            d->m_view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
+    }
     connect(d->m_view, &ImageView::animationFrameChanged, this, [this](const QImage& frame) {
         auto* doc = d->m_ctx ? d->m_ctx->document() : nullptr;
         if (doc) d->m_editorSession->animationFrame(frame, doc->stateRevision());

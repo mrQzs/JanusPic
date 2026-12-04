@@ -40,6 +40,14 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+#include <cerrno>
+#include <sys/event.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <thread>
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -184,20 +192,27 @@ Request readRequest(const QString& path, int& responseProtocol) {
             "invalid_thread_count");
     request.threads = static_cast<int>(std::clamp(threadValue.toDouble(), 1.0, 4.0));
     const QString provider = object.value(QStringLiteral("provider")).toString(QStringLiteral("cpu"));
-    require(provider == QStringLiteral("cpu") || provider == QStringLiteral("dml"), "invalid_provider");
+    const bool knownProvider = provider == QStringLiteral("cpu") || provider == QStringLiteral("dml")
+        || provider == QStringLiteral("coreml") || provider == QStringLiteral("cuda")
+        || provider == QStringLiteral("openvino") || provider == QStringLiteral("nnrt");
+    require(knownProvider, "invalid_provider");
     require(request.protocol != 4 || provider == QStringLiteral("cpu"), "invalid_provider");
     request.provider = provider;
-    if (provider == QStringLiteral("dml")) {
+    if (provider != QStringLiteral("cpu")) {
         const auto device = object.value(QStringLiteral("deviceId"));
-        require(device.isDouble() && device.toDouble() >= 0 && device.toDouble() < 64
-                && device.toDouble() == std::floor(device.toDouble()), "invalid_device");
-        request.deviceId = device.toInt();
+        if (!device.isUndefined()) {
+            require(device.isDouble() && device.toDouble() >= 0 && device.toDouble() < 64
+                    && device.toDouble() == std::floor(device.toDouble()), "invalid_device");
+            request.deviceId = device.toInt();
+        }
         request.providerLibraryPath = object.value(QStringLiteral("providerLibraryPath")).toString();
         request.providerLibrarySha256 = object.value(QStringLiteral("providerLibrarySha256")).toString();
-        require(validHash(request.providerLibrarySha256) && !request.providerLibraryPath.contains(QChar(u'\0'))
-                && QFileInfo(request.providerLibraryPath).isAbsolute()
-                && QFileInfo(request.providerLibraryPath).dir() == QFileInfo(request.runtimePath).dir(),
-                "invalid_asset_path");
+        if (provider == QStringLiteral("dml") || !request.providerLibraryPath.isEmpty()) {
+            require(validHash(request.providerLibrarySha256) && !request.providerLibraryPath.contains(QChar(u'\0'))
+                    && QFileInfo(request.providerLibraryPath).isAbsolute()
+                    && QFileInfo(request.providerLibraryPath).dir() == QFileInfo(request.runtimePath).dir(),
+                    "invalid_asset_path");
+        }
     }
     return request;
 }
@@ -508,6 +523,45 @@ public:
                             "gpu_unavailable");
             require(dml != nullptr && dml->appendDml != nullptr, "gpu_unavailable");
             runtime.checked(dml->appendDml(options.get(), request.deviceId), "gpu_unavailable");
+        } else if (request.provider == QStringLiteral("coreml")) {
+            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+            const char* keys[] = {"EnableOnSubgraphs", "MLComputeUnits"};
+            const char* values[] = {"1", "ALL"};
+            OrtStatus* coremlStatus = api->SessionOptionsAppendExecutionProvider
+                ? api->SessionOptionsAppendExecutionProvider(options.get(), "CoreML", keys, values, 2)
+                : nullptr;
+            if (!api->SessionOptionsAppendExecutionProvider || coremlStatus) {
+                if (coremlStatus) api->ReleaseStatus(coremlStatus);
+                using CoreMlAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*, uint32_t);
+                const auto appendCoreMl = reinterpret_cast<CoreMlAppendFn>(
+                    runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_CoreML"));
+                require(appendCoreMl != nullptr, "gpu_unavailable");
+                runtime.checked(appendCoreMl(options.get(), 0x002u), "gpu_unavailable");
+            }
+        } else if (request.provider == QStringLiteral("cuda")) {
+            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+            OrtCUDAProviderOptions cudaOpts{};
+            cudaOpts.device_id = request.deviceId;
+            runtime.checked(api->SessionOptionsAppendExecutionProvider_CUDA(options.get(), &cudaOpts), "gpu_unavailable");
+        } else if (request.provider == QStringLiteral("openvino")) {
+            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+            const char* keys[] = {"device_type"};
+            const char* values[] = {"GPU"};
+            runtime.checked(api->SessionOptionsAppendExecutionProvider_OpenVINO_V2(options.get(), keys, values, 1),
+                            "gpu_unavailable");
+        } else if (request.provider == QStringLiteral("nnrt")) {
+            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+            using NnrtAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*);
+            const auto appendNnrt = reinterpret_cast<NnrtAppendFn>(
+                runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_Nnrt"));
+            if (appendNnrt) {
+                runtime.checked(appendNnrt(options.get()), "gpu_unavailable");
+            } else if (api->SessionOptionsAppendExecutionProvider) {
+                runtime.checked(api->SessionOptionsAppendExecutionProvider(options.get(), "NNRt", nullptr, nullptr, 0),
+                                "gpu_unavailable");
+            } else {
+                require(false, "gpu_unavailable");
+            }
         }
         runtime.checked(api->AddSessionConfigEntry(options.get(), "session.intra_op.allow_spinning", "0"), "runtime_configuration_failed");
         runtime.checked(api->AddSessionConfigEntry(options.get(), "session.inter_op.allow_spinning", "0"), "runtime_configuration_failed");
@@ -1217,10 +1271,65 @@ void respond(int protocol, bool ok, const char* code = nullptr) {
     emitJson(response);
 }
 
+#ifdef __APPLE__
+void startAppleParentExitWatchdog() {
+    const pid_t parentPid = ::getppid();
+    if (parentPid <= 1) {
+        ::_exit(1);
+    }
+    const int kq = ::kqueue();
+    if (kq < 0) return;
+    struct kevent kev{};
+    EV_SET(&kev, static_cast<uintptr_t>(parentPid), EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
+    if (::kevent(kq, &kev, 1, nullptr, 0, nullptr) < 0) {
+        ::close(kq);
+        if (::getppid() != parentPid) ::_exit(1);
+        return;
+    }
+    if (::getppid() != parentPid) {
+        ::close(kq);
+        ::_exit(1);
+    }
+    std::thread([kq, parentPid]() noexcept {
+        struct kevent out{};
+        for (;;) {
+            const int rc = ::kevent(kq, nullptr, 0, &out, 1, nullptr);
+            if (rc > 0 && (out.fflags & NOTE_EXIT)) {
+                ::_exit(1);
+            }
+            if (rc < 0 && errno == EINTR) continue;
+            if (::getppid() != parentPid) {
+                ::_exit(1);
+            }
+            if (rc < 0) break;
+        }
+        ::close(kq);
+    }).detach();
+}
+#endif
+
+bool loadProviderLibrary(const Request& request, QLibrary& providerLibOut) {
+    if (request.providerLibraryPath.isEmpty()) return true;
+    verifyAsset(request.providerLibraryPath, request.providerLibrarySha256, kMaxRuntimeBytes);
+#ifdef _WIN32
+    Q_UNUSED(providerLibOut);
+    // onnxruntime.dll 静态导入 DirectML.dll;System32 里也有一份旧版。先按完整路径
+    // 装入校验过的这份,之后按名字解析时加载器直接复用已装入的模块。
+    return LoadLibraryExW(reinterpret_cast<LPCWSTR>(request.providerLibraryPath.utf16()), nullptr,
+                          LOAD_WITH_ALTERED_SEARCH_PATH) != nullptr;
+#else
+    providerLibOut.setFileName(request.providerLibraryPath);
+    return providerLibOut.load();
+#endif
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
     janus::ai::detail::WorkerStartupProbe<> startup;
+#ifdef __APPLE__
+    startAppleParentExitWatchdog();
+#endif
 #ifdef JANUS_AI_DELAY_QTGUI_DLL
     const DWORD qtGuiStartupStatus = janus::ai::detail::loadWorkerQtGuiImports();
     if (qtGuiStartupStatus) {
@@ -1251,16 +1360,9 @@ int main(int argc, char* argv[]) {
         const Request request = readRequest(arguments[2], responseProtocol);
         QByteArray model = readVerifiedModel(request);
         verifyAsset(request.runtimePath, request.runtimeSha256, kMaxRuntimeBytes);
-        if (request.provider == QStringLiteral("dml")) {
-#ifdef _WIN32
-            verifyAsset(request.providerLibraryPath, request.providerLibrarySha256, kMaxRuntimeBytes);
-            // onnxruntime.dll 静态导入 DirectML.dll;System32 里也有一份旧版。先按完整路径
-            // 装入校验过的这份,之后按名字解析时加载器直接复用已装入的模块。
-            require(LoadLibraryExW(reinterpret_cast<LPCWSTR>(request.providerLibraryPath.utf16()), nullptr,
-                                   LOAD_WITH_ALTERED_SEARCH_PATH) != nullptr, "gpu_unavailable");
-#else
-            require(false, "gpu_unavailable");
-#endif
+        QLibrary providerLibrary;
+        if (!request.providerLibraryPath.isEmpty()) {
+            require(loadProviderLibrary(request, providerLibrary), "gpu_unavailable");
         }
         if (request.protocol == 4) {
             QByteArray recModel = readVerifiedBytes(request.recModelPath, request.recModelSha256, kMaxModelBytes);

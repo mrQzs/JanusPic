@@ -668,6 +668,117 @@ private slots:
         }
         QVERIFY2(foundWorkerTrace, "Expected preserved ai-worker trace.json sidecar");
     }
+
+    void multiEpFailureFallsBackToCpuWithRealOrt() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY(QFileInfo::exists(modelPath));
+
+        QTemporaryDir root;
+        QTemporaryDir job;
+        QVERIFY(root.isValid() && job.isValid());
+        const QString modelDir = root.filePath(QStringLiteral("modnet"));
+        QVERIFY(QDir().mkpath(modelDir));
+        const QString stagedModel = modelDir + QStringLiteral("/modnet-portrait.onnx");
+        QVERIFY(QFile::copy(modelPath, stagedModel));
+        const QString inPath = job.filePath(QStringLiteral("in.png"));
+        const QString outPath = job.filePath(QStringLiteral("matte.png"));
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::black);
+        for (int y = 0; y < 32; ++y) {
+            auto* row = input.scanLine(y);
+            for (int x = 16; x < 32; ++x) {
+                row[x * 3 + 0] = 255;
+                row[x * 3 + 1] = 255;
+                row[x * 3 + 2] = 255;
+            }
+        }
+        QVERIFY(input.save(inPath, "PNG"));
+
+        const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+        const QJsonObject req{
+            {QStringLiteral("protocol"), 1},
+            {QStringLiteral("modelId"), QStringLiteral("modnet")},
+            {QStringLiteral("modelPath"), stagedModel},
+            {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(stagedModel)},
+            {QStringLiteral("runtimePath"), runtimePath},
+            {QStringLiteral("runtimeSha256"), runtimeSha},
+            {QStringLiteral("cpuRuntimePath"), runtimePath},
+            {QStringLiteral("cpuRuntimeSha256"), runtimeSha},
+            {QStringLiteral("provider"), QStringLiteral("openvino")},
+            {QStringLiteral("deviceId"), 0},
+            {QStringLiteral("deviceName"), QStringLiteral("Synthetic Unavailable EP")},
+            {QStringLiteral("inputPath"), inPath},
+            {QStringLiteral("outputPath"), outPath},
+            {QStringLiteral("threads"), 2},
+        };
+        const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                    QStringLiteral("timeout")};
+        const auto res = runWorker(req, job.path(), opts, nullptr);
+        QVERIFY2(res.succeeded(), qPrintable(res.error));
+        QImage alpha(outPath);
+        QVERIFY(!alpha.isNull());
+        QCOMPARE(alpha.size(), QSize(512, 512));
+        const DeviceStatus ds = deviceStatus(root.path());
+        QVERIFY(ds.valid && !ds.ok);
+        QVERIFY(!ds.error.isEmpty());
+    }
+
+#ifdef Q_OS_MACOS
+    void coremlProviderRoundTripOnMacOS() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY(QFileInfo::exists(modelPath));
+
+        QTemporaryDir root;
+        QTemporaryDir job;
+        QVERIFY(root.isValid() && job.isValid());
+        const QString modelDir = root.filePath(QStringLiteral("modnet"));
+        QVERIFY(QDir().mkpath(modelDir));
+        const QString stagedModel = modelDir + QStringLiteral("/modnet-portrait.onnx");
+        QVERIFY(QFile::copy(modelPath, stagedModel));
+        const QString inPath = job.filePath(QStringLiteral("in.png"));
+        const QString outPath = job.filePath(QStringLiteral("matte.png"));
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::black);
+        for (int y = 0; y < 32; ++y) {
+            auto* row = input.scanLine(y);
+            for (int x = 16; x < 32; ++x) {
+                row[x * 3 + 0] = 255;
+                row[x * 3 + 1] = 255;
+                row[x * 3 + 2] = 255;
+            }
+        }
+        QVERIFY(input.save(inPath, "PNG"));
+
+        const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+        const QJsonObject req{
+            {QStringLiteral("protocol"), 1},
+            {QStringLiteral("modelId"), QStringLiteral("modnet")},
+            {QStringLiteral("modelPath"), stagedModel},
+            {QStringLiteral("modelSha256"), janus::ai::test::sha256Hex(stagedModel)},
+            {QStringLiteral("runtimePath"), runtimePath},
+            {QStringLiteral("runtimeSha256"), runtimeSha},
+            {QStringLiteral("cpuRuntimePath"), runtimePath},
+            {QStringLiteral("cpuRuntimeSha256"), runtimeSha},
+            {QStringLiteral("provider"), QStringLiteral("coreml")},
+            {QStringLiteral("deviceId"), 0},
+            {QStringLiteral("deviceName"), QStringLiteral("Apple CoreML")},
+            {QStringLiteral("inputPath"), inPath},
+            {QStringLiteral("outputPath"), outPath},
+            {QStringLiteral("threads"), 2},
+        };
+        const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                    QStringLiteral("timeout")};
+        const auto res = runWorker(req, job.path(), opts, nullptr);
+        QVERIFY2(res.succeeded(), qPrintable(res.error));
+        QImage alpha(outPath);
+        QVERIFY(!alpha.isNull());
+        QCOMPARE(alpha.size(), QSize(512, 512));
+        const auto* row = reinterpret_cast<const quint16*>(alpha.constScanLine(256));
+        QVERIFY(row[64] < row[448]);
+    }
+#endif
 };
 
 #include "SuiteRunner.h"

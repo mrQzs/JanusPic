@@ -30,7 +30,7 @@
 #include <QtConcurrentRun>
 #include <functional>
 #include <utility>
-
+#include "TurboJpegTransform.h"
 namespace {
 
 // B6-09:把一键命令的结果交给主窗口画布顶部的反馈条(没有该入口时静默)。
@@ -44,7 +44,7 @@ void editFeedback(janus::core::ICoreContext* ctx, const char* kind, const QStrin
 // Cross-platform jpegtran lookup (application dir, plugin dir, PATH, or
 // CMake-configured JANUS_JPEGTRAN_EXECUTABLE). Forward-declared here so
 // line numbers below match lupdate; defined at the bottom of the file.
-QString jpegtranPath();
+QString jpegtranPath(); struct LosslessResult; LosslessResult rotateJpegLosslessDispatch(const QString& tool, const QString& path, int degrees);
 
 struct LosslessResult {
     bool ok = false;
@@ -186,7 +186,7 @@ public:
 
         // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级，免重编码）。
         // 工具不存在的构建不注册命令。
-        if (!jpegtranPath().isEmpty()) {
+        if (janus::geometry::hasTurboJpegSupport() || !jpegtranPath().isEmpty()) {
             registerSimple(QStringLiteral("com.janus.geometry.lossless-90"),
                            qtTrId("无损旋转 JPEG 90°（文件）"), QString(),
                            [this]() { onLosslessRotate(90); });
@@ -398,7 +398,7 @@ private:
         const QString tool = jpegtranPath();
         watcher->setFuture(QtConcurrent::run(&m_pool, [tool, path, degrees] {
             janus::base::HeavyWorkPermit permit;
-            return rotateJpegFile(tool, path, degrees);
+            return rotateJpegLosslessDispatch(tool, path, degrees);
         }));
     }
 
@@ -494,6 +494,15 @@ QString jpegtranPath() {
 #  endif
     return {};
 #endif
+}
+
+LosslessResult rotateJpegLosslessDispatch(const QString& tool, const QString& path, int degrees) {
+    if (janus::geometry::hasTurboJpegSupport()) {
+        const auto res = janus::geometry::rotateJpegLosslessInProcess(path, degrees);
+        if (res.ok || tool.isEmpty()) return {res.ok, res.error};
+    }
+    if (!tool.isEmpty()) return rotateJpegFile(tool, path, degrees);
+    return {false, QStringLiteral("No lossless JPEG rotation backend available")};
 }
 
 }  // namespace

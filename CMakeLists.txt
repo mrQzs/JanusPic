@@ -107,6 +107,12 @@ elseif(DEFINED ENV{QT_ROOT_DIR} AND NOT "$ENV{QT_ROOT_DIR}" STREQUAL "")
     list(PREPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 endif()
 
+option(JANUS_HEADLESS_CORE_ONLY "Build core/SDK without Qt Widgets UI" OFF)
+option(JANUS_PLUGINS_HEADLESS "Build pure algorithm plugin engines without QWidget UI" ${JANUS_HEADLESS_CORE_ONLY})
+if(JANUS_HEADLESS_CORE_ONLY)
+    set(JANUS_PLUGINS_HEADLESS ON CACHE BOOL "Build pure algorithm plugin engines without QWidget UI" FORCE)
+endif()
+
 option(JANUS_REQUIRE_EXACT_QT_PATCH "Require exact Qt 6.10.1 patch for private RHI ABI" ${WIN32})
 if(JANUS_REQUIRE_EXACT_QT_PATCH)
     set(_janus_qt_min_version 6.10)
@@ -114,23 +120,31 @@ else()
     set(_janus_qt_min_version 6.4)
 endif()
 
-find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets LinguistTools)
+if(JANUS_HEADLESS_CORE_ONLY)
+    find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Sql Test Concurrent Svg Network LinguistTools)
+else()
+    find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets LinguistTools)
+endif()
 
 set(_janus_rhi_default ON)
-if(Qt6_VERSION VERSION_LESS 6.7)
+if(Qt6_VERSION VERSION_LESS 6.7 OR JANUS_HEADLESS_CORE_ONLY)
     set(_janus_rhi_default OFF)
 endif()
 option(JANUS_ENABLE_QRHI_WIDGET "Enable QRhiWidget GPU residency canvas" ${_janus_rhi_default})
-option(JANUS_ENABLE_MULTIMEDIA "Enable Qt6::Multimedia slideshow background music" ON)
+set(_janus_multimedia_default ON)
+if(JANUS_HEADLESS_CORE_ONLY)
+    set(_janus_multimedia_default OFF)
+endif()
+option(JANUS_ENABLE_MULTIMEDIA "Enable Qt6::Multimedia slideshow background music" ${_janus_multimedia_default})
 
-if(JANUS_ENABLE_MULTIMEDIA)
+if(JANUS_ENABLE_MULTIMEDIA AND NOT JANUS_HEADLESS_CORE_ONLY)
     if(JANUS_REQUIRE_EXACT_QT_PATCH)
         find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS Multimedia)
     else()
         find_package(Qt6 ${Qt6_VERSION} EXACT REQUIRED COMPONENTS Multimedia)
     endif()
 endif()
-if(JANUS_ENABLE_QRHI_WIDGET)
+if(JANUS_ENABLE_QRHI_WIDGET AND NOT JANUS_HEADLESS_CORE_ONLY)
     # QRhi residency experiments are pinned to the installed Qt private ABI and stay inside janus-ui.
     if(JANUS_REQUIRE_EXACT_QT_PATCH)
         find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS GuiPrivate)
@@ -160,46 +174,62 @@ add_subdirectory(plugin-sdk)
 add_subdirectory(core)
 add_subdirectory(libs/imgkernel)   # T11:自研算法核静态库(OpenCV 退场)
 add_subdirectory(libs/ai)          # Optional model packages; inference only in a child process.
-add_subdirectory(ui-kit)
-add_subdirectory(ui)
-add_subdirectory(app)
+if(NOT JANUS_HEADLESS_CORE_ONLY)
+    add_subdirectory(ui-kit)
+    add_subdirectory(ui)
+    add_subdirectory(app)
+endif()
 add_subdirectory(plugins)
 
 enable_testing()
-add_subdirectory(shell)
+if(NOT JANUS_HEADLESS_CORE_ONLY)
+    add_subdirectory(shell)
+endif()
 add_subdirectory(tests)
 
 # A2:one application catalog covers the host, shared modules and all bundled
 # plugins.  It is embedded into both the product and the translation smoke
 # test, while update_translations remains available for maintainers.
-set(_janus_translation_sources
-    JanusPic janus-base janus-plugin-sdk janus-core janus-ui-kit janus-ui janus-ai
-    sorting favorites keybindings geometry resize color-adjust auto-enhance ai-matting ai-upscale ai-inpaint ai-models lens-correction
-    mosaic watermark annotation frame filters redeye magnifier convert batch
-    palette image-to-pdf long-image-split collage screenshot qrcode)
-set(_janus_translation_extra_sources)
-if(WIN32)
-    list(APPEND _janus_translation_sources ocr)
-else()
-    # The OCR plug-in itself is Windows-only, but keep its strings in the
-    # shared catalog when maintainers update translations on another OS.
-    list(APPEND _janus_translation_extra_sources
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrPlugin.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrClient.cpp"
-        "${CMAKE_SOURCE_DIR}/plugins/ocr/src/TableOcrDialog.cpp")
+if(NOT JANUS_HEADLESS_CORE_ONLY)
+    set(_janus_translation_sources
+        JanusPic janus-base janus-plugin-sdk janus-core janus-ui-kit janus-ui janus-ai)
+    set(_janus_translation_extra_sources)
+    if(NOT JANUS_PLUGINS_HEADLESS)
+        if(JANUS_ENABLE_GPL_PLUGINS)
+            list(APPEND _janus_translation_sources
+                sorting favorites keybindings geometry resize color-adjust auto-enhance ai-matting ai-upscale ai-inpaint ai-models lens-correction
+                mosaic watermark annotation frame filters redeye magnifier convert batch
+                palette image-to-pdf long-image-split collage screenshot qrcode ocr)
+        else()
+            list(APPEND _janus_translation_sources
+                sorting favorites geometry color-adjust auto-enhance ai-matting ai-upscale ai-inpaint ai-models lens-correction
+                mosaic watermark annotation frame filters redeye magnifier convert batch
+                palette image-to-pdf long-image-split collage screenshot qrcode ocr)
+            list(APPEND _janus_translation_extra_sources
+                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsDialog.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsPlugin.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutUpdateDialog.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/resize/src/EncodedArtifact.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeDialog.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeExportWorker.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeOperation.cpp"
+                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizePlugin.cpp")
+        endif()
+    else()
+        file(GLOB_RECURSE _janus_headless_plugin_srcs CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/plugins/*.cpp")
+        list(APPEND _janus_translation_extra_sources ${_janus_headless_plugin_srcs})
+    endif()
+    qt_add_translations(
+        TARGETS JanusPic tTranslationManager tUiDialogs
+        SOURCE_TARGETS ${_janus_translation_sources}
+        SOURCES ${_janus_translation_extra_sources}
+        TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"
+        RESOURCE_PREFIX "/i18n"
+        LUPDATE_TARGET janus_update_translations
+        LRELEASE_TARGET release_translations_januspic
+        LUPDATE_OPTIONS -no-obsolete)
 endif()
-qt_add_translations(
-    TARGETS JanusPic tTranslationManager tUiDialogs
-    SOURCE_TARGETS ${_janus_translation_sources}
-    SOURCES ${_janus_translation_extra_sources}
-    TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"
-    RESOURCE_PREFIX "/i18n"
-    LUPDATE_TARGET janus_update_translations
-    LRELEASE_TARGET release_translations_januspic
-    LUPDATE_OPTIONS -no-obsolete)
 
 # Validate the complete target graph after every module/plugin has been added.
 # This also guards ordinary local builds and the signed release workflow.

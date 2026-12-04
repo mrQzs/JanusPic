@@ -1,3 +1,27 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(lens-correction-engine
+        SOURCES
+            src/LensDatabase.cpp
+            src/LensDatabase.h
+            src/LensCorrection.cpp
+            src/LensCorrection.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    file(GLOB _lensfun_xml CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/lensfun/*.xml")
+    qt_add_resources(lens-correction-engine "lensfun_db" PREFIX "/lensfun" BASE "data/lensfun" FILES ${_lensfun_xml})
+    if(TARGET janus::libraw)
+        target_link_libraries(lens-correction-engine PRIVATE janus::libraw)
+        target_compile_definitions(lens-correction-engine PRIVATE JANUS_LENS_HAS_LIBRAW=1)
+    endif()
+    return()
+endif()
+
 janus_add_plugin(lens-correction
     ID        com.janus.lens-correction
     MANIFEST  plugin.json

@@ -68,4 +68,6 @@ target_compile_definitions(janus-ui-kit PRIVATE JANUS_UI_KIT_BUILD)
 
 if(WIN32)
     target_link_libraries(janus-ui-kit PRIVATE dwmapi user32)
+elseif(APPLE)
+    target_link_libraries(janus-ui-kit PRIVATE "-framework AppKit" "-framework CoreGraphics")
 endif()

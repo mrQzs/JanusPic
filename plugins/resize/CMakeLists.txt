@@ -1,3 +1,24 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(resize-engine
+        SOURCES
+            src/ResizeEngine.cpp
+            src/ResizeEngine.h
+            src/EncodedArtifact.cpp
+            src/EncodedArtifact.h
+            src/ResizeExportWorker.cpp
+            src/ResizeExportWorker.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+            janus::imgkernel
+    )
+    return()
+endif()
+
 janus_add_plugin(resize
     ID        com.janus.resize
     MANIFEST  plugin.json

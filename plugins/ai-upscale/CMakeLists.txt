@@ -1,3 +1,21 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(ai-upscale-engine
+        SOURCES
+            src/UpscaleEngine.cpp
+            src/UpscaleEngine.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+            janus::ai
+    )
+    add_dependencies(ai-upscale-engine JanusAiWorker)
+    return()
+endif()
+
 janus_add_plugin(ai-upscale
     ID        com.janus.ai-upscale
     MANIFEST  plugin.json

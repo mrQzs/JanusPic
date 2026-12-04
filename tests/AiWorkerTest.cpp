@@ -149,6 +149,7 @@ private slots:
     void realOrtOcrTinyFixtureRoundTrip();
     void rejectsCorruptModelOrContractWithRealOrt_data();
     void rejectsCorruptModelOrContractWithRealOrt();
+    void rejectsUnknownProviderAndAllowsMultiEpValidation();
 };
 
 void AiWorkerTest::rejectsMalformedRequests_data() {
@@ -796,6 +797,31 @@ void AiWorkerTest::rejectsCorruptModelOrContractWithRealOrt() {
     QCOMPARE(finalResponse.value(QStringLiteral("ok")).toBool(true), false);
     QCOMPARE(finalResponse.value(QStringLiteral("error")).toString(), expectedError);
     QVERIFY(!QFile::exists(request.value(QStringLiteral("outputPath")).toString()));
+}
+
+void AiWorkerTest::rejectsUnknownProviderAndAllowsMultiEpValidation() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("provider")] = QStringLiteral("bogus-ep");
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_provider"));
+    }
+    {
+        auto req = ocrRequest(directory);
+        req[QStringLiteral("provider")] = QStringLiteral("coreml");
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_provider"));
+    }
+    for (const QString& ep : {QStringLiteral("coreml"), QStringLiteral("cuda"),
+                              QStringLiteral("openvino"), QStringLiteral("nnrt")}) {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("provider")] = ep;
+        // Without staged files, request parsing accepts the EP and reaches asset verification.
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("asset_unavailable"));
+    }
 }
 
 #include "SuiteRunner.h"

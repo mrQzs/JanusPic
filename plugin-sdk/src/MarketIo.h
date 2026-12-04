@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QFileInfo>
 #include <QString>
 #include <QUrl>
 #include <atomic>
@@ -9,6 +10,7 @@
 // their output is untrusted until Store verifies the detached signature.
 namespace janus::plugin::market::detail {
 
+bool isDisallowedLink(const QFileInfo& file, const QString& path);
 bool noLinks(QString path);
 bool makeDirectory(const QString& path);
 QByteArray readFile(const QString& path, qint64 maximum, QString& error);

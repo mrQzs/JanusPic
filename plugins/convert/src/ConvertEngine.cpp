@@ -9,7 +9,7 @@
 #include <libraw/libraw.h>
 #include "janus/core/DecodePolicy.h"   // H5a:全尺寸冲洗前像素闸(同 512MP 口径)
 #endif
-
+#include <memory>
 #include <QBuffer>
 #include <QColorSpace>
 #include <QFile>
@@ -583,7 +583,7 @@ bool isRawFile(const QString& path) {
 QImage loadRawFullSize(const QString& path) {
 #if JANUS_CONVERT_HAS_LIBRAW
     if (!isRawFile(path)) return {};
-    LibRaw raw;
+    auto rawHolder = std::make_unique<LibRaw>(); LibRaw& raw = *rawHolder;
 #ifdef Q_OS_WIN
     if (raw.open_file(reinterpret_cast<const wchar_t*>(path.utf16()))
         != LIBRAW_SUCCESS) return {};

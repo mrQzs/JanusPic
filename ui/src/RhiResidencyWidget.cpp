@@ -1,5 +1,6 @@
 #include "RhiResidencyWidget.h"
 #include "PyramidRenderer.h"
+#include "janus/ui/GpuProbe.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -8,13 +9,19 @@
 #include <QMatrix4x4>
 #include <QPointer>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QTimer>
 #include <QThread>
 #include <QVBoxLayout>
+#include <QWindow>
 #ifdef JANUS_ENABLE_QRHI_WIDGET
 #include <rhi/qrhi.h>
+#include <rhi/qrhi_platform.h>
 #include <rhi/qshader.h>
 #include <qrhiwidget.h>
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+#include <QVulkanInstance>
+#endif
 #endif
 #include <array>
 #include <algorithm>
@@ -192,6 +199,15 @@ public:
         }
         m_requests.clear();
         destroyResources();
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+        if (m_vulkanInstance) {
+            if (QWidget *top = window()) {
+                if (QWindow *win = top->windowHandle(); win && win->vulkanInstance() == m_vulkanInstance.get())
+                    win->setVulkanInstance(nullptr);
+            }
+            m_vulkanInstance.reset();
+        }
+#endif
     }
 
     Backend backend() const noexcept { return fromQtApi(api()); }
@@ -201,6 +217,23 @@ public:
             return true;
         if (m_initialized || window()->isVisible())
             return false;
+        if (backend == Backend::Vulkan) {
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+            if (!m_vulkanInstance) {
+                auto inst = std::make_unique<QVulkanInstance>();
+                inst->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+                if (!inst->create())
+                    return false;
+                m_vulkanInstance = std::move(inst);
+            }
+            if (QWidget *top = window()) {
+                if (QWindow *win = top->windowHandle(); win && !win->vulkanInstance())
+                    win->setVulkanInstance(m_vulkanInstance.get());
+            }
+#else
+            return false;
+#endif
+        }
         setApi(toQtApi(backend));
         return true;
     }
@@ -443,6 +476,20 @@ public:
     }
 
 protected:
+    void showEvent(QShowEvent *event) override
+    {
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+        if (api() == QRhiWidget::Api::Vulkan && m_vulkanInstance) {
+            if (QWidget *top = window()) {
+                top->winId();
+                if (QWindow *win = top->windowHandle(); win && !win->vulkanInstance())
+                    win->setVulkanInstance(m_vulkanInstance.get());
+            }
+        }
+#endif
+        QRhiWidget::showEvent(event);
+    }
+
     void resizeEvent(QResizeEvent *event) override
     {
         QRhiWidget::resizeEvent(event);
@@ -491,9 +538,15 @@ protected:
         // Qt 6.10.1's DXGI helper reports every non-software adapter as
         // UnknownDevice (it cannot distinguish integrated/discrete here).
         // CpuDevice is set from DXGI_ADAPTER_FLAG_SOFTWARE for WARP.
-        if ((rhi()->backend() == QRhi::D3D11 || rhi()->backend() == QRhi::D3D12)
-            && driver.deviceType == QRhiDriverInfo::UnknownDevice && !driver.deviceName.isEmpty())
-            m_hardwareAccelerated = true;
+        if (driver.deviceType == QRhiDriverInfo::UnknownDevice && !driver.deviceName.isEmpty()) {
+            const auto rhiBackend = rhi()->backend();
+            if (rhiBackend == QRhi::D3D11 || rhiBackend == QRhi::D3D12) {
+                m_hardwareAccelerated = true;
+            } else if ((rhiBackend == QRhi::OpenGLES2 || rhiBackend == QRhi::Metal || rhiBackend == QRhi::Vulkan)
+                       && !GpuProbe::isSoftwareRendererName(m_adapterName)) {
+                m_hardwareAccelerated = true;
+            }
+        }
         // Rebuild against the new target's sample count and format.
         m_pipeline.reset();
     }
@@ -1158,6 +1211,9 @@ private:
     QHash<quint64, std::shared_ptr<ReadbackRequest>> m_requests;
     std::shared_ptr<ReadbackBudget> m_readbackBudget = std::make_shared<ReadbackBudget>();
     std::shared_ptr<ReadbackRegistry> m_readbackRegistry;
+#if QT_CONFIG(vulkan) && __has_include(<vulkan/vulkan.h>)
+    std::unique_ptr<QVulkanInstance> m_vulkanInstance;
+#endif
 };
 #else
 class RhiResidencyWidget::Impl final : public QWidget {

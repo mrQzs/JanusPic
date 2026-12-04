@@ -328,6 +328,9 @@ int main(int argc, char** argv) {
         if (QDir(dir).exists()) {
             pluginMgr.scan(dir);
             scannedPlugins = true;
+            if (!pluginMgr.entries().isEmpty()) {
+                break;
+            }
         }
     }
     if (!scannedPlugins && !pluginDirs.isEmpty()) {

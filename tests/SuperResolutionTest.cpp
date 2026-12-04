@@ -24,6 +24,11 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#elif defined(Q_OS_MACOS)
+#include <libproc.h>
+#include <unistd.h>
+#elif defined(Q_OS_LINUX)
+#include <unistd.h>
 #endif
 
 using namespace janus::ai;
@@ -79,6 +84,42 @@ int childWorkers() {
         } while (Process32NextW(snapshot, &entry));
     }
     CloseHandle(snapshot);
+    return count;
+#elif defined(Q_OS_MACOS)
+    const pid_t self = ::getpid();
+    const int bytes = ::proc_listpids(PROC_ALL_PIDS, 0, nullptr, 0);
+    if (bytes <= 0) return -1;
+    std::vector<pid_t> pids(size_t(bytes) / sizeof(pid_t) + 32, 0);
+    const int filled = ::proc_listpids(PROC_ALL_PIDS, 0, pids.data(), int(pids.size() * sizeof(pid_t)));
+    if (filled <= 0) return -1;
+    const size_t n = size_t(filled) / sizeof(pid_t);
+    int count = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (pids[i] <= 0) continue;
+        struct proc_bsdinfo info{};
+        if (::proc_pidinfo(pids[i], PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == int(sizeof(info))) {
+            if (pid_t(info.pbi_ppid) == self && QByteArray(info.pbi_comm) == "JanusAiWorker") ++count;
+        }
+    }
+    return count;
+#elif defined(Q_OS_LINUX)
+    const qint64 self = QCoreApplication::applicationPid();
+    const QDir procDir(QStringLiteral("/proc"));
+    int count = 0;
+    for (const QString& entry : procDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool ok = false;
+        const qint64 pid = entry.toLongLong(&ok);
+        if (!ok || pid <= 0) continue;
+        QFile statFile(procDir.filePath(entry + QStringLiteral("/stat")));
+        if (!statFile.open(QIODevice::ReadOnly)) continue;
+        const QByteArray raw = statFile.readAll();
+        const int lparen = raw.indexOf('(');
+        const int rparen = raw.lastIndexOf(')');
+        if (lparen < 0 || rparen <= lparen) continue;
+        if (raw.mid(lparen + 1, rparen - lparen - 1) != "JanusAiWorker") continue;
+        const QList<QByteArray> fields = raw.mid(rparen + 2).trimmed().split(' ');
+        if (fields.size() > 1 && fields.at(1).toLongLong() == self) ++count;
+    }
     return count;
 #else
     return 0;

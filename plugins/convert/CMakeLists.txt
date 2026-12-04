@@ -1,3 +1,23 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(convert-engine
+        SOURCES
+            src/ConvertEngine.cpp
+            src/ConvertEngine.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    if(TARGET janus::libraw)
+        target_link_libraries(convert-engine PRIVATE janus::libraw)
+        target_compile_definitions(convert-engine PRIVATE JANUS_CONVERT_HAS_LIBRAW=1)
+    endif()
+    return()
+endif()
+
 janus_add_plugin(convert
     ID        com.janus.convert
     MANIFEST  plugin.json

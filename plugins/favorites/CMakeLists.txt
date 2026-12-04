@@ -1,3 +1,19 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(favorites-engine
+        SOURCES
+            src/FavoritesStore.cpp
+            src/FavoritesStore.h
+        LINKS
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Sql
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    return()
+endif()
+
 janus_add_plugin(favorites
     ID        com.janus.favorites
     MANIFEST  plugin.json

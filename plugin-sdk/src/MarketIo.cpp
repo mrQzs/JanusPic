@@ -19,7 +19,7 @@ bool noLinks(QString path) {
     path = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
     for (;;) {
         const QFileInfo file(path);
-        if (file.isSymLink() || file.isJunction()) return false;
+        if (isDisallowedLink(file, path)) return false;
         const QString parent = file.absolutePath();
         if (parent == path) return true;
         path = parent;
@@ -90,6 +90,19 @@ SignedContent readSignedContent(const QString& localPath, const QUrl& remoteUrl,
             ? download(QUrl(remoteUrl.toString() + QStringLiteral(".p7s")), MiB, cancel, error)
             : readFile(localPath + QStringLiteral(".p7s"), MiB, error);
     return result;
+}
+
+bool isDisallowedLink(const QFileInfo& file, const QString& path) {
+#ifdef Q_OS_MACOS
+    if (file.isSymLink() && file.absolutePath() == QLatin1String("/")
+        && (path == QLatin1String("/var") || path == QLatin1String("/tmp") || path == QLatin1String("/etc"))
+        && file.canonicalFilePath() == QStringLiteral("/private") + path) {
+        return false;
+    }
+#else
+    Q_UNUSED(path);
+#endif
+    return file.isSymLink() || file.isJunction();
 }
 
 } // namespace janus::plugin::market::detail

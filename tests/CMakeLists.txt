@@ -125,6 +125,12 @@ function(janus_add_test_plugin target source)
     set_target_properties(${target} PROPERTIES
         PREFIX ""
         DEBUG_POSTFIX "")
+    if(APPLE)
+        set_target_properties(${target} PROPERTIES
+            SUFFIX ".dylib"
+            MACOSX_RPATH ON
+            BUILD_RPATH "@loader_path;@executable_path;@executable_path/../Frameworks")
+    endif()
     target_link_libraries(${target} PRIVATE
         janus::janus-plugin-sdk janus::janus-core Qt6::Core)
 endfunction()
@@ -146,6 +152,7 @@ janus_add_test_plugin(tPluginActivateShutdownThrow fixtures/plugins/ActivateShut
 
 set(_plugin_fixture_root "$<TARGET_FILE_DIR:tPluginSdkSuite>/plugin-manager-fixtures")
 add_custom_target(tPluginManagerFixtures ALL
+    COMMAND ${CMAKE_COMMAND} -E remove_directory "${_plugin_fixture_root}"
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible"
         "${_plugin_fixture_root}/bad-abi-root/com.janus.test-bad-abi"
@@ -282,6 +289,7 @@ add_dependencies(tPluginManagerFixtures
     tPluginAfterRegister
     tPluginActivateShutdownThrow)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 set(_janus_compare_window_sources
     ${CMAKE_SOURCE_DIR}/ui/src/CompareWindow.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/CompareWindow.h
@@ -1096,19 +1104,27 @@ if(JANUS_ENABLE_MULTIMEDIA)
 endif()
 add_test(NAME PyramidRenderer COMMAND tUiControllersSuite --suite PyramidRenderer)
 janus_configure_test_env(PyramidRenderer OFFSCREEN STDERR_LOGGING TIMEOUT 180 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
-# ---- tGeometryEngineSuite (2 suites) ----
+# ---- tGeometryEngineSuite (3 suites) ----
 add_executable(tGeometryEngineSuite
     GeometryEngineTest.cpp
     CropRotateModelTest.cpp
+    TurboJpegTransformTest.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/GeometryEngine.h
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.cpp
     ${CMAKE_SOURCE_DIR}/plugins/geometry/src/CropRotateModel.h
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/TurboJpegTransform.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/geometry/src/TurboJpegTransform.h
 )
-janus_add_suite_dispatch(tGeometryEngineSuite ENTRIES GeometryEngine CropRotateModel)
+janus_add_suite_dispatch(tGeometryEngineSuite ENTRIES GeometryEngine CropRotateModel TurboJpegTransform)
 target_include_directories(tGeometryEngineSuite PRIVATE ${CMAKE_SOURCE_DIR}/plugins/geometry/src)
 target_link_libraries(tGeometryEngineSuite PRIVATE janus::imgkernel janus::janus-core janus::janus-base Qt6::Gui Qt6::Test janus::janus-plugin-sdk)
+if(JANUS_HAS_TURBOJPEG)
+    target_compile_definitions(tGeometryEngineSuite PRIVATE JANUS_HAS_TURBOJPEG=1)
+    target_link_libraries(tGeometryEngineSuite PRIVATE janus::turbojpeg)
+endif()
 if(JANUS_HAS_JPEGTRAN)
     target_compile_definitions(tGeometryEngineSuite PRIVATE JANUS_HAS_JPEGTRAN=1)
     if(JANUS_JPEGTRAN_EXECUTABLE)
@@ -1120,7 +1136,10 @@ add_test(NAME GeometryEngine COMMAND tGeometryEngineSuite --suite GeometryEngine
 janus_configure_test_env(GeometryEngine OFFSCREEN LABELS CoreEngine)
 add_test(NAME CropRotateModel COMMAND tGeometryEngineSuite --suite CropRotateModel)
 janus_configure_test_env(CropRotateModel OFFSCREEN LABELS CoreEngine)
+add_test(NAME TurboJpegTransform COMMAND tGeometryEngineSuite --suite TurboJpegTransform)
+janus_configure_test_env(TurboJpegTransform OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tGeometryPluginUiTests (2 suites) ----
 add_executable(tGeometryPluginUiTests
     CropRotateDialogTest.cpp
@@ -1149,7 +1168,9 @@ add_test(NAME CropRotateDialog COMMAND tGeometryPluginUiTests --suite CropRotate
 janus_configure_test_env(CropRotateDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME GeometryPluginUi COMMAND tGeometryPluginUiTests --suite GeometryPluginUi)
 janus_configure_test_env(GeometryPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
+if(JANUS_ENABLE_GPL_PLUGINS)
 # ---- tResizeEngineSuite (2 suites) ----
 add_executable(tResizeEngineSuite
     ResizeEngineTest.cpp
@@ -1169,6 +1190,7 @@ janus_configure_test_env(ResizeEngine OFFSCREEN LABELS CoreEngine)
 add_test(NAME ResizeExportArtifact COMMAND tResizeEngineSuite --suite ResizeExportArtifact)
 janus_configure_test_env(ResizeExportArtifact OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tResizePluginUiTests (1 suite) ----
 add_executable(tResizePluginUiTests
     ResizePluginUiTest.cpp
@@ -1179,6 +1201,8 @@ target_link_libraries(tResizePluginUiTests PRIVATE janus::janus-core janus::janu
 add_dependencies(tResizePluginUiTests resize)
 add_test(NAME ResizePluginUi COMMAND tResizePluginUiTests --suite ResizePluginUi)
 janus_configure_test_env(ResizePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
+endif()
 
 # ---- tFiltersEngineSuite (2 suites) ----
 add_executable(tFiltersEngineSuite
@@ -1197,6 +1221,7 @@ janus_configure_test_env(FilterLooks OFFSCREEN LABELS CoreEngine)
 add_test(NAME Lut3D COMMAND tFiltersEngineSuite --suite Lut3D)
 janus_configure_test_env(Lut3D OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tFiltersPluginUiTests (2 suites) ----
 add_executable(tFiltersPluginUiTests
     FilterDialogTest.cpp
@@ -1216,6 +1241,7 @@ add_test(NAME FiltersPluginUi COMMAND tFiltersPluginUiTests --suite FiltersPlugi
 janus_configure_test_env(FiltersPluginUi OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME FilterDialog COMMAND tFiltersPluginUiTests --suite FilterDialog)
 janus_configure_test_env(FilterDialog OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tColorAdjustEngineSuite (3 suites) ----
 add_executable(tColorAdjustEngineSuite
@@ -1237,6 +1263,7 @@ janus_configure_test_env(ColorAdjustEngine OFFSCREEN LABELS CoreEngine)
 add_test(NAME DeepPipelineE2E COMMAND tColorAdjustEngineSuite --suite DeepPipelineE2E)
 janus_configure_test_env(DeepPipelineE2E OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tColorAdjustPluginUiTests (3 suites) ----
 add_executable(tColorAdjustPluginUiTests
     ColorAdjustDialogTest.cpp
@@ -1265,6 +1292,7 @@ add_test(NAME HistogramWidget COMMAND tColorAdjustPluginUiTests --suite Histogra
 janus_configure_test_env(HistogramWidget OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME ColorAdjustDialog COMMAND tColorAdjustPluginUiTests --suite ColorAdjustDialog)
 janus_configure_test_env(ColorAdjustDialog OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tWatermarkEngineSuite (1 suite) ----
 add_executable(tWatermarkEngineSuite
@@ -1278,6 +1306,7 @@ target_link_libraries(tWatermarkEngineSuite PRIVATE janus::janus-core janus::jan
 add_test(NAME WatermarkEngine COMMAND tWatermarkEngineSuite --suite WatermarkEngine)
 janus_configure_test_env(WatermarkEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tWatermarkPluginUiTests (2 suites) ----
 add_executable(tWatermarkPluginUiTests
     WatermarkDialogTest.cpp
@@ -1295,6 +1324,7 @@ add_test(NAME WatermarkPluginUi COMMAND tWatermarkPluginUiTests --suite Watermar
 janus_configure_test_env(WatermarkPluginUi OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME WatermarkDialog COMMAND tWatermarkPluginUiTests --suite WatermarkDialog)
 janus_configure_test_env(WatermarkDialog OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tMosaicEngineSuite (2 suites) ----
 add_executable(tMosaicEngineSuite
@@ -1313,6 +1343,7 @@ janus_configure_test_env(MosaicEngine OFFSCREEN LABELS CoreEngine)
 add_test(NAME MosaicModel COMMAND tMosaicEngineSuite --suite MosaicModel)
 janus_configure_test_env(MosaicModel OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tMosaicPluginUiTests (2 suites) ----
 add_executable(tMosaicPluginUiTests
     MosaicDialogTest.cpp
@@ -1332,6 +1363,7 @@ add_test(NAME MosaicPluginUi COMMAND tMosaicPluginUiTests --suite MosaicPluginUi
 janus_configure_test_env(MosaicPluginUi OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME MosaicDialog COMMAND tMosaicPluginUiTests --suite MosaicDialog)
 janus_configure_test_env(MosaicDialog OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tAnnotationEngineSuite (1 suite) ----
 add_executable(tAnnotationEngineSuite
@@ -1345,6 +1377,7 @@ target_link_libraries(tAnnotationEngineSuite PRIVATE janus::janus-core janus::ja
 add_test(NAME AnnotationDoc COMMAND tAnnotationEngineSuite --suite AnnotationDoc)
 janus_configure_test_env(AnnotationDoc OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tAnnotationPluginUiTests (3 suites) ----
 add_executable(tAnnotationPluginUiTests
     AnnotationCanvasTest.cpp
@@ -1367,6 +1400,7 @@ add_test(NAME AnnotationDialog COMMAND tAnnotationPluginUiTests --suite Annotati
 janus_configure_test_env(AnnotationDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME AnnotationCanvas COMMAND tAnnotationPluginUiTests --suite AnnotationCanvas)
 janus_configure_test_env(AnnotationCanvas OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tFrameEngineSuite (1 suite) ----
 add_executable(tFrameEngineSuite
@@ -1380,6 +1414,7 @@ target_link_libraries(tFrameEngineSuite PRIVATE janus::janus-core janus::janus-b
 add_test(NAME FrameEngine COMMAND tFrameEngineSuite --suite FrameEngine)
 janus_configure_test_env(FrameEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tFramePluginUiTests (1 suite) ----
 add_executable(tFramePluginUiTests
     FramePluginUiTest.cpp
@@ -1390,6 +1425,7 @@ target_link_libraries(tFramePluginUiTests PRIVATE janus::janus-core janus::janus
 add_dependencies(tFramePluginUiTests frame)
 add_test(NAME FramePluginUi COMMAND tFramePluginUiTests --suite FramePluginUi)
 janus_configure_test_env(FramePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tAutoEnhanceEngineSuite (1 suite) ----
 add_executable(tAutoEnhanceEngineSuite
@@ -1403,6 +1439,7 @@ target_link_libraries(tAutoEnhanceEngineSuite PRIVATE janus::imgkernel Qt6::Gui 
 add_test(NAME AutoEnhanceEngine COMMAND tAutoEnhanceEngineSuite --suite AutoEnhanceEngine)
 janus_configure_test_env(AutoEnhanceEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tAutoEnhancePluginUiTests (1 suite) ----
 add_executable(tAutoEnhancePluginUiTests
     AutoEnhancePluginUiTest.cpp
@@ -1413,6 +1450,7 @@ target_link_libraries(tAutoEnhancePluginUiTests PRIVATE Qt6::Gui Qt6::Test janus
 add_dependencies(tAutoEnhancePluginUiTests auto-enhance)
 add_test(NAME AutoEnhancePluginUi COMMAND tAutoEnhancePluginUiTests --suite AutoEnhancePluginUi)
 janus_configure_test_env(AutoEnhancePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tRedEyeEngineSuite (1 suite) ----
 add_executable(tRedEyeEngineSuite
@@ -1426,6 +1464,7 @@ target_link_libraries(tRedEyeEngineSuite PRIVATE Qt6::Gui Qt6::Test janus::janus
 add_test(NAME RedEyeEngine COMMAND tRedEyeEngineSuite --suite RedEyeEngine)
 janus_configure_test_env(RedEyeEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tRedEyePluginUiTests (1 suite) ----
 add_executable(tRedEyePluginUiTests
     RedEyePluginUiTest.cpp
@@ -1436,6 +1475,7 @@ target_link_libraries(tRedEyePluginUiTests PRIVATE Qt6::Gui Qt6::Test janus::jan
 add_dependencies(tRedEyePluginUiTests redeye)
 add_test(NAME RedEyePluginUi COMMAND tRedEyePluginUiTests --suite RedEyePluginUi)
 janus_configure_test_env(RedEyePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tMagnifierEngineSuite (1 suite) ----
 add_executable(tMagnifierEngineSuite
@@ -1449,6 +1489,7 @@ target_link_libraries(tMagnifierEngineSuite PRIVATE Qt6::Gui Qt6::Test janus::ja
 add_test(NAME MagnifierEngine COMMAND tMagnifierEngineSuite --suite MagnifierEngine)
 janus_configure_test_env(MagnifierEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tMagnifierPluginUiTests (2 suites) ----
 add_executable(tMagnifierPluginUiTests
     MagnifierWidgetTest.cpp
@@ -1466,6 +1507,7 @@ add_test(NAME MagnifierWidget COMMAND tMagnifierPluginUiTests --suite MagnifierW
 janus_configure_test_env(MagnifierWidget OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME MagnifierPluginUi COMMAND tMagnifierPluginUiTests --suite MagnifierPluginUi)
 janus_configure_test_env(MagnifierPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tLensEngineSuite (1 suite) ----
 add_executable(tLensEngineSuite
@@ -1483,6 +1525,7 @@ qt_add_resources(tLensEngineSuite "test_lensfun_db" PREFIX "/lensfun"
 add_test(NAME LensCorrection COMMAND tLensEngineSuite --suite LensCorrection)
 janus_configure_test_env(LensCorrection OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tLensPluginUiTests (2 suites) ----
 add_executable(tLensPluginUiTests
     LensDialogTest.cpp
@@ -1505,6 +1548,7 @@ add_test(NAME LensDialog COMMAND tLensPluginUiTests --suite LensDialog)
 janus_configure_test_env(LensDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME LensPluginUi COMMAND tLensPluginUiTests --suite LensPluginUi)
 janus_configure_test_env(LensPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tConvertEngineSuite (1 suite) ----
 add_executable(tConvertEngineSuite
@@ -1518,6 +1562,7 @@ target_link_libraries(tConvertEngineSuite PRIVATE janus::janus-core janus::janus
 add_test(NAME ConvertEngine COMMAND tConvertEngineSuite --suite ConvertEngine)
 janus_configure_test_env(ConvertEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tConvertPluginUiTests (1 suite) ----
 add_executable(tConvertPluginUiTests
     ConvertPluginUiTest.cpp
@@ -1528,6 +1573,7 @@ target_link_libraries(tConvertPluginUiTests PRIVATE janus::janus-core janus::jan
 add_dependencies(tConvertPluginUiTests convert)
 add_test(NAME ConvertPluginUi COMMAND tConvertPluginUiTests --suite ConvertPluginUi)
 janus_configure_test_env(ConvertPluginUi OFFSCREEN TIMEOUT 900 LABELS QtWidgetsHost)
+endif()
 
 # ---- tBatchEngineSuite (1 suite) ----
 add_executable(tBatchEngineSuite
@@ -1541,6 +1587,7 @@ target_link_libraries(tBatchEngineSuite PRIVATE janus::janus-core Qt6::Gui Qt6::
 add_test(NAME BatchEngine COMMAND tBatchEngineSuite --suite BatchEngine)
 janus_configure_test_env(BatchEngine OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tBatchPluginUiTests (1 suite) ----
 add_executable(tBatchPluginUiTests
     BatchPluginUiTest.cpp
@@ -1548,9 +1595,14 @@ add_executable(tBatchPluginUiTests
 janus_add_suite_dispatch(tBatchPluginUiTests ENTRIES BatchPluginUi)
 target_include_directories(tBatchPluginUiTests PRIVATE ${CMAKE_SOURCE_DIR}/plugins/batch/src ${CMAKE_SOURCE_DIR}/plugin-sdk/include)
 target_link_libraries(tBatchPluginUiTests PRIVATE janus::janus-core Qt6::Gui Qt6::Test janus::janus-ui janus::janus-base janus::janus-plugin-sdk Qt6::Widgets)
-add_dependencies(tBatchPluginUiTests batch resize filters watermark frame auto-enhance)
+if(JANUS_ENABLE_GPL_PLUGINS)
+    add_dependencies(tBatchPluginUiTests batch resize filters watermark frame auto-enhance)
+else()
+    add_dependencies(tBatchPluginUiTests batch filters watermark frame auto-enhance)
+endif()
 add_test(NAME BatchPluginUi COMMAND tBatchPluginUiTests --suite BatchPluginUi)
 janus_configure_test_env(BatchPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tPaletteEngineSuite (1 suite) ----
 add_executable(tPaletteEngineSuite
@@ -1564,6 +1616,7 @@ target_link_libraries(tPaletteEngineSuite PRIVATE janus::imgkernel Qt6::Gui Qt6:
 add_test(NAME PaletteEngine COMMAND tPaletteEngineSuite --suite PaletteEngine)
 janus_configure_test_env(PaletteEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tPalettePluginUiTests (1 suite) ----
 add_executable(tPalettePluginUiTests
     PalettePluginUiTest.cpp
@@ -1574,6 +1627,7 @@ target_link_libraries(tPalettePluginUiTests PRIVATE Qt6::Gui Qt6::Test janus::ja
 add_dependencies(tPalettePluginUiTests palette)
 add_test(NAME PalettePluginUi COMMAND tPalettePluginUiTests --suite PalettePluginUi)
 janus_configure_test_env(PalettePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tImageToPdfEngineSuite (1 suite) ----
 add_executable(tImageToPdfEngineSuite
@@ -1587,6 +1641,7 @@ target_link_libraries(tImageToPdfEngineSuite PRIVATE Qt6::Gui Qt6::Test janus::j
 add_test(NAME PdfBuilder COMMAND tImageToPdfEngineSuite --suite PdfBuilder)
 janus_configure_test_env(PdfBuilder OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tImageToPdfPluginUiTests (2 suites) ----
 add_executable(tImageToPdfPluginUiTests
     ImageToPdfDialogTest.cpp
@@ -1604,6 +1659,7 @@ add_test(NAME ImageToPdfDialog COMMAND tImageToPdfPluginUiTests --suite ImageToP
 janus_configure_test_env(ImageToPdfDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME ImageToPdfPluginUi COMMAND tImageToPdfPluginUiTests --suite ImageToPdfPluginUi)
 janus_configure_test_env(ImageToPdfPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tLongImageSplitEngineSuite (1 suite) ----
 add_executable(tLongImageSplitEngineSuite
@@ -1617,6 +1673,7 @@ target_link_libraries(tLongImageSplitEngineSuite PRIVATE Qt6::Gui Qt6::Test janu
 add_test(NAME SliceEngine COMMAND tLongImageSplitEngineSuite --suite SliceEngine)
 janus_configure_test_env(SliceEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tLongImageSplitPluginUiTests (2 suites) ----
 add_executable(tLongImageSplitPluginUiTests
     LongImageSplitDialogTest.cpp
@@ -1634,6 +1691,7 @@ add_test(NAME LongImageSplitDialog COMMAND tLongImageSplitPluginUiTests --suite 
 janus_configure_test_env(LongImageSplitDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME LongImageSplitPluginUi COMMAND tLongImageSplitPluginUiTests --suite LongImageSplitPluginUi)
 janus_configure_test_env(LongImageSplitPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tCollageEngineSuite (1 suite) ----
 add_executable(tCollageEngineSuite
@@ -1647,6 +1705,7 @@ target_link_libraries(tCollageEngineSuite PRIVATE Qt6::Gui Qt6::Test janus::janu
 add_test(NAME CollageEngine COMMAND tCollageEngineSuite --suite CollageEngine)
 janus_configure_test_env(CollageEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tCollagePluginUiTests (2 suites) ----
 add_executable(tCollagePluginUiTests
     CollageDialogTest.cpp
@@ -1664,7 +1723,9 @@ add_test(NAME CollageDialog COMMAND tCollagePluginUiTests --suite CollageDialog)
 janus_configure_test_env(CollageDialog OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME CollagePluginUi COMMAND tCollagePluginUiTests --suite CollagePluginUi)
 janus_configure_test_env(CollagePluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
+if(JANUS_ENABLE_GPL_PLUGINS)
 # ---- tKeybindingsEngineSuite (1 suite) ----
 add_executable(tKeybindingsEngineSuite
     KeybindingsStoreTest.cpp
@@ -1679,6 +1740,7 @@ target_link_libraries(tKeybindingsEngineSuite PRIVATE janus::janus-core janus::j
 add_test(NAME KeybindingsStore COMMAND tKeybindingsEngineSuite --suite KeybindingsStore)
 janus_configure_test_env(KeybindingsStore OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tKeybindingsPluginUiTests (3 suites) ----
 add_executable(tKeybindingsPluginUiTests
     KeybindingsCoreTest.cpp
@@ -1701,6 +1763,8 @@ add_test(NAME KeybindingsCore COMMAND tKeybindingsPluginUiTests --suite Keybindi
 janus_configure_test_env(KeybindingsCore OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME KeybindingsPluginUi COMMAND tKeybindingsPluginUiTests --suite KeybindingsPluginUi)
 janus_configure_test_env(KeybindingsPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
+endif()
 
 # ---- tFavoritesEngineSuite (1 suite) ----
 add_executable(tFavoritesEngineSuite
@@ -1714,6 +1778,7 @@ target_link_libraries(tFavoritesEngineSuite PRIVATE Qt6::Core Qt6::Gui Qt6::Sql 
 add_test(NAME FavoritesStore COMMAND tFavoritesEngineSuite --suite FavoritesStore)
 janus_configure_test_env(FavoritesStore OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tFavoritesPluginUiTests (1 suite) ----
 add_executable(tFavoritesPluginUiTests
     FavoritesPluginUiTest.cpp
@@ -1726,6 +1791,7 @@ target_link_libraries(tFavoritesPluginUiTests PRIVATE Qt6::Core Qt6::Sql Qt6::Te
 add_dependencies(tFavoritesPluginUiTests favorites)
 add_test(NAME FavoritesPluginUi COMMAND tFavoritesPluginUiTests --suite FavoritesPluginUi)
 janus_configure_test_env(FavoritesPluginUi OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- tQrCodeEngineSuite (1 suite) ----
 add_executable(tQrCodeEngineSuite
@@ -1752,6 +1818,7 @@ endif()
 add_test(NAME QrCodeEngine COMMAND tQrCodeEngineSuite --suite QrCodeEngine)
 janus_configure_test_env(QrCodeEngine OFFSCREEN LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tQrCodePluginUiTests (1 suite) ----
 add_executable(tQrCodePluginUiTests
     QrCodePluginUiTest.cpp
@@ -1762,20 +1829,41 @@ target_link_libraries(tQrCodePluginUiTests PRIVATE Qt6::Core Qt6::Gui Qt6::Test 
 add_dependencies(tQrCodePluginUiTests qrcode)
 add_test(NAME QrCodePluginUi COMMAND tQrCodePluginUiTests --suite QrCodePluginUi)
 janus_configure_test_env(QrCodePluginUi OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
 if(WIN32)
-    # ---- tOcrEngineSuite (1 suite) ----
-    add_executable(tOcrEngineSuite
-        OcrEngineTest.cpp
-        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
-        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
-    )
-    janus_add_suite_dispatch(tOcrEngineSuite ENTRIES OcrEngine)
-    target_include_directories(tOcrEngineSuite PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
-    target_link_libraries(tOcrEngineSuite PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test windowsapp janus::janus-core janus::janus-plugin-sdk janus::janus-base)
-    add_test(NAME OcrEngine COMMAND tOcrEngineSuite --suite OcrEngine)
-    janus_configure_test_env(OcrEngine OFFSCREEN LABELS "CoreEngine;Win32Only")
+    set(_janus_test_ocr_backend_src ${CMAKE_SOURCE_DIR}/plugins/ocr/src/platform/win/OcrEngine_win.cpp)
+elseif(APPLE)
+    set(_janus_test_ocr_backend_src ${CMAKE_SOURCE_DIR}/plugins/ocr/src/platform/macos/OcrEngine_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    set(_janus_test_ocr_backend_src ${CMAKE_SOURCE_DIR}/plugins/ocr/src/platform/harmony/OcrEngine_ohos.cpp)
+else()
+    set(_janus_test_ocr_backend_src ${CMAKE_SOURCE_DIR}/plugins/ocr/src/platform/linux/OcrEngine_linux.cpp)
+endif()
 
+# ---- tOcrEngineSuite (2 suites) ----
+add_executable(tOcrEngineSuite
+    OcrEngineTest.cpp
+    OcrBackendTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngineBackend.h
+    ${_janus_test_ocr_backend_src}
+)
+janus_add_suite_dispatch(tOcrEngineSuite ENTRIES OcrEngine OcrBackend)
+target_include_directories(tOcrEngineSuite PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
+target_link_libraries(tOcrEngineSuite PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test janus::janus-core janus::janus-plugin-sdk janus::janus-base janus::ai)
+if(WIN32)
+    target_link_libraries(tOcrEngineSuite PRIVATE windowsapp)
+elseif(APPLE)
+    target_link_libraries(tOcrEngineSuite PRIVATE "-framework Vision" "-framework CoreGraphics" "-framework CoreFoundation" "-framework Foundation")
+endif()
+add_test(NAME OcrEngine COMMAND tOcrEngineSuite --suite OcrEngine)
+janus_configure_test_env(OcrEngine OFFSCREEN LABELS "CoreEngine")
+add_test(NAME OcrBackend COMMAND tOcrEngineSuite --suite OcrBackend)
+janus_configure_test_env(OcrBackend OFFSCREEN LABELS "CoreEngine")
+
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
     # ---- tOcrPluginUiTests (4 suites) ----
     add_executable(tOcrPluginUiTests
         OcrDialogTest.cpp
@@ -1784,6 +1872,8 @@ if(WIN32)
         TableOcrTest.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngine.h
+        ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrEngineBackend.h
+        ${_janus_test_ocr_backend_src}
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.cpp
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrDialog.h
         ${CMAKE_SOURCE_DIR}/plugins/ocr/src/OcrSelectDialog.cpp
@@ -1795,16 +1885,21 @@ if(WIN32)
     )
     janus_add_suite_dispatch(tOcrPluginUiTests ENTRIES OcrDialog OcrOnnxBackend OcrPluginUi TableOcr)
     target_include_directories(tOcrPluginUiTests PRIVATE ${CMAKE_SOURCE_DIR}/plugins/ocr/src)
-    target_link_libraries(tOcrPluginUiTests PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test windowsapp janus::janus-ui janus::janus-core janus::janus-plugin-sdk janus::janus-base janus::ai Qt6::Widgets Qt6::Network)
+    target_link_libraries(tOcrPluginUiTests PRIVATE Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Test janus::janus-ui janus::janus-core janus::janus-plugin-sdk janus::janus-base janus::ai Qt6::Widgets Qt6::Network)
+    if(WIN32)
+        target_link_libraries(tOcrPluginUiTests PRIVATE windowsapp)
+    elseif(APPLE)
+        target_link_libraries(tOcrPluginUiTests PRIVATE "-framework Vision" "-framework CoreGraphics" "-framework CoreFoundation" "-framework Foundation")
+    endif()
     add_dependencies(tOcrPluginUiTests JanusAiWorker ocr)
     add_test(NAME OcrDialog COMMAND tOcrPluginUiTests --suite OcrDialog)
-    janus_configure_test_env(OcrDialog OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS "QtWidgetsHost;Win32Only")
+    janus_configure_test_env(OcrDialog OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS "QtWidgetsHost")
     add_test(NAME OcrOnnxBackend COMMAND tOcrPluginUiTests --suite OcrOnnxBackend)
-    janus_configure_test_env(OcrOnnxBackend OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS "QtWidgetsHost;Win32Only")
+    janus_configure_test_env(OcrOnnxBackend OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS "QtWidgetsHost")
     add_test(NAME OcrPluginUi COMMAND tOcrPluginUiTests --suite OcrPluginUi)
-    janus_configure_test_env(OcrPluginUi OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS "QtWidgetsHost;Win32Only")
+    janus_configure_test_env(OcrPluginUi OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS "QtWidgetsHost")
     add_test(NAME TableOcr COMMAND tOcrPluginUiTests --suite TableOcr)
-    janus_configure_test_env(TableOcr OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> LABELS "QtWidgetsHost;Win32Only")
+    janus_configure_test_env(TableOcr OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> LABELS "QtWidgetsHost")
 endif()
 
 # ---- tMattingEngineSuite (2 suites) ----
@@ -1824,6 +1919,7 @@ janus_configure_test_env(MattingEngine OFFSCREEN LABELS CoreEngine)
 add_test(NAME MattingModelEngine COMMAND tMattingEngineSuite --suite MattingModelEngine)
 janus_configure_test_env(MattingModelEngine OFFSCREEN STDERR_LOGGING LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tMattingPluginUiTests (2 suites) ----
 add_executable(tMattingPluginUiTests
     MattingModelUiTest.cpp
@@ -1837,6 +1933,7 @@ add_test(NAME MattingPluginUi COMMAND tMattingPluginUiTests --suite MattingPlugi
 janus_configure_test_env(MattingPluginUi OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
 add_test(NAME MattingModelUi COMMAND tMattingPluginUiTests --suite MattingModelUi)
 janus_configure_test_env(MattingModelUi OFFSCREEN STDERR_LOGGING TIMEOUT 120 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
 # ---- tUpscaleEngineSuite (1 suite) ----
 add_executable(tUpscaleEngineSuite
@@ -1850,6 +1947,7 @@ add_dependencies(tUpscaleEngineSuite JanusAiWorker)
 add_test(NAME UpscaleEngine COMMAND tUpscaleEngineSuite --suite UpscaleEngine)
 janus_configure_test_env(UpscaleEngine OFFSCREEN STDERR_LOGGING LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tUpscalePluginUiTests (2 suites) ----
 add_executable(tUpscalePluginUiTests
     UpscalePrecheckDialogTest.cpp
@@ -1866,6 +1964,7 @@ add_test(NAME UpscalePrecheckDialog COMMAND tUpscalePluginUiTests --suite Upscal
 janus_configure_test_env(UpscalePrecheckDialog OFFSCREEN STDERR_LOGGING LABELS QtWidgetsHost)
 add_test(NAME UpscalePluginUi COMMAND tUpscalePluginUiTests --suite UpscalePluginUi)
 janus_configure_test_env(UpscalePluginUi OFFSCREEN STDERR_LOGGING TIMEOUT 180 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
 # ---- tInpaintEngineSuite (1 suite) ----
 add_executable(tInpaintEngineSuite
@@ -1879,6 +1978,7 @@ add_dependencies(tInpaintEngineSuite JanusAiWorker)
 add_test(NAME InpaintEngine COMMAND tInpaintEngineSuite --suite InpaintEngine)
 janus_configure_test_env(InpaintEngine OFFSCREEN STDERR_LOGGING LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 # ---- tInpaintPluginUiTests (2 suites) ----
 add_executable(tInpaintPluginUiTests
     InpaintMaskTest.cpp
@@ -1906,7 +2006,9 @@ target_link_libraries(tScreenshotPluginTests PRIVATE Qt6::Core Qt6::Concurrent Q
 add_dependencies(tScreenshotPluginTests screenshot)
 add_test(NAME ScreenshotPlugin COMMAND tScreenshotPluginTests --suite ScreenshotPlugin)
 janus_configure_test_env(ScreenshotPlugin OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 # ---- tMainWindowSuite (51 suites) ----
 add_executable(tMainWindowSuite
     MainWindowThumbTest.cpp
@@ -2077,14 +2179,15 @@ janus_configure_test_env(MainWindowPyramid OFFSCREEN STDERR_LOGGING TIMEOUT 180 
 add_test(NAME MainWindowTabs COMMAND tMainWindowSuite --suite MainWindowTabs)
 janus_configure_test_env(MainWindowTabs OFFSCREEN STDERR_LOGGING TIMEOUT 90 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
 
-# ---- tMainWindowRhiSuite (4 suites) ----
+# ---- tMainWindowRhiSuite (5 suites) ----
 set(_janus_main_window_rhi_sources
+    GpuProbeTest.cpp
     MainWindowPixelStorageTest.cpp
     MainWindowRhiCanvasTest.cpp
     ImageViewBackingTest.cpp
 )
 set(_janus_main_window_rhi_entries
-    MainWindowPixelStorage MainWindowRhiCanvas ImageViewBacking
+    GpuProbe MainWindowPixelStorage MainWindowRhiCanvas ImageViewBacking
 )
 if(JANUS_ENABLE_QRHI_WIDGET)
     list(APPEND _janus_main_window_rhi_sources RhiResidencyWidgetTest.cpp)
@@ -2097,6 +2200,8 @@ target_link_libraries(tMainWindowRhiSuite PRIVATE janus::janus-ui janus::janus-c
 if(WIN32)
     target_link_libraries(tMainWindowRhiSuite PRIVATE user32 gdi32)
 endif()
+add_test(NAME GpuProbe COMMAND tMainWindowRhiSuite --suite GpuProbe)
+janus_configure_test_env(GpuProbe OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
 add_test(NAME MainWindowPixelStorage COMMAND tMainWindowRhiSuite --suite MainWindowPixelStorage)
 janus_configure_test_env(MainWindowPixelStorage OFFSCREEN TIMEOUT 120 LABELS QtWidgetsHost)
 if(WIN32 AND JANUS_ENABLE_QRHI_WIDGET)
@@ -2122,6 +2227,7 @@ if(JANUS_ENABLE_QRHI_WIDGET)
         add_test(NAME RhiResidencyWidgetD3D11 COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget nullResourceLifecycleLocksBackend d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement d3d11PyramidHalosRotationAndDpr)
         janus_configure_test_env(RhiResidencyWidgetD3D11 WIN32_NATIVE_QPA NATIVE_RHI STDERR_LOGGING RUN_SERIAL TIMEOUT 90 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS "QtWidgetsHost;Win32Only;D3D11")
     endif()
+endif()
 endif()
 
 # ---- tBaseSuite (13 suites) ----
@@ -2175,20 +2281,23 @@ janus_configure_test_env(ByteSizeFormat OFFSCREEN LABELS CoreEngine)
 add_test(NAME PathSemantics COMMAND tBaseSuite --suite PathSemantics)
 janus_configure_test_env(PathSemantics OFFSCREEN LABELS CoreEngine)
 
-# ---- tPluginSdkSuite (9 suites) ----
+# ---- tPluginSdkSuite (11 suites) ----
 add_executable(tPluginSdkSuite
     EventBusThreadTest.cpp
     CommandRegistryTest.cpp
     ServiceLocatorTest.cpp
     ThemeTypesTest.cpp
     MarketSignatureTest.cpp
+    MarketSignaturePosixTest.cpp
     PluginMarketplaceTest.cpp
+    PluginMarketplacePosixTest.cpp
     ScopedPluginContextTest.cpp
     PluginManagerTest.cpp
     ParamSchemaTest.cpp
 )
-janus_add_suite_dispatch(tPluginSdkSuite ENTRIES EventBusThread CommandRegistry ServiceLocator ThemeTypes MarketSignature PluginMarketplace ScopedPluginContext PluginManager ParamSchema)
+janus_add_suite_dispatch(tPluginSdkSuite ENTRIES EventBusThread CommandRegistry ServiceLocator ThemeTypes MarketSignature MarketSignaturePosix PluginMarketplace PluginMarketplacePosix ScopedPluginContext PluginManager ParamSchema)
 target_include_directories(tPluginSdkSuite PRIVATE ${CMAKE_SOURCE_DIR}/plugin-sdk/src ${CMAKE_SOURCE_DIR}/core/src)
+target_compile_definitions(tPluginSdkSuite PRIVATE JANUS_HOST_PLATFORM="${JANUS_HOST_PLATFORM}")
 target_link_libraries(tPluginSdkSuite PRIVATE janus::janus-plugin-sdk janus::janus-base Qt6::Test Qt6::Core Qt6::Gui janus::janus-core)
 add_dependencies(tPluginSdkSuite tPluginManagerFixtures)
 add_test(NAME PluginManager COMMAND tPluginSdkSuite --suite PluginManager)
@@ -2205,8 +2314,12 @@ add_test(NAME ThemeTypes COMMAND tPluginSdkSuite --suite ThemeTypes)
 janus_configure_test_env(ThemeTypes OFFSCREEN LABELS CoreEngine)
 add_test(NAME MarketSignature COMMAND tPluginSdkSuite --suite MarketSignature)
 janus_configure_test_env(MarketSignature OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
+add_test(NAME MarketSignaturePosix COMMAND tPluginSdkSuite --suite MarketSignaturePosix)
+janus_configure_test_env(MarketSignaturePosix OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
 add_test(NAME PluginMarketplace COMMAND tPluginSdkSuite --suite PluginMarketplace)
 janus_configure_test_env(PluginMarketplace OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
+add_test(NAME PluginMarketplacePosix COMMAND tPluginSdkSuite --suite PluginMarketplacePosix)
+janus_configure_test_env(PluginMarketplacePosix OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
 add_test(NAME ParamSchema COMMAND tPluginSdkSuite --suite ParamSchema)
 janus_configure_test_env(ParamSchema OFFSCREEN LABELS CoreEngine)
 
@@ -2325,6 +2438,7 @@ janus_configure_test_env(ImageAttributes OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE
 add_test(NAME CoreFacade COMMAND tCoreSuite --suite CoreFacade)
 janus_configure_test_env(CoreFacade OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 # ---- tUiKitSuite (4 suites) ----
 add_executable(tUiKitSuite
     OklchColorTest.cpp
@@ -2343,6 +2457,7 @@ add_test(NAME ThemeStyleSheet COMMAND tUiKitSuite --suite ThemeStyleSheet)
 janus_configure_test_env(ThemeStyleSheet OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME ScreenshotCapture COMMAND tUiKitSuite --suite ScreenshotCapture)
 janus_configure_test_env(ScreenshotCapture OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 if(WIN32)
     # ---- tCoreWin32Suite (3 suites) ----
@@ -2376,9 +2491,22 @@ add_executable(tAiSuite
 )
 janus_add_suite_dispatch(tAiSuite ENTRIES AiWorker AiModelStore SuperResolution Inpainting AiWorkerClient AiPerfImageIo AiInpaintSessionProfile WorkerStartupProbe AiUpscalePostprocess)
 target_include_directories(tAiSuite PRIVATE ${CMAKE_SOURCE_DIR}/libs/ai/src ${CMAKE_SOURCE_DIR}/base/src ${CMAKE_SOURCE_DIR}/libs/ai/third_party/onnxruntime/include)
+set(_janus_ai_runtime_hint "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll")
+if(APPLE)
+    file(GLOB _janus_ort_apple "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-osx-*/lib/libonnxruntime.dylib")
+    if(_janus_ort_apple)
+        list(GET _janus_ort_apple 0 _janus_ai_runtime_hint)
+    endif()
+elseif(UNIX)
+    file(GLOB _janus_ort_linux "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-linux-*/lib/libonnxruntime.so")
+    if(_janus_ort_linux)
+        list(GET _janus_ort_linux 0 _janus_ai_runtime_hint)
+    endif()
+endif()
 target_compile_definitions(tAiSuite PRIVATE
     JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures"
-    JANUS_AI_RUNTIME_HINT="${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll")
+    JANUS_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    JANUS_AI_RUNTIME_HINT="${_janus_ai_runtime_hint}")
 target_link_libraries(tAiSuite PRIVATE Qt6::Core Qt6::Gui Qt6::Test janus::ai Qt6::Concurrent janus::janus-base)
 add_dependencies(tAiSuite JanusAiWorker)
 add_test(NAME AiInpaintSessionProfile COMMAND tAiSuite --suite AiInpaintSessionProfile)
@@ -2455,6 +2583,7 @@ if(JANUS_HAS_LIBARCHIVE)
 endif()
 
 # ---- Intentional Standalone Targets ----
+if(NOT JANUS_HEADLESS_CORE_ONLY AND NOT JANUS_PLUGINS_HEADLESS)
 add_executable(tSortingPluginUi SortingPluginUiTest.cpp)
 target_link_libraries(tSortingPluginUi PRIVATE janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
 add_dependencies(tSortingPluginUi sorting)
@@ -2466,7 +2595,9 @@ target_include_directories(tAiModelsDialog PRIVATE ${CMAKE_SOURCE_DIR}/plugins/a
 target_link_libraries(tAiModelsDialog PRIVATE janus::ai janus::janus-plugin-sdk Qt6::Widgets Qt6::Concurrent Qt6::Test)
 add_test(NAME AiModelsDialog COMMAND tAiModelsDialog)
 janus_configure_test_env(AiModelsDialog OFFSCREEN STDERR_LOGGING LABELS QtWidgetsHost)
+endif()
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 if(WIN32)
     add_executable(tDailyToolbarNativeDrag DailyToolbarNativeDragTest.cpp ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.cpp ${CMAKE_SOURCE_DIR}/ui/src/DailyToolbarLayoutDialog.h ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h)
     target_include_directories(tDailyToolbarNativeDrag PRIVATE ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
@@ -2483,11 +2614,13 @@ if(WIN32)
     janus_configure_test_env(MainWindowSnapLayout WIN32_NATIVE_QPA RUN_SERIAL TIMEOUT 60 LABELS "QtWidgetsHost;Win32Only")
 endif()
 
+if(NOT JANUS_PLUGINS_HEADLESS)
 add_executable(tMainWindowDailyEditChain MainWindowDailyEditChainTest.cpp)
 target_link_libraries(tMainWindowDailyEditChain PRIVATE janus::janus-ui janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Widgets Qt6::Test)
 add_dependencies(tMainWindowDailyEditChain geometry annotation mosaic)
 add_test(NAME MainWindowDailyEditChain COMMAND tMainWindowDailyEditChain)
 janus_configure_test_env(MainWindowDailyEditChain OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+endif()
 
 if(JANUS_HAS_TIFF)
     add_executable(tMainWindowPaging MainWindowPagingTest.cpp)
@@ -2501,6 +2634,7 @@ if(JANUS_HAS_LIBARCHIVE)
     target_link_libraries(tArchiveMainWindowE2E PRIVATE janus::janus-ui janus::janus-core janus::janus-base janus::libarchive Qt6::Widgets Qt6::Test)
     add_test(NAME ArchiveMainWindowE2E COMMAND tArchiveMainWindowE2E)
     janus_configure_test_env(ArchiveMainWindowE2E OFFSCREEN EXTRA_PATH_DIRS ${_janus_libarchive_extra_paths} LABELS "QtWidgetsHost;ThirdParty")
+endif()
 endif()
 
 if(JANUS_HAS_LIBHEIF)
@@ -2552,11 +2686,13 @@ if(WIN32)
     target_link_libraries(tPerfBenchmark PRIVATE Psapi)
 endif()
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 add_executable(tGuiPerfBenchmark GuiPerfBenchmark.cpp)
 target_include_directories(tGuiPerfBenchmark PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src)
 target_link_libraries(tGuiPerfBenchmark PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test)
 if(WIN32)
     target_link_libraries(tGuiPerfBenchmark PRIVATE Psapi)
+endif()
 endif()
 
 add_executable(tAiPerfBenchmark AiPerfBenchmark.cpp)
@@ -2568,7 +2704,7 @@ if(JANUS_HAS_TIFF)
     target_link_libraries(tTiffPerfBenchmark PRIVATE janus::janus-core janus::janus-base TIFF::tiff Qt6::Gui)
 endif()
 
-if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
+if(NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     if(NOT Qt6Widgets_VERSION VERSION_EQUAL "6.10.1")
         message(FATAL_ERROR "tGuiPerfQtDiagnostic private header probe requires Qt 6.10.1 (found ${Qt6Widgets_VERSION})")
     endif()
@@ -2581,7 +2717,7 @@ if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     endif()
 endif()
 
-if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
+if(NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     add_executable(tQtPaintProbeTest QtPaintProbeTest.cpp GuiWindowStackProbe.h ${_janus_compare_window_sources})
     target_include_directories(tQtPaintProbeTest PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
     target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1 JANUS_UI_API_STATIC_DEFINE)
@@ -2593,6 +2729,7 @@ if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     janus_configure_test_env(QtPaintProbe OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
 endif()
 
+if(NOT JANUS_HEADLESS_CORE_ONLY)
 # ---- M3: Headless Multi-Process App Launcher E2E ----
 add_executable(tAppLauncherE2E AppLauncherE2ETest.cpp)
 target_compile_definitions(tAppLauncherE2E PRIVATE
@@ -2602,6 +2739,7 @@ target_link_libraries(tAppLauncherE2E PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 add_dependencies(tAppLauncherE2E JanusPic)
 add_test(NAME AppLauncherE2E COMMAND tAppLauncherE2E)
 janus_configure_test_env(AppLauncherE2E OFFSCREEN STDERR_LOGGING RUN_SERIAL TIMEOUT 120 LABELS QtWidgetsHost)
+endif()
 
 # Direct-compiled ImageView tests exercise the same renderer dependencies as
 # janus-ui, without importing a second ImageView class from the shared library.
@@ -2619,6 +2757,8 @@ foreach(_canvas_target IN LISTS _canvas_targets)
             qt_add_shaders(${_canvas_target} ${_canvas_target}_residency_shaders
                 PREFIX "/janus/shaders" BASE "${CMAKE_SOURCE_DIR}/ui/resources/shaders"
                 GLSL "300 es,330"
+                HLSL "50"
+                MSL "12"
                 FILES "${CMAKE_SOURCE_DIR}/ui/resources/shaders/residency.vert"
                       "${CMAKE_SOURCE_DIR}/ui/resources/shaders/residency.frag")
         endif()
@@ -2626,13 +2766,15 @@ foreach(_canvas_target IN LISTS _canvas_targets)
 endforeach()
 
 if(WIN32)
-    find_program(JANUS_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
-    add_test(NAME WindowsExecutableResources
-        COMMAND "${JANUS_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
-                -File "${CMAKE_SOURCE_DIR}/scripts/tests/test-windows-executable-resources.ps1"
-                -Executable "$<TARGET_FILE:JanusPic>"
-                -ExpectedVersion "${PROJECT_VERSION}")
-    set_tests_properties(WindowsExecutableResources PROPERTIES TIMEOUT 60 LABELS "Win32Only")
+    if(NOT JANUS_HEADLESS_CORE_ONLY)
+        find_program(JANUS_POWERSHELL_EXECUTABLE NAMES pwsh powershell REQUIRED)
+        add_test(NAME WindowsExecutableResources
+            COMMAND "${JANUS_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+                    -File "${CMAKE_SOURCE_DIR}/scripts/tests/test-windows-executable-resources.ps1"
+                    -Executable "$<TARGET_FILE:JanusPic>"
+                    -ExpectedVersion "${PROJECT_VERSION}")
+        set_tests_properties(WindowsExecutableResources PROPERTIES TIMEOUT 60 LABELS "Win32Only")
+    endif()
     get_property(_janus_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(_janus_test_target IN LISTS _janus_test_targets)
         get_target_property(_janus_test_type ${_janus_test_target} TYPE)

@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <functional>
 #include <utility>
-
+#include "PluginManagerOhos.h"
 namespace janus::plugin {
 
 namespace {
@@ -77,19 +77,19 @@ QString enabledKey(const QString& id) {
 }
 
 QString findPluginLibrary(const QDir& dir, const QString& id) {
-    // Convention: a plugin folder ships its <id>/<basename>.dll plus plugin.json.
-    // We accept either the manifest's basename (last dotted segment) or a single
-    // .dll/.so present in the folder.
     const QString baseName = id.section('.', -1);
+#ifdef Q_OS_WIN
     const QStringList exts = {QStringLiteral("dll"), QStringLiteral("so"), QStringLiteral("dylib")};
-
+#elif defined(Q_OS_MACOS)
+    const QStringList exts = {QStringLiteral("dylib"), QStringLiteral("so"), QStringLiteral("dll")};
+#else
+    const QStringList exts = {QStringLiteral("so"), QStringLiteral("dylib"), QStringLiteral("dll")};
+#endif
     for (const auto& ext : exts) {
-        const QString candidate = dir.absoluteFilePath(baseName + "." + ext);
+        const QString candidate = dir.absoluteFilePath(baseName + QLatin1Char('.') + ext);
         if (QFileInfo::exists(candidate)) return candidate;
     }
-    const QFileInfoList files = dir.entryInfoList(
-        {QStringLiteral("*.dll"), QStringLiteral("*.so"), QStringLiteral("*.dylib")},
-        QDir::Files);
+    const QFileInfoList files = dir.entryInfoList({QStringLiteral("*.dll"), QStringLiteral("*.so"), QStringLiteral("*.dylib")}, QDir::Files);
     if (files.size() == 1) return files.first().absoluteFilePath();
     return {};
 }
@@ -381,7 +381,7 @@ void PluginManager::scan(const QString& pluginsDir) {
         }
     };
     scanBundled();
-
+    detail::scanOhosRawfilePlugins(pluginsDir, m_entries, m_trustPolicyEnabled, m_trustedPluginIds, [this](const QString& id) { return isPluginEnabled(id); });
     if (m_verifiedProvider) {
         QList<VerifiedPluginCandidate> candidates;
         try { candidates = m_verifiedProvider(); }
@@ -444,8 +444,11 @@ void PluginManager::scan(const QString& pluginsDir) {
         else m_verifiedRevalidators.remove(rec->entryId);
     }
 
-    log.info(kLogCat, QStringLiteral("scanned %1 plugin(s) under %2")
-                          .arg(m_entries.size()).arg(pluginsDir));
+#ifndef JANUS_HOST_PLATFORM
+#define JANUS_HOST_PLATFORM "unknown"
+#endif
+    log.info(kLogCat, QStringLiteral("scanned %1 plugin(s) under %2 (host=%3)")
+                          .arg(m_entries.size()).arg(pluginsDir, QStringLiteral(JANUS_HOST_PLATFORM)));
 }
 
 int PluginManager::loadAll() {

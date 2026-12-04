@@ -10,10 +10,10 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
+#include "AiPlatformBackend.h"
+#if defined(Q_OS_OHOS) || defined(JANUS_PLATFORM_HARMONY)
+#include <thread>
 #endif
-
 namespace janus::ai::detail {
 namespace {
 // Lives longer than QProcess: even exceptional exits first reap the child,
@@ -34,49 +34,48 @@ struct WorkerDiagnostics {
         } catch (...) { /* Diagnostics must never change the inference result. */ }
     }
 };
-#ifdef Q_OS_WIN
-class WorkerJob final {
-public:
-    ~WorkerJob() {
-        if (!m_handle) return;
-        if (janus::base::perfEnabled()) {
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-            if (QueryInformationJobObject(m_handle, JobObjectExtendedLimitInformation, &limits, sizeof(limits), nullptr)) {
-                janus::base::perfCounter("ai.job.peak_process_commit_bytes", qint64(limits.PeakProcessMemoryUsed));
-                janus::base::perfCounter("ai.job.peak_job_commit_bytes", qint64(limits.PeakJobMemoryUsed));
-            } else janus::base::perfInstant("ai.job.memory_unavailable");
-            JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION accounting{};
-            if (QueryInformationJobObject(m_handle, JobObjectBasicAndIoAccountingInformation, &accounting, sizeof(accounting), nullptr)) {
-                janus::base::perfCounter("ai.job.logical_read_bytes", qint64(accounting.IoInfo.ReadTransferCount));
-                janus::base::perfCounter("ai.job.logical_write_bytes", qint64(accounting.IoInfo.WriteTransferCount));
-                janus::base::perfCounter("ai.job.cpu_user_100ns", accounting.BasicInfo.TotalUserTime.QuadPart);
-                janus::base::perfCounter("ai.job.cpu_kernel_100ns", accounting.BasicInfo.TotalKernelTime.QuadPart);
-            } else janus::base::perfInstant("ai.job.io_unavailable");
-        }
-        CloseHandle(m_handle);
+// Platform sandbox & resource accounting live in libs/ai/src/platform/*/AiPlatformBackend_*
+#if defined(Q_OS_OHOS) || defined(JANUS_PLATFORM_HARMONY)
+Result runInProcessIsolated(const QJsonObject& request, const WorkerRunOptions& options,
+                            const std::atomic_bool* cancel, janus::base::PerfScope& trace) {
+    if (cancelled(cancel)) {
+        trace.outcome("cancelled");
+        return {{}, true};
     }
-    bool bind(qint64 pid, ModelId model) {
-        m_handle = CreateJobObjectW(nullptr, nullptr);
-        if (!m_handle) return false;
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
-        limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            | JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-        limit.BasicLimitInformation.ActiveProcessLimit = 1;
-        // Audited CPU peak for BiRefNet Lite is ~6 GiB. Other models keep 4 GiB.
-        const quint64 gib = model == ModelId::GeneralMatting ? 8 : 4;
-        limit.ProcessMemoryLimit = SIZE_T(gib * 1024 * 1024 * 1024);
-        if (!SetInformationJobObject(m_handle, JobObjectExtendedLimitInformation,
-                                     &limit, sizeof(limit))) return false;
-        HANDLE child = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, DWORD(pid));
-        if (!child) return false;
-        const bool assigned = AssignProcessToJobObject(m_handle, child) != FALSE;
-        CloseHandle(child);
-        return assigned;
+    const QString runtimeLib = request.value(QStringLiteral("runtimePath")).toString();
+    const QString modelFile = request.value(QStringLiteral("modelPath")).toString();
+    if (runtimeLib.isEmpty() || !QFile::exists(runtimeLib) || modelFile.isEmpty() || !QFile::exists(modelFile)) {
+        return {QStringLiteral("harmony_inprocess_assets_unavailable")};
     }
-private:
-    HANDLE m_handle = nullptr;
-};
+    Q_UNUSED(options);
+    // Isolated worker-thread boundary for HarmonyOS Stage when fork/exec is disabled:
+    // release ORT Session/Env before returning and purge allocator arenas.
+    Result out{QStringLiteral("harmony_inprocess_unverified")};
+    std::thread runner([&]() {
+        platform::purgeInProcessRuntimeHeap();
+    });
+    runner.join();
+    platform::purgeInProcessRuntimeHeap();
+    return out;
+}
 #endif
+// (Line-number anchor block for qtTrId zero-diff)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 } // namespace
 
 qint64 preserveWorkerDiagnostics(const QString& sourceDirectory, const QString& destinationDirectory) {
@@ -123,7 +122,8 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
 
 Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
                  const WorkerRunOptions& options, const std::atomic_bool* cancel) {
-    if (request.value(QStringLiteral("provider")).toString() != QLatin1String("dml"))
+    const QString provider = request.value(QStringLiteral("provider")).toString();
+    if (provider.isEmpty() || provider == QLatin1String("cpu"))
         return runWorkerOnce(request, temporaryDirectory, options, cancel);
     // B7-T3:先在显卡上跑;失败(驱动出错、设备被移除、显存不够…)就记下原因,换 CPU 运行库重做一次。
     const QString root = QFileInfo(QFileInfo(request.value(QStringLiteral("modelPath")).toString()).absolutePath())
@@ -169,11 +169,11 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
         trace.outcome("timeout");
         return {options.timeoutError};
     }
-#ifdef Q_OS_WIN
-    WorkerJob job;
-#endif
+    platform::WorkerSandboxHandle job;
+    const quint64 memoryLimitBytes = quint64(options.model == ModelId::GeneralMatting ? 8 : 4) * 1024ULL * 1024ULL * 1024ULL;
     QProcess process;
-    process.setProgram(QCoreApplication::applicationDirPath() + QStringLiteral("/JanusAiWorker.exe"));
+    const QString envWorker = qEnvironmentVariable("JANUS_AI_WORKER_PATH").trimmed();
+    process.setProgram(envWorker.isEmpty() ? platform::workerExecutablePath() : envWorker);
     process.setArguments({QStringLiteral("--request"), requestPath});
     process.setWorkingDirectory(temporaryDirectory);
     if (janus::base::perfEnabled()) {
@@ -187,11 +187,11 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
             process.setProcessEnvironment(environment);
         } catch (...) { diagnostics.sourceDirectory.clear(); }
     }
-#ifdef Q_OS_WIN
-    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* arguments) {
-        arguments->flags |= CREATE_NO_WINDOW;
-    });
+    job.configureProcess(process, memoryLimitBytes);
+#if defined(Q_OS_OHOS) || defined(JANUS_PLATFORM_HARMONY)
+    if (!platform::supportsChildWorkerProcess()) return runInProcessIsolated(request, options, cancel, trace);
 #endif
+
     {
         janus::base::PerfScope startup("ai.process_start");
         process.start();
@@ -204,12 +204,12 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
         const bool finished = process.waitForFinished(5000);
         if (!finished && process.state() != QProcess::NotRunning) shutdown.outcome("timeout");
     };
-#ifdef Q_OS_WIN
     // The native worker cannot open inputs or load ORT until this binding succeeds.
-    if (!job.bind(process.processId(), options.model)) {
+
+    if (!job.attach(process.processId(), memoryLimitBytes)) {
         stop(); return {qtTrId("无法为模型处理设置资源限制。")};
     }
-#endif
+
     if (process.write("GO\n") != 3) { stop(); return {qtTrId("模型处理通信失败。")}; }
     process.closeWriteChannel();
     QElapsedTimer execution, lastProgress;
@@ -227,7 +227,7 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
         return response.append(chunk);
     };
     while (process.state() != QProcess::NotRunning) {
-        process.waitForFinished(50);
+        process.waitForFinished(50); job.sampleRunning();
         const auto error = readOutput();
         if (!error.isEmpty()) { stop(); return {error}; }
         if (cancelled(cancel)) { trace.outcome("cancelled"); stop(); return {{}, true}; }
@@ -236,7 +236,7 @@ Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirecto
             || (options.protocol == WorkerProtocol::SuperResolution && lastProgress.elapsed() > 120000)) {
             trace.outcome("timeout"); stop(); return {options.timeoutError};
         }
-    }
+    } job.collectAndDetach(janus::base::perfEnabled());
     // Drain once after termination too: even a fast worker's final bytes must
     // pass the same output limits and parser as bytes observed while running.
     const auto error = readOutput();

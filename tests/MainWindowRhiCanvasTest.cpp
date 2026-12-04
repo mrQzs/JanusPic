@@ -1,4 +1,5 @@
 #include "janus/ui/MainWindow.h"
+#include "janus/ui/GpuProbe.h"
 #include <QHash>
 #include <atomic>
 #include "janus/uikit/IImageEditUiService.h"
@@ -449,6 +450,60 @@ private slots:
                  pattern(QStringLiteral("FCEBDA"), 2));
         QCOMPARE(edit->currentImage(), edited);
         QGuiApplication::clipboard()->clear();
+    }
+    void nativeCrossPlatformPreferredRhiCanvas() {
+        if (!ui::ImageView::rhiCanvasSupported())
+            QSKIP("Requires an active native RHI backend (e.g., Cocoa Metal, Windows D3D11, or Linux Vulkan/GL).");
+        const auto preferred = ui::GpuProbe::preferredRhiBackend();
+        QVERIFY(preferred != ui::GpuProbe::RhiBackend::Null);
+        auto expectedBackend = ui::RhiResidencyWidget::Backend::Null;
+        QString expectedName;
+        switch (preferred) {
+        case ui::GpuProbe::RhiBackend::Direct3D11:
+            expectedBackend = ui::RhiResidencyWidget::Backend::Direct3D11;
+            expectedName = QStringLiteral("D3D11");
+            break;
+        case ui::GpuProbe::RhiBackend::Direct3D12:
+            expectedBackend = ui::RhiResidencyWidget::Backend::Direct3D12;
+            expectedName = QStringLiteral("D3D12");
+            break;
+        case ui::GpuProbe::RhiBackend::Metal:
+            expectedBackend = ui::RhiResidencyWidget::Backend::Metal;
+            expectedName = QStringLiteral("Metal");
+            break;
+        case ui::GpuProbe::RhiBackend::Vulkan:
+            expectedBackend = ui::RhiResidencyWidget::Backend::Vulkan;
+            expectedName = QStringLiteral("Vulkan");
+            break;
+        case ui::GpuProbe::RhiBackend::OpenGL:
+            expectedBackend = ui::RhiResidencyWidget::Backend::OpenGL;
+            expectedName = QStringLiteral("OpenGL");
+            break;
+        case ui::GpuProbe::RhiBackend::Null:
+            break;
+        }
+        QVERIFY(expectedBackend != ui::RhiResidencyWidget::Backend::Null);
+
+        Env e;
+        QVERIFY(e.view);
+        QVERIFY(e.view->viewport());
+        QVERIFY(!e.view->viewport()->inherits("QOpenGLWidget"));
+        QVERIFY(e.view->rhiCanvasEnabled());
+        QVERIFY(e.rhi);
+        QCOMPARE(e.rhi->backend(), expectedBackend);
+
+        const QImage original = pattern().scaled(96, 64, Qt::IgnoreAspectRatio, Qt::FastTransformation);
+        QSignalSpy uploaded(e.rhi, &ui::RhiResidencyWidget::tileUploaded);
+        QVERIFY(e.open(original));
+        QTRY_VERIFY_WITH_TIMEOUT(e.view->rhiCanvasActive(), 8000);
+        QTRY_COMPARE(uploaded.size(), 1);
+        QVERIFY(!e.view->rasterPixmapAllocatedForTest());
+        QVERIFY(!e.view->viewport()->inherits("QOpenGLWidget"));
+        if (!expectedName.isEmpty())
+            QCOMPARE(e.rhi->activeBackendName(), expectedName);
+        QCOMPARE(e.view->currentSourceImage().convertToFormat(QImage::Format_RGB32), original);
+        e.view->setZoom(4);
+        QTRY_VERIFY(e.imagePixelsMatch(pattern()));
     }
 };
 

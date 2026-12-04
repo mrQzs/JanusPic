@@ -1491,31 +1491,31 @@ QWidget* SettingsDialog::buildPerformancePage() {
         if (m_gpuRestartRow) m_gpuRestartRow->setVisible(on != m_gpuInitial);
     });
     {
-#ifdef Q_OS_WIN
-        const bool gpuSupported = QGuiApplication::platformName() == QLatin1String("windows")
-            && GpuProbe::d3d11Supported();
-        m_gpuCanvas->setEnabled(gpuSupported);
-        const QString gpuDesc = gpuSupported
-            ? qtTrId("使用 Direct3D 11 绘制静态图片和分层大图；其他图片自动使用软件渲染。开启后重启软件生效。")
-            : qtTrId("当前平台无法使用 Direct3D 11 画布，静态图片和分层大图将使用软件渲染。");
-#else
-        const bool gpuSupported = GpuProbe::supported();
-        const QString renderer = GpuProbe::rendererName();
-        m_gpuCanvas->setEnabled(gpuSupported);
         QString gpuDesc;
-        if (gpuSupported)
-            gpuDesc = qtTrId("使用显卡合成画布;开启后重启软件生效。"
-                                     "检测到:%1。").arg(renderer);
-        else if (GpuProbe::softwareRenderer())   // 复核修正三轮:按探测分类表述
-            gpuDesc = qtTrId("仅检测到软件渲染器(%1),"
-                                     "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
-        else if (!renderer.isEmpty())            // 硬件在场但 GL 能力不足
-            gpuDesc = qtTrId("检测到 %1,但 OpenGL 能力不足(需 ≥ 2),"
-                                     "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
-        else
-            gpuDesc = qtTrId("当前环境未能创建硬件 OpenGL 上下文,"
-                                     "不支持 GPU 加速,将使用软件渲染。");
-#endif
+        if (GpuProbe::usesDirect3D11Platform()) {
+            const bool gpuSupported = QGuiApplication::platformName() == QLatin1String("windows") && GpuProbe::d3d11Supported();
+            m_gpuCanvas->setEnabled(gpuSupported);
+            gpuDesc = gpuSupported
+                ? qtTrId("使用 Direct3D 11 绘制静态图片和分层大图；其他图片自动使用软件渲染。开启后重启软件生效。")
+                : qtTrId("当前平台无法使用 Direct3D 11 画布，静态图片和分层大图将使用软件渲染。");
+        } else {
+            const auto rhiBackend = GpuProbe::preferredRhiBackend();
+            const bool gpuSupported = (rhiBackend != GpuProbe::RhiBackend::Null) || GpuProbe::supported();
+            const QString renderer = (rhiBackend != GpuProbe::RhiBackend::Null) ? (!GpuProbe::rhiAdapterName().isEmpty() ? GpuProbe::rhiAdapterName() : GpuProbe::rhiBackendDisplayName(rhiBackend)) : GpuProbe::rendererName();
+            m_gpuCanvas->setEnabled(gpuSupported);
+            if (gpuSupported)
+                gpuDesc = qtTrId("使用显卡合成画布;开启后重启软件生效。"
+                                         "检测到:%1。").arg(renderer);
+            else if (GpuProbe::softwareRenderer())
+                gpuDesc = qtTrId("仅检测到软件渲染器(%1),"
+                                         "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
+            else if (!renderer.isEmpty())
+                gpuDesc = qtTrId("检测到 %1,但 OpenGL 能力不足(需 ≥ 2),"
+                                         "不支持 GPU 加速,将使用软件渲染。").arg(renderer);
+            else
+                gpuDesc = qtTrId("当前环境未能创建硬件 OpenGL 上下文,"
+                                         "不支持 GPU 加速,将使用软件渲染。");
+        }
         renderGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
         // B10-07:附注右侧就是下一步——立即重启(未保存的编辑会先提示),或稍后(收起附注)。
         m_gpuRestartRow = new QWidget(page);

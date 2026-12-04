@@ -147,3 +147,26 @@ function(janus_add_plugin target)
         )
     endif()
 endfunction()
+
+# Declare a headless pure-algorithm static library for a plugin (no Qt6::Widgets or ui-kit).
+function(janus_add_plugin_engine target)
+    set(options)
+    set(oneValue)
+    set(multiValue SOURCES LINKS)
+    cmake_parse_arguments(PE "${options}" "${oneValue}" "${multiValue}" ${ARGN})
+
+    add_library(${target} STATIC ${PE_SOURCES})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    if(PE_LINKS)
+        target_link_libraries(${target} PRIVATE ${PE_LINKS})
+    endif()
+    set_target_properties(${target} PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        CXX_VISIBILITY_PRESET     hidden
+        C_VISIBILITY_PRESET       hidden
+        VISIBILITY_INLINES_HIDDEN ON
+    )
+    if(UNIX AND TARGET Threads::Threads)
+        target_link_libraries(${target} PRIVATE Threads::Threads)
+    endif()
+endfunction()

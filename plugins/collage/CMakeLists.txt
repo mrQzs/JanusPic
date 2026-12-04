@@ -1,3 +1,19 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(collage-engine
+        SOURCES
+            src/CollageEngine.cpp
+            src/CollageEngine.h
+        LINKS
+            Qt6::Core
+            Qt6::Concurrent
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    return()
+endif()
+
 janus_add_plugin(collage
     ID        com.janus.collage
     MANIFEST  plugin.json

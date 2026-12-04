@@ -1,5 +1,47 @@
 enable_language(C)
 
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(qrcode-engine
+        SOURCES
+            src/QrCodeEngine.cpp
+            src/QrCodeEngine.h
+            third_party/quirc/quirc.c
+            third_party/quirc/decode.c
+            third_party/quirc/identify.c
+            third_party/quirc/version_db.c
+            third_party/quirc/quirc.h
+            third_party/quirc/quirc_internal.h
+            third_party/qrcodegen/qrcodegen.cpp
+            third_party/qrcodegen/qrcodegen.hpp
+        LINKS
+            Qt6::Core
+            Qt6::Gui
+            Qt6::Concurrent
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    target_include_directories(qrcode-engine PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quirc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/qrcodegen")
+    if(MSVC)
+        set_source_files_properties(
+            third_party/quirc/quirc.c
+            third_party/quirc/decode.c
+            third_party/quirc/identify.c
+            third_party/quirc/version_db.c
+            PROPERTIES COMPILE_OPTIONS "/W0")
+    else()
+        set_source_files_properties(
+            third_party/quirc/quirc.c
+            third_party/quirc/decode.c
+            third_party/quirc/identify.c
+            third_party/quirc/version_db.c
+            PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
+    return()
+endif()
+
 janus_add_plugin(qrcode
     ID        com.janus.qrcode
     MANIFEST  plugin.json

@@ -1,4 +1,5 @@
 #include "RhiResidencyWidget.h"
+#include "ImageView.h"
 #include "PyramidRenderer.h"
 #include "janus/ui/GpuProbe.h"
 #include "NativeWindowCapture.h"
@@ -8,6 +9,7 @@
 #include <QEvent>
 #include <QLabel>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
 #include <QTest>
@@ -847,6 +849,86 @@ private slots:
         const quint64 visibleRetry = widget.requestReadback();
         QTRY_COMPARE(completed.count(), 3);
         QCOMPARE(resultFor(completed, visibleRetry).source, Widget::ReadbackSource::CpuFallback);
+    }
+
+    void softwareOverrideForcesNullRhiAndCpuFallback()
+    {
+        const bool hadEnv = qEnvironmentVariableIsSet("JANUS_RHI_BACKEND");
+        const QByteArray oldEnv = qgetenv("JANUS_RHI_BACKEND");
+        const auto restore = qScopeGuard([&] {
+            if (hadEnv)
+                qputenv("JANUS_RHI_BACKEND", oldEnv);
+            else
+                qunsetenv("JANUS_RHI_BACKEND");
+        });
+
+        qputenv("JANUS_RHI_BACKEND", "software");
+        QVERIFY(janus::ui::GpuProbe::isSoftwareBackendOverride());
+        QCOMPARE(janus::ui::GpuProbe::preferredRhiBackend(), janus::ui::GpuProbe::RhiBackend::Null);
+        QVERIFY(!janus::ui::ImageView::rhiCanvasSupported());
+
+        janus::ui::ImageView view;
+        view.setRhiCanvasEnabled(true);
+        QVERIFY(!view.rhiCanvasEnabled());
+        QVERIFY(!view.rhiCanvasActive());
+    }
+
+    void oversizedSourceBoundaryAndNullReadback()
+    {
+        Widget widget;
+        QCOMPARE(Widget::maximumSourceBytes(), qint64(64 * 1024 * 1024));
+        QVERIFY(widget.supportsSourceSize(QSize(4096, 4096)));
+        QVERIFY(!widget.supportsSourceSize(QSize(4096, 4097)));
+        QVERIFY(!widget.supportsSourceSize(QSize(8193, 1)));
+
+        QImage oversized(4097, 4096, QImage::Format_ARGB32);
+        QVERIFY(!oversized.isNull());
+        QSignalSpy failed(&widget, &Widget::renderFailed);
+        widget.setTile(oversized);
+        QCOMPARE(widget.residencyState(), Widget::ResidencyState::CpuFallback);
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+        QTRY_COMPARE(failed.count(), 1);
+
+        widget.setTile(pattern());
+        const Result rb = widget.readbackTile();
+        QVERIFY(rb.succeeded());
+        QCOMPARE(rb.source, Widget::ReadbackSource::CpuFallback);
+        QCOMPARE(rb.image.format(), QImage::Format_RGBA8888);
+    }
+
+    void nativeCrossPlatformBackendProbeOrSkip()
+    {
+        const QString platform = QGuiApplication::platformName();
+        if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal"))
+            QSKIP("Native cross-platform RHI widget test skipped under offscreen/minimal QPA.");
+
+        const auto preferred = janus::ui::GpuProbe::preferredRhiBackend();
+        if (preferred == janus::ui::GpuProbe::RhiBackend::Null)
+            QSKIP("No native hardware RHI backend active in this environment.");
+
+        Widget::Backend target = Widget::Backend::Null;
+        switch (preferred) {
+        case janus::ui::GpuProbe::RhiBackend::Direct3D11: target = Widget::Backend::Direct3D11; break;
+        case janus::ui::GpuProbe::RhiBackend::Direct3D12: target = Widget::Backend::Direct3D12; break;
+        case janus::ui::GpuProbe::RhiBackend::Metal: target = Widget::Backend::Metal; break;
+        case janus::ui::GpuProbe::RhiBackend::Vulkan: target = Widget::Backend::Vulkan; break;
+        case janus::ui::GpuProbe::RhiBackend::OpenGL: target = Widget::Backend::OpenGL; break;
+        case janus::ui::GpuProbe::RhiBackend::Null: break;
+        }
+        Widget widget;
+        QVERIFY(widget.setBackend(target));
+        const QImage src = pattern();
+        widget.setTile(src);
+        widget.resize(64, 64);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_COMPARE_WITH_TIMEOUT(widget.residencyState(), Widget::ResidencyState::TextureResident, 5000);
+        QSignalSpy completed(&widget, &Widget::readbackFinished);
+        const quint64 id = widget.requestReadback();
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+        const Result res = resultFor(completed, id);
+        QVERIFY(res.succeeded());
+        QCOMPARE(res.image, src);
     }
 };
 

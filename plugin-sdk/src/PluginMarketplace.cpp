@@ -125,7 +125,7 @@ Catalog verifiedCatalogForRevocation(const QString& root, const SignatureVerifie
 } // namespace
 
 Host currentHost() { return {QStringLiteral(JANUS_MARKET_HOST_VERSION), QString::fromLatin1(qVersion()),
-    QStringLiteral("janus-plugin-2.3"), QStringLiteral("windows-x64"), QStringLiteral(JANUS_MARKET_BUILD_TYPE)}; }
+    QStringLiteral("janus-plugin-2.3"), QStringLiteral(JANUS_HOST_PLATFORM), QStringLiteral(JANUS_MARKET_BUILD_TYPE)}; }
 QString defaultRoot() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/plugin-market"); }
 QUrl officialCatalogUrl() { return QUrl(QStringLiteral("https://github.com/mrQzs/JanusPic/releases/latest/download/plugins-catalog.json")); }
 
@@ -408,7 +408,7 @@ QList<VerifiedPluginCandidate> Store::candidates(QStringList* warnings) const {
         PluginEntry entry;
         entry.metadata = package.metadata;
         entry.manifestPath = QDir(directory).filePath(QStringLiteral("content/plugin.json"));
-        entry.libraryPath = QDir(directory).filePath(QStringLiteral("content/") + installed.id.section('.', -1) + QStringLiteral(".dll"));
+        entry.libraryPath = QDir(directory).filePath(QStringLiteral("content/") + expectedLibraryName(installed.id, currentHost().platform));
         const QString root = m_root;
         const auto verifier = m_verifier;
         result.append({entry, [root, directory, installed, verifier](QString* error) {

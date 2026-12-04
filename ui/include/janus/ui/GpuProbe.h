@@ -24,4 +24,21 @@ JANUS_UI_API bool softwareRenderer();
 // False on non-Windows platforms and non-native/offscreen Qt platforms.
 JANUS_UI_API bool d3d11Supported();
 
+enum class RhiBackend {
+    Null,
+    OpenGL,
+    Metal,
+    Vulkan,
+    Direct3D11,
+    Direct3D12,
+};
+
+JANUS_UI_API bool isSoftwareRendererName(const QString& renderer);
+JANUS_UI_API bool rhiBackendSupported(RhiBackend backend);
+JANUS_UI_API RhiBackend preferredRhiBackend();
+JANUS_UI_API QString rhiBackendDisplayName(RhiBackend backend);
+JANUS_UI_API QString rhiAdapterName();
+JANUS_UI_API bool usesDirect3D11Platform();
+JANUS_UI_API bool isSoftwareBackendOverride();
+
 }  // namespace janus::ui::GpuProbe

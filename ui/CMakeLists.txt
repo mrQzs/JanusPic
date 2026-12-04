@@ -309,10 +309,13 @@ endif()
 if(JANUS_ENABLE_QRHI_WIDGET)
     target_compile_definitions(janus-ui PRIVATE JANUS_ENABLE_QRHI_WIDGET=1)
     target_link_libraries(janus-ui PRIVATE Qt6::GuiPrivate)
+    set(_janus_rhi_shader_targets "GLSL;HLSL;MSL;SPIRV")
     qt_add_shaders(janus-ui janus_residency_shaders
         PREFIX "/janus/shaders"
         BASE resources/shaders
         GLSL "300 es,330"
+        HLSL "50"
+        MSL "12"
         FILES resources/shaders/residency.vert resources/shaders/residency.frag
     )
 endif()

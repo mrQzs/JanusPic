@@ -117,7 +117,8 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     if (!canHandle({}, filePath)) return nullptr;
     janus::base::HeavyWorkPermit permit;
 
-    LibRaw raw;
+    auto rawPtr = std::make_unique<LibRaw>();
+    LibRaw& raw = *rawPtr;
     detail::QFileRawDatastream stream(filePath);
     if (raw.open_datastream(&stream) != LIBRAW_SUCCESS) return nullptr;
 

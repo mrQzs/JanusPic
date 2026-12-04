@@ -1,63 +1,212 @@
 {
-  "schemaVersion": 1,
-  "verifiedOn": "2026-10-11",
-  "runtime": {
-    "id": "onnxruntime-cpu-win-x64",
-    "version": "1.31.0",
-    "license": "MIT",
-    "licenseUrl": "https://github.com/microsoft/onnxruntime/blob/v1.31.0/LICENSE",
-    "releaseUrl": "https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0",
-    "releasePublishedAt": "2026-10-09T04:51:32Z",
-    "prerelease": false,
-    "archive": {
-      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip",
-      "fileName": "onnxruntime-win-x64-1.31.0.zip",
-      "size": 82887349,
-      "sha256": "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195"
-    },
-    "files": [
-      {
-        "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll",
-        "fileName": "onnxruntime.dll",
-        "size": 17253176,
-        "sha256": "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c"
+  "schemaVersion": 2,
+  "verifiedOn": "2026-12-04",
+  "runtimes": {
+    "windows-x64": {
+      "id": "onnxruntime-cpu-win-x64",
+      "version": "1.31.0",
+      "license": "MIT",
+      "licenseUrl": "https://github.com/microsoft/onnxruntime/blob/v1.31.0/LICENSE",
+      "releaseUrl": "https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0",
+      "releasePublishedAt": "2026-10-09T04:51:32Z",
+      "prerelease": false,
+      "archive": {
+        "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.31.0/onnxruntime-win-x64-1.31.0.zip",
+        "fileName": "onnxruntime-win-x64-1.31.0.zip",
+        "size": 82887349,
+        "sha256": "3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195"
       },
-      {
-        "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime_providers_shared.dll",
-        "fileName": "onnxruntime_providers_shared.dll",
-        "size": 21816,
-        "sha256": "e45d471ea2a842b268c51291b96d53568b0dae10807f43d1fb7dc0eb84e83723"
-      }
-    ]
+      "files": [
+        {
+          "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll",
+          "fileName": "onnxruntime.dll",
+          "size": 17253176,
+          "sha256": "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c"
+        },
+        {
+          "archivePath": "onnxruntime-win-x64-1.31.0/lib/onnxruntime_providers_shared.dll",
+          "fileName": "onnxruntime_providers_shared.dll",
+          "size": 21816,
+          "sha256": "e45d471ea2a842b268c51291b96d53568b0dae10807f43d1fb7dc0eb84e83723"
+        }
+      ]
+    },
+    "darwin-arm64": {
+      "id": "onnxruntime-cpu-osx-arm64",
+      "version": "1.31.0",
+      "license": "MIT",
+      "packageUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0",
+      "archive": {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "fileName": "microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "size": 159626085,
+        "sha256": "7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b"
+      },
+      "files": [
+        {
+          "archivePath": "runtimes/osx-arm64/native/libonnxruntime.dylib",
+          "fileName": "libonnxruntime.dylib",
+          "size": 44830288,
+          "sha256": "83973572676032b4ba9418afed0b51f45599d35bb4e4628ca8ae1954c8362e31"
+        }
+      ]
+    },
+    "darwin-x64": {
+      "id": "onnxruntime-cpu-osx-x64",
+      "version": "1.23.2",
+      "license": "MIT",
+      "packageUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.23.2",
+      "archive": {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.2/microsoft.ml.onnxruntime.1.23.2.nupkg",
+        "fileName": "microsoft.ml.onnxruntime.1.23.2.nupkg",
+        "size": 123371574,
+        "sha256": "25fe172f7fcdf34f2b5b02c8b997f6b88abc282956849d4af4335af23d0c4e4a"
+      },
+      "files": [
+        {
+          "archivePath": "runtimes/osx-x64/native/libonnxruntime.dylib",
+          "fileName": "libonnxruntime.dylib",
+          "size": 39742608,
+          "sha256": "8c9c78de65ea3786f987c0d980e9c1b13a3a5fbc6b3e2965ba05b450e6e4c054"
+        }
+      ]
+    },
+    "linux-x64": {
+      "id": "onnxruntime-cpu-linux-x64",
+      "version": "1.31.0",
+      "license": "MIT",
+      "packageUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0",
+      "archive": {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "fileName": "microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "size": 159626085,
+        "sha256": "7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b"
+      },
+      "files": [
+        {
+          "archivePath": "runtimes/linux-x64/native/libonnxruntime.so",
+          "fileName": "libonnxruntime.so",
+          "size": 29345384,
+          "sha256": "469849977cb60744ea160927e1a3a0643fd4c55c0aff743251c6d293402e334e"
+        },
+        {
+          "archivePath": "runtimes/linux-x64/native/libonnxruntime_providers_shared.so",
+          "fileName": "libonnxruntime_providers_shared.so",
+          "size": 14632,
+          "sha256": "086ec1d5388f64153d9c63470d126693db9a182c8ce236d3a1119068471b8a0d"
+        }
+      ]
+    },
+    "linux-arm64": {
+      "id": "onnxruntime-cpu-linux-arm64",
+      "version": "1.31.0",
+      "license": "MIT",
+      "packageUrl": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0",
+      "archive": {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "fileName": "microsoft.ml.onnxruntime.1.31.0.nupkg",
+        "size": 159626085,
+        "sha256": "7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b"
+      },
+      "files": [
+        {
+          "archivePath": "runtimes/linux-arm64/native/libonnxruntime.so",
+          "fileName": "libonnxruntime.so",
+          "size": 25266408,
+          "sha256": "595c7f7a6775f5c7b3d567c3ed94c04f722092575abcc092560f5208a54daf99"
+        },
+        {
+          "archivePath": "runtimes/linux-arm64/native/libonnxruntime_providers_shared.so",
+          "fileName": "libonnxruntime_providers_shared.so",
+          "size": 198792,
+          "sha256": "3b6be288fbfb7dff8770d08a23defdde18e8f7e0f5a2b344a0e5e238c999ea88"
+        }
+      ]
+    },
+    "harmony-arm64": {
+      "id": "onnxruntime-harmony-arm64",
+      "version": "1.31.0",
+      "license": "MIT",
+      "bundled": true,
+      "harmonyDeviceVerified": false,
+      "bundleLibrary": "libonnxruntime.so",
+      "files": []
+    }
   },
-  "gpuRuntime": {
-    "id": "windows-ml-runtime-win-x64",
-    "version": "2.5.96",
-    "onnxRuntimeVersion": "1.28.3",
-    "executionProvider": "DML",
-    "license": "Microsoft Software License Terms - Microsoft Windows ML Runtime",
-    "licenseFile": "licenses/WindowsML-Runtime-License.txt",
-    "packageUrl": "https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96",
-    "archive": {
-      "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.ai.machinelearning/2.5.96/microsoft.windows.ai.machinelearning.2.5.96.nupkg",
-      "fileName": "microsoft.windows.ai.machinelearning.2.5.96.nupkg",
-      "size": 52171134,
-      "sha256": "35d6e84feb4142e8cecaf36704fa3ab0fc8251d892850fb80e8341f7d09653a3"
-    },
-    "files": [
-      {
-        "archivePath": "runtimes/win-x64/native/onnxruntime.dll",
-        "fileName": "onnxruntime.dll",
-        "size": 23579512,
-        "sha256": "f4904f839c48216fa98c83847a9eb8ded25e3258105630cad98916329a0538ef"
+  "gpuRuntimes": {
+    "windows-x64": {
+      "id": "windows-ml-runtime-win-x64",
+      "version": "2.5.96",
+      "onnxRuntimeVersion": "1.28.3",
+      "executionProvider": "DML",
+      "provider": "dml",
+      "license": "Microsoft Software License Terms - Microsoft Windows ML Runtime",
+      "licenseFile": "licenses/WindowsML-Runtime-License.txt",
+      "packageUrl": "https://www.nuget.org/packages/Microsoft.Windows.AI.MachineLearning/2.5.96",
+      "archive": {
+        "url": "https://api.nuget.org/v3-flatcontainer/microsoft.windows.ai.machinelearning/2.5.96/microsoft.windows.ai.machinelearning.2.5.96.nupkg",
+        "fileName": "microsoft.windows.ai.machinelearning.2.5.96.nupkg",
+        "size": 52171134,
+        "sha256": "35d6e84feb4142e8cecaf36704fa3ab0fc8251d892850fb80e8341f7d09653a3"
       },
-      {
-        "archivePath": "runtimes/win-x64/native/DirectML.dll",
-        "fileName": "DirectML.dll",
-        "size": 18700648,
-        "sha256": "82c6e345cc62a9d1e06874aac4e3e1f990432a2baeae5888477933e26b2c0894"
-      }
-    ]
+      "files": [
+        {
+          "archivePath": "runtimes/win-x64/native/onnxruntime.dll",
+          "fileName": "onnxruntime.dll",
+          "size": 23579512,
+          "sha256": "f4904f839c48216fa98c83847a9eb8ded25e3258105630cad98916329a0538ef"
+        },
+        {
+          "archivePath": "runtimes/win-x64/native/DirectML.dll",
+          "fileName": "DirectML.dll",
+          "size": 18700648,
+          "sha256": "82c6e345cc62a9d1e06874aac4e3e1f990432a2baeae5888477933e26b2c0894"
+        }
+      ]
+    },
+    "darwin-arm64": {
+      "id": "coreml-builtin-darwin-arm64",
+      "version": "1.31.0",
+      "executionProvider": "CoreML",
+      "provider": "coreml",
+      "builtin": true,
+      "files": []
+    },
+    "darwin-x64": {
+      "id": "coreml-builtin-darwin-x64",
+      "version": "1.23.2",
+      "executionProvider": "CoreML",
+      "provider": "coreml",
+      "builtin": true,
+      "files": []
+    },
+    "linux-x64": {
+      "id": "linux-x64-ep",
+      "version": "1.31.0",
+      "executionProvider": "CPU",
+      "provider": "cpu",
+      "builtin": true,
+      "supportedProviders": ["cuda", "openvino", "cpu"],
+      "files": []
+    },
+    "linux-arm64": {
+      "id": "linux-arm64-ep",
+      "version": "1.31.0",
+      "executionProvider": "CPU",
+      "provider": "cpu",
+      "builtin": true,
+      "supportedProviders": ["cuda", "cpu"],
+      "files": []
+    },
+    "harmony-arm64": {
+      "id": "harmony-nnrt-arm64",
+      "version": "1.31.0",
+      "executionProvider": "NNRt",
+      "provider": "nnrt",
+      "bundled": true,
+      "harmonyDeviceVerified": false,
+      "files": []
+    }
   },
   "models": [
     {

@@ -181,3 +181,19 @@ find_program(JANUS_JPEGTRAN_EXECUTABLE
 if(JANUS_JPEGTRAN_EXECUTABLE)
     set(JANUS_HAS_JPEGTRAN ON)
 endif()
+
+# ----- turbojpeg ------------------------------------------------------------
+find_path(JANUS_OHOS_TURBOJPEG_INCLUDE_DIR turbojpeg.h
+    HINTS "${_janus_ohos_root}/libjpeg-turbo/include" "${_janus_ohos_root}/include"
+    NO_DEFAULT_PATH)
+find_library(JANUS_OHOS_TURBOJPEG_LIBRARY
+    NAMES turbojpeg libturbojpeg
+    HINTS "${_janus_ohos_root}/libjpeg-turbo/lib" "${_janus_ohos_root}/lib"
+    NO_DEFAULT_PATH)
+if(JANUS_OHOS_TURBOJPEG_INCLUDE_DIR AND JANUS_OHOS_TURBOJPEG_LIBRARY)
+    add_library(janus::turbojpeg UNKNOWN IMPORTED)
+    set_target_properties(janus::turbojpeg PROPERTIES
+        IMPORTED_LOCATION "${JANUS_OHOS_TURBOJPEG_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_OHOS_TURBOJPEG_INCLUDE_DIR}")
+    set(JANUS_HAS_TURBOJPEG ON)
+endif()

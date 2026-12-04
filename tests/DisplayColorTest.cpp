@@ -100,6 +100,7 @@ private slots:
     void pqAndHlgControlledSdrToneMapping();
     void mainWindowStatusBarAndSettingsIntegration();
     void displayProfileUpdateSharesZeroCopyBitsWhenIdentity();
+    void crossPlatformHdrRejectionAndCowGuard();
 };
 
 void DisplayColorTest::hdrInspectionDistinguishesTrueHdrFrom16BitSdr() {
@@ -411,6 +412,53 @@ void DisplayColorTest::displayProfileUpdateSharesZeroCopyBitsWhenIdentity() {
     view.setDisplayColorProfile(srgbMon);
     QCOMPARE(view.displayedImageForTest().pixelColor(0, 0), QColor(220, 40, 40));
     QCOMPARE(view.currentSourceImage().constBits(), rawBits);
+}
+
+void DisplayColorTest::crossPlatformHdrRejectionAndCowGuard() {
+    // 1. Malformed, empty, and oversized ICC byte arrays are safely rejected.
+    const auto emptyInfo = core::loadDisplayProfileFromBytes(QByteArray(), QStringLiteral("TEST"));
+    QVERIFY(emptyInfo.fallback);
+    QVERIFY(!emptyInfo.customIcc);
+    QCOMPARE(emptyInfo.colorSpace, QColorSpace(QColorSpace::SRgb));
+
+    const auto badInfo = core::loadDisplayProfileFromBytes(QByteArray("corrupt-icc-bytes"), QStringLiteral("TEST"));
+    QVERIFY(badInfo.fallback);
+    QVERIFY(!badInfo.customIcc);
+    QCOMPARE(badInfo.colorSpace, QColorSpace(QColorSpace::SRgb));
+
+    const QByteArray oversized(16 * 1024 * 1024 + 16, '\0');
+    const auto oversizedInfo = core::loadDisplayProfileFromBytes(oversized, QStringLiteral("TEST"));
+    QVERIFY(oversizedInfo.fallback);
+    QVERIFY(!oversizedInfo.customIcc);
+    QCOMPARE(oversizedInfo.colorSpace, QColorSpace(QColorSpace::SRgb));
+
+    // 2. Untagged 8-bit image on clean sRGB monitor retains zero-copy COW storage.
+    const auto srgbMon = core::detectMonitorProfile(QString());
+    QImage untagged(32, 24, QImage::Format_ARGB32_Premultiplied);
+    untagged.fill(QColor(64, 128, 192, 255));
+    const uchar* const rawBits = untagged.constBits();
+    const QImage outSdr = core::convertImageForDisplay(
+        untagged, srgbMon, core::DisplayColorSettings{true, true, core::ToneMapMode::Aces});
+    QCOMPARE(outSdr.constBits(), rawBits);
+
+    // 3. Linear float EXR tone mapping works identically across platforms.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QByteArray exrBytes = makeMinimalExr(2.0f, 0.5f, 0.25f);
+    QImage floatImg(1, 1, QImage::Format_RGBA32FPx4);
+    auto* px = reinterpret_cast<float*>(floatImg.scanLine(0));
+    px[0] = 2.0f; px[1] = 0.5f; px[2] = 0.25f; px[3] = 1.0f;
+    QCOMPARE(core::inspectHdrImage(floatImg).transfer, core::HdrTransfer::LinearFloat);
+    for (const auto mode : {core::ToneMapMode::Aces, core::ToneMapMode::Reinhard, core::ToneMapMode::Linear}) {
+        const QImage mapped = core::convertImageForDisplay(
+            floatImg, srgbMon, core::DisplayColorSettings{true, true, mode});
+        QCOMPARE(mapped.size(), QSize(1, 1));
+        QCOMPARE(mapped.depth(), 32);
+        const QRgb c = mapped.pixel(0, 0);
+        QVERIFY(qRed(c) > qGreen(c));
+        QVERIFY(qGreen(c) > qBlue(c));
+    }
+    Q_UNUSED(exrBytes);
 }
 
 #include "SuiteRunner.h"

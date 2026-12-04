@@ -84,7 +84,7 @@ Package parsePackage(const QByteArray& bytes, const Host& host, const std::atomi
     if (!sameHost(result.host, host) || result.metadata.abi != result.host.abi) {
         result.error = qtTrId("插件包与当前应用、Qt、架构或构建类型不兼容。"); return result;
     }
-    const QString library = result.metadata.id.section('.', -1) + QStringLiteral(".dll");
+    const QString library = expectedLibraryName(result.metadata.id, result.host.platform);
     QSet<QString> paths;
     qint64 total = 0; bool manifestFound = false, libraryFound = false;
     for (const auto& item : files) {
@@ -108,7 +108,7 @@ Package parsePackage(const QByteArray& bytes, const Host& host, const std::atomi
             if (QJsonDocument::fromJson(decoded.decoded).object() != metadata) return bad();
             manifestFound = true;
         }
-        if (path == library) { if (size < 2 || !decoded.decoded.startsWith("MZ")) return bad(); libraryFound = true; }
+        if (path == library) { if (!validLibraryBinary(decoded.decoded, result.host.platform)) return bad(); libraryFound = true; }
         result.files.append({path, digest, size, decoded.decoded});
     }
     if (!manifestFound || !libraryFound) return bad();
@@ -198,5 +198,30 @@ Catalog parseCatalog(const QByteArray& bytes, const QDateTime& now, bool enforce
         ids.insert(item.metadata.id); result.entries.append(item);
     }
     return result;
+}
+
+QString expectedLibrarySuffix(const QString& platform) {
+    if (platform.startsWith(QLatin1String("windows-"))) return QStringLiteral(".dll");
+    if (platform.startsWith(QLatin1String("darwin-"))) return QStringLiteral(".dylib");
+    return QStringLiteral(".so");
+}
+
+QString expectedLibraryName(const QString& pluginId, const QString& platform) {
+    return pluginId.section(QLatin1Char('.'), -1) + expectedLibrarySuffix(platform);
+}
+
+bool validLibraryBinary(const QByteArray& bytes, const QString& platform) {
+    if (platform.startsWith(QLatin1String("windows-")))
+        return bytes.size() >= 2 && bytes.startsWith("MZ");
+    if (platform.startsWith(QLatin1String("darwin-"))) {
+        if (bytes.size() < 4) return false;
+        const auto* b = reinterpret_cast<const unsigned char*>(bytes.constData());
+        const quint32 magic = (quint32(b[0]) << 24) | (quint32(b[1]) << 16) | (quint32(b[2]) << 8) | quint32(b[3]);
+        return magic == 0xfeedfaceu || magic == 0xcefaedfeu
+            || magic == 0xfeedfacfu || magic == 0xcffaedfeu
+            || magic == 0xcafebabeu || magic == 0xbebafecau
+            || magic == 0xcafebabfu || magic == 0xbfbafecau;
+    }
+    return bytes.size() >= 4 && bytes.startsWith("\x7f""ELF");
 }
 } // namespace janus::plugin::market::detail

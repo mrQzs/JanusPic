@@ -55,9 +55,9 @@ QString hubStatusTone(const HubItem& item) {
     return item.enabled ? QStringLiteral("restart") : QStringLiteral("off");
 }
 
-QString hubPluginsDir() {
-    return QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("plugins"));
-}
+static QString resolveHubPluginsDir();
+
+QString hubPluginsDir() { return resolveHubPluginsDir(); }
 
 QVector<HubItem> toHubItems(const QList<PluginEntry>& entries) {
     QVector<HubItem> out;
@@ -205,6 +205,24 @@ QVector<HubItem> missingPlugins(const QVector<HubItem>& present, const QVariantM
         out.push_back(h);
     }
     return out;
+}
+
+static QString resolveHubPluginsDir() {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+#ifdef Q_OS_MACOS
+        QDir(appDir).absoluteFilePath(QStringLiteral("../PlugIns/plugins")),
+#endif
+        QDir(appDir).absoluteFilePath(QStringLiteral("plugins")),
+#ifdef Q_OS_LINUX
+        QDir(appDir).absoluteFilePath(QStringLiteral("../lib/januspic/plugins")),
+        QStringLiteral("/usr/lib/januspic/plugins"),
+#endif
+    };
+    for (const QString& candidate : candidates) {
+        if (QDir(candidate).exists()) return candidate;
+    }
+    return QDir(appDir).absoluteFilePath(QStringLiteral("plugins"));
 }
 
 }  // namespace janus::ui

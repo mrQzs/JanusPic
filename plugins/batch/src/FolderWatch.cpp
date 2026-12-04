@@ -39,7 +39,23 @@ bool FolderWatch::start(const QString& dir, const QStringList& extensions, const
     // 开始时已经在的文件不处理:只认之后新来的。
     for (const QFileInfo& f : QDir(m_dir).entryInfoList(QDir::Files | QDir::NoDotAndDotDot))
         m_known.insert(f.absoluteFilePath());
-    m_watcher = new QFileSystemWatcher({m_dir}, this);
+    m_watcher = new QFileSystemWatcher(this);
+    if (!m_watcher->addPath(m_dir)) {
+#ifdef Q_OS_LINUX
+        QFile limitFile(QStringLiteral("/proc/sys/fs/inotify/max_user_watches"));
+        QString limitText;
+        if (limitFile.open(QIODevice::ReadOnly)) {
+            limitText = QString::fromLatin1(limitFile.readAll()).trimmed();
+        }
+        qWarning("batch: QFileSystemWatcher::addPath failed for %s (Linux inotify max_user_watches=%s)",
+                 qPrintable(m_dir),
+                 limitText.isEmpty() ? "unknown" : qPrintable(limitText));
+#else
+        qWarning("batch: QFileSystemWatcher::addPath failed for %s", qPrintable(m_dir));
+#endif
+        stop();
+        return false;
+    }
     connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &FolderWatch::scan);
     m_timer->start();
     return true;

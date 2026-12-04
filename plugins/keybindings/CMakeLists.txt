@@ -1,3 +1,20 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(keybindings-engine
+        SOURCES
+            src/KeybindingsStore.cpp
+            src/KeybindingsStore.h
+            src/ShortcutBinding.cpp
+            src/ShortcutBinding.h
+        LINKS
+            Qt6::Core
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    return()
+endif()
+
 janus_add_plugin(keybindings
     ID        com.janus.keybindings
     MANIFEST  plugin.json

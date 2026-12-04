@@ -385,27 +385,37 @@ ImageView::~ImageView() {
 }
 
 bool ImageView::rhiCanvasSupported() {
-#ifdef Q_OS_WIN
-    return QGuiApplication::platformName() == QLatin1String("windows")
-        && GpuProbe::d3d11Supported();
+#ifdef JANUS_ENABLE_QRHI_WIDGET
+    return GpuProbe::preferredRhiBackend() != GpuProbe::RhiBackend::Null;
 #else
     return false;
 #endif
 }
 
 void ImageView::setRhiCanvasEnabled(bool enabled) {
-    enabled = enabled && rhiCanvasSupported();
+    const GpuProbe::RhiBackend preferred = enabled ? GpuProbe::preferredRhiBackend()
+                                                   : GpuProbe::RhiBackend::Null;
+    enabled = enabled && preferred != GpuProbe::RhiBackend::Null;
     if (enabled == m_rhiEnabled) return;
     if (enabled && !m_rhiCanvas) {
         // Configure the API before showing the top-level window. All renderer
-        // widgets in this window must use D3D11; never inject QOpenGLWidget.
+        // widgets in this window must use the selected RHI backend; never inject QOpenGLWidget.
         if (window()->isVisible()) return;
         m_rhiCanvas = new RhiResidencyWidget(viewport());
         m_rhiCanvas->setObjectName(QStringLiteral("imageRhiCanvas"));
         m_rhiCanvas->setAttribute(Qt::WA_TransparentForMouseEvents);
         m_rhiCanvas->setFocusPolicy(Qt::NoFocus);
         m_rhiCanvas->hide();
-        if (!m_rhiCanvas->setBackend(RhiResidencyWidget::Backend::Direct3D11)) {
+        RhiResidencyWidget::Backend targetBackend = RhiResidencyWidget::Backend::Null;
+        switch (preferred) {
+        case GpuProbe::RhiBackend::Direct3D11: targetBackend = RhiResidencyWidget::Backend::Direct3D11; break;
+        case GpuProbe::RhiBackend::Direct3D12: targetBackend = RhiResidencyWidget::Backend::Direct3D12; break;
+        case GpuProbe::RhiBackend::Metal: targetBackend = RhiResidencyWidget::Backend::Metal; break;
+        case GpuProbe::RhiBackend::Vulkan: targetBackend = RhiResidencyWidget::Backend::Vulkan; break;
+        case GpuProbe::RhiBackend::OpenGL: targetBackend = RhiResidencyWidget::Backend::OpenGL; break;
+        case GpuProbe::RhiBackend::Null: targetBackend = RhiResidencyWidget::Backend::Null; break;
+        }
+        if (!m_rhiCanvas->setBackend(targetBackend)) {
             delete m_rhiCanvas; m_rhiCanvas = nullptr;
             return;
         }

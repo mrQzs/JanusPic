@@ -618,12 +618,9 @@ bool MainWindow::Impl::pixelResidencyEligible() const {
 void MainWindow::Impl::updatePixelResidency() {
     if (!m_pixelResidency) return;
     const auto applyResidency = [this] {
-        bool enabled = false;
-#ifdef Q_OS_WIN
-        enabled = m_ctx && m_ctx->config()
+        const bool enabled = m_ctx && m_ctx->config()
             && m_ctx->config()->get(QStringLiteral("perf/gpuCanvas"), false).toBool()
             && m_view && m_view->rhiCanvasEnabled();
-#endif
         m_pixelResidency->setEnabled(enabled);
     };
     applyResidency();

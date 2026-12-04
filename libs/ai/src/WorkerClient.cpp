@@ -1,4 +1,5 @@
 #include "WorkerClient.h"
+#include "AiPlatformBackend.h"
 #include "PerfImageIo.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/PerfTrace.h"
@@ -9,7 +10,6 @@
 #include <QImageReader>
 #include <QThread>
 #include <utility>
-
 namespace janus::ai::detail {
 
 bool cancelled(const std::atomic_bool* flag) {
@@ -76,25 +76,25 @@ QJsonObject workerRequest(ModelId model, const QString& root, int protocol,
         {QStringLiteral("modelPath"), modelPath(model, root)},
         {QStringLiteral("runtimePath"), runtimePath(root)},
         {QStringLiteral("modelSha256"), spec.asset.sha256},
-        {QStringLiteral("runtimeSha256"), hashOf(runtimeSpec(), QStringLiteral("onnxruntime.dll"))},
+        {QStringLiteral("runtimeSha256"), hashOf(runtimeSpec(), platform::sharedLibraryFileName(QStringLiteral("onnxruntime")))},
         {QStringLiteral("inputPath"), inputPath}, {QStringLiteral("outputPath"), outputPath},
         {QStringLiteral("threads"), qBound(1, janus::base::nestedWorkerLimit(), 4)}};
-    // B7-T3:显卡包就绪且偏好允许时换成 Windows ML 的 ORT + DirectML;原来的 CPU 运行库留在
-    // cpu* 字段里(worker 不读),显卡出错时宿主据此用 CPU 重做一次。
+    // B7-T3:加速运行时就绪且偏好允许时启用 GPU/NPU EP;原来的 CPU 运行库留在
+    // cpu* 字段里(worker 不读),加速出错时宿主据此用 CPU 重做一次。
     const ExecutionPlan plan = executionPlan(root);
-    if (plan.gpu) {
-        const QString gpuDir = gpuRuntimeDirectory(root);
+    const QString provider = platform::defaultGpuProvider();
+    if (plan.gpu && provider != QLatin1String("cpu")) {
+        const QString ortLib = platform::sharedLibraryFileName(QStringLiteral("onnxruntime"));
         request.insert(QStringLiteral("cpuRuntimePath"), request.value(QStringLiteral("runtimePath")));
         request.insert(QStringLiteral("cpuRuntimeSha256"), request.value(QStringLiteral("runtimeSha256")));
-        request.insert(QStringLiteral("runtimePath"), gpuDir + QStringLiteral("/onnxruntime.dll"));
-        request.insert(QStringLiteral("runtimeSha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("onnxruntime.dll")));
-        request.insert(QStringLiteral("provider"), QStringLiteral("dml"));
-        request.insert(QStringLiteral("deviceId"), plan.adapter.index);
-        request.insert(QStringLiteral("deviceName"), plan.adapter.name);
-        request.insert(QStringLiteral("providerLibraryPath"), gpuDir + QStringLiteral("/DirectML.dll"));
-        request.insert(QStringLiteral("providerLibrarySha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("DirectML.dll")));
-    }
-    return request;
+        if (!gpuRuntimeSpec().files.isEmpty()) {
+            const QString gpuDir = gpuRuntimeDirectory(root);
+            request.insert(QStringLiteral("runtimePath"), gpuDir + QLatin1Char('/') + ortLib);
+            request.insert(QStringLiteral("runtimeSha256"), hashOf(gpuRuntimeSpec(), ortLib));
+            request.insert(QStringLiteral("providerLibraryPath"), gpuDir + QStringLiteral("/DirectML.dll"));
+            request.insert(QStringLiteral("providerLibrarySha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("DirectML.dll")));
+        } request.insert(QStringLiteral("provider"), provider); request.insert(QStringLiteral("deviceId"), plan.adapter.index); request.insert(QStringLiteral("deviceName"), plan.adapter.name);
+    } return request;
 }
 
 Result readRgbaOutput(const QString& path, const QSize& size, QImage::Format format,

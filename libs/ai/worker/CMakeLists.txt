@@ -11,11 +11,19 @@ target_include_directories(JanusAiWorker PRIVATE
 target_link_libraries(JanusAiWorker PRIVATE Qt6::Core Qt6::Gui janus::perf)
 set_target_properties(JanusAiWorker PROPERTIES WIN32_EXECUTABLE FALSE)
 if(APPLE)
+    option(JANUS_MACOSX_BUNDLE "Build JanusPic as a macOS .app bundle" OFF)
     set_target_properties(JanusAiWorker PROPERTIES
         MACOSX_RPATH  ON
         BUILD_RPATH   "@executable_path;@executable_path/../Frameworks"
         INSTALL_RPATH "@executable_path;@executable_path/../Frameworks"
     )
+    if(JANUS_MACOSX_BUNDLE)
+        add_custom_command(TARGET JanusAiWorker POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${JANUS_RUNTIME_OUTPUT_DIR}/JanusPic.app/Contents/Helpers"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:JanusAiWorker>" "${JANUS_RUNTIME_OUTPUT_DIR}/JanusPic.app/Contents/Helpers/JanusAiWorker"
+            VERBATIM
+        )
+    endif()
 elseif(UNIX)
     set_target_properties(JanusAiWorker PROPERTIES
         BUILD_RPATH_USE_ORIGIN ON

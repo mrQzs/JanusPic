@@ -16,7 +16,7 @@ bool AppPlatformBootstrap::hasCommandLineOutput(bool /*error*/) {
 QStringList PlatformPaths::pluginSearchDirectories() {
     const QString appDir = QCoreApplication::applicationDirPath();
     return {
-        QDir(appDir).absoluteFilePath(QStringLiteral("../PlugIns")),
+        QDir(appDir).absoluteFilePath(QStringLiteral("../PlugIns/plugins")),
         QDir(appDir).absoluteFilePath(QStringLiteral("plugins")),
     };
 }

@@ -14,7 +14,7 @@
 #if JANUS_LENS_HAS_LIBRAW
 #include <libraw/libraw.h>
 #endif
-
+#include <memory>
 #include <QCoreApplication>
 #include <QRegularExpression>
 
@@ -39,7 +39,7 @@ lens::ShotInfo readShot(const QString& path) {
     shot.aperture = leadingNumber(meta.fNumber);
 #if JANUS_LENS_HAS_LIBRAW
     if (shot.lens.isEmpty()) {
-        LibRaw raw;
+        auto rawHolder = std::make_unique<LibRaw>(); LibRaw& raw = *rawHolder;
 #ifdef Q_OS_WIN
         const int status = raw.open_file(reinterpret_cast<const wchar_t*>(path.utf16()));
 #else

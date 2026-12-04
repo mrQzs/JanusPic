@@ -335,7 +335,7 @@ void DocumentSession::startDecode(const InFlight& request) {
     const auto perf = request.perf;
     const auto cacheToken = request.cacheToken;
     janus::base::perfInstant("document.submitted", perf);
-    auto executeDecode = [this, p, page, forceFull, cancel, knownFullSize, perf, cacheToken](
+    auto executeDecode = [this, p, page, forceFull, cancel, knownFullSize, cacheToken](
                              bool& cancelledBefore,
                              bool& cancelledAfter) -> DecodeResult {
         if (cancelled(cancel.get())) {

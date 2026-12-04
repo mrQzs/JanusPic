@@ -1,3 +1,20 @@
+if(JANUS_PLUGINS_HEADLESS)
+    janus_add_plugin_engine(color-adjust-engine
+        SOURCES
+            src/ColorAdjustEngine.cpp
+            src/ColorAdjustEngine.h
+            src/Histogram.cpp
+            src/Histogram.h
+        LINKS
+            Qt6::Core
+            Qt6::Gui
+            janus::janus-plugin-sdk
+            janus::janus-core
+            janus::janus-base
+    )
+    return()
+endif()
+
 janus_add_plugin(color-adjust
     ID        com.janus.color-adjust
     MANIFEST  plugin.json
