@@ -11,14 +11,14 @@
 #include <functional>
 #include <memory>
 
-#if JANUS_HAS_LIBARCHIVE
-#include "ArchiveSession.h"
-#endif
-
 namespace janus::plugin { class IEventBus; }
 
 namespace janus::core {
 
+class ArchiveSession;
+struct ArchiveEntry;
+struct ArchiveScanSummary;
+enum class ArchiveOpenStatus;
 class IImageSourceRegistry;
 
 // T9.2:setCurrent 的目录扫描后台化(QObject 化供 queued 回投)。
@@ -52,19 +52,11 @@ public:
     void    reset() override;   // 七轮确认:清上下文+代际推进(在飞扫描不发布)
 
     // F21 压缩包直读探针(ABI append)。libarchive 缺席时恒非 archive。
-#if JANUS_HAS_LIBARCHIVE
-    bool    isArchiveContext() const override { return m_archiveSession != nullptr; }
-    QString archiveDisplayName() const override {
-        return m_archiveSession ? m_archiveSession->displayName() : QString();
-    }
-    std::shared_ptr<void> archiveSessionHandle() const override { return m_archiveSession; }
+    bool    isArchiveContext() const override;
+    QString archiveDisplayName() const override;
+    std::shared_ptr<void> archiveSessionHandle() const override;
     // F21 浏览器片1:id+displayPath 双凭原子定位(接口注释见 IDirectoryNavigator)。
     bool setCurrentArchiveEntry(int id, const QString& expectedDisplayPath) override;
-#else
-    bool    isArchiveContext() const override { return false; }
-    QString archiveDisplayName() const override { return {}; }
-    std::shared_ptr<void> archiveSessionHandle() const override { return {}; }
-#endif
 
     // T9.2 测试注入(设计门一审中5):替换扫描任务执行体——测试可持有
     // 任务、按序放行,代际/排水矩阵不赌 sleep 时序。不进公共接口。
@@ -96,17 +88,13 @@ private:
     void rescan(const QString& dirPath);           // 同步(refresh 用)
     void startScan(const QString& preferredPath, bool seedWasDirectory);
 
-#if JANUS_HAS_LIBARCHIVE
-    // F21 archive 分支(目录路径零改动;全 #if 门控)。setCurrent 检测到压缩包
-    // 时走此:建会话、后台单趟抽取(复用 m_scanPool/代际/executor)、完成后
-    // 从会话条目建 m_allEntries(设计 §3.2)。
+    // F21 archive 分支(目录路径零改动;保持类布局与虚表与 JANUS_HAS_LIBARCHIVE 无关)。
     bool setCurrentArchive(const QString& archivePath);
     void startArchiveScan();
     void onArchiveScanReady(quint64 gen, std::shared_ptr<ArchiveSession> session,
                             ArchiveScanSummary summary,
                             QVector<ArchiveEntry> entries, ArchiveOpenStatus status);
     void rebuildEntriesFromArchive();   // 会话条目 → m_allEntries(临时路径投影)
-#endif
     // S-SETTINGS 片2 复核修正(低3):dirAccessible=扫描时目录仍存在——
     // 空条目集须区分「真空目录」与「目录已失效/不可达」(payload 附加键,
     // 消费端据此分流空态/错误态;QVariantMap 附加不破 ABI)。
@@ -137,11 +125,9 @@ private:
     bool                  m_pendingSeedWasDirectory = false;
     ScanExecutor          m_scanExecutor;
 
-#if JANUS_HAS_LIBARCHIVE
     // 活跃压缩包会话(shared_ptr:片3 窗口可持 lease 令临时目录存活)。
     // 新 setCurrent 到目录/别的压缩包即 reset(无 lease 则临时清理)。
     std::shared_ptr<ArchiveSession> m_archiveSession;
-#endif
 };
 
 }  // namespace janus::core

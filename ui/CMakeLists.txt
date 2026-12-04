@@ -4,6 +4,7 @@ set(_public_headers
     include/janus/ui/GpuProbe.h
     include/janus/ui/MainWindow.h
     include/janus/ui/ThemeService.h
+    include/janus/ui/UiShellRegistry.h
 )
 
 set(_sources
@@ -248,9 +249,46 @@ set(_sources
     src/ProgressDialog.h
     src/UrlOpenDialog.cpp     # F11 片1:打开网络图片对话框
     src/UrlOpenDialog.h
+    src/UiShellBackend.h
+    src/UiShellRegistry.cpp
+    src/UiShellRegistryInit.cpp
     resources/janus_theme.qrc
     resources/janus_brand.qrc
 )
+
+if(WIN32)
+    list(APPEND _sources
+        src/platform/win/Win32ApartmentSupport.h
+        src/platform/win/UiShellBackend_win.cpp
+        src/platform/win/PaintDiagnostics_win.cpp
+        src/platform/win/FileAssociation_win.cpp
+        src/platform/win/HostShellService_win.cpp
+        src/platform/win/ShareService_win.cpp
+        src/platform/win/WallpaperService_win.cpp
+        src/platform/win/WindowChromeBridge_win.cpp
+        src/platform/win/TrayHostAdapter_win.cpp
+        src/platform/win/AppUpdateService_win.cpp
+        src/platform/win/PrinterStatusService_win.cpp
+    )
+elseif(APPLE)
+    list(APPEND _sources
+        src/platform/macos/UiShellBackend_mac.mm
+        src/platform/macos/PaintDiagnostics_mac.mm
+        src/platform/macos/UiShellStubs_mac.mm
+    )
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _sources
+        src/platform/harmony/UiShellBackend_harmony.cpp
+        src/platform/harmony/PaintDiagnostics_harmony.cpp
+        src/platform/harmony/UiShellStubs_harmony.cpp
+    )
+elseif(UNIX)
+    list(APPEND _sources
+        src/platform/linux/UiShellBackend_linux.cpp
+        src/platform/linux/PaintDiagnostics_linux.cpp
+        src/platform/linux/UiShellStubs_linux.cpp
+    )
+endif()
 
 janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
@@ -286,7 +324,7 @@ endif()
 #        当前默认应用(CoCreateInstance/CoTaskMemFree)。
 # shlwapi:B11-T1 诊断页 AssocQueryStringW 取各扩展名的默认应用名。
 if(WIN32)
-    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 shlwapi windowsapp wintrust crypt32 version)
+    target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 shlwapi windowsapp wintrust crypt32 version winspool)
 endif()
 
 set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING

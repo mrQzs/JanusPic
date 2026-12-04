@@ -26,10 +26,10 @@
 #include <limits>
 #include <utility>
 
-#ifdef Q_OS_WIN
-#  include <dwmapi.h>
-#  include <windows.h>
-#endif
+#include "janus/uikit/UiKitPlatformRegistry.h"
+
+#include <cstring>
+// Screen capture and native window hit-testing delegate to IScreenCaptureBackend.
 
 namespace janus::uikit {
 namespace {
@@ -54,25 +54,60 @@ qreal saneDpr(const ScreenshotFrame& frame) {
     return std::max(1.0, dpr);
 }
 
+QImage imageFromPixelBuffer(const janus::spi::PixelBuffer& buf) {
+    if (buf.empty()) return {};
+    QImage::Format fmt = QImage::Format_Invalid;
+    switch (buf.format) {
+    case janus::spi::PixelFormat::Rgba8888: fmt = QImage::Format_RGBA8888; break;
+    case janus::spi::PixelFormat::Bgra8888: fmt = QImage::Format_ARGB32; break;
+    default: return {};
+    }
+    QImage img(int(buf.width), int(buf.height), fmt);
+    if (img.isNull()) return {};
+    const size_t srcStride = buf.strideBytes > 0 ? size_t(buf.strideBytes) : size_t(img.bytesPerLine());
+    const size_t copyBytes = std::min(srcStride, size_t(img.bytesPerLine()));
+    if (srcStride * size_t(buf.height) > buf.bytes.size()) return {};
+    for (uint32_t y = 0; y < buf.height; ++y) {
+        std::memcpy(img.scanLine(int(y)), buf.bytes.data() + size_t(y) * srcStride, copyBytes);
+    }
+    return img;
+}
+
 ScreenshotDesktop grabDesktop() {
     ScreenshotDesktop desktop;
-    const QList<QScreen*> screens = QGuiApplication::screens();
-    for (QScreen* screen : screens) {
-        if (!screen || screen->geometry().isEmpty()) continue;
-        const QPixmap pixmap = screen->grabWindow(0);
-        if (pixmap.isNull()) continue;
+    const auto backend = UiKitPlatformRegistry::screenCaptureBackend();
+    if (!backend) return desktop;
 
-        ScreenshotFrame frame;
-        frame.geometry = screen->geometry();
-        frame.image = pixmap.toImage();
-        frame.devicePixelRatio = pixmap.devicePixelRatio();
-        frame.name = screen->name();
-        if (frame.devicePixelRatio <= 0.0)
-            frame.devicePixelRatio = screen->devicePixelRatio();
-        desktop.frames.push_back(std::move(frame));
-        desktop.geometry = desktop.geometry.isNull()
-                               ? screen->geometry()
-                               : desktop.geometry.united(screen->geometry());
+    const auto frames = backend->captureAllDisplays();
+    if (!frames.empty()) {
+        for (const auto& src : frames) {
+            if (src.w <= 0 || src.h <= 0 || src.pixels.empty()) continue;
+            QImage img = imageFromPixelBuffer(src.pixels);
+            if (img.isNull()) continue;
+            ScreenshotFrame frame;
+            frame.geometry = QRect(src.x, src.y, src.w, src.h);
+            frame.image = std::move(img);
+            frame.devicePixelRatio = src.dpr > 0.0 ? src.dpr : 1.0;
+            frame.name = QString::fromUtf8(src.name.data(), qsizetype(src.name.size()));
+            desktop.frames.push_back(std::move(frame));
+            desktop.geometry = desktop.geometry.isNull()
+                                   ? frame.geometry
+                                   : desktop.geometry.united(frame.geometry);
+        }
+        return desktop;
+    }
+
+    const janus::spi::PixelBuffer single = backend->captureDisplayOrPortal(false);
+    if (!single.empty()) {
+        QImage img = imageFromPixelBuffer(single);
+        if (!img.isNull()) {
+            ScreenshotFrame frame;
+            frame.geometry = QRect(0, 0, int(single.width), int(single.height));
+            frame.image = std::move(img);
+            frame.devicePixelRatio = 1.0;
+            desktop.geometry = frame.geometry;
+            desktop.frames.push_back(std::move(frame));
+        }
     }
     return desktop;
 }
@@ -84,118 +119,83 @@ struct WindowHit {
     QString title;
 };
 
-#ifdef Q_OS_WIN
-bool isOwnProcessWindow(HWND hwnd) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
-    return pid == GetCurrentProcessId();
-}
-
-bool isCloaked(HWND hwnd) {
-    DWORD cloaked = 0;
-    return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked,
-                                           sizeof(cloaked)))
-           && cloaked != 0;
-}
-
 WindowHit nativeWindowAtCursor() {
-    POINT cursor{};
-    if (!GetCursorPos(&cursor)) return {};
-
-    // EnumWindows is top-to-bottom z order. The selector itself belongs to this
-    // process, so skip all of our HWNDs and pick the first real visible window.
-    struct Search {
-        POINT cursor;
-        RECT rect{};
-        HWND hwnd = nullptr;
-        bool found = false;
-    } search{cursor};
-    EnumWindows(
-        [](HWND hwnd, LPARAM data) -> BOOL {
-            auto* s = reinterpret_cast<Search*>(data);
-            if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || isOwnProcessWindow(hwnd)
-                || isCloaked(hwnd))
-                return TRUE;
-            RECT rect{};
-            if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
-                                             &rect, sizeof(rect))))
-                if (!GetWindowRect(hwnd, &rect)) return TRUE;
-            if (rect.right <= rect.left || rect.bottom <= rect.top
-                || !PtInRect(&rect, s->cursor))
-                return TRUE;
-            s->rect = rect;
-            s->hwnd = hwnd;
-            s->found = true;
-            return FALSE;
-        },
-        reinterpret_cast<LPARAM>(&search));
-    if (!search.found) return {};
-
-    // Win32 supplies physical desktop pixels. Convert both corners through the
-    // corresponding monitor so mixed-DPI desktops line up with Qt global DIPs.
-    const auto logicalPoint = [](POINT point) -> QPoint {
-        const HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(monitor, &info)) return {point.x, point.y};
-
-        QScreen* match = nullptr;
-        const QString device = QString::fromWCharArray(info.szDevice);
-        const auto normalizedDeviceName = [](QString name) {
-            if (name.startsWith(QStringLiteral("\\\\.\\"))) name.remove(0, 4);
-            return name;
-        };
-        for (QScreen* screen : QGuiApplication::screens()) {
-            if (screen
-                && normalizedDeviceName(screen->name()).compare(
-                       normalizedDeviceName(device), Qt::CaseInsensitive) == 0) {
-                match = screen;
-                break;
-            }
-        }
-        if (!match) {
-            // screenAt consumes Qt logical coordinates and cannot map this point;
-            // matching by monitor order is unsafe, so preserve coordinates as a
-            // best-effort fallback on older Qt/platform plugins.
-            return {point.x, point.y};
-        }
-        const QRect logical = match->geometry();
-        const int nativeWidth = info.rcMonitor.right - info.rcMonitor.left;
-        const int nativeHeight = info.rcMonitor.bottom - info.rcMonitor.top;
-        const qreal sx = logical.width() > 0 ? qreal(nativeWidth) / logical.width() : 1.0;
-        const qreal sy = logical.height() > 0 ? qreal(nativeHeight) / logical.height() : 1.0;
-        return {logical.left() + qRound((point.x - info.rcMonitor.left) / sx),
-                logical.top() + qRound((point.y - info.rcMonitor.top) / sy)};
-    };
-
-    const QPoint topLeft = logicalPoint(POINT{search.rect.left, search.rect.top});
-    // QRect's exclusive bottom-right avoids adding an accidental pixel.
-    const QPoint bottomRight = logicalPoint(
-        POINT{search.rect.right, search.rect.bottom});
     WindowHit hit;
-    hit.rect = QRect(topLeft,
-                     QSize(bottomRight.x() - topLeft.x(),
-                           bottomRight.y() - topLeft.y()))
-                   .normalized();
-    hit.physical = QSize(search.rect.right - search.rect.left,
-                         search.rect.bottom - search.rect.top);
-    wchar_t title[256] = {};
-    const int length = GetWindowTextW(search.hwnd, title, 256);
-    hit.title = QString::fromWCharArray(title, std::max(0, length));
-    return hit;
-}
-#else
-WindowHit nativeWindowAtCursor() {
-    // Qt has no cross-process top-level-window enumeration API. A screen-sized
-    // target keeps Window mode useful and deterministic on non-Windows hosts.
-    WindowHit hit;
-    if (QScreen* screen = QGuiApplication::screenAt(QCursor::pos())) {
-        hit.rect = screen->geometry();
-        hit.physical = (QSizeF(hit.rect.size()) * screen->devicePixelRatio()).toSize();
+    const auto backend = UiKitPlatformRegistry::screenCaptureBackend();
+    if (!backend) return hit;
+    janus::spi::WindowHitRect rect;
+    if (backend->windowAtCursor({}, rect)) {
+        hit.rect = QRect(rect.x, rect.y, rect.w, rect.h);
+        const double scale = (std::isfinite(rect.scale) && rect.scale > 0.0) ? rect.scale : 1.0;
+        hit.physical = QSize(qRound(double(rect.w) * scale), qRound(double(rect.h) * scale));
+        hit.title = QString::fromUtf8(rect.title.data(), qsizetype(rect.title.size()));
     }
     return hit;
 }
-#endif
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
 
 }  // namespace
 

@@ -1,6 +1,5 @@
-#include "janus/base/Win32ComScope.h"
+#include "Win32ComScope.h"
 
-#ifdef Q_OS_WIN
 #include <objbase.h>
 #include <qt_windows.h>
 
@@ -50,4 +49,3 @@ QString hresultMessage(long hr) {
 }
 
 }  // namespace janus::base
-#endif

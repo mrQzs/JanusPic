@@ -47,7 +47,7 @@
 #include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
 #include <utility>      // std::exchange（T9.2 pending 动作排水）
-
+#include "janus/ui/UiShellRegistry.h"
 
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
@@ -1061,11 +1061,11 @@ void MainWindow::onActionAbout() {
     info.version = QCoreApplication::applicationVersion();
     QString arch = QSysInfo::buildCpuArchitecture();
     if (arch == QLatin1String("x86_64")) arch = QStringLiteral("x64");
-#ifdef Q_OS_WIN
-    info.platform = QStringLiteral("Windows ") + arch;
-#else
-    info.platform = arch;
-#endif
+    const std::string hostName = UiShellRegistry::shellCapabilities().hostPlatformName;
+    info.platform = hostName.empty()
+        ? arch
+        : QStringLiteral("%1 %2").arg(QString::fromUtf8(hostName.data(), qsizetype(hostName.size())), arch);
+    //
     info.qtVersion = QString::fromLatin1(qVersion());
     if (d->m_pluginManager) {
         const auto entries = d->m_pluginManager->entries();

@@ -1,4 +1,5 @@
 set(_public_headers
+    include/janus/core/CorePlatformRegistry.h
     include/janus/core/ApngDecoder.h
     include/janus/core/ICoreContext.h
     include/janus/core/IImageSource.h
@@ -32,9 +33,13 @@ set(_public_headers
     include/janus/core/ArchiveBrowseSession.h
     include/janus/core/SystemThumbnailer.h
     include/janus/core/VideoThumbnailer.h
+    include/janus/facade/CoreFacade.h
 )
 
 set(_sources
+    src/CorePlatformBackend.h
+    src/CorePlatformRegistry.cpp
+    src/CodecFileAdapters.h
     src/ApngDecoder.cpp
     src/CoreContext.cpp
     src/ScopedPluginContext.cpp
@@ -88,6 +93,7 @@ set(_sources
     src/QuickSaver.cpp
     src/RecentFiles.cpp
     src/SafeSaver.cpp
+    src/facade/CoreFacade.cpp
 )
 
 if(JANUS_HAS_TIFF)
@@ -146,10 +152,30 @@ list(APPEND _sources src/ArchiveBrowseSession.cpp)
 
 if(WIN32)
     list(APPEND _sources
-        src/WicRuntime.cpp
-        src/WicRuntime.h
-        src/WicImageSource.cpp
-        src/WicImageSource.h
+        src/platform/win/WicRuntime.cpp
+        src/platform/win/WicRuntime.h
+        src/platform/win/WicImageSource.cpp
+        src/platform/win/WicImageSource.h
+        src/platform/win/MonitorColorProfile_win.cpp
+        src/platform/win/SystemThumbnailProvider_win.cpp
+        src/platform/win/VideoThumbnailProvider_win.cpp
+        src/platform/win/CharsetDecoder_win.cpp
+        src/platform/win/CorePlatformBackend_win.cpp
+    )
+elseif(APPLE)
+    list(APPEND _sources
+        src/platform/macos/CharsetDecoder_mac.mm
+        src/platform/macos/CorePlatformBackend_mac.mm
+    )
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _sources
+        src/platform/harmony/CharsetDecoder_harmony.cpp
+        src/platform/harmony/CorePlatformBackend_harmony.cpp
+    )
+elseif(UNIX)
+    list(APPEND _sources
+        src/platform/linux/CharsetDecoder_linux.cpp
+        src/platform/linux/CorePlatformBackend_linux.cpp
     )
 endif()
 
@@ -187,6 +213,9 @@ endif()
 # shell32/gdi32 在 MSVC 默认库,propsys 不在——显式全列防默认库策略变化。
 if(WIN32)
     target_link_libraries(janus-core PRIVATE windowscodecs ole32 shell32 gdi32 propsys mscms)
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_package(Iconv REQUIRED)
+    target_link_libraries(janus-core PRIVATE Iconv::Iconv)
 endif()
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
@@ -272,10 +301,6 @@ endif()
 if(JANUS_HAS_LIBARCHIVE)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBARCHIVE=1)
     target_link_libraries(janus-core PRIVATE janus::libarchive)
-    if(NOT WIN32)
-        find_package(Iconv REQUIRED)
-        target_link_libraries(janus-core PRIVATE Iconv::Iconv)
-    endif()
     if(WIN32 AND JANUS_LIBARCHIVE_RUNTIME_DLLS)
         add_custom_command(TARGET janus-core POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

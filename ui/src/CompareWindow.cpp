@@ -40,9 +40,9 @@
 #include <QExposeEvent>
 #include <QPlatformSurfaceEvent>
 #include <QWindow>
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
+#include "UiShellBackend.h"
+//
+//
 
 namespace janus::ui {
 using namespace janus::uikit;
@@ -530,34 +530,34 @@ bool CompareWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 bool CompareWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
-#ifdef Q_OS_WIN
-    if (paintDiagnosticsActive() && message && eventType == "windows_generic_MSG") {
-        const auto* msg = static_cast<const MSG*>(message);
-        if (msg->message == WM_PAINT || msg->message == WM_SHOWWINDOW
-            || msg->message == WM_SIZE || msg->message == WM_WINDOWPOSCHANGED) {
-            const auto context = perf::context(this);
-            RECT rect{};
-            const bool hasUpdate = GetUpdateRect(msg->hwnd, &rect, FALSE) != FALSE;
-            base::perfCounter("ui.compare.diag.native_has_update", hasUpdate, context);
-            base::perfCounter("ui.compare.diag.native_visible", IsWindowVisible(msg->hwnd) != FALSE, context);
-            base::perfCounter("ui.compare.diag.native_iconic", IsIconic(msg->hwnd) != FALSE, context);
-            // Native update rectangles are physical client pixels, unlike the
-            // logical QWidget/Expose regions. Keep them in separate fields.
-            base::perfCounter("ui.compare.diag.native_update_x", rect.left, context);
-            base::perfCounter("ui.compare.diag.native_update_y", rect.top, context);
-            base::perfCounter("ui.compare.diag.native_update_width", rect.right - rect.left, context);
-            base::perfCounter("ui.compare.diag.native_update_height", rect.bottom - rect.top, context);
-            if (msg->message == WM_SHOWWINDOW || msg->message == WM_SIZE)
-                base::perfCounter("ui.compare.diag.native_wparam", qint64(msg->wParam), context);
-            if (msg->message == WM_SHOWWINDOW)
-                base::perfCounter("ui.compare.diag.native_show_reason", qint64(msg->lParam), context);
-            if (msg->message == WM_WINDOWPOSCHANGED && msg->lParam)
-                base::perfCounter("ui.compare.diag.native_position_flags",
-                    reinterpret_cast<const WINDOWPOS*>(msg->lParam)->flags, context);
-            recordPaintDiagnostic("ui.compare.diag.native_before", msg->message);
-        }
+    platform::NativePaintProbe probe;
+    if (paintDiagnosticsActive() && platform::probeNativePaintMessage(eventType, message, probe)
+        && probe.valid) {
+        const auto context = perf::context(this);
+        base::perfCounter("ui.compare.diag.native_has_update", probe.hasUpdate, context);
+        base::perfCounter("ui.compare.diag.native_visible", probe.visible, context);
+        base::perfCounter("ui.compare.diag.native_iconic", probe.iconic, context);
+        base::perfCounter("ui.compare.diag.native_update_x", probe.x, context);
+        base::perfCounter("ui.compare.diag.native_update_y", probe.y, context);
+        base::perfCounter("ui.compare.diag.native_update_width", probe.width, context);
+        base::perfCounter("ui.compare.diag.native_update_height", probe.height, context);
+        if (probe.message == 0x0018 /* WM_SHOWWINDOW */ || probe.message == 0x0005 /* WM_SIZE */)
+            base::perfCounter("ui.compare.diag.native_wparam", qint64(probe.wparam), context);
+        if (probe.message == 0x0018 /* WM_SHOWWINDOW */)
+            base::perfCounter("ui.compare.diag.native_show_reason", qint64(probe.showReason), context);
+        if (probe.message == 0x0046 /* WM_WINDOWPOSCHANGED */ && probe.positionFlags != 0)
+            base::perfCounter("ui.compare.diag.native_position_flags", probe.positionFlags, context);
+        recordPaintDiagnostic("ui.compare.diag.native_before", int(probe.message));
+        //
+        //
+        //
+        //
+        //
+        //
+        //
+        //
+        //
     }
-#endif
     // Never consume/validate/invalidate a native message or alter its result.
     return QWidget::nativeEvent(eventType, message, result);
 }

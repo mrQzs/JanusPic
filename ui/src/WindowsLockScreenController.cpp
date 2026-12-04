@@ -3,8 +3,8 @@
 // JanusPic changes: use QImage/QSaveFile instead of Snow's image service,
 // retain only the lock-screen target, and return a Qt future result.
 #include "janus/ui/WindowsLockScreenController.h"
-#include "janus/base/Win32ComScope.h"
-#include "janus/base/WinRtApartmentScope.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -15,16 +15,16 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QtConcurrent>
-
-#if defined(Q_OS_WIN)
-#  include <qt_windows.h>
-#  include <roapi.h>
-#  include <winrt/Windows.Foundation.h>
-#  include <winrt/Windows.Storage.h>
-#  include <winrt/Windows.System.UserProfile.h>
-#  include <winrt/base.h>
-#  include <string>
-#endif
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
 
 namespace janus::ui {
 namespace {
@@ -33,38 +33,38 @@ QString lockScreenTr(const char* sourceText) {
     return QCoreApplication::translate("WindowsLockScreenController", sourceText);
 }
 
-#if defined(Q_OS_WIN)
-QString hresultMessage(HRESULT result) {
-    try {
-        const auto error = winrt::hresult_error(result);
-        const QString msg = QString::fromWCharArray(error.message().c_str()).trimmed();
-        if (!msg.isEmpty()) return msg;
-    } catch (...) {
-    }
-    return janus::base::hresultMessage(result);
-}
-
-void setHresultError(QString* errorMessage, const QString& operation, HRESULT result) {
+void setNativeError(QString* errorMessage, const QString& operation,
+                    int32_t result, const QString& detail) {
     if (!errorMessage) return;
-    const QString detail = hresultMessage(result);
-    const QString code = janus::base::hresultCode(result, true);
-    *errorMessage = detail.isEmpty()
+    const QString code = QStringLiteral("0x%1")
+                             .arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0'))
+                             .toUpper();
+    const QString trimmed = detail.trimmed();
+    *errorMessage = trimmed.isEmpty()
         ? QStringLiteral("%1 (%2)。").arg(operation, code)
-        : QStringLiteral("%1：%2 (%3)。").arg(operation, detail, code);
+        : QStringLiteral("%1：%2 (%3)。").arg(operation, trimmed, code);
 }
-#endif
 
-QString saveCompatibleImage(const QImage& image, QString* errorMessage) {
+//
+//
+//
+//
+//
+//
+
+QString saveCompatibleImage(const QImage& image,
+                            const janus::spi::IWallpaperService* svc,
+                            QString* errorMessage) {
     if (image.isNull() || !image.size().isValid()) {
         if (errorMessage) *errorMessage = lockScreenTr("当前图片不可用。");
         return {};
     }
 
-#if !defined(Q_OS_WIN)
-    Q_UNUSED(image);
-    if (errorMessage) *errorMessage = lockScreenTr("Windows 个性化功能在此平台不可用。");
-    return {};
-#else
+    if (!svc || !svc->supportsLockScreen()) {
+        if (errorMessage) *errorMessage = lockScreenTr("Windows 个性化功能在此平台不可用。");
+        return {};
+    }
+
     const QString appDataPath =
         QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (appDataPath.isEmpty()) {
@@ -78,9 +78,6 @@ QString saveCompatibleImage(const QImage& image, QString* errorMessage) {
         return {};
     }
 
-    // Windows personalization consumes an opaque image. Convert to sRGB and
-    // drop alpha explicitly so transparent PNGs do not acquire an undefined
-    // compositor background.
     const QColorSpace srgb(QColorSpace::SRgb);
     QImage compatibleImage;
     if (image.colorSpace().isValid()) {
@@ -118,41 +115,44 @@ QString saveCompatibleImage(const QImage& image, QString* errorMessage) {
         return {};
     }
     return outputPath;
-#endif
 }
 
 WindowsLockScreenResult setImageInWorker(const QImage& image) {
     WindowsLockScreenResult result;
-    const QString imagePath = saveCompatibleImage(image, &result.errorMessage);
+    const auto svc = platform::resolveShellService<janus::spi::IWallpaperService>(
+        &UiShellRegistry::wallpaperService,
+        &UiShellRegistry::setWallpaperService,
+        &platform::createDefaultWallpaperService);
+    const QString imagePath = saveCompatibleImage(image, svc.get(), &result.errorMessage);
     if (imagePath.isEmpty()) return result;
 
-#if defined(Q_OS_WIN)
-    const janus::base::WinRtApartmentScope apartment(janus::base::WinRtApartmentModel::Mta);
-    if (!apartment.usable()) {
-        setHresultError(&result.errorMessage, lockScreenTr("Windows Runtime 初始化失败"), apartment.result());
+    if (!svc || !svc->supportsLockScreen()) {
         QFile::remove(imagePath);
+        result.errorMessage = lockScreenTr("Windows 个性化功能在此平台不可用。");
         return result;
     }
 
-    try {
-        const std::wstring nativeImagePath =
-            QDir::toNativeSeparators(QDir::cleanPath(imagePath)).toStdWString();
-        const auto imageFile =
-            winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(nativeImagePath).get();
-        winrt::Windows::System::UserProfile::LockScreen::SetImageFileAsync(imageFile).get();
+    const QByteArray pathUtf8 = imagePath.toUtf8();
+    int32_t nativeErr = 0;
+    std::string detail;
+    const auto status = svc->setLockScreenWallpaper(
+        std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())),
+        nativeErr, detail);
+    if (status == janus::spi::IWallpaperService::Status::Ok) {
         result.changed = true;
-    } catch (const winrt::hresult_error& error) {
-        setHresultError(&result.errorMessage, lockScreenTr("无法设置 Windows 锁屏背景"), error.code());
-    } catch (...) {
+    } else if (status == janus::spi::IWallpaperService::Status::NotSupported) {
+        result.errorMessage = lockScreenTr("Windows 个性化功能在此平台不可用。");
+    } else if (status == janus::spi::IWallpaperService::Status::InitFailed) {
+        setNativeError(&result.errorMessage, lockScreenTr("Windows Runtime 初始化失败"),
+                       nativeErr, QString::fromUtf8(detail.data(), qsizetype(detail.size())));
+    } else if (nativeErr != 0) {
+        setNativeError(&result.errorMessage, lockScreenTr("无法设置 Windows 锁屏背景"),
+                       nativeErr, QString::fromUtf8(detail.data(), qsizetype(detail.size())));
+    } else {
         result.errorMessage = lockScreenTr("设置 Windows 锁屏背景时发生未知错误。");
     }
     if (!result.changed) QFile::remove(imagePath);
     return result;
-#else
-    Q_UNUSED(imagePath);
-    result.errorMessage = lockScreenTr("Windows 个性化功能在此平台不可用。");
-    return result;
-#endif
 }
 
 #if !defined(Q_OS_WIN)

@@ -1,8 +1,5 @@
 #pragma once
 
-#include <QtGlobal>
-
-#ifdef Q_OS_WIN
 #include <roapi.h>
 
 namespace janus::base {
@@ -38,4 +35,3 @@ private:
 };
 
 }  // namespace janus::base
-#endif

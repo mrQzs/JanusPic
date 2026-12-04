@@ -366,11 +366,8 @@ bool start(const PerfOptions& options, quint64* ownedSession) noexcept {
             {"ioSemantics", "process_logical_io_includes_diagnostic_writes_not_physical_disk"},
             {"exportsAfterProcessSampling", true},
             {"memorySemantics", "private_commit_and_shared_working_set_separate"}};
-#ifdef Q_OS_WIN
-        header.insert("clock", "qpc_same_machine"); header.insert("processSamplingSupported", true);
-#else
-        header.insert("clock", "steady_clock"); header.insert("processSamplingSupported", false);
-#endif
+        header.insert("clock", clockSourceName());
+        header.insert("processSamplingSupported", processSamplingSupported());
         if (!writeJson(*session, header) || !session->raw.flush()) return false;
         if (options.sampleProcess) session->host = std::make_unique<ProcessProbe>(session->pid);
         session->thread = std::thread([pointer = session.get()] { writerMain(*pointer); });

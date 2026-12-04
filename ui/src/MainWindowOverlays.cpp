@@ -51,7 +51,7 @@
 #include <functional>   // std::function（qbar 动作回调）
 #include <utility>      // std::exchange（T9.2 pending 动作排水）
 
-
+#include "janus/uikit/DisplayScreenBridge.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -1383,7 +1383,7 @@ void MainWindow::Impl::refreshDisplayColorProfile() {
     if (!scr) scr = QGuiApplication::primaryScreen();
     const QString screenName = scr ? scr->name() : QString();
     if (screenName == m_displayProfile.screenName && !screenName.isEmpty()) return;
-    m_displayProfile = janus::core::detectMonitorProfile(scr);
+    m_displayProfile = janus::core::detectMonitorProfile(janus::uikit::DisplayScreenBridge::fromQScreen(scr));
     if (m_view) m_view->setDisplayColorProfile(m_displayProfile);
     updateColorStatusSegment();
 }

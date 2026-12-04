@@ -9,16 +9,16 @@
 #include <QPainter>
 #include <QSettings>
 #include <algorithm>
-
-#ifdef Q_OS_WIN
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  include <windows.h>
-#endif
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
+//
+//
+//
+//
+//
+//
+//
+//
 
 namespace janus::ui {
 
@@ -111,44 +111,43 @@ void WallpaperSetter::cleanupOldWallpapers(const QString& dirPath,
 
 bool WallpaperSetter::applySystem(const QString& absPath, WallpaperStyle style,
                                   QString* err) {
-#ifdef Q_OS_WIN
+    //
     if (!QFileInfo::exists(absPath)) {
         if (err) *err = qtTrId("壁纸文件不存在: %1").arg(absPath);
         return false;
     }
-    QString styleValue, tileValue;
-    styleRegistryValues(style, &styleValue, &tileValue);
-    // 样式键必须先于 SPI 落盘:SPI 广播触发系统按当前键值渲染。
-    QSettings desktop(QStringLiteral("HKEY_CURRENT_USER\\Control Panel\\Desktop"),
-                      QSettings::NativeFormat);
-    desktop.setValue(QStringLiteral("WallpaperStyle"), styleValue);
-    desktop.setValue(QStringLiteral("TileWallpaper"), tileValue);
-    desktop.sync();
-    // 片F4a(Codex 中级修正):注册表写失败即止——继续广播会以旧样式渲染
-    // 新图,用户看到的与所选样式不符且无从解释。
-    if (desktop.status() != QSettings::NoError) {
+    const auto svc = platform::resolveShellService<janus::spi::IWallpaperService>(
+        &UiShellRegistry::wallpaperService,
+        &UiShellRegistry::setWallpaperService,
+        &platform::createDefaultWallpaperService);
+    janus::spi::IWallpaperService::FitStyle fit = janus::spi::IWallpaperService::FitStyle::Fill;
+    if (style == WallpaperStyle::Center) fit = janus::spi::IWallpaperService::FitStyle::Center;
+    else if (style == WallpaperStyle::Tile) fit = janus::spi::IWallpaperService::FitStyle::Tile;
+    const QByteArray pathUtf8 = absPath.toUtf8(); int32_t nativeErr = 0; std::string detail;
+    const auto status = svc ? svc->setDesktopWallpaper(std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())), fit, nativeErr, detail) : janus::spi::IWallpaperService::Status::NotSupported;
+    if (status == janus::spi::IWallpaperService::Status::Ok) return true;
+    if (status == janus::spi::IWallpaperService::Status::RegistryWriteFailed) {
         if (err) *err = qtTrId("无法写入壁纸样式注册表(HKCU\\Control Panel\\Desktop)");
         return false;
     }
-
-    const QString native = QDir::toNativeSeparators(QFileInfo(absPath).absoluteFilePath());
-    const bool ok = SystemParametersInfoW(
-        SPI_SETDESKWALLPAPER, 0,
-        const_cast<wchar_t*>(reinterpret_cast<const wchar_t*>(native.utf16())),
-        SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE) != 0;
-    if (!ok && err) {
-        // 片F4a(Codex 低级修正):携带 Win32 错误码,便于区分策略禁用/
-        // 路径不可读/系统拒绝。
-        *err = qtTrId("系统拒绝设置壁纸(SystemParametersInfo 失败,"
-                              "错误码 %1)").arg(GetLastError());
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    if (status == janus::spi::IWallpaperService::Status::SystemRejected) {
+        if (err) {
+            *err = qtTrId("系统拒绝设置壁纸(SystemParametersInfo 失败,"
+                                  "错误码 %1)").arg(nativeErr);
+        }
+        return false;
     }
-    return ok;
-#else
-    Q_UNUSED(absPath);
-    Q_UNUSED(style);
+    //
+    //
     if (err) *err = qtTrId("设为壁纸仅支持 Windows");
     return false;
-#endif
 }
 
 }  // namespace janus::ui

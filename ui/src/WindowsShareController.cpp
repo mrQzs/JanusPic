@@ -2,8 +2,8 @@
 // mg-chao/snow-apps@4079db7160efcf9dff2c4ba413131dbe74659bb2.
 // JanusPic changes: namespace/API names, product strings, and Qt integration.
 #include "janus/ui/WindowsShareController.h"
-#include "janus/base/Win32ComScope.h"
-#include "janus/base/WinRtApartmentScope.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -25,348 +25,347 @@ namespace {
 } // namespace
 #endif
 
-#if defined(Q_OS_WIN)
-#include <qt_windows.h>
-
-#include <roapi.h>
-#include <shobjidl_core.h>
-#include <winrt/Windows.ApplicationModel.DataTransfer.h>
-#include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Storage.Streams.h>
-#include <winrt/Windows.Storage.h>
-#include <winrt/base.h>
-
-#include <algorithm>
-#include <cstdint>
-#include <deque>
-#include <exception>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
-#endif
+// Platform share delegation via janus::spi::IShareService.
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
 
 namespace janus::ui {
-
-#if defined(Q_OS_WIN)
 namespace {
-
-namespace data_transfer = winrt::Windows::ApplicationModel::DataTransfer;
-namespace foundation = winrt::Windows::Foundation;
-namespace storage = winrt::Windows::Storage;
-namespace streams = winrt::Windows::Storage::Streams;
-
-using DataPackage = data_transfer::DataPackage;
-using DataRequest = data_transfer::DataRequest;
-using DataRequestDeferral = data_transfer::DataRequestDeferral;
-using DataRequestedEventArgs = data_transfer::DataRequestedEventArgs;
-using DataTransferManager = data_transfer::DataTransferManager;
-
-constexpr wchar_t kShareDescription[] = L"Image shared from JanusPic";
-constexpr wchar_t kShareDataError[] = L"JanusPic could not access the image to share it.";
-
-struct ShareContent {
-    std::uint64_t requestId = 0;
-    std::wstring filePath;
-    std::wstring title;
-};
-
-class ShareRequestQueue final {
-  public:
-    void push(ShareContent content) {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        requests_.push_back(std::move(content));
-    }
-
-    std::optional<ShareContent> takeNext() {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        if (requests_.empty()) {
-            return std::nullopt;
-        }
-
-        ShareContent content = std::move(requests_.front());
-        requests_.pop_front();
-        return content;
-    }
-
-    void remove(std::uint64_t requestId) {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        const auto request = std::find_if(
-            requests_.begin(), requests_.end(),
-            [requestId](const ShareContent& content) { return content.requestId == requestId; });
-        if (request != requests_.end()) {
-            requests_.erase(request);
-        }
-    }
-
-    void clear() {
-        const std::lock_guard<std::mutex> lock(mutex_);
-        requests_.clear();
-    }
-
-  private:
-    std::mutex mutex_;
-    std::deque<ShareContent> requests_;
-};
-
-void failRequest(const DataRequest& request) noexcept {
-    if (!request) {
-        return;
-    }
-    try {
-        request.FailWithDisplayText(kShareDataError);
-    } catch (...) {
-        (void)winrt::to_hresult();
-    }
-}
-
-void completeDeferral(DataRequestDeferral& deferral) noexcept {
-    if (!deferral) {
-        return;
-    }
-
-    DataRequestDeferral pending = std::exchange(deferral, nullptr);
-    try {
-        pending.Complete();
-    } catch (...) {
-        (void)winrt::to_hresult();
-    }
-}
-
-class DeferredShareRequest final {
-  public:
-    DeferredShareRequest(DataRequest request, DataPackage data, DataRequestDeferral deferral,
-                         std::wstring filePath)
-        : request_(std::move(request)), data_(std::move(data)), deferral_(std::move(deferral)),
-          filePath_(std::move(filePath)) {}
-
-    ~DeferredShareRequest() {
-        completeDeferral(deferral_);
-    }
-
-    void start(const std::shared_ptr<DeferredShareRequest>& self) {
-        fileOperation_ = storage::StorageFile::GetFileFromPathAsync(filePath_);
-        fileOperation_.Completed(
-            [self](const foundation::IAsyncOperation<storage::StorageFile>& operation,
-                   foundation::AsyncStatus status) noexcept {
-                self->fileOperation_ = nullptr;
-                if (status != foundation::AsyncStatus::Completed) {
-                    failRequest(self->request_);
-                    completeDeferral(self->deferral_);
-                    return;
-                }
-
-                try {
-                    const storage::StorageFile file = operation.GetResults();
-                    const std::vector<storage::IStorageItem> items{file};
-                    const streams::RandomAccessStreamReference imageStream =
-                        streams::RandomAccessStreamReference::CreateFromFile(file);
-
-                    // A single image should be offered as both a file and a bitmap so
-                    // targets that support only one representation can still receive it.
-                    self->data_.SetStorageItems(items, true);
-                    self->data_.Properties().Thumbnail(imageStream);
-                    self->data_.SetBitmap(imageStream);
-                } catch (...) {
-                    failRequest(self->request_);
-                }
-                completeDeferral(self->deferral_);
-            });
-    }
-
-  private:
-    DataRequest request_{nullptr};
-    DataPackage data_{nullptr};
-    DataRequestDeferral deferral_{nullptr};
-    std::wstring filePath_;
-    foundation::IAsyncOperation<storage::StorageFile> fileOperation_{nullptr};
-};
-
-void populateShareData(const std::shared_ptr<ShareRequestQueue>& requests,
-                       const DataRequestedEventArgs& args) noexcept {
-    DataRequest request{nullptr};
-    DataRequestDeferral deferral{nullptr};
-    std::shared_ptr<DeferredShareRequest> deferredRequest;
-    try {
-        request = args.Request();
-        std::optional<ShareContent> content = requests->takeNext();
-        if (!content) {
-            failRequest(request);
-            return;
-        }
-
-        const DataPackage data = request.Data();
-        data.Properties().Title(content->title);
-        data.Properties().Description(kShareDescription);
-        data.RequestedOperation(data_transfer::DataPackageOperation::Copy);
-
-        // StorageFile acquisition is asynchronous, so the request must stay open
-        // until all data formats have been populated or the request has failed.
-        deferral = request.GetDeferral();
-        deferredRequest = std::make_shared<DeferredShareRequest>(request, data, deferral,
-                                                                 std::move(content->filePath));
-        deferral = nullptr;
-        deferredRequest->start(deferredRequest);
-    } catch (...) {
-        failRequest(request);
-        deferredRequest.reset();
-        completeDeferral(deferral);
-    }
-}
 
 QString shareTr(const char* sourceText) {
     return QCoreApplication::translate("WindowsShareController", sourceText);
 }
 
-QString shareError(HRESULT result, const QString& detail) {
+QString formatShareError(int32_t result, const QString& detail) {
     const QString message = detail.trimmed();
-    const QString code = janus::base::hresultCode(result);
+    const QString code = QStringLiteral("0x%1")
+                             .arg(static_cast<quint32>(result), 8, 16, QLatin1Char('0'));
     return message.isEmpty() ? shareTr("Windows 分享失败（%1）。").arg(code)
                              : shareTr("%1（%2）").arg(message, code);
 }
 
 } // namespace
-#endif
 
 class WindowsShareController::Impl final {
   public:
-#if defined(Q_OS_WIN)
-    ~Impl() {
-        releaseManager();
-    }
-
     bool showShareUI(quintptr ownerWindowId, const QString& filePath, QString* errorMessage) {
-        if (errorMessage) {
-            errorMessage->clear();
-        }
-        if (!apartment_.usable()) {
-            setError(errorMessage, apartment_.result(),
-                     shareTr("Windows 运行时初始化失败"));
-            return false;
+        if (errorMessage) errorMessage->clear();
+
+        const auto svc = platform::resolveShellService<janus::spi::IShareService>(
+            &UiShellRegistry::shareService,
+            &UiShellRegistry::setShareService,
+            &platform::createDefaultShareService);
+        if (!svc || !svc->isSupported()) {
+            return setUnsupported(errorMessage);
         }
 
-        // Qt transports the native HWND through its integer-valued window ID type.
-        const HWND owner =
-            reinterpret_cast<HWND>(ownerWindowId); // NOLINT(performance-no-int-to-ptr)
-        if (!owner || !IsWindow(owner)) {
-            if (errorMessage) {
-                *errorMessage = shareTr("查看器窗口不可用。");
-            }
+        if (ownerWindowId == 0) {
+            if (errorMessage) *errorMessage = shareTr("查看器窗口不可用。");
             return false;
         }
-
         const QFileInfo fileInfo(filePath);
         if (!fileInfo.isFile()) {
-            if (errorMessage) {
-                *errorMessage = shareTr("图片文件已不存在。");
-            }
+            if (errorMessage) *errorMessage = shareTr("图片文件已不存在。");
             return false;
         }
 
-        const std::uint64_t requestId = nextRequestId_++;
-        ShareContent content;
-        content.requestId = requestId;
-        content.filePath =
-            QDir::toNativeSeparators(QDir::cleanPath(fileInfo.absoluteFilePath())).toStdWString();
-        content.title = fileInfo.fileName().toStdWString();
+        janus::spi::NativeWindowHandle owner;
+        owner.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
+        owner.handle = uint64_t(ownerWindowId);
+        const QByteArray pathUtf8 = fileInfo.absoluteFilePath().toUtf8();
+        int32_t nativeErr = 0;
+        std::string detail;
+        const auto status = svc->shareFiles(
+            owner,
+            {std::string(pathUtf8.constData(), size_t(pathUtf8.size()))},
+            nativeErr, detail);
 
-        try {
-            ensureManager(owner);
-            requests_->push(std::move(content));
-            winrt::check_hresult(interop_->ShowShareUIForWindow(owner));
+        switch (status) {
+        case janus::spi::IShareService::Status::Ok:
             return true;
-        } catch (const winrt::hresult_error& error) {
-            requests_->remove(requestId);
-            setError(errorMessage, error.code(), QString::fromWCharArray(error.message().c_str()));
-        } catch (const std::exception& error) {
-            requests_->remove(requestId);
+        case janus::spi::IShareService::Status::NotSupported:
+            return setUnsupported(errorMessage);
+        case janus::spi::IShareService::Status::InitFailed:
             if (errorMessage) {
-                *errorMessage = shareTr("Windows 分享失败：%1")
-                                    .arg(QString::fromLocal8Bit(error.what()));
+                *errorMessage = formatShareError(nativeErr, shareTr("Windows 运行时初始化失败"));
             }
-        } catch (...) {
-            requests_->remove(requestId);
+            return false;
+        case janus::spi::IShareService::Status::InvalidOwner:
+            if (errorMessage) *errorMessage = shareTr("查看器窗口不可用。");
+            return false;
+        case janus::spi::IShareService::Status::FileMissing:
+            if (errorMessage) *errorMessage = shareTr("图片文件已不存在。");
+            return false;
+        case janus::spi::IShareService::Status::Failed:
+        default:
             if (errorMessage) {
-                *errorMessage = shareTr("Windows 分享意外失败。");
+                const QString qDetail = QString::fromUtf8(detail.data(), qsizetype(detail.size()));
+                if (nativeErr != 0) {
+                    *errorMessage = formatShareError(nativeErr, qDetail);
+                } else if (!qDetail.isEmpty()) {
+                    *errorMessage = shareTr("Windows 分享失败：%1").arg(qDetail);
+                } else {
+                    *errorMessage = shareTr("Windows 分享意外失败。");
+                }
             }
-        }
-        return false;
-    }
-
-  private:
-    void ensureManager(HWND owner) {
-        if (owner_ == owner && manager_ && interop_) {
-            return;
-        }
-
-        releaseManager();
-        requests_->clear();
-
-        auto interop =
-            winrt::get_activation_factory<DataTransferManager, IDataTransferManagerInterop>();
-        DataTransferManager manager{nullptr};
-        winrt::check_hresult(interop->GetForWindow(
-            owner, winrt::guid_of<data_transfer::IDataTransferManager>(), winrt::put_abi(manager)));
-        if (!manager) {
-            winrt::throw_hresult(E_UNEXPECTED);
-        }
-
-        const winrt::event_token token = manager.DataRequested(
-            [requests = requests_](const DataTransferManager&,
-                                   const DataRequestedEventArgs& args) noexcept {
-                populateShareData(requests, args);
-            });
-
-        interop_ = std::move(interop);
-        manager_ = std::move(manager);
-        dataRequestedToken_ = token;
-        dataRequestedSubscribed_ = true;
-        owner_ = owner;
-    }
-
-    void releaseManager() noexcept {
-        if (manager_ && dataRequestedSubscribed_) {
-            try {
-                // Best-effort revocation; the owner window may already be
-                // disconnected while the controller is being torn down.
-                manager_.DataRequested(dataRequestedToken_);
-            } catch (...) {
-                // Never let platform cleanup terminate the viewer.
-            }
-        }
-        dataRequestedSubscribed_ = false;
-        dataRequestedToken_ = {};
-        manager_ = nullptr;
-        interop_ = nullptr;
-        owner_ = nullptr;
-    }
-
-    static void setError(QString* errorMessage, HRESULT result, const QString& detail) {
-        if (errorMessage) {
-            *errorMessage = shareError(result, detail);
+            return false;
         }
     }
-
-    janus::base::WinRtApartmentScope apartment_{janus::base::WinRtApartmentModel::Sta};
-    HWND owner_ = nullptr;
-    winrt::com_ptr<IDataTransferManagerInterop> interop_;
-    DataTransferManager manager_{nullptr};
-    winrt::event_token dataRequestedToken_{};
-    bool dataRequestedSubscribed_ = false;
-    std::shared_ptr<ShareRequestQueue> requests_ = std::make_shared<ShareRequestQueue>();
-    std::uint64_t nextRequestId_ = 1;
-#else
-    bool showShareUI(quintptr, const QString&, QString* errorMessage) {
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+    static bool setUnsupported(QString* errorMessage) {
         if (errorMessage) {
             *errorMessage = QCoreApplication::translate(
                 "WindowsShareController", "Windows 分享在此平台不可用。");
         }
         return false;
     }
-#endif
 };
 
 WindowsShareController::WindowsShareController() : impl_(std::make_unique<Impl>()) {}

@@ -47,8 +47,8 @@
 #include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
 #include <utility>      // std::exchange（T9.2 pending 动作排水）
-
-
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
@@ -229,8 +229,7 @@ void MainWindow::Impl::setupMenuBarChrome() {
     // 品牌徽标放菜单栏左角(对齐设计稿 .brand);菜单随其右排。
     m_brand = new BrandBadge(q);
     q->menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
-#ifdef Q_OS_WIN
-    // 无边框平台:右角簇 = 高频动作条 + 自绘窗口控制(对齐设计稿 .qbar + .winctrls)。
+    if (const auto chrome = UiShellRegistry::windowChromeBridge(); chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
     auto* rightCluster = new QWidget(q);
     rightCluster->setObjectName(QStringLiteral("menuRightCluster"));
     auto* rcl = new QHBoxLayout(rightCluster);
@@ -243,10 +242,11 @@ void MainWindow::Impl::setupMenuBarChrome() {
             [this] { if (q->isMaximized()) q->showNormal(); else q->showMaximized(); });
     connect(m_winControls, &WindowControls::closeRequested, q, &QWidget::close);
     q->menuBar()->setCornerWidget(rightCluster, Qt::TopRightCorner);
-#else
+    } else {
     // 其它平台:保留原生标题栏与窗口控制,右角仅放高频动作条。
-    // Viewing actions live in their own row so menus remain usable on narrow windows.
-#endif
+    //
+    //
+    }
     // 品牌色金属标题栏(B2-12):底色在 QMenuBar 自绘前铺,失焦叠层置顶。
     m_titleBarDecor = new MetalBarDecor(
         q->menuBar(), MetalEdge::Bottom,
@@ -570,26 +570,26 @@ void MainWindow::Impl::populateFileMenu() {
     // Snow viewer parity: expose the Windows Share contract from the daily
     // More menu and the image canvas context menu. Keep the action out of
     // non-Windows menus because the platform API is not available there.
-#if defined(Q_OS_WIN)
+    const auto shellCaps = UiShellRegistry::shellCapabilities(); if (shellCaps.systemShare) {
     m_shareAct = m_fileMenu->addAction(qtTrId("分享"));
     m_shareAct->setObjectName(QStringLiteral("actFileShare"));
     m_shareAct->setEnabled(false);
     m_shareAct->setStatusTip(qtTrId("通过 Windows 分享当前图片文件"));
     connect(m_shareAct, &QAction::triggered, q, &MainWindow::onShareCurrent);
-
+    } if (shellCaps.openWithChooser) {
     m_openWithAct = m_fileMenu->addAction(qtTrId("用其他程序打开..."));
     m_openWithAct->setObjectName(QStringLiteral("actFileOpenWith"));
     m_openWithAct->setEnabled(false);
     m_openWithAct->setStatusTip(qtTrId("使用 Windows 打开方式选择其他图片程序"));
     connect(m_openWithAct, &QAction::triggered, q, &MainWindow::onOpenWithCurrent);
-
+    } if (shellCaps.fileManagerReveal) {
     m_revealInExplorerAct = m_fileMenu->addAction(qtTrId("在资源管理器中显示"));
     m_revealInExplorerAct->setObjectName(QStringLiteral("actFileRevealInExplorer"));
     m_revealInExplorerAct->setEnabled(false);
     m_revealInExplorerAct->setStatusTip(qtTrId("在 Windows 文件资源管理器中定位当前图片"));
     connect(m_revealInExplorerAct, &QAction::triggered,
             q, &MainWindow::onRevealCurrentInExplorer);
-#endif
+    }
 
     // 片F4(P31):设为壁纸三样式子菜单。显示帧(含已应用编辑)经降采样落
     // AppData 固定路径后交系统渲染;样式由注册表键控制,应用侧不合成。
@@ -610,7 +610,7 @@ void MainWindow::Impl::populateFileMenu() {
         connect(act, &QAction::triggered, q,
                 [this, style = s.style]() { setWallpaperWithStyle(style); });
     }
-#if defined(Q_OS_WIN)
+    if (shellCaps.lockScreenWallpaper) {
     m_wallpaperMenu->addSeparator();
     m_lockScreenAct = m_wallpaperMenu->addAction(qtTrId("设置为锁屏背景"));
     m_lockScreenAct->setObjectName(QStringLiteral("actFileLockScreen"));
@@ -618,7 +618,7 @@ void MainWindow::Impl::populateFileMenu() {
     m_lockScreenAct->setStatusTip(qtTrId("把当前显示图像设为 Windows 锁屏背景"));
     connect(m_lockScreenAct, &QAction::triggered,
             q, &MainWindow::onSetLockScreenBackground);
-#endif
+    }
 
     // 插件挂到「文件」的命令(收藏插件的 收藏 / 取消收藏、收藏夹…)排在这两条分隔线
     // 之间,不落到「退出」之后;没有插件时相邻分隔线由 QMenu 合并。

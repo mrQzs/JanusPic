@@ -2,8 +2,19 @@ qt_add_executable(JanusPic
     src/main.cpp
     src/CommandLine.cpp
     src/CommandLine.h
+    src/AppPlatformBootstrap.h
     resources/JanusPic.qrc
 )
+
+if(WIN32)
+    target_sources(JanusPic PRIVATE src/platform/win/AppPlatformBootstrap_win.cpp)
+elseif(APPLE)
+    target_sources(JanusPic PRIVATE src/platform/macos/AppPlatformBootstrap_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    target_sources(JanusPic PRIVATE src/platform/harmony/AppPlatformBootstrap_harmony.cpp)
+elseif(UNIX)
+    target_sources(JanusPic PRIVATE src/platform/linux/AppPlatformBootstrap_linux.cpp)
+endif()
 
 # exe 图标(资源管理器/任务栏/快捷方式):多尺寸 ICO 经 .rc 编入。
 # 同一 ICO 也经 qrc 供 setWindowIcon,窗口图标与 exe 图标逐帧一致。

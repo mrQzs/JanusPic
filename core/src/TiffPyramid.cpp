@@ -1,4 +1,5 @@
 #include "TiffPyramid.h"
+#include "CodecFileAdapters.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/PerfTrace.h"
 #include <tiffio.h>
@@ -56,11 +57,7 @@ Handle open(const QString& path, ErrorState& error, bool headerOnly = false) {
     // No whole-file mapping, no eager strile arrays, no strip chopping. A
     // region job already knows its IFD offset and need not parse IFD0 first.
     const char* mode = headerOnly ? "rmOch" : "rmOc";
-#ifdef Q_OS_WIN
-    TIFF* raw = TIFFOpenWExt(reinterpret_cast<const wchar_t*>(path.utf16()), mode, options);
-#else
-    TIFF* raw = TIFFOpenExt(path.toUtf8().constData(), mode, options);
-#endif
+    TIFF* raw = detail::openTiffWithQFile(path, mode, options);
     TIFFOpenOptionsFree(options);
     if (raw && !error.failed) trace.outcome("ok");
     return Handle(raw);

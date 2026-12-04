@@ -1,4 +1,5 @@
 #include "janus/core/ImageAttributes.h"
+#include "janus/base/PathSemantics.h"
 
 #include <QColorSpace>
 #include <QDir>
@@ -109,12 +110,7 @@ const QSet<QString>& defaultFallbackExtensionsLower() {
 QString normalizePathKey(const QString& path) {
     const QString trimmed = path.trimmed();
     if (trimmed.isEmpty()) return {};
-    const QString cleaned = QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
-#ifdef Q_OS_WIN
-    return cleaned.toCaseFolded();
-#else
-    return cleaned;
-#endif
+    return janus::base::PathSemantics::canonicalCompareKey(trimmed);
 }
 
 } // namespace janus::core

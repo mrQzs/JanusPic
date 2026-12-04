@@ -3,11 +3,10 @@
 #include "janus/core/ExrDisplay.h"
 #include "janus/core/janus_core_export.h"
 
+#include <QByteArray>
 #include <QColorSpace>
 #include <QImage>
 #include <QString>
-
-class QScreen;
 
 namespace janus::core {
 
@@ -52,15 +51,26 @@ struct DisplayColorSettings {
 // strictly report HdrTransfer::Sdr.
 JANUS_CORE_API HdrImageInfo inspectHdrImage(const QImage& image) noexcept;
 
-// Loads and validates a monitor RGB ICC profile file. Invalid, unreadable,
-// oversized, or non-RGB profiles return an explicit sRGB fallback with reason.
+// Loads and validates a monitor RGB ICC profile file or raw ICC bytes. Invalid,
+// unreadable, oversized, or non-RGB profiles return an explicit sRGB fallback with reason.
 JANUS_CORE_API DisplayProfileInfo loadDisplayProfileFromFile(const QString& iccPath,
                                                              const QString& screenName = {});
+JANUS_CORE_API DisplayProfileInfo loadDisplayProfileFromBytes(const QByteArray& iccBytes,
+                                                              const QString& screenName = {},
+                                                              const QString& profilePath = {},
+                                                              const QString& fallbackName = {});
 
-// Probes the OS-assigned ICC profile for the given QScreen (resolving the real
-// Windows HMONITOR -> GDI device name -> WCS/ICM profile) or screen/device name.
+// Framework-agnostic display target descriptor populated by UI/platform bridges
+// (or HarmonyOS ArkUI display queries) without exposing QScreen to core.
+struct JANUS_CORE_API DisplayScreenDescriptor {
+    QString    screenName;
+    quintptr   nativeDisplayHandle = 0; // Win32 HMONITOR / macOS CGDirectDisplayID / X11 screen index
+    QByteArray platformToken;           // Wayland output name / OHOS screenId
+};
+
+// Probes the OS-assigned ICC profile for the given screen descriptor or screen/device name.
 // Uncalibrated/headless screens return clean standard sRGB (fallback = false).
-JANUS_CORE_API DisplayProfileInfo detectMonitorProfile(const QScreen* screen);
+JANUS_CORE_API DisplayProfileInfo detectMonitorProfile(const DisplayScreenDescriptor& screen);
 JANUS_CORE_API DisplayProfileInfo detectMonitorProfile(const QString& screenName);
 
 // Single-step display rendering: applies controlled HDR->SDR tone mapping (when

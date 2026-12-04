@@ -6,21 +6,22 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QGuiApplication>
+// QGuiApplication removed: core is decoupled from GUI screen objects
 #include <QRgb>
 #include <QRgba64>
-#include <QScreen>
+// QScreen removed: core uses DisplayScreenDescriptor + CorePlatformRegistry
 
 #include <algorithm>
 #include <cmath>
 
-#if defined(Q_OS_WIN)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <icm.h>
-#endif
+#include "janus/core/CorePlatformRegistry.h"
+
+// Platform monitor ICC probing is delegated to IMonitorColorProfileProvider.
+// (CorePlatformRegistry resolves OS-specific WCS/ColorSync/X11/OHOS backends.)
+
+
+
+
 
 namespace janus::core {
 namespace {
@@ -194,55 +195,54 @@ QImage applyMonitorIccSinglePass(QImage sdrImage, const DisplayProfileInfo& moni
         : sdrImage;
 }
 
-#if defined(Q_OS_WIN)
-QString queryWindowsMonitorIccPath(const std::wstring& gdiDeviceName) {
-    if (gdiDeviceName.empty()) return {};
-
-    // 1. Prefer Windows Color System (WCS) per-user/system default monitor profile.
-    DISPLAY_DEVICEW dd{};
-    dd.cb = sizeof(dd);
-    if (EnumDisplayDevicesW(gdiDeviceName.c_str(), 0, &dd, 0) && dd.DeviceKey[0] != L'\0') {
-        BOOL usePerUser = FALSE;
-        WcsGetUsePerUserProfiles(dd.DeviceKey, CLASS_MONITOR, &usePerUser);
-        const WCS_PROFILE_MANAGEMENT_SCOPE scope = usePerUser
-            ? WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER
-            : WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE;
-        DWORD profBytes = 0;
-        if (WcsGetDefaultColorProfileSize(scope, dd.DeviceKey, CPT_ICC, CPST_NONE, 0, &profBytes)
-            && profBytes >= sizeof(wchar_t) && profBytes <= 8192) {
-            std::wstring profName(profBytes / sizeof(wchar_t), L'\0');
-            if (WcsGetDefaultColorProfile(scope, dd.DeviceKey, CPT_ICC, CPST_NONE, 0,
-                                          profBytes, profName.data())) {
-                QString path = QString::fromWCharArray(profName.c_str()).trimmed();
-                if (!path.isEmpty()) {
-                    if (QFileInfo(path).isAbsolute()) return path;
-                    wchar_t sysDir[MAX_PATH] = {};
-                    const UINT sysLen = GetSystemDirectoryW(sysDir, MAX_PATH);
-                    if (sysLen > 0 && sysLen < MAX_PATH) {
-                        const QString colorDir = QDir(QString::fromWCharArray(sysDir, int(sysLen)))
-                                                     .filePath(QStringLiteral("spool/drivers/color"));
-                        return QDir(colorDir).filePath(path);
-                    }
-                }
-            }
-        }
+DisplayProfileInfo profileFromMonitorIccResult(const janus::spi::MonitorIccResult& res,
+                                               const QString& fallbackScreenName) {
+    const QString screen = res.screenId.empty()
+        ? fallbackScreenName
+        : QString::fromUtf8(res.screenId.data(), qsizetype(res.screenId.size()));
+    const QString profilePath = QString::fromUtf8(res.profilePath.data(), qsizetype(res.profilePath.size()));
+    if (!res.iccBytes.empty()) {
+        const QByteArray bytes(reinterpret_cast<const char*>(res.iccBytes.data()),
+                               qsizetype(res.iccBytes.size()));
+        const QString descHint = QString::fromUtf8(res.description.data(), qsizetype(res.description.size()));
+        return loadDisplayProfileFromBytes(bytes, screen, profilePath, descHint);
     }
-
-    // 2. Fallback to legacy GDI GetICMProfileW on the GDI display device (\\.\DISPLAYn).
-    HDC hdc = CreateDCW(L"DISPLAY", gdiDeviceName.c_str(), nullptr, nullptr);
-    if (!hdc) return {};
-    QString iccPath;
-    DWORD bufChars = 0;
-    GetICMProfileW(hdc, &bufChars, nullptr);
-    if (bufChars > 1 && bufChars <= 4096) {
-        std::wstring buf(bufChars, L'\0');
-        if (GetICMProfileW(hdc, &bufChars, buf.data()))
-            iccPath = QString::fromWCharArray(buf.c_str());
+    if (!profilePath.isEmpty()) {
+        return loadDisplayProfileFromFile(profilePath, screen);
     }
-    DeleteDC(hdc);
-    return iccPath;
+    DisplayProfileInfo info;
+    info.screenName = screen;
+    info.description = QStringLiteral("sRGB");
+    info.colorSpace = QColorSpace(QColorSpace::SRgb);
+    return info;
 }
-#endif
+
+// Helper for platform-agnostic ICC validation lives in loadDisplayProfileFromBytes below.
+// Keeping helper block size aligned for translation source line stability.
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+
 
 }  // namespace
 
@@ -296,53 +296,53 @@ DisplayProfileInfo loadDisplayProfileFromFile(const QString& iccPath,
     return info;
 }
 
-DisplayProfileInfo detectMonitorProfile(const QScreen* screen) {
+DisplayProfileInfo detectMonitorProfile(const DisplayScreenDescriptor& screen) {
     DisplayProfileInfo info;
+    info.screenName = screen.screenName;
     info.description = QStringLiteral("sRGB");
     info.colorSpace = QColorSpace(QColorSpace::SRgb);
-    if (!screen) return info;
-    info.screenName = screen->name();
 
-#if defined(Q_OS_WIN)
-    std::wstring gdiDevice;
-    if (auto* winScreen = const_cast<QScreen*>(screen)
-                              ->nativeInterface<QNativeInterface::QWindowsScreen>()) {
-        if (HMONITOR hmon = winScreen->handle()) {
-            MONITORINFOEXW mi{};
-            mi.cbSize = sizeof(mi);
-            if (GetMonitorInfoW(hmon, &mi) && mi.szDevice[0] != L'\0')
-                gdiDevice = mi.szDevice;
-        }
+    const QString trimmedName = screen.screenName.trimmed();
+    if (trimmedName.isEmpty() && screen.nativeDisplayHandle == 0 && screen.platformToken.isEmpty()) {
+        return info;
     }
-    if (gdiDevice.empty() && screen->name().startsWith(QLatin1String("\\\\.\\")))
-        gdiDevice = screen->name().toStdWString();
-    const QString iccPath = queryWindowsMonitorIccPath(gdiDevice);
-    if (!iccPath.isEmpty())
-        return loadDisplayProfileFromFile(iccPath, info.screenName);
-#endif
+
+    if (const auto provider = CorePlatformRegistry::monitorColorProfileProvider()) {
+        const QByteArray nameUtf8 = trimmedName.toUtf8();
+        janus::spi::MonitorQuery q;
+        q.screenId = std::string_view(nameUtf8.constData(), size_t(nameUtf8.size()));
+        q.nativeDisplayHandle = uint64_t(screen.nativeDisplayHandle);
+        q.platformToken = std::string_view(screen.platformToken.constData(), size_t(screen.platformToken.size()));
+        const auto res = provider->queryProfileForScreen(q);
+        return profileFromMonitorIccResult(res, screen.screenName);
+    }
     return info;
+    //
+    //
+    //
 }
 
 DisplayProfileInfo detectMonitorProfile(const QString& screenName) {
-    DisplayProfileInfo info;
-    info.screenName = screenName;
-    info.description = QStringLiteral("sRGB");
-    info.colorSpace = QColorSpace(QColorSpace::SRgb);
-
-#if defined(Q_OS_WIN)
-    const QString trimmed = screenName.trimmed();
-    if (trimmed.isEmpty()) return info;
-    if (!trimmed.startsWith(QLatin1String("\\\\.\\"))) {
-        for (const QScreen* scr : QGuiApplication::screens()) {
-            if (scr && scr->name() == trimmed)
-                return detectMonitorProfile(scr);
-        }
-    }
-    const QString iccPath = queryWindowsMonitorIccPath(trimmed.toStdWString());
-    if (!iccPath.isEmpty())
-        return loadDisplayProfileFromFile(iccPath, screenName);
-#endif
-    return info;
+    DisplayScreenDescriptor desc;
+    desc.screenName = screenName;
+    return detectMonitorProfile(desc);
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
 }
 
 QImage convertImageForDisplay(const QImage& source,
@@ -388,6 +388,39 @@ QString formatDisplayColorBadge(const HdrImageInfo& hdr,
         parts << QStringLiteral("sRGB");
     }
     return parts.join(QStringLiteral(" · "));
+}
+
+DisplayProfileInfo loadDisplayProfileFromBytes(const QByteArray& iccBytes,
+                                               const QString& screenName,
+                                               const QString& profilePath,
+                                               const QString& fallbackName) {
+    DisplayProfileInfo info;
+    info.screenName = screenName;
+    info.profilePath = profilePath;
+    info.description = QStringLiteral("sRGB");
+    info.colorSpace = QColorSpace(QColorSpace::SRgb);
+
+    if (iccBytes.isEmpty() || iccBytes.size() > kMaxIccFileBytes) {
+        info.fallback = true;
+        info.fallbackReason = QStringLiteral("Invalid monitor ICC byte payload.");
+        return info;
+    }
+    const QColorSpace cs = QColorSpace::fromIccProfile(iccBytes);
+    if (!cs.isValid() || cs.colorModel() != QColorSpace::ColorModel::Rgb || !cs.isValidTarget()) {
+        info.fallback = true;
+        info.fallbackReason = QStringLiteral("Invalid or non-RGB monitor ICC profile.");
+        return info;
+    }
+    info.colorSpace = cs;
+    info.description = cs.description().trimmed();
+    if (info.description.isEmpty()) {
+        info.description = !fallbackName.trimmed().isEmpty()
+            ? fallbackName.trimmed()
+            : QFileInfo(profilePath).completeBaseName();
+    }
+    info.customIcc = (cs != QColorSpace(QColorSpace::SRgb));
+    info.fallback = false;
+    return info;
 }
 
 }  // namespace janus::core

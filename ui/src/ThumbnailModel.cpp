@@ -1,6 +1,7 @@
 #include "ThumbnailModel.h"
 #include "ThumbnailLoader.h"
 #include "UiPerf.h"
+#include "janus/base/PathSemantics.h"
 
 #include <QFileInfo>
 #include <QDateTime>
@@ -16,9 +17,9 @@ QString singleDirectoryIdentity(const QStringList& paths) {
         if (path.isEmpty()) return {};
         // Lexical parent normalization only: do not stat every directory entry.
         QString parent = QDir::cleanPath(QFileInfo(path).absolutePath());
-#ifdef Q_OS_WIN
-        parent = parent.toCaseFolded();
-#endif
+        if (!janus::base::PathSemantics::isCaseSensitiveAt(parent)) {
+            parent = parent.toCaseFolded();
+        }
         if (directory.isEmpty()) directory = parent;
         else if (directory != parent) return {};
     }

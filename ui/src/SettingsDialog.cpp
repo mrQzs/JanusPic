@@ -73,7 +73,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
-
+#include "janus/uikit/DisplayScreenBridge.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 namespace janus::ui {
 using namespace janus::uikit;
 
@@ -101,14 +103,12 @@ public:
 int marginTextToInt(const QLineEdit* e, const QString& t, bool* ok) {
     return e->locale().toInt(t, ok);
 }
-
 struct PresetVals { int mb; int mp; };
 PresetVals valuesFor(const QString& preset) {
     if (preset == QLatin1String("low"))         return {128, 16};
     if (preset == QLatin1String("performance")) return {512, 64};
     return {256, 32};   // balanced
 }
-
 // ---- 设计对齐片2:页/控件组装小件 ----
 
 // 页骨架:内边距按字高派生(设计 .panel padding 8px 30px 36px @ fm≈18)。
@@ -1312,7 +1312,7 @@ QWidget* SettingsDialog::buildAppearancePage() {
 
     const QScreen* scr = parentWidget() && parentWidget()->screen()
         ? parentWidget()->screen() : QGuiApplication::primaryScreen();
-    const auto mon = janus::core::detectMonitorProfile(scr);
+    const auto mon = janus::core::detectMonitorProfile(janus::uikit::DisplayScreenBridge::fromQScreen(scr));
     m_displayIccStatus = new QLabel(
         mon.fallback ? mon.fallbackReason
                      : (mon.customIcc ? qtTrId("当前屏幕：%1").arg(mon.description)
@@ -3208,16 +3208,16 @@ void SettingsDialog::confirmAssocHandoff(const QStringList& formats) {
     if (auto* c = m_ctx ? m_ctx->config() : nullptr)
         c->set(QStringLiteral("ui/assoc/extensions"), formats);
     refreshAssocCount();   // 注册态已变,同步汇总环/组计数
-    // UBR(点号后修订)API 取不到,从注册表读(只读,非提权可用)。
-    const int ubr =
-        QSettings(QStringLiteral("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft"
-                                 "\\Windows NT\\CurrentVersion"),
-                  QSettings::NativeFormat)
-            .value(QStringLiteral("UBR"), 0).toInt();
-    // 注:openUrl 返回 true 只表示请求已交给系统,失败分支(下方文案)
-    // 无法在测试内构造,属不可测的兜底提示(三轮低4)。
-    if (!QDesktopServices::openUrl(QUrl(defaultAppsUri(
-            QOperatingSystemVersion::current().microVersion(), ubr)))) {
+    const auto hostShell = platform::resolveShellService<janus::spi::IHostShellService>(
+        &UiShellRegistry::hostShellService,
+        &UiShellRegistry::setHostShellService,
+        &platform::createDefaultHostShellService);
+    //
+    //
+    //
+    //
+    //
+    if (!hostShell || !hostShell->openDefaultAppsSettings({})) {
         m_assocNote->setText(qtTrId(
             "已注册 %1 个扩展名类型,但无法打开系统设置;请前往 设置→应用→"
             "默认应用,选择 JanusPic。").arg(formats.size()));

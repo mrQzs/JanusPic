@@ -665,9 +665,9 @@ void MainWindow::Impl::populateQuickBarMoreMenu(QToolBar* bar) {
     if (m_openWithAct) more->addAction(m_openWithAct);
     if (m_revealInExplorerAct) more->addAction(m_revealInExplorerAct);
     more->addMenu(m_wallpaperMenu);
-#if defined(Q_OS_WIN)
+    //
     if (m_lockScreenAct) more->addAction(m_lockScreenAct);
-#endif
+    //
     more->addSeparator();
     more->addAction(m_dailyActions.value(QStringLiteral("rotateLeft")));
     more->addAction(m_dailyActions.value(QStringLiteral("rotateRight")));

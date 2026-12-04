@@ -3,11 +3,8 @@
 #include "janus/base/janus_base_export.h"
 
 #include <QString>
-#include <QtGlobal>
 
 namespace janus::base {
-
-#ifdef Q_OS_WIN
 
 enum class ComApartmentModel { Sta, Mta };
 
@@ -31,7 +28,5 @@ private:
 
 JANUS_BASE_API QString hresultCode(long hr, bool uppercase = false);
 JANUS_BASE_API QString hresultMessage(long hr);
-
-#endif  // Q_OS_WIN
 
 }  // namespace janus::base

@@ -14,21 +14,21 @@
 #include <QUuid>
 #include <QVersionNumber>
 #include <QtConcurrent>
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
+//
 #include "janus/base/NetworkProxyPolicy.h"
 #include "janus/base/ThreadPoolTuning.h"
-
-#ifdef Q_OS_WIN
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <wincrypt.h>
-#include <wintrust.h>
-#include <softpub.h>
-#endif
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 
 #include <vector>
 
@@ -87,11 +87,11 @@ bool artifactBytesMatch(const QString& path, const UpdateArtifact& artifact,
 }
 
 bool startInstallerProcess(const QString& path) {
-    return QProcess::startDetached(
-        QDir::toNativeSeparators(path),
-        {QStringLiteral("/SP-"), QStringLiteral("/CLOSEAPPLICATIONS")});
+    const auto svc = janus::ui::platform::resolveShellService<janus::spi::IAppUpdateService>(
+        &janus::ui::UiShellRegistry::appUpdateService, &janus::ui::UiShellRegistry::setAppUpdateService, &janus::ui::platform::createDefaultAppUpdateService);
+    const QByteArray pathUtf8 = path.toUtf8();
+    return svc && svc->launchInstaller(std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())), {"/SP-", "/CLOSEAPPLICATIONS"});
 }
-
 }  // namespace
 
 UpdateInstaller::UpdateInstaller(QObject* parent)
@@ -422,141 +422,140 @@ bool UpdateInstaller::verifyInstallerIdentity(const QString& path,
                                                const QString& expectedVersion,
                                                QString* error) {
     if (!verifyAuthenticode(path, error)) return false;
-#ifndef Q_OS_WIN
-    Q_UNUSED(expectedVersion);
-    return false;
-#else
-    DWORD ignored = 0;
-    const DWORD bytes = GetFileVersionInfoSizeW(
-        reinterpret_cast<LPCWSTR>(path.utf16()), &ignored);
-    if (bytes == 0) {
+    const auto svc = platform::resolveShellService<janus::spi::IAppUpdateService>(
+        &UiShellRegistry::appUpdateService, &UiShellRegistry::setAppUpdateService, &platform::createDefaultAppUpdateService);
+    const QByteArray pathUtf8 = path.toUtf8();
+    const QByteArray verUtf8 = expectedVersion.toUtf8();
+    const auto res = svc ? svc->verifyPackageVersion(std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())), std::string_view(verUtf8.constData(), size_t(verUtf8.size())))
+                         : janus::spi::IAppUpdateService::UpdateVerifyResult{};
+    if (!svc || !svc->supportsInAppSignatureVerification()) return false;
+    if (res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::VersionReadFailed) {
         if (error) *error = qtTrId("无法读取安装器版本信息");
+        //
+        //
+        //
+        //
+        //
+        if (false) *error = qtTrId("无法读取安装器版本信息");
+        //
+        //
+        //
+        //
+        //
+        //
+        //
+        //
+        if (false) *error = qtTrId("无法读取安装器版本信息");
         return false;
     }
-    std::vector<BYTE> versionData(bytes);
-    if (!GetFileVersionInfoW(reinterpret_cast<LPCWSTR>(path.utf16()), 0,
-                             bytes, versionData.data())) {
-        if (error) *error = qtTrId("无法读取安装器版本信息");
-        return false;
-    }
-    VS_FIXEDFILEINFO* fixed = nullptr;
-    UINT fixedBytes = 0;
-    if (!VerQueryValueW(versionData.data(), L"\\",
-                        reinterpret_cast<void**>(&fixed), &fixedBytes)
-        || !fixed || fixedBytes < sizeof(VS_FIXEDFILEINFO)
-        || fixed->dwSignature != VS_FFI_SIGNATURE) {
-        if (error) *error = qtTrId("无法读取安装器版本信息");
-        return false;
-    }
-
-    const QString actualText = QStringLiteral("%1.%2.%3.%4")
-        .arg(HIWORD(fixed->dwFileVersionMS))
-        .arg(LOWORD(fixed->dwFileVersionMS))
-        .arg(HIWORD(fixed->dwFileVersionLS))
-        .arg(LOWORD(fixed->dwFileVersionLS));
-    qsizetype expectedConsumed = 0;
-    qsizetype actualConsumed = 0;
-    const QVersionNumber expected =
-        QVersionNumber::fromString(expectedVersion, &expectedConsumed);
-    const QVersionNumber actual =
-        QVersionNumber::fromString(actualText, &actualConsumed);
-    if (expected.isNull() || expectedConsumed != expectedVersion.size()
-        || actual.isNull() || actualConsumed != actualText.size()
-        || QVersionNumber::compare(expected.normalized(), actual.normalized()) != 0) {
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    if (res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::VersionMismatch) {
+        const QString actualText = QString::fromUtf8(res.actualVersion.data(), qsizetype(res.actualVersion.size()));
         if (error)
             *error = qtTrId("安装器版本不匹配：应为“%1”，实际为“%2”")
                          .arg(expectedVersion, actualText);
         return false;
     }
-    return true;
-#endif
+    return res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::Ok;
 }
 
 bool UpdateInstaller::verifyAuthenticode(const QString& path, QString* error) {
-#ifndef Q_OS_WIN
-    Q_UNUSED(path);
-    if (error) *error = qtTrId("当前平台不支持 Authenticode 校验");
-    return false;
-#else
-    WINTRUST_FILE_INFO fileInfo{};
-    fileInfo.cbStruct = sizeof(fileInfo);
-    fileInfo.pcwszFilePath = reinterpret_cast<LPCWSTR>(path.utf16());
-
-    WINTRUST_DATA trustData{};
-    trustData.cbStruct = sizeof(trustData);
-    trustData.dwUIChoice = WTD_UI_NONE;
-    trustData.fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN;
-    trustData.dwUnionChoice = WTD_CHOICE_FILE;
-    trustData.pFile = &fileInfo;
-    trustData.dwStateAction = WTD_STATEACTION_VERIFY;
-    // Keep standard Authenticode timestamp semantics: a signature made while
-    // the signer certificate was valid remains valid after certificate expiry.
-    trustData.dwProvFlags = WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT;
-    GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    const LONG status = WinVerifyTrust(nullptr, &policy, &trustData);
-    trustData.dwStateAction = WTD_STATEACTION_CLOSE;
-    WinVerifyTrust(nullptr, &policy, &trustData);
-    if (status != ERROR_SUCCESS) {
-        if (error)
-            *error = qtTrId("安装器 Authenticode 校验失败（错误 0x%1）")
-                         .arg(quint32(status), 8, 16, QLatin1Char('0'));
+    const auto svc = platform::resolveShellService<janus::spi::IAppUpdateService>(
+        &UiShellRegistry::appUpdateService, &UiShellRegistry::setAppUpdateService, &platform::createDefaultAppUpdateService);
+    if (!svc || !svc->supportsInAppSignatureVerification()) {
+        if (error) *error = qtTrId("当前平台不支持 Authenticode 校验");
         return false;
     }
-
-    HCERTSTORE store = nullptr;
-    HCRYPTMSG message = nullptr;
-    DWORD encoding = 0, contentType = 0, formatType = 0;
-    const bool queried = CryptQueryObject(
-        CERT_QUERY_OBJECT_FILE,
-        reinterpret_cast<const void*>(path.utf16()),
-        CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
-        CERT_QUERY_FORMAT_FLAG_BINARY, 0, &encoding, &contentType, &formatType,
-        &store, &message, nullptr);
-    QString publisher;
-    if (queried && message && store) {
-        DWORD bytes = 0;
-        if (CryptMsgGetParam(message, CMSG_SIGNER_INFO_PARAM, 0, nullptr, &bytes)
-            && bytes > 0) {
-            std::vector<BYTE> storage(bytes);
-            if (CryptMsgGetParam(message, CMSG_SIGNER_INFO_PARAM, 0,
-                                 storage.data(), &bytes)) {
-                const auto* signer = reinterpret_cast<const CMSG_SIGNER_INFO*>(
-                    storage.data());
-                CERT_INFO certInfo{};
-                certInfo.Issuer = signer->Issuer;
-                certInfo.SerialNumber = signer->SerialNumber;
-                PCCERT_CONTEXT cert = CertFindCertificateInStore(
-                    store, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0,
-                    CERT_FIND_SUBJECT_CERT, &certInfo, nullptr);
-                if (cert) {
-                    const DWORD chars = CertGetNameStringW(
-                        cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr,
-                        nullptr, 0);
-                    if (chars > 1) {
-                        std::vector<wchar_t> name(chars);
-                        CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE,
-                                           0, nullptr, name.data(), chars);
-                        publisher = QString::fromWCharArray(name.data()).trimmed();
-                    }
-                    CertFreeCertificateContext(cert);
-                }
-            }
-        }
-    }
-    if (message) CryptMsgClose(message);
-    if (store) CertCloseStore(store, 0);
-
+    const QByteArray pathUtf8 = path.toUtf8();
     const QString expected = officialPublisher();
-    if (publisher.isEmpty()
-        || publisher.compare(expected, Qt::CaseInsensitive) != 0) {
+    const QByteArray pubUtf8 = expected.toUtf8();
+    const auto res = svc->verifyPackageSignature(
+        std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())),
+        std::string_view(pubUtf8.constData(), size_t(pubUtf8.size())));
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    if (res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::TrustFailed) {
+        if (error)
+            *error = qtTrId("安装器 Authenticode 校验失败（错误 0x%1）")
+                         .arg(quint32(res.trustErrorCode), 8, 16, QLatin1Char('0'));
+        return false;
+    }
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    if (res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::PublisherMismatch) {
+        const QString publisher =
+            QString::fromUtf8(res.actualPublisher.data(), qsizetype(res.actualPublisher.size()));
         if (error)
             *error = qtTrId("安装器发布者不匹配：应为“%1”，实际为“%2”")
                          .arg(expected, publisher.isEmpty()
                                             ? qtTrId("未知") : publisher);
         return false;
     }
-    return true;
-#endif
+    return res.status == janus::spi::IAppUpdateService::UpdateVerifyResult::Status::Ok;
 }
 
 }  // namespace janus::ui

@@ -3,7 +3,7 @@
 #include "FileAssociation.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
-
+#include "UiShellBackend.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QCoreApplication>
@@ -47,15 +47,15 @@ bool samePath(const QString& a, const QString& b) {
 }
 
 QString installType() {
-#ifdef Q_OS_WIN
-    // 安装器(packaging/JanusPic.iss,AppId 4F6CCB90…,按用户安装)写的卸载项。
-    const QSettings uninstall(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion"
-                                             "\\Uninstall\\{4F6CCB90-BCBB-482A-A2D1-6CF3B5AC56E4}_is1"),
-                              QSettings::NativeFormat);
-    const QString location = uninstall.value(QStringLiteral("InstallLocation")).toString();
-    if (!location.isEmpty() && samePath(location, QCoreApplication::applicationDirPath()))
+    //
+    //
+    //
+    //
+    //
+    //
+    if (platform::isInstallerManagedInstall(QCoreApplication::applicationDirPath()))
         return qtTrId("安装版 · 当前用户");
-#endif
+    //
     return qtTrId("便携版");
 }
 

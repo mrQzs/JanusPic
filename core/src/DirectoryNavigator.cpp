@@ -1,13 +1,18 @@
 #include "DirectoryNavigator.h"
+#include "CodecFileAdapters.h"
+#include "janus/base/PathSemantics.h"
 #include "janus/core/IDocumentSession.h"   // topics::kDirectoryScanCompleted
 #include "janus/core/IImageSource.h"
 #include "janus/plugin/EventBus.h"
 
 #if JANUS_HAS_LIBARCHIVE
 #include "ArchiveExtractor.h"
+#include "ArchiveSession.h"
 #endif
 
+#include <QAbstractEventDispatcher>
 #include <QCollator>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -19,10 +24,17 @@
 
 namespace janus::core {
 
+#if !JANUS_HAS_LIBARCHIVE
+class ArchiveSession {};
+struct ArchiveEntry {};
+struct ArchiveScanSummary {};
+enum class ArchiveOpenStatus { Ok };
+#endif
+
 namespace {
 
 bool samePath(const QString& a, const QString& b) {
-    return QString::compare(a, b, Qt::CaseInsensitive) == 0;
+    return janus::base::PathSemantics::samePath(a, b);
 }
 
 }  // namespace
@@ -134,6 +146,17 @@ void DirectoryNavigator::startScan(const QString& preferredPath, bool seedWasDir
     m_pendingSeedWasDirectory = seedWasDirectory;
     const QString dirPath = m_dirPath;
     const QStringList filters = extensionFilters();
+    if (!m_scanExecutor && (!QCoreApplication::instance() || !QAbstractEventDispatcher::instance())) {
+        if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+        QVector<Entry> found = scanDirectory(dirPath, filters);
+        const bool accessible = !found.isEmpty()
+            || [&dirPath]() {
+                   const QDir d(dirPath);
+                   return d.exists() && d.isReadable();
+               }();
+        onScanReady(gen, std::move(found), preferredPath, seedWasDirectory, accessible);
+        return;
+    }
     auto task = [this, gen, dirPath, filters, preferredPath, seedWasDirectory]() {
         // 开跑软取消:代际已推进(新 setCurrent/refresh 排水/析构)则不白扫。
         if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
@@ -250,7 +273,7 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
         for (const Entry& e : m_allEntries) view.append(&e);
     } else if (m_nameFilterMode == NameFilterMode::Substring) {
         for (const Entry& e : m_allEntries) {
-            if (filterKey(e).contains(needle, Qt::CaseInsensitive)) view.append(&e);
+            if (detail::containsIgnoreCase(filterKey(e), needle)) view.append(&e);
         }
     } else {
         // 通配符整名匹配，正则按部分匹配（搜索语义）。编译一次复用于全部条目。
@@ -266,9 +289,7 @@ void DirectoryNavigator::applyView(const QString& preferredPath, int fallbackInd
         }
     }
 
-    QCollator collator;
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator collator = detail::makeNaturalCollator();
     const auto compareEntry = [this, &collator](const Entry* a, const Entry* b) {
         int cmp = 0;
         if (m_sortMode == QStringLiteral("mtime")) {
@@ -433,6 +454,21 @@ void DirectoryNavigator::startArchiveScan() {
     auto session = m_archiveSession;     // 捕获 shared_ptr 令会话在 worker 存活
     const QStringList imageExts =
         m_registry ? m_registry->supportedExtensions() : QStringList{};
+    if (!m_scanExecutor && (!QCoreApplication::instance() || !QAbstractEventDispatcher::instance())) {
+        if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+        ArchiveExtractor ex(imageExts, {});
+        ExtractHooks hooks;
+        hooks.shouldCancel = [this, gen]() {
+            return gen != m_scanGeneration.load(std::memory_order_relaxed);
+        };
+        QVector<ArchiveEntry> entries;
+        const ArchiveOpenStatus st =
+            ex.extractAll(session->archivePath(), session->tempDirPath(), hooks, entries);
+        if (st == ArchiveOpenStatus::Ok) ArchiveExtractor::finalizeNaturalOrder(entries);
+        const ArchiveScanSummary summary = ex.lastSummary();
+        onArchiveScanReady(gen, session, summary, std::move(entries), st);
+        return;
+    }
     auto task = [this, gen, session, imageExts]() {
         // 开跑软取消:代际已进(新 setCurrent/refresh/析构)则不白抽。
         if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
@@ -524,6 +560,23 @@ bool DirectoryNavigator::setCurrentArchiveEntry(int id,
         if (samePath(m_entries.at(i), hit->tempFilePath)) { m_index = i; return true; }
     return false;   // 兜底(重建后仍不可达=会话态异常)
 }
+
+bool DirectoryNavigator::isArchiveContext() const { return m_archiveSession != nullptr; }
+QString DirectoryNavigator::archiveDisplayName() const {
+    return m_archiveSession ? m_archiveSession->displayName() : QString();
+}
+std::shared_ptr<void> DirectoryNavigator::archiveSessionHandle() const { return m_archiveSession; }
+#else
+bool DirectoryNavigator::isArchiveContext() const { return false; }
+QString DirectoryNavigator::archiveDisplayName() const { return {}; }
+std::shared_ptr<void> DirectoryNavigator::archiveSessionHandle() const { return {}; }
+bool DirectoryNavigator::setCurrentArchiveEntry(int, const QString&) { return false; }
+bool DirectoryNavigator::setCurrentArchive(const QString&) { return false; }
+void DirectoryNavigator::startArchiveScan() {}
+void DirectoryNavigator::onArchiveScanReady(quint64, std::shared_ptr<ArchiveSession>,
+                                            ArchiveScanSummary, QVector<ArchiveEntry>,
+                                            ArchiveOpenStatus) {}
+void DirectoryNavigator::rebuildEntriesFromArchive() {}
 #endif  // JANUS_HAS_LIBARCHIVE
 
 }  // namespace janus::core

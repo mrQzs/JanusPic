@@ -29,10 +29,10 @@
 #include <cmath>
 #include <functional>
 
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#include <winspool.h>
-#endif
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
+//
+//
 
 namespace janus::ui {
 
@@ -1046,32 +1046,32 @@ bool PrintPreviewDialog::exportPdfTo(const QString& filePath) {
 namespace {
 // B11-06:打印机此刻的问题(按 Windows 报告的状态,网络打印机常报不全)。查不到 / 没问题为空。
 QString printerProblem(const QString& printerName) {
-#ifdef Q_OS_WIN
-    HANDLE printer = nullptr;
-    std::wstring name = printerName.toStdWString();
-    if (!OpenPrinterW(name.data(), &printer, nullptr)) return {};
-    DWORD needed = 0;
-    GetPrinterW(printer, 2, nullptr, 0, &needed);
-    QByteArray buffer(int(needed), 0);
+    const auto svc = platform::resolveShellService<janus::spi::IPrinterStatusService>(
+        &UiShellRegistry::printerStatusService,
+        &UiShellRegistry::setPrinterStatusService,
+        &platform::createDefaultPrinterStatusService);
+    if (!svc) return {};
+    const QByteArray nameUtf8 = printerName.toUtf8();
+    const auto st = svc->probePrinterProblem(
+        std::string_view(nameUtf8.constData(), size_t(nameUtf8.size())));
+    using P = janus::spi::IPrinterStatusService::PrinterProblem;
+    //
     QString problem;
-    if (needed && GetPrinterW(printer, 2, reinterpret_cast<LPBYTE>(buffer.data()), needed, &needed)) {
-        const auto* info = reinterpret_cast<const PRINTER_INFO_2W*>(buffer.constData());
-        const DWORD s = info->Status;
-        if ((info->Attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE) || (s & PRINTER_STATUS_OFFLINE))
-            problem = qtTrId("脱机");
-        else if (s & PRINTER_STATUS_PAPER_OUT) problem = qtTrId("缺纸");
-        else if (s & PRINTER_STATUS_PAPER_JAM) problem = qtTrId("卡纸");
-        else if (s & PRINTER_STATUS_DOOR_OPEN) problem = qtTrId("机盖没有合上");
-        else if (s & PRINTER_STATUS_NO_TONER) problem = qtTrId("墨水或墨粉用完");
-        else if (s & PRINTER_STATUS_USER_INTERVENTION) problem = qtTrId("需要在打印机上处理");
-        else if (s & (PRINTER_STATUS_ERROR | PRINTER_STATUS_NOT_AVAILABLE)) problem = qtTrId("出错");
-    }
-    ClosePrinter(printer);
+    if (st == P::Offline)
+        problem = qtTrId("脱机");
+    else if (st == P::PaperOut) problem = qtTrId("缺纸");
+    else if (st == P::PaperJam) problem = qtTrId("卡纸");
+    else if (st == P::DoorOpen) problem = qtTrId("机盖没有合上");
+    else if (st == P::NoToner) problem = qtTrId("墨水或墨粉用完");
+    else if (st == P::UserIntervention) problem = qtTrId("需要在打印机上处理");
+    else if (st == P::Error) problem = qtTrId("出错");
     return problem;
-#else
-    Q_UNUSED(printerName);
-    return {};
-#endif
+    //
+    //
+    //
+    //
+    //
+    //
 }
 }  // namespace
 
@@ -1095,11 +1095,11 @@ void PrintPreviewDialog::doPrint() {
         accept();
         return;
     }
-#ifdef Q_OS_WIN
-    const quint32 code = GetLastError();   // 紧跟失败的 StartDoc / EndPage,先取再做别的
-#else
-    const quint32 code = 0;
-#endif
+    const auto printerSvc = platform::resolveShellService<janus::spi::IPrinterStatusService>(
+        &UiShellRegistry::printerStatusService,
+        &UiShellRegistry::setPrinterStatusService,
+        &platform::createDefaultPrinterStatusService);
+    const quint32 code = printerSvc ? printerSvc->lastPrintErrorCode() : 0;
     if (totalPages() > 0)   // 没有页可打不是打印机的错
         showFailure(false, printerName, printerProblem(printerName), code);
 }

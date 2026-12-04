@@ -32,4 +32,6 @@ private:
 };
 qint64 clockNs() noexcept;
 quint64 threadId() noexcept;
+const char* clockSourceName() noexcept;
+bool processSamplingSupported() noexcept;
 } // namespace janus::base::perf_detail

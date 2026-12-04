@@ -1,4 +1,5 @@
 #include "janus/base/TempSessionCleanup.h"
+#include "BasePlatformHooks.h"
 #include "janus/base/Logger.h"
 
 #include <QDir>
@@ -11,10 +12,6 @@
 #include <array>
 #include <string>
 #include <utility>
-
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
 
 namespace janus::base {
 namespace {
@@ -39,22 +36,16 @@ void cleanupDirRecursive(const QString& dirPath,
         if (fi.isSymbolicLink() || fi.isJunction()) continue;
         const QString entryPath = fi.absoluteFilePath();
         if (fi.isDir()) {
+            // Clear read-only attribute BEFORE recursing so files inside 0500 dirs can be unlinked on POSIX.
+            if (!fi.isWritable()) {
+                platform::clearFileReadOnlyAttribute(entryPath);
+            }
             cleanupDirRecursive(entryPath, stats, depth + 1);
             if (dir.rmdir(fi.fileName())) {
                 ++stats.removedDirs;
             } else {
                 // Retry once after clearing read-only permissions/attributes.
-                QFile::setPermissions(entryPath,
-                                      fi.permissions()
-                                          | QFileDevice::WriteOwner
-                                          | QFileDevice::WriteUser);
-#ifdef Q_OS_WIN
-                const std::wstring nativePath = QDir::toNativeSeparators(entryPath).toStdWString();
-                const DWORD attrs = GetFileAttributesW(nativePath.c_str());
-                if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_READONLY)) {
-                    SetFileAttributesW(nativePath.c_str(), attrs & ~FILE_ATTRIBUTE_READONLY);
-                }
-#endif
+                platform::clearFileReadOnlyAttribute(entryPath);
                 if (dir.rmdir(fi.fileName())) ++stats.removedDirs;
             }
             continue;
@@ -64,10 +55,7 @@ void cleanupDirRecursive(const QString& dirPath,
             continue;
         }
         // Retry once after clearing read-only attributes.
-        QFile::setPermissions(entryPath,
-                              fi.permissions()
-                                  | QFileDevice::WriteOwner
-                                  | QFileDevice::WriteUser);
+        platform::clearFileReadOnlyAttribute(entryPath);
         if (QFile::remove(entryPath)) {
             ++stats.removedFiles;
             continue;

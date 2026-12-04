@@ -1,5 +1,8 @@
 #include "ArchiveExtractor.h"
 
+#include "CodecFileAdapters.h"
+#include "janus/core/CorePlatformRegistry.h"
+
 #include <QCollator>
 #include <QDir>
 #include <QElapsedTimer>
@@ -11,15 +14,9 @@
 #include <archive.h>
 #include <archive_entry.h>
 
-#ifdef _WIN32
-#  include <windows.h>
-#else
-#  include <cerrno>
-#  include <iconv.h>
-#endif
-
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <string>
 
 namespace janus::core {
@@ -83,55 +80,13 @@ QString ArchiveExtractor::decodePathname(const char* utf8OrNull, const char* raw
     const QString asUtf8 = dec(bytes);
     if (!dec.hasError()) return asUtf8;
 
-#ifdef _WIN32
-    // CP936/GBK(简中压缩包主流)——MB_ERR_INVALID_CHARS 使非 GBK 序列失败回落。
-    const int wlen = MultiByteToWideChar(936, MB_ERR_INVALID_CHARS,
-                                         bytes.constData(), bytes.size(), nullptr, 0);
-    if (wlen > 0) {
-        std::wstring w(static_cast<size_t>(wlen), L'\0');
-        MultiByteToWideChar(936, MB_ERR_INVALID_CHARS, bytes.constData(), bytes.size(),
-                            w.data(), wlen);
-        return QString::fromWCharArray(w.data(), wlen);
-    }
-#else
-    QStringDecoder decGbk("GB18030",
-                          QStringConverter::Flag::Stateless | QStringConverter::Flag::ConvertInvalidToNull);
-    if (decGbk.isValid()) {
-        const QString asGbk = decGbk(bytes);
-        if (!decGbk.hasError()) return asGbk;
-    } else {
-        iconv_t cd = iconv_open("UTF-8", "GB18030");
-        if (cd != reinterpret_cast<iconv_t>(-1)) {
-            const char* inPtr = bytes.constData();
-            size_t inLeft = static_cast<size_t>(bytes.size());
-            QByteArray out(std::max<qsizetype>(bytes.size() * 2, 16), '\0');
-            size_t outOffset = 0;
-            bool ok = true;
-            while (inLeft > 0) {
-                if (outOffset == static_cast<size_t>(out.size())) {
-                    out.resize(out.size() * 2);
-                }
-                char* outPtr = out.data() + outOffset;
-                size_t outLeft = static_cast<size_t>(out.size()) - outOffset;
-                errno = 0;
-                const size_t rc = iconv(cd, const_cast<char**>(&inPtr), &inLeft, &outPtr, &outLeft);
-                outOffset = static_cast<size_t>(out.size()) - outLeft;
-                if (rc == static_cast<size_t>(-1)) {
-                    if (errno == E2BIG) {
-                        out.resize(out.size() * 2);
-                        continue;
-                    }
-                    ok = false;
-                    break;
-                }
-            }
-            iconv_close(cd);
-            if (ok && inLeft == 0) {
-                return QString::fromUtf8(out.constData(), static_cast<qsizetype>(outOffset));
-            }
+    if (const auto decoder = CorePlatformRegistry::charsetDecoder()) {
+        const std::span<const uint8_t> rawSpan(
+            reinterpret_cast<const uint8_t*>(bytes.constData()), size_t(bytes.size()));
+        if (const auto decoded = decoder->decodeToUtf8(rawSpan, "GB18030")) {
+            return QString::fromUtf8(decoded->data(), qsizetype(decoded->size()));
         }
     }
-#endif
     // latin1 兜底(至少可落盘/显示,不丢字节)。
     return QString::fromLatin1(bytes);
 }
@@ -206,6 +161,12 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
     if (freeB >= 0 && quint64(freeB) < m_budget.minFreeDiskBytes)
         return ArchiveOpenStatus::DiskFull;
 
+    struct ArchiveFileStream {
+        QFile file;
+        char buffer[1 << 16]{};
+    };
+    auto fileStream = std::make_unique<ArchiveFileStream>();
+
     struct archive* a = archive_read_new();
     if (!a) return ArchiveOpenStatus::IoError;
     // RAII:任何路径(含回调抛异常)都 archive_read_free(复核中12)。
@@ -213,15 +174,59 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
     archive_read_support_filter_all(a);
     archive_read_support_format_all(a);
 
-#ifdef Q_OS_WIN
-    const std::wstring wpath = archivePath.toStdWString();
-    if (archive_read_open_filename_w(a, wpath.c_str(), 1 << 16) != ARCHIVE_OK)
-        return ArchiveOpenStatus::NotAnArchive;
-#else
     const QByteArray encodedPath = QFile::encodeName(archivePath);
-    if (archive_read_open_filename(a, encodedPath.constData(), 1 << 16) != ARCHIVE_OK)
-        return ArchiveOpenStatus::NotAnArchive;
-#endif
+    const bool pureAscii = !encodedPath.isEmpty()
+        && std::all_of(encodedPath.cbegin(), encodedPath.cend(),
+                       [](unsigned char c) { return c < 0x80; });
+    if (pureAscii) {
+        if (archive_read_open_filename(a, encodedPath.constData(), 1 << 16) != ARCHIVE_OK)
+            return ArchiveOpenStatus::NotAnArchive;
+    } else {
+        fileStream->file.setFileName(archivePath);
+        archive_read_set_open_callback(
+            a, [](struct archive*, void* data) -> int {
+                auto* s = static_cast<ArchiveFileStream*>(data);
+                return s->file.open(QIODevice::ReadOnly) ? ARCHIVE_OK : ARCHIVE_FATAL;
+            });
+        archive_read_set_read_callback(
+            a, [](struct archive*, void* data, const void** buff) -> la_ssize_t {
+                auto* s = static_cast<ArchiveFileStream*>(data);
+                *buff = s->buffer;
+                return static_cast<la_ssize_t>(s->file.read(s->buffer, sizeof(s->buffer)));
+            });
+        archive_read_set_seek_callback(
+            a, [](struct archive*, void* data, la_int64_t offset, int whence) -> la_int64_t {
+                auto* s = static_cast<ArchiveFileStream*>(data);
+                qint64 target = 0;
+                if (whence == SEEK_SET) target = offset;
+                else if (whence == SEEK_CUR) target = s->file.pos() + offset;
+                else if (whence == SEEK_END) target = s->file.size() + offset;
+                else return ARCHIVE_FATAL;
+                if (target < 0 || !s->file.seek(target)) return ARCHIVE_FATAL;
+                return static_cast<la_int64_t>(s->file.pos());
+            });
+        archive_read_set_skip_callback(
+            a, [](struct archive*, void* data, la_int64_t request) -> la_int64_t {
+                if (request <= 0) return 0;
+                auto* s = static_cast<ArchiveFileStream*>(data);
+                const qint64 cur = s->file.pos();
+                const qint64 size = s->file.size();
+                if (cur < 0 || cur >= size) return 0;
+                const qint64 step = std::min<qint64>(static_cast<qint64>(request), size - cur);
+                const qint64 target = cur + step;
+                if (target <= cur || !s->file.seek(target)) return 0;
+                return static_cast<la_int64_t>(target - cur);
+            });
+        archive_read_set_close_callback(
+            a, [](struct archive*, void* data) -> int {
+                auto* s = static_cast<ArchiveFileStream*>(data);
+                s->file.close();
+                return ARCHIVE_OK;
+            });
+        archive_read_set_callback_data(a, fileStream.get());
+        if (archive_read_open1(a) != ARCHIVE_OK)
+            return ArchiveOpenStatus::NotAnArchive;
+    }
 
     quint64 totalWritten = 0;
     int     physIdx      = 0;
@@ -392,9 +397,7 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
 
 // -------- 完成后:自然序排序 + 逻辑索引重命名(设计 §2.2b 阶段2)--------
 void ArchiveExtractor::finalizeNaturalOrder(QVector<ArchiveEntry>& entries) {
-    QCollator collator;
-    collator.setNumericMode(true);
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator collator = detail::makeNaturalCollator();
     // stable_sort:等价键(重复/仅大小写异/collator 判等)保持物理序,ID 稳定
     //(复核低15;入参 outEntries 为物理抽取序)。
     std::stable_sort(entries.begin(), entries.end(),

@@ -1,4 +1,6 @@
 #include "janus/base/SingleInstanceGuard.h"
+#include "BasePlatformHooks.h"
+#include <QCryptographicHash>
 #include <QDataStream>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -31,12 +33,49 @@ constexpr int kConnectRetryDelayMs = 50;
 }  // namespace
 
 SingleInstanceGuard::SingleInstanceGuard(const QString& key, QObject* parent)
-    : QObject(parent),
-      m_serverName(key + QLatin1Char('-')
-                   + qEnvironmentVariable("USERNAME",
-                                          qEnvironmentVariable("USER"))),
-      m_lockPath(QDir::temp().filePath(m_serverName
-                                       + QStringLiteral(".lock"))) {}
+    : QObject(parent) {
+    const QString user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+    const QString baseName = user.isEmpty() ? key : (key + QLatin1Char('-') + user);
+    const QString xdgRuntimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    const QString runtimeDir = platform::platformIpcRuntimeDir(user, xdgRuntimeDir);
+    if (runtimeDir.isEmpty()) {
+        m_serverName = baseName;
+        m_lockPath = QDir::temp().filePath(baseName + QStringLiteral(".lock"));
+    } else {
+        const QString sockPath = QDir(runtimeDir).filePath(baseName);
+        if (QFile::encodeName(sockPath).size() < 96) {
+            m_serverName = sockPath;
+            m_lockPath = sockPath + QStringLiteral(".lock");
+        } else {
+            const QString shortName = QString::fromLatin1(
+                QCryptographicHash::hash(baseName.toUtf8(), QCryptographicHash::Sha256)
+                    .toHex()
+                    .left(16));
+            const QString shortSock = QDir(runtimeDir).filePath(shortName);
+            if (QFile::encodeName(shortSock).size() < 96) {
+                m_serverName = shortSock;
+                m_lockPath = shortSock + QStringLiteral(".lock");
+            } else {
+                const QString fallbackDir = platform::platformFallbackShortIpcDir();
+                const QString fallbackHash = QString::fromLatin1(
+                    QCryptographicHash::hash((runtimeDir + QLatin1Char('/') + baseName).toUtf8(),
+                                             QCryptographicHash::Sha256)
+                        .toHex()
+                        .left(16));
+                m_lockPath = QDir(runtimeDir).filePath(shortName + QStringLiteral(".lock"));
+                if (!fallbackDir.isEmpty()) {
+                    const QString fallbackSock = QDir(fallbackDir).filePath(
+                        QStringLiteral("jp-") + fallbackHash + QStringLiteral(".sock"));
+                    m_serverName = QFile::encodeName(fallbackSock).size() < 96
+                        ? fallbackSock
+                        : (QStringLiteral("jp-") + fallbackHash + QStringLiteral(".sock"));
+                } else {
+                    m_serverName = baseName + QStringLiteral(".sock");
+                }
+            }
+        }
+    }
+}
 
 SingleInstanceGuard::~SingleInstanceGuard() = default;   // QLockFile 析构自动解锁
 

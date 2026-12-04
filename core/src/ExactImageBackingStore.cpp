@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "janus/core/ExactImageBackingStore.h"
+#include "janus/base/PathSemantics.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -258,7 +259,9 @@ ExactImageBackingStore::ReservationResult ExactImageBackingStore::reserve(
         // double counts those against free space, ensuring simultaneous writers
         // never spend another pending writer's promised space.
         const QStorageInfo disk(d->directory);
-        if (!disk.isValid() || !disk.isReady() || disk.isReadOnly() || disk.bytesAvailable() < 0)
+        if (!disk.isValid() || !disk.isReady()
+            || janus::base::PathSemantics::isVolumeReadOnly(d->directory)
+            || disk.bytesAvailable() < 0)
             return {{}, Error::Io};
         if (disk.bytesAvailable() < d->minimumFreeBytes + d->reserved + bytes)
             return {{}, Error::LimitExceeded};

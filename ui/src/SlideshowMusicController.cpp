@@ -1,5 +1,6 @@
 #include "SlideshowMusicController.h"
 
+#include "janus/base/PathSemantics.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QUrl>
@@ -16,13 +17,12 @@ QStringList localPlaylist(const QStringList& paths) {
         if (!scheme.isEmpty() && !(path.size() > 2 && path.at(1) == QLatin1Char(':')
                                   && path.at(0).isLetter())) continue;
         const QString normalized = QDir::cleanPath(QDir::fromNativeSeparators(path));
-        // The Windows filesystem normally treats differently cased spellings
-        // as the same file. Do not resolve symlinks or require files to exist.
-#ifdef Q_OS_WIN
-        const QString key = normalized.toCaseFolded();
-#else
-        const QString key = normalized;
-#endif
+        // The filesystem may treat differently cased spellings as the same file.
+        // Do not resolve symlinks or require files to exist.
+        const QString key = janus::base::PathSemantics::isCaseSensitiveAt(normalized)
+            ? normalized
+            : normalized.toCaseFolded();
+        //
         if (seen.contains(key)) continue;
         seen.insert(key);
         result.append(normalized);

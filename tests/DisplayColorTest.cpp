@@ -1,5 +1,6 @@
 #include "janus/core/DisplayColor.h"
 #include "janus/core/CoreContext.h"
+#include "janus/uikit/DisplayScreenBridge.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/ui/MainWindow.h"
@@ -374,7 +375,8 @@ void DisplayColorTest::mainWindowStatusBarAndSettingsIntegration() {
     QVERIFY(!pyrView.rasterPixmapAllocatedForTest());
 
     // 7. Regression: QScreen* overload of detectMonitorProfile runs safely on primary screen.
-    const auto primaryMon = core::detectMonitorProfile(QGuiApplication::primaryScreen());
+    const auto primaryMon = core::detectMonitorProfile(
+        uikit::DisplayScreenBridge::fromQScreen(QGuiApplication::primaryScreen()));
     QVERIFY(primaryMon.colorSpace.isValid());
 }
 

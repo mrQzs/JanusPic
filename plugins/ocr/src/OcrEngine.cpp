@@ -1,6 +1,6 @@
 #include "OcrEngine.h"
 
-#include "janus/base/Win32ComScope.h"
+// Local hex formatting used in place of Win32ComScope.h
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -170,7 +170,7 @@ OcrResult OcrEngine::recognize(const QImage& image,
     } catch (const winrt::hresult_error& e) {
         QString detail = fromHString(e.message()).trimmed();
         if (detail.isEmpty())
-            detail = janus::base::hresultCode(e.code());
+            detail = QStringLiteral("0x%1").arg(static_cast<quint32>(e.code()), 8, 16, QLatin1Char('0'));
         return {{}, {}, qtTrId("OCR 识别失败：%1").arg(detail)};
     } catch (const std::exception& e) {
         return {{}, {}, qtTrId("OCR 识别失败：%1")

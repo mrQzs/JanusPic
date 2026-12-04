@@ -1,6 +1,7 @@
 #include "janus/core/LibraryIndexStore.h"
+#include "CodecFileAdapters.h"
+#include "janus/base/PathSemantics.h"
 #include "janus/core/ImageAttributes.h"
-
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -24,12 +25,11 @@ namespace janus::core {
 
 namespace {
 
-constexpr Qt::CaseSensitivity kPathSensitivity =
-#ifdef Q_OS_WIN
-    Qt::CaseInsensitive;
-#else
-    Qt::CaseSensitive;
-#endif
+Qt::CaseSensitivity pathSensitivityFor(const QString& path) {
+    return janus::base::PathSemantics::qtCaseSensitivityAt(path);
+}
+// Runtime path sensitivity via PathSemantics
+// (replaces compile-time kPathSensitivity).
 
 QString nextConnectionName() {
     return QStringLiteral("janus_library_")
@@ -76,7 +76,7 @@ IndexedFileRecord hydrateIndexedFile(const QSqlQuery& q) {
 }
 
 bool sameNormalizedPath(const QString& a, const QString& b) {
-    return QString::compare(a, b, kPathSensitivity) == 0;
+    return janus::base::PathSemantics::samePath(a, b);
 }
 
 QString trimTrailingSlash(QString p) {
@@ -114,12 +114,12 @@ struct ExistingScanMeta {
     bool    seen = false;
 };
 
-QString scanExistingKey(const QString& rel) {
-#ifdef Q_OS_WIN
-    return rel.toLower();
-#else
-    return rel;
-#endif
+QString scanExistingKey(const QString& rel, bool caseSensitive) {
+    return caseSensitive ? rel : rel.toLower();
+    //
+    //
+    //
+    //
 }
 
 struct ScanTxBatch {
@@ -158,7 +158,7 @@ struct ScanTxBatch {
     }
 };
 
-bool loadExistingScanSnapshot(QSqlDatabase& db, qint64 rootId,
+bool loadExistingScanSnapshot(QSqlDatabase& db, qint64 rootId, bool caseSensitive,
                               QHash<QString, ExistingScanMeta>& existing,
                               LibraryScanResult& res) {
     QSqlQuery sel(db);
@@ -176,7 +176,7 @@ bool loadExistingScanSnapshot(QSqlDatabase& db, qint64 rootId,
         m.relPath = sel.value(1).toString();
         m.fileSize = sel.value(2).toLongLong();
         m.mtimeMs = sel.value(3).toLongLong();
-        existing.insert(scanExistingKey(m.relPath), m);
+        existing.insert(scanExistingKey(m.relPath, caseSensitive), m);
     }
     return true;
 }
@@ -215,13 +215,13 @@ bool pollScanControl(LibraryScanControl* control, ScanTxBatch& tx, qint64 rootId
 
 bool upsertScannedFile(ScanTxBatch& tx, QSqlQuery& ins, QSqlQuery& upd, qint64 rootId,
                        const QFileInfo& fi, const QString& ext, const QString& normAbs,
-                       const QString& relPath, QHash<QString, ExistingScanMeta>& existing,
+                       const QString& relPath, bool caseSensitive, QHash<QString, ExistingScanMeta>& existing,
                        LibraryScanResult& res) {
     const qint64 fsize = fi.size();
     const qint64 mtimeMs = fi.lastModified().toMSecsSinceEpoch();
     ++res.scanned;
 
-    auto found = existing.find(scanExistingKey(relPath));
+    auto found = existing.find(scanExistingKey(relPath, caseSensitive));
     if (found != existing.end()) {
         found->seen = true;
         if (found->fileSize == fsize && found->mtimeMs == mtimeMs
@@ -380,7 +380,7 @@ bool LibraryIndexStore::open(QString* errorOut) {
                     ? qtTrId("图库索引数据库已损坏，需要重建。")
                     : sqlErr(q.lastError(), qtTrId("无法检查图库索引数据库状态。")));
             } else if (!q.next()
-                       || q.value(0).toString().compare(QLatin1String("ok"), Qt::CaseInsensitive) != 0) {
+                       || !detail::equalsIgnoreCase(q.value(0).toString(), QLatin1String("ok"))) {
                 m_corrupt = true;
                 setErr(errorOut, qtTrId("图库索引完整性校验失败，需要重建。"));
             } else {
@@ -433,9 +433,9 @@ bool LibraryIndexStore::ensureSchema(QString* errorOut) {
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_root ON indexed_files(root_id)",
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_ext ON indexed_files(ext)",
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_rating ON indexed_files(rating)",
-#ifdef Q_OS_WIN
+        // Keep nocase index unconditional so APFS/Windows queries stay fast.
         "CREATE INDEX IF NOT EXISTS idx_indexed_files_abs_nocase ON indexed_files(abs_path COLLATE NOCASE)",
-#endif
+        //
 
         "CREATE TABLE IF NOT EXISTS keywords ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -481,7 +481,7 @@ bool LibraryIndexStore::checkIntegrity(QString* errorOut) const {
         return false;
     }
     const QString result = q.value(0).toString();
-    if (result.compare(QLatin1String("ok"), Qt::CaseInsensitive) != 0) {
+    if (!detail::equalsIgnoreCase(result, QLatin1String("ok"))) {
         setErr(errorOut, result);
         return false;
     }
@@ -538,11 +538,11 @@ bool LibraryIndexStore::rebuild(const QVector<QPair<QString, QString>>& preserve
 }
 
 bool LibraryIndexStore::pathsOverlap(const QString& normA, const QString& normB) const {
-    if (sameNormalizedPath(normA, normB)) return true;
-    const QString prefA = normA.endsWith(QLatin1Char('/')) ? normA : normA + QLatin1Char('/');
-    const QString prefB = normB.endsWith(QLatin1Char('/')) ? normB : normB + QLatin1Char('/');
-    return normB.startsWith(prefA, kPathSensitivity)
-           || normA.startsWith(prefB, kPathSensitivity);
+    return janus::base::PathSemantics::isSubpathOrEqual(normA, normB)
+           || janus::base::PathSemantics::isSubpathOrEqual(normB, normA);
+    //
+    //
+    //
 }
 
 qint64 LibraryIndexStore::addRoot(const QString& path, const QString& label,
@@ -771,17 +771,17 @@ std::optional<IndexedFileRecord> LibraryIndexStore::fileByPath(const QString& ab
     if (norm.isEmpty()) return std::nullopt;
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
     QSqlQuery q(db);
-#ifdef Q_OS_WIN
-    q.prepare(QStringLiteral(
-        "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
-        " rating, verdict, title, description"
-        " FROM indexed_files WHERE abs_path = ? COLLATE NOCASE LIMIT 1"));
-#else
-    q.prepare(QStringLiteral(
-        "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
-        " rating, verdict, title, description"
-        " FROM indexed_files WHERE abs_path = ? LIMIT 1"));
-#endif
+    if (!janus::base::PathSemantics::isCaseSensitiveAt(norm)) {
+        q.prepare(QStringLiteral(
+            "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
+            " rating, verdict, title, description"
+            " FROM indexed_files WHERE abs_path = ? COLLATE NOCASE LIMIT 1"));
+    } else {
+        q.prepare(QStringLiteral(
+            "SELECT id, root_id, rel_path, abs_path, file_name, ext, file_size, mtime_ms,"
+            " rating, verdict, title, description"
+            " FROM indexed_files WHERE abs_path = ? LIMIT 1"));
+    }
     q.addBindValue(norm);
     if (!q.exec() || !q.next()) return std::nullopt;
     return hydrateIndexedFile(q);
@@ -826,9 +826,9 @@ LibraryScanResult LibraryIndexStore::scanRoot(
     const QSet<QString> exts =
         supportedExtsUpper.isEmpty() ? defaultImageExtensionsUpper() : supportedExtsUpper;
 
-    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    QHash<QString, ExistingScanMeta> existing;
-    if (!loadExistingScanSnapshot(db, rootId, existing, res)) return res;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false); QHash<QString, ExistingScanMeta> existing;
+    const bool caseSensitive = janus::base::PathSemantics::isCaseSensitiveAt(rootOpt->path);
+    if (!loadExistingScanSnapshot(db, rootId, caseSensitive, existing, res)) return res;
 
     const QDir rootDir(rootOpt->path);
     QDirIterator it(rootOpt->path, QDir::Files | QDir::Readable | QDir::NoSymLinks,
@@ -857,7 +857,7 @@ LibraryScanResult LibraryIndexStore::scanRoot(
         const QString relPath = QDir::cleanPath(rootDir.relativeFilePath(normAbs));
         if (relPath.isEmpty() || relPath.startsWith(QLatin1String(".."))) continue;
 
-        if (!upsertScannedFile(tx, ins, upd, rootId, fi, ext, normAbs, relPath, existing, res)) {
+        if (!upsertScannedFile(tx, ins, upd, rootId, fi, ext, normAbs, relPath, caseSensitive, existing, res)) {
             return res;
         }
         if (tx.pendingWrites >= 256 && !tx.commit(res)) return res;
@@ -1371,7 +1371,7 @@ QVector<KeywordNode> LibraryIndexStore::keywords() const {
         n.fullPath = chain.join(QLatin1Char('|'));
     }
     std::sort(out.begin(), out.end(), [](const KeywordNode& a, const KeywordNode& b) {
-        const int cmp = QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive);
+        const int cmp = detail::compareIgnoreCase(a.fullPath, b.fullPath);
         return cmp != 0 ? cmp < 0 : a.id < b.id;
     });
     return out;
@@ -1416,7 +1416,7 @@ qint64 LibraryIndexStore::ensureFileIndexed(const QString& absPath, QString* err
     QString matchedRootPath;
     for (const LibraryRoot& r : roots()) {
         const QString pref = r.path.endsWith(QLatin1Char('/')) ? r.path : r.path + QLatin1Char('/');
-        if (norm.startsWith(pref, kPathSensitivity)) {
+        if (norm.startsWith(pref, pathSensitivityFor(r.path))) {
             matchedRootId = r.id;
             matchedRootPath = r.path;
             break;
@@ -1507,11 +1507,11 @@ int LibraryIndexStore::addKeywordsToFiles(const QStringList& absPaths,
     }
 
     auto pathKey = [](const QString& p) -> QString {
-#ifdef Q_OS_WIN
-        return p.toCaseFolded();
-#else
-        return p;
-#endif
+        return janus::base::PathSemantics::canonicalCompareKey(p);
+        //
+        //
+        //
+        //
     };
 
     QString firstFileErr;
@@ -1538,15 +1538,15 @@ int LibraryIndexStore::addKeywordsToFiles(const QStringList& absPaths,
         placeholders.reserve(count);
         for (int i = 0; i < count; ++i) placeholders.push_back(QStringLiteral("?"));
         QSqlQuery lookup(db);
-#ifdef Q_OS_WIN
-        lookup.prepare(QStringLiteral(
-            "SELECT id, abs_path FROM indexed_files WHERE abs_path COLLATE NOCASE IN (%1)")
-                           .arg(placeholders.join(QLatin1Char(','))));
-#else
-        lookup.prepare(QStringLiteral(
-            "SELECT id, abs_path FROM indexed_files WHERE abs_path IN (%1)")
-                           .arg(placeholders.join(QLatin1Char(','))));
-#endif
+        if (!uniqueNormPaths.isEmpty() && !janus::base::PathSemantics::isCaseSensitiveAt(uniqueNormPaths.constFirst())) {
+            lookup.prepare(QStringLiteral(
+                "SELECT id, abs_path FROM indexed_files WHERE abs_path COLLATE NOCASE IN (%1)")
+                               .arg(placeholders.join(QLatin1Char(','))));
+        } else {
+            lookup.prepare(QStringLiteral(
+                "SELECT id, abs_path FROM indexed_files WHERE abs_path IN (%1)")
+                               .arg(placeholders.join(QLatin1Char(','))));
+        }
         for (int i = 0; i < count; ++i) lookup.addBindValue(uniqueNormPaths.at(offset + i));
         if (!lookup.exec()) {
             db.rollback();
@@ -1599,7 +1599,7 @@ int LibraryIndexStore::addKeywordsToFiles(const QStringList& absPaths,
             const QString pref = rp.second.endsWith(QLatin1Char('/'))
                                      ? rp.second
                                      : rp.second + QLatin1Char('/');
-            if (norm.startsWith(pref, kPathSensitivity)) {
+            if (norm.startsWith(pref, pathSensitivityFor(rp.second))) {
                 matchedRootId = rp.first;
                 matchedRootPath = rp.second;
                 break;
@@ -1767,7 +1767,7 @@ QVector<KeywordNode> LibraryIndexStore::keywordsForFile(const QString& absPath) 
         out.push_back(std::move(n));
     }
     std::sort(out.begin(), out.end(), [](const KeywordNode& a, const KeywordNode& b) {
-        const int cmp = QString::compare(a.fullPath, b.fullPath, Qt::CaseInsensitive);
+        const int cmp = detail::compareIgnoreCase(a.fullPath, b.fullPath);
         return cmp != 0 ? cmp < 0 : a.id < b.id;
     });
     return out;

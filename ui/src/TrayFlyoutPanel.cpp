@@ -19,10 +19,10 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#ifdef Q_OS_WIN
-
-#include <windows.h>
-#endif
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
+//
+//
 
 #include <algorithm>
 #include <cmath>
@@ -435,18 +435,18 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
 
     m_toggleLatch = false;   // 新一轮弹出:旧因果作废
     m_latchExpire->stop();
-#ifdef Q_OS_WIN
-    // 前台授权必须先于 show:Popup 的键鼠 grab 在 show(openPopup)时建立,
-    // 后台窗口 grab 不完整且事后 SFW 不会重试 grab(片2中1)。托盘点击
-    // 线程通常持有授权;失败仅日志,依赖 15s 收起+托盘 toggle 双兜底。
-    createWinId();
-    if (!::SetForegroundWindow(reinterpret_cast<HWND>(winId()))) {
-        janus::base::Logger::instance().info(
-            "janus.ui.tray",
-            QStringLiteral("flyout: SetForegroundWindow denied; relying on "
-                           "auto-dismiss fallback"));
+    if (const auto trayAdapter = platform::resolveShellService<janus::spi::ITrayHostAdapter>(
+            &UiShellRegistry::trayHostAdapter, &UiShellRegistry::setTrayHostAdapter,
+            &platform::createDefaultTrayHostAdapter)) {
+        createWinId();
+        janus::spi::NativeWindowHandle handle{
+            janus::spi::NativeWindowHandle::Kind::Win32Hwnd, uint64_t(winId()), 0};
+        if (!trayAdapter->preparePopupActivation(handle)) {
+            janus::base::Logger::instance().info(
+                "janus.ui.tray",
+                QStringLiteral("flyout: SetForegroundWindow denied; relying on auto-dismiss fallback"));
+        }
     }
-#endif
     show();
     activateWindow();
     raise();

@@ -2,8 +2,11 @@
 #include <QApplication>
 #include <QDesktopServices>   // F27 片5:视频交系统播放器
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QIcon>
+#include <QPointer>
 #include <QProcess>
 #include <QScopeGuard>
 #include <QSettings>
@@ -13,11 +16,10 @@
 #include <QUrl>
 #include <QMessageBox>
 
-#ifdef Q_OS_WIN
-#include <qt_windows.h>
-#endif
+#include "AppPlatformBootstrap.h"
 
 #include <memory>
+#include "janus/base/BasePlatformRegistry.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/CrashHandler.h"
 #include "janus/base/NetworkProxyPolicy.h"
@@ -28,6 +30,7 @@
 #include "janus/base/SingleInstanceGuard.h"
 #include "janus/base/TempSessionCleanup.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/CorePlatformRegistry.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/ScopedContextFactory.h"
@@ -39,23 +42,57 @@
 #include "janus/ui/FileBrowserWindow.h"
 #include "janus/ui/MainWindow.h"
 #include "janus/ui/ThemeService.h"
+#include "janus/ui/UiShellRegistry.h"
 #include "CommandLine.h"
 
 namespace {
 
 bool hasCommandLineOutput(bool error) {
-#ifdef Q_OS_WIN
-    const HANDLE handle = GetStdHandle(error ? STD_ERROR_HANDLE
-                                             : STD_OUTPUT_HANDLE);
-    if (!handle || handle == INVALID_HANDLE_VALUE) return false;
-    SetLastError(NO_ERROR);
-    return GetFileType(handle) != FILE_TYPE_UNKNOWN
-        || GetLastError() == NO_ERROR;
-#else
-    Q_UNUSED(error);
-    return true;
-#endif
+    return janus::app::AppPlatformBootstrap::hasCommandLineOutput(error);
 }
+
+class FileOpenEventFilter final : public QObject {
+public:
+    explicit FileOpenEventFilter(QObject* parent = nullptr) : QObject(parent) {}
+
+    void bindWindow(janus::ui::MainWindow* window) {
+        m_window = window;
+        for (const QString& path : std::as_const(m_pendingPaths)) {
+            dispatchPath(path);
+        }
+        m_pendingPaths.clear();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event && event->type() == QEvent::FileOpen) {
+            const auto* openEvent = static_cast<QFileOpenEvent*>(event);
+            QString path = openEvent->file();
+            if (path.isEmpty() && openEvent->url().isLocalFile()) {
+                path = openEvent->url().toLocalFile();
+            }
+            if (!path.isEmpty()) {
+                if (m_window) {
+                    dispatchPath(path);
+                } else {
+                    m_pendingPaths.append(path);
+                }
+            }
+            return true;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void dispatchPath(const QString& path) {
+        if (!m_window) return;
+        m_window->leaveResidencyAndShow();
+        m_window->openImageInNewTab(path);
+    }
+
+    QPointer<janus::ui::MainWindow> m_window;
+    QStringList m_pendingPaths;
+};
 
 void presentCommandLineResult(const QString& message, bool error) {
     if (hasCommandLineOutput(error)) {
@@ -76,18 +113,11 @@ void presentCommandLineResult(const QString& message, bool error) {
 
 int main(int argc, char** argv) {
     janus::base::PerfSession diagnostics("app");
-#ifdef Q_OS_WIN
-    // Qt 6.8 起默认的 DirectWrite 字体库会把本机全部已装字体的索引复制进进程(字体装得多的
-    // 机器要几十 MB,见 docs/perf/2026-10-29-font-database-memory.md);改用 GDI 枚举字体,
-    // 文字仍由 DirectWrite 绘制。别人已指定平台(测试的 offscreen 等)时不动;构造完就撤掉,
-    // 免得传给我们启动的子进程(重启、外部程序)。
-    const bool choosePlatform = !qEnvironmentVariableIsSet("QT_QPA_PLATFORM");
-    if (choosePlatform) qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
-#endif
+    auto platformBootstrap = janus::app::AppPlatformBootstrap::beforeApplicationInit(argc, argv);
     QApplication app(argc, argv);
-#ifdef Q_OS_WIN
-    if (choosePlatform) qunsetenv("QT_QPA_PLATFORM");
-#endif
+    platformBootstrap.afterApplicationInit();
+    FileOpenEventFilter fileOpenFilter;
+    app.installEventFilter(&fileOpenFilter);
     janus::base::perfInstant("app.qt_ready");
     QCoreApplication::setOrganizationName(QStringLiteral("JanusPic"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("janus.local"));
@@ -145,6 +175,11 @@ int main(int argc, char** argv) {
     // R1/T3.3:全局池上限 = 核数-1(≥2)——扫描/相似排序两条重路径共用
     // 全局池,不设限会占满全核挤压 UI 线程。
     janus::base::capGlobalThreadPool();
+
+    // Explicit composition-root SPI initialization for base, core, ui-kit, and ui shell backends.
+    janus::base::BasePlatformRegistry::initializeDefaults();
+    janus::core::CorePlatformRegistry::initializeDefaults();
+    janus::ui::UiShellRegistry::initializeDefaults();
 
     janus::base::ILogger& logger = janus::base::Logger::instance();
     logger.info("janus.app", QStringLiteral("JanusPic %1 starting")
@@ -281,14 +316,23 @@ int main(int argc, char** argv) {
         logger.warn("janus.market", warning);
     pluginMgr.setVerifiedPluginProvider([marketCandidates] { return marketCandidates; });
     janus::ui::MainWindow window(&ctx, &pluginMgr);
+    fileOpenFilter.bindWindow(&window);
 
     if (auto* nav = ctx.navigator(); nav && (!cli.sortMode.isEmpty() || cli.descending))
         nav->setSortMode(cli.sortMode.isEmpty() ? nav->sortMode() : cli.sortMode,
                          cli.descending);
 
-    const QString pluginsDir = QDir(QCoreApplication::applicationDirPath())
-                                   .absoluteFilePath(QStringLiteral("plugins"));
-    pluginMgr.scan(pluginsDir);
+    const QStringList pluginDirs = janus::app::PlatformPaths::pluginSearchDirectories();
+    bool scannedPlugins = false;
+    for (const QString& dir : pluginDirs) {
+        if (QDir(dir).exists()) {
+            pluginMgr.scan(dir);
+            scannedPlugins = true;
+        }
+    }
+    if (!scannedPlugins && !pluginDirs.isEmpty()) {
+        pluginMgr.scan(pluginDirs.first());
+    }
     const int loaded = pluginMgr.loadAll();
     logger.info("janus.app", QStringLiteral("loaded %1 plugin(s)").arg(loaded));
 

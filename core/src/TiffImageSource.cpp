@@ -1,6 +1,7 @@
 #include "TiffImageSource.h"
 #include "TiffPyramid.h"
 
+#include "CodecFileAdapters.h"
 #include "FloatNormalize.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/base/PerfTrace.h"
@@ -115,11 +116,7 @@ bool hasTiffMagic(const QByteArray& magic) {
 }
 
 TiffHandle openTiff(const QString& filePath) {
-#ifdef Q_OS_WIN
-    return TiffHandle(TIFFOpenW(reinterpret_cast<const wchar_t*>(filePath.utf16()), "r"));
-#else
-    return TiffHandle(TIFFOpen(filePath.toUtf8().constData(), "r"));
-#endif
+    return TiffHandle(detail::openTiffWithQFile(filePath, "r"));
 }
 
 bool readDimensions(TIFF* tiff, uint32_t& width, uint32_t& height) {

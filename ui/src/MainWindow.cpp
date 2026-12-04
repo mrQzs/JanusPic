@@ -48,17 +48,17 @@
 #include <functional>   // std::function（qbar 动作回调）
 #include <utility>      // std::exchange（T9.2 pending 动作排水）
 
-#ifdef Q_OS_WIN
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  include <windows.h>
-#  include <windowsx.h>
-#  include <dwmapi.h>
-#endif
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
+//
+//
+//
+//
+//
+//
+//
+//
+//
 
 #include "InfoManagerDialog.h"
 #include "ThumbnailModel.h"
@@ -225,12 +225,12 @@ QList<QRect> availableScreenGeometries() {
 }
 }  // namespace mw_detail
 
-
-
+// Ensure shell services are populated even when MainWindow is constructed directly in tests.
 MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                        janus::plugin::IPluginManager* pluginManager,
                        QWidget* parent)
     : QMainWindow(parent), d(std::make_unique<Impl>(this, ctx, pluginManager)) {
+    UiShellRegistry::initializeDefaults();
     setWindowTitle(QStringLiteral("JanusPic[*]"));
     // 初始尺寸夹到当前屏可用区:4K 下作参考尺寸,小屏(如 1366×768 笔记本,
     // 工作区约 1366×728)下不超出而使标题栏/窗控出屏。
@@ -846,9 +846,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
                 if (d->m_openWithAct) menu.addAction(d->m_openWithAct);
                 if (d->m_revealInExplorerAct) menu.addAction(d->m_revealInExplorerAct);
                 if (d->m_wallpaperMenu) menu.addMenu(d->m_wallpaperMenu);   // 片F4 设为壁纸
-#if defined(Q_OS_WIN)
+                //
                 if (d->m_lockScreenAct) menu.addAction(d->m_lockScreenAct);
-#endif
+                //
                 menu.addSeparator();
                 auto* propAct = menu.addAction(qtTrId("属性..."));
                 propAct->setEnabled(hasImage);
@@ -1601,16 +1601,16 @@ bool MainWindow::event(QEvent* e) {
 
 
 void MainWindow::Impl::setupFramelessWindow() {
-#ifdef Q_OS_WIN
-    HWND hwnd = reinterpret_cast<HWND>(q->winId());
-    if (!hwnd) return;
-    // 不改窗口样式(保留 WS_THICKFRAME 原生缩放 / WS_CAPTION 吸附与动画):
-    // 由 WM_NCCALCSIZE 抹掉非客户区(标题栏),WM_NCHITTEST 还原拖拽/缩放交互。
-    const MARGINS shadow{0, 0, 0, 1};           // 延伸 1px 触发 DWM 投影
-    DwmExtendFrameIntoClientArea(hwnd, &shadow);
-    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-#endif
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    if (!chrome || !chrome->usesCustomFramelessChrome()) return;
+    const WId wid = q->winId();
+    if (!wid) return;
+    janus::spi::NativeWindowHandle handle;
+    handle.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
+    handle.handle = uint64_t(wid);
+    chrome->applyFramelessChrome(handle, false);
+    //
+    //
 }
 
 
@@ -1629,99 +1629,99 @@ bool MainWindow::Impl::isInTitleBar(const QPoint& local) const {
 
 
 bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
-#ifdef Q_OS_WIN
-    if (eventType == "windows_generic_MSG" && message) {
-        MSG* msg = static_cast<MSG*>(message);
-        switch (msg->message) {
-        case WM_NCCALCSIZE: {
-            if (msg->wParam == FALSE) break;
-            auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
-            WINDOWPLACEMENT wp{}; wp.length = sizeof(wp);
-            if (GetWindowPlacement(msg->hwnd, &wp) && wp.showCmd == SW_SHOWMAXIMIZED) {
-                // 最大化:按该窗口所在显示器 DPI 的 frame 内缩,避免溢出任务栏/相邻屏
-                // (混合 DPI 多屏下 GetSystemMetrics 取系统 DPI 会算错)。
-                const UINT dpi = GetDpiForWindow(msg->hwnd);
-                const int fx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
-                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                const int fy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi)
-                             + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-                p->rgrc[0].left += fx; p->rgrc[0].right -= fx;
-                p->rgrc[0].top  += fy; p->rgrc[0].bottom -= fy;
-            }
-            *result = 0;   // 客户区覆盖整窗 → 无标题栏
-            return true;
-        }
-        case WM_NCHITTEST: {
-            // 客户区逻辑坐标:按客户区原点换算。最大化时客户区相对窗口矩形内缩一圈
-            // 边框,按窗口矩形算会偏出 ~8px(混合 DPI 多屏为近似)。
-            POINT pt{GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)};
-            ScreenToClient(msg->hwnd, &pt);
-            const qreal dpr = devicePixelRatioF();
-            const QPoint local(qFloor(pt.x / dpr), qFloor(pt.y / dpr));
-            TitleHitQuery query;
-            query.local = local;
-            query.size = size();
-            query.border = std::max(1, qRound(std::max(4.0, 8 * dpr) / dpr));
-            query.resizable = !isMaximized() && !isFullScreen();
-            // 全屏(菜单栏收起)时窗控不可见,不报最大化键。
-            if (d->m_winControls && menuBar()->isVisible())
-                query.maxButton = d->m_winControls->maxButtonRect(this);
-            query.onButton = qobject_cast<QAbstractButton*>(childAt(local)) != nullptr;
-            query.inCaption = d->isInTitleBar(local);
-            switch (titleBarHit(query)) {
-            case TitleHit::MaxButton:   *result = HTMAXBUTTON; break;   // Win11 悬停弹贴靠布局
-            case TitleHit::Caption:     *result = HTCAPTION; break;
-            case TitleHit::Left:        *result = HTLEFT; break;
-            case TitleHit::Right:       *result = HTRIGHT; break;
-            case TitleHit::Top:         *result = HTTOP; break;
-            case TitleHit::Bottom:      *result = HTBOTTOM; break;
-            case TitleHit::TopLeft:     *result = HTTOPLEFT; break;
-            case TitleHit::TopRight:    *result = HTTOPRIGHT; break;
-            case TitleHit::BottomLeft:  *result = HTBOTTOMLEFT; break;
-            case TitleHit::BottomRight: *result = HTBOTTOMRIGHT; break;
-            case TitleHit::Client:      *result = HTCLIENT; break;
-            }
-            return true;
-        }
-        // 最大化键报的是 HTMAXBUTTON,鼠标消息走非客户区:悬停 / 按下外观与点击在这里接管。
-        // 移动不吞(交给系统,Win11 据此弹贴靠布局);按下 / 抬起吞掉,免得系统跑经典按钮的
-        // 跟踪循环、画出旧式标题按钮。
-        case WM_NCMOUSEMOVE:
-            if (d->m_winControls) {
-                const bool overMax = msg->wParam == HTMAXBUTTON;
-                d->m_winControls->setMaxHover(overMax);
-                if (overMax) {
-                    TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE | TME_NONCLIENT,
-                                          msg->hwnd, 0};
-                    TrackMouseEvent(&track);
-                }
-            }
-            break;
-        case WM_NCMOUSELEAVE:
-        case WM_MOUSEMOVE:
-            if (d->m_winControls) d->m_winControls->setMaxHover(false);
-            break;
-        case WM_NCLBUTTONDOWN:
-        case WM_NCLBUTTONDBLCLK:
-            if (msg->wParam == HTMAXBUTTON && d->m_winControls) {
-                d->m_winControls->setMaxPressed(true);
-                *result = 0;
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    if (chrome && chrome->usesCustomFramelessChrome()
+        && eventType == "windows_generic_MSG" && message && result) {
+        struct MainWindowHitHost final : janus::spi::IWindowChromeBridge::FramelessHitHost {
+            MainWindow* self = nullptr;
+            bool queryHitTest(int32_t clientX, int32_t clientY, double /*dpr*/, int32_t& outHitCode) override {
+                const qreal dpr = self->devicePixelRatioF();
+                const QPoint local(qFloor(clientX / dpr), qFloor(clientY / dpr));
+                TitleHitQuery query;
+                query.local = local;
+                query.size = self->size();
+                query.border = std::max(1, qRound(std::max(4.0, 8 * dpr) / dpr));
+                query.resizable = !self->isMaximized() && !self->isFullScreen();
+                if (self->d->m_winControls && self->menuBar()->isVisible())
+                    query.maxButton = self->d->m_winControls->maxButtonRect(self);
+                query.onButton = qobject_cast<QAbstractButton*>(self->childAt(local)) != nullptr;
+                query.inCaption = self->d->isInTitleBar(local);
+                outHitCode = static_cast<int32_t>(titleBarHit(query));
                 return true;
             }
-            break;
-        case WM_NCLBUTTONUP:
-            if (msg->wParam == HTMAXBUTTON && d->m_winControls) {
-                const bool pressed = d->m_winControls->maxPressed();
-                d->m_winControls->setMaxPressed(false);
-                if (pressed) d->m_winControls->triggerMax();
-                *result = 0;
-                return true;
+            bool isMaximized() const override { return self->isMaximized(); }
+            void setMaxHover(bool hover) override {
+                if (self->d->m_winControls) self->d->m_winControls->setMaxHover(hover);
             }
-            break;
-        default: break;
+            void setMaxPressed(bool pressed) override {
+                if (self->d->m_winControls) self->d->m_winControls->setMaxPressed(pressed);
+            }
+            bool maxPressed() const override {
+                return self->d->m_winControls && self->d->m_winControls->maxPressed();
+            }
+            void triggerMax() override {
+                if (self->d->m_winControls) self->d->m_winControls->triggerMax();
+            }
+        } host; host.self = this;
+
+        janus::spi::NativeWindowHandle handle;
+        handle.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
+        handle.handle = uint64_t(internalWinId());
+        intptr_t nativeRes = 0;
+        if (chrome->handleNativeWindowMessage(handle, message, &nativeRes, &host)) {
+            *result = qintptr(nativeRes);
+            return true;
         }
     }
-#endif
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
     return QMainWindow::nativeEvent(eventType, message, result);
 }
 

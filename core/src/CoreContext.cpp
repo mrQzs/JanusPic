@@ -6,9 +6,13 @@
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
 
+#include "janus/core/CorePlatformRegistry.h"
+#include "CorePlatformBackend.h"
 #include "DirectoryNavigator.h"
 #include "DocumentSession.h"
 #include "ImageSourceRegistry.h"
+#include <QColorSpace>
+#include <cstring>
 #if JANUS_HAS_LIBHEIF
 #include "HeifImageSource.h"
 #endif
@@ -21,9 +25,6 @@
 #include "ExrImageSource.h"
 #include "TgaImageSource.h"
 #include "DdsImageSource.h"
-#ifdef Q_OS_WIN
-#include "WicImageSource.h"
-#endif
 #if JANUS_HAS_LIBRAW
 #include "RawImageSource.h"
 #endif
@@ -34,6 +35,114 @@
 #include <memory>
 
 namespace janus::core {
+namespace {
+
+QImage qimageFromPixelBuffer(const janus::spi::PixelBuffer& buf) {
+    if (buf.empty()) return {};
+    QImage::Format fmt = QImage::Format_Invalid;
+    switch (buf.format) {
+    case janus::spi::PixelFormat::Rgba8888:    fmt = QImage::Format_RGBA8888; break;
+    case janus::spi::PixelFormat::Bgra8888:    fmt = QImage::Format_ARGB32; break;
+    case janus::spi::PixelFormat::Rgba16Unorm: fmt = QImage::Format_RGBA64; break;
+    case janus::spi::PixelFormat::Rgba16Float: fmt = QImage::Format_RGBA16FPx4; break;
+    case janus::spi::PixelFormat::Rgba32Float: fmt = QImage::Format_RGBA32FPx4; break;
+    default: return {};
+    }
+    QImage img(int(buf.width), int(buf.height), fmt);
+    if (img.isNull()) return {};
+    const size_t srcStride = buf.strideBytes > 0 ? size_t(buf.strideBytes) : size_t(img.bytesPerLine());
+    const size_t copyBytes = std::min(srcStride, size_t(img.bytesPerLine()));
+    if (srcStride * size_t(buf.height) > buf.bytes.size()) return {};
+    for (uint32_t y = 0; y < buf.height; ++y) {
+        std::memcpy(img.scanLine(int(y)), buf.bytes.data() + size_t(y) * srcStride, copyBytes);
+    }
+    if (!buf.iccProfile.empty()) {
+        const QByteArray icc(reinterpret_cast<const char*>(buf.iccProfile.data()),
+                             qsizetype(buf.iccProfile.size()));
+        const QColorSpace cs = QColorSpace::fromIccProfile(icc);
+        if (cs.isValid()) img.setColorSpace(cs);
+    }
+    return img;
+}
+
+class PlatformDecoderStream final : public IImageStream {
+public:
+    PlatformDecoderStream(std::shared_ptr<janus::spi::IPlatformImageDecoder> decoder,
+                          QString filePath, QSize size)
+        : m_decoder(std::move(decoder)), m_filePath(std::move(filePath)), m_size(size) {}
+
+    QSize size() const noexcept override { return m_size; }
+
+    QImage readFrame(int index) override {
+        if (index != 0 || !m_decoder) return {};
+        const QByteArray pathUtf8 = m_filePath.toUtf8();
+        return qimageFromPixelBuffer(m_decoder->decode(
+            std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())), 0, 0));
+    }
+
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        if (index != 0 || !m_decoder) return {};
+        if (targetSize.isEmpty()) return readFrame(index);
+        const QByteArray pathUtf8 = m_filePath.toUtf8();
+        return qimageFromPixelBuffer(m_decoder->decode(
+            std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())),
+            uint32_t(std::max(0, targetSize.width())),
+            uint32_t(std::max(0, targetSize.height()))));
+    }
+
+private:
+    std::shared_ptr<janus::spi::IPlatformImageDecoder> m_decoder;
+    QString m_filePath;
+    QSize m_size;
+};
+
+class PlatformDecoderImageSource final : public IImageSource {
+public:
+    explicit PlatformDecoderImageSource(std::shared_ptr<janus::spi::IPlatformImageDecoder> decoder)
+        : m_decoder(std::move(decoder)) {}
+
+    bool canHandle(const QByteArray& magicHeader, const QString& filePath) const override {
+        if (!m_decoder) return false;
+        const QByteArray pathUtf8 = filePath.toUtf8();
+        return m_decoder->canHandle(
+            std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(magicHeader.constData()),
+                                     size_t(magicHeader.size())),
+            std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())));
+    }
+
+    std::unique_ptr<IImageStream> open(const QString& filePath) override {
+        if (!m_decoder) return nullptr;
+        const QByteArray pathUtf8 = filePath.toUtf8();
+        uint32_t w = 0;
+        uint32_t h = 0;
+        if (!m_decoder->probeSize(std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())), w, h)) {
+            return nullptr;
+        }
+        return std::make_unique<PlatformDecoderStream>(m_decoder, filePath, QSize(int(w), int(h)));
+    }
+
+    QStringList supportedExtensions() const override {
+        QStringList out;
+        if (!m_decoder) return out;
+        for (const std::string& ext : m_decoder->supportedExtensions()) {
+            out.append(QString::fromUtf8(ext.data(), qsizetype(ext.size())));
+        }
+        return out;
+    }
+
+    int priority() const override { return -10; }
+
+    QString name() const override {
+        if (!m_decoder) return QStringLiteral("PlatformImageDecoder");
+        const std::string n = m_decoder->backendName();
+        return QString::fromUtf8(n.data(), qsizetype(n.size()));
+    }
+
+private:
+    std::shared_ptr<janus::spi::IPlatformImageDecoder> m_decoder;
+};
+
+}  // namespace
 
 struct CoreContext::Impl {
     janus::base::ILogger*      logger = nullptr;
@@ -108,13 +217,17 @@ void CoreContext::registerBuiltinImageSources() {
     // ⇔ 全 JXL 可解);jxl 扩展名/魔数与一切现有源零交集。
     m_impl->imageSources.registerSource(std::make_shared<JxlImageSource>());
 #endif
-    // R1/T6.3:WIC 兜底(priority −10 恒垫底)——T4.2 门禁禁用 OpenCV
-    // 兜底后的根治:系统组件零第三方 DLL、双配置可用、GetSize 读头后
-    // 分配前拒超限(128MP 同口径,回退链不绕护栏);顺带 JXR/DDS 与系统
-    // codec 盲区(装了 HEVC/AV1 扩展即可解,canHandle 认 ftyp 图像品牌)。
-#ifdef Q_OS_WIN
-    m_impl->imageSources.registerSource(std::make_shared<WicImageSource>());
-#endif
+    // R1/T6.3:平台原生图像解码兜底(priority −10)经平台后端或注入的 SPI 解码器注册。
+    if (!CorePlatformRegistry::hasCustomPlatformImageDecoders()) {
+        platform::registerDefaultPlatformImageSources(m_impl->imageSources);
+    } else {
+        for (const auto& dec : CorePlatformRegistry::platformImageDecoders()) {
+            if (dec) {
+                m_impl->imageSources.registerSource(
+                    std::make_shared<PlatformDecoderImageSource>(dec));
+            }
+        }
+    }
 }
 
 }  // namespace janus::core

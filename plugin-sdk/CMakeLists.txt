@@ -16,6 +16,8 @@ set(_public_headers
     include/janus/plugin/IResizeService.h
     include/janus/plugin/IWatermarkService.h
     include/janus/plugin/ServiceLocator.h
+    include/janus/plugin/PluginParamSchema.h
+    include/janus/plugin/IEditOperationBase.h
 )
 
 set(_sources
@@ -31,6 +33,8 @@ set(_sources
     src/EventBus.cpp
     src/CommandRegistry.cpp
     src/ServiceLocator.cpp
+    src/PluginParamSchema.cpp
+    src/EditOperationBase.cpp
 )
 
 janus_add_module(janus-plugin-sdk

@@ -1,19 +1,13 @@
 #include "janus/base/CrashHandler.h"
 
+#include "janus/base/BasePlatformRegistry.h"
+
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QStandardPaths>
 
-#include <memory>
 #include <mutex>
-
-#ifndef JANUS_HAS_BREAKPAD
-#define JANUS_HAS_BREAKPAD 0
-#endif
-
-#if JANUS_HAS_BREAKPAD
-#include <client/windows/handler/exception_handler.h>
-#endif
 
 namespace janus::base {
 
@@ -24,35 +18,15 @@ std::mutex& crashHandlerMutex() {
     return mutex;
 }
 
+bool& crashHandlerInstalledFlag() {
+    static bool installed = false;
+    return installed;
+}
+
 QString& installedDumpDirectory() {
     static QString path;
     return path;
 }
-
-#if JANUS_HAS_BREAKPAD
-std::unique_ptr<google_breakpad::ExceptionHandler>& breakpadHandler() {
-    static std::unique_ptr<google_breakpad::ExceptionHandler> handler;
-    return handler;
-}
-
-bool onUnhandledMinidumpWritten(const wchar_t* /*dumpPath*/,
-                                const wchar_t* /*minidumpId*/,
-                                void* /*context*/,
-                                EXCEPTION_POINTERS* /*exinfo*/,
-                                MDRawAssertionInfo* /*assertion*/,
-                                bool /*succeeded*/) {
-    return false;
-}
-
-bool onDiagnosticMinidumpWritten(const wchar_t* /*dumpPath*/,
-                                 const wchar_t* /*minidumpId*/,
-                                 void* /*context*/,
-                                 EXCEPTION_POINTERS* /*exinfo*/,
-                                 MDRawAssertionInfo* /*assertion*/,
-                                 bool succeeded) {
-    return succeeded;
-}
-#endif
 
 QString normalizeDumpDirectory(const QString& dumpDirectory) {
     const QString requested = dumpDirectory.trimmed().isEmpty()
@@ -86,56 +60,47 @@ CrashHandlerStatus installCrashHandler(const QString& dumpDirectory) {
     }
 
     std::lock_guard<std::mutex> lock(crashHandlerMutex());
-#if JANUS_HAS_BREAKPAD
-    auto& handler = breakpadHandler();
-    if (handler) {
+    if (crashHandlerInstalledFlag()) {
         return CrashHandlerStatus{
             true,
             true,
             installedDumpDirectory(),
-            QStringLiteral("Breakpad crash handler already installed")};
+            QStringLiteral("Crash reporter already installed")};
     }
 
-    handler = std::make_unique<google_breakpad::ExceptionHandler>(
-        targetDir.toStdWString(),
-        nullptr,
-        onUnhandledMinidumpWritten,
-        nullptr,
-        google_breakpad::ExceptionHandler::HANDLER_ALL);
+    const auto reporter = BasePlatformRegistry::crashReporter();
+    if (!reporter) {
+        return unavailableStatus(targetDir, QStringLiteral("Crash reporter unavailable for this build"));
+    }
+    const QByteArray dirUtf8 = targetDir.toUtf8();
+    const QByteArray verUtf8 = QCoreApplication::applicationVersion().toUtf8();
+    if (!reporter->initialize(std::string_view(dirUtf8.constData(), size_t(dirUtf8.size())),
+                              std::string_view(verUtf8.constData(), size_t(verUtf8.size())))) {
+        return unavailableStatus(targetDir, QStringLiteral("Crash reporter unavailable for this build"));
+    }
+
+    crashHandlerInstalledFlag() = true;
     installedDumpDirectory() = targetDir;
     return CrashHandlerStatus{
         true,
         true,
         targetDir,
-        QStringLiteral("Breakpad crash handler installed")};
-#else
-    return unavailableStatus(targetDir, QStringLiteral("Breakpad unavailable for this build"));
-#endif
+        QStringLiteral("Crash reporter installed (%1)")
+            .arg(QString::fromStdString(reporter->backendName()))};
 }
 
 bool isCrashHandlerInstalled() noexcept {
     std::lock_guard<std::mutex> lock(crashHandlerMutex());
-#if JANUS_HAS_BREAKPAD
-    return breakpadHandler() != nullptr;
-#else
-    return false;
-#endif
+    return crashHandlerInstalledFlag();
 }
 
 bool writeDiagnosticMinidump() {
-#if JANUS_HAS_BREAKPAD
-    QString dumpDirectory;
     {
         std::lock_guard<std::mutex> lock(crashHandlerMutex());
-        if (!breakpadHandler()) return false;
-        dumpDirectory = installedDumpDirectory();
+        if (!crashHandlerInstalledFlag() || installedDumpDirectory().isEmpty()) return false;
     }
-    if (dumpDirectory.isEmpty()) return false;
-    return google_breakpad::ExceptionHandler::WriteMinidump(
-        dumpDirectory.toStdWString(), onDiagnosticMinidumpWritten, nullptr);
-#else
-    return false;
-#endif
+    const auto reporter = BasePlatformRegistry::crashReporter();
+    return reporter && reporter->writeDiagnosticDump("diagnostic");
 }
 
 }  // namespace janus::base

@@ -1,4 +1,10 @@
 set(_public_headers
+    include/janus/spi/SpiTypes.h
+    include/janus/spi/CorePlatformSpi.h
+    include/janus/spi/InfraPlatformSpi.h
+    include/janus/spi/UiShellPlatformSpi.h
+    include/janus/base/BasePlatformRegistry.h
+    include/janus/base/PathSemantics.h
     include/janus/base/PerfTrace.h
     include/janus/base/AutostartManager.h
     include/janus/base/ByteSizeFormat.h
@@ -12,11 +18,12 @@ set(_public_headers
     include/janus/base/TempSessionCleanup.h
     include/janus/base/ThreadPoolTuning.h
     include/janus/base/TranslationManager.h
-    include/janus/base/Win32ComScope.h
-    include/janus/base/WinRtApartmentScope.h
 )
 
 set(_sources
+    src/BasePlatformHooks.h
+    src/BasePlatformRegistry.cpp
+    src/PathSemantics.cpp
     src/PerfTrace.cpp
     src/AutostartManager.cpp
     src/ByteSizeFormat.cpp
@@ -29,18 +36,64 @@ set(_sources
     src/TempSessionCleanup.cpp
     src/ThreadPoolTuning.cpp
     src/TranslationManager.cpp
-    src/Win32ComScope.cpp
 )
+
+set(_perf_core_sources
+    src/PerfTraceBatch.h
+    src/PerfTraceCore.h src/PerfTraceCore.cpp
+    src/PerfProcessSampler.h
+    src/PerfTraceExport.h src/PerfTraceExport.cpp
+)
+
+if(WIN32)
+    list(APPEND _perf_core_sources src/platform/win/PerfProcessSampler_win.cpp)
+    list(APPEND _sources
+        src/platform/win/AutostartManager_win.cpp
+        src/platform/win/GlobalHotkeyManager_win.cpp
+        src/platform/win/CrashReporter_win.cpp
+        src/platform/win/FileOps_win.cpp
+        src/platform/win/PathCasePolicy_win.cpp
+        src/platform/win/BasePlatformBackend_win.cpp
+        src/platform/win/Win32ComScope.h
+        src/platform/win/Win32ComScope.cpp
+        src/platform/win/WinRtApartmentScope.h
+    )
+elseif(APPLE)
+    list(APPEND _perf_core_sources src/platform/macos/PerfProcessSampler_mac.mm)
+    list(APPEND _sources
+        src/platform/macos/AutostartManager_mac.mm
+        src/platform/macos/GlobalHotkeyManager_mac.mm
+        src/platform/macos/CrashReporter_mac.mm
+        src/platform/macos/FileOps_mac.mm
+        src/platform/macos/PathCasePolicy_mac.mm
+        src/platform/macos/BasePlatformBackend_mac.mm
+    )
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _perf_core_sources src/platform/harmony/PerfProcessSampler_harmony.cpp)
+    list(APPEND _sources
+        src/platform/harmony/AutostartManager_harmony.cpp
+        src/platform/harmony/GlobalHotkeyManager_harmony.cpp
+        src/platform/harmony/CrashReporter_harmony.cpp
+        src/platform/harmony/FileOps_harmony.cpp
+        src/platform/harmony/PathCasePolicy_harmony.cpp
+        src/platform/harmony/BasePlatformBackend_harmony.cpp
+    )
+elseif(UNIX)
+    list(APPEND _perf_core_sources src/platform/linux/PerfProcessSampler_linux.cpp)
+    list(APPEND _sources
+        src/platform/linux/AutostartManager_linux.cpp
+        src/platform/linux/GlobalHotkeyManager_linux.cpp
+        src/platform/linux/CrashReporter_linux.cpp
+        src/platform/linux/FileOps_linux.cpp
+        src/platform/linux/PathCasePolicy_linux.cpp
+        src/platform/linux/BasePlatformBackend_linux.cpp
+    )
+endif()
 
 # One QtCore-only implementation, shared by the host facade and standalone
 # helpers. Host DLLs use janus-base, never their own static session state.
-add_library(janus-perf-core STATIC
-    src/PerfTraceBatch.h
-    src/PerfTraceCore.h src/PerfTraceCore.cpp
-    src/PerfProcessSampler.h src/PerfProcessSampler.cpp
-    src/PerfTraceExport.h src/PerfTraceExport.cpp
-)
-target_include_directories(janus-perf-core PRIVATE include)
+add_library(janus-perf-core STATIC ${_perf_core_sources})
+target_include_directories(janus-perf-core PRIVATE include src)
 target_compile_definitions(janus-perf-core PRIVATE JANUS_PERF_STATIC)
 target_link_libraries(janus-perf-core PUBLIC Qt6::Core)
 set_target_properties(janus-perf-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -68,6 +121,8 @@ target_compile_definitions(janus-base PRIVATE JANUS_BASE_BUILD)
 
 if(WIN32)
     target_link_libraries(janus-base PRIVATE ole32)
+elseif(APPLE)
+    target_link_libraries(janus-base PRIVATE "-framework Foundation")
 endif()
 
 if(JANUS_HAS_BREAKPAD AND WIN32)

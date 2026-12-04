@@ -5,6 +5,10 @@
 #include <QHash>
 #include <QObject>
 
+#include <memory>
+
+namespace janus::spi { class IGlobalHotkeyService; }
+
 namespace janus::base {
 
 // F14:全局热键管理器——RegisterHotKey 绑定自建 HWND_MESSAGE 消息窗,
@@ -36,25 +40,18 @@ public:
     void unregisterHotkey(int id);
 
     // 测试缝:消息窗 HWND(0=尚未创建);PostMessageW 全链路集成测试目标。
-    quintptr messageWindowForTest() const { return m_hwnd; }
+    quintptr messageWindowForTest() const;
     // 测试缝:实际传给 RegisterHotKey 的 modifiers 记账值(验 MOD_NOREPEAT)。
-    quint32 effectiveModifiersForTest(int id) const {
-        return m_registered.value(id, 0);
-    }
+    quint32 effectiveModifiersForTest(int id) const;
 
 signals:
     void hotkeyPressed(int id);
 
 private:
-    bool ensureWindow();
-    void handleHotkeyMessage(int id);   // WndProc → queued → 此处 emit
+    void handleHotkeyMessage(int id);   // service callback → queued → 此处 emit
 
-    quintptr             m_hwnd = 0;
-    QHash<int, quint32>  m_registered;   // id → 实际 modifiers(含 NOREPEAT)
-
-#ifdef Q_OS_WIN
-    friend struct GlobalHotkeyWndProcBridge;
-#endif
+    std::unique_ptr<janus::spi::IGlobalHotkeyService> m_service;
+    QHash<int, quint32>  m_registered;
 };
 
 }  // namespace janus::base

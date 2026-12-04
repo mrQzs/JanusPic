@@ -4,6 +4,7 @@
 // shared_ptr<TaskState>(worker 持股临时目录,close/析构永不抢删)。
 
 #include "janus/core/ArchiveBrowseSession.h"
+#include "janus/base/PathSemantics.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -51,8 +52,8 @@ DeferredRegistry& deferredRegistry() {
 bool isUnderBrowseRoot(const QString& dir) {
     const QString root = QDir::cleanPath(browseRootPath());
     const QString clean = QDir::cleanPath(dir);
-    return clean.startsWith(root + QLatin1Char('/'), Qt::CaseInsensitive)
-           && clean.size() > root.size() + 1;
+    return janus::base::PathSemantics::isSubpathOrEqual(root, clean)
+           && !janus::base::PathSemantics::samePath(root, clean);
 }
 
 void deferCleanup(const QString& dir) {

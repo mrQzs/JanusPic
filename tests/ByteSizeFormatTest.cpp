@@ -1,6 +1,8 @@
 #include "janus/base/ByteSizeFormat.h"
 #include "janus/base/TranslationManager.h"
-#include "janus/base/Win32ComScope.h"
+#ifdef Q_OS_WIN
+#include "../base/src/platform/win/Win32ComScope.h"
+#endif
 
 #include <QtTest/QtTest>
 

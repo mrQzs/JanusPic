@@ -13,7 +13,9 @@
 #include <QThread>
 #include "janus/plugin/EventBus.h"
 
+#include <QAbstractEventDispatcher>
 #include <QColorSpace>
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QPointer>
@@ -333,20 +335,12 @@ void DocumentSession::startDecode(const InFlight& request) {
     const auto perf = request.perf;
     const auto cacheToken = request.cacheToken;
     janus::base::perfInstant("document.submitted", perf);
-    m_pool.start([this, p, page, gen, navGen, forceFull, cancel, knownFullSize, perf, cacheToken]() {
-        janus::base::PerfScope trace("document.worker", perf);
-        // Tokens represent task identity. Navigation may reuse the exact same
-        // pending path/page, so a newer navigation generation alone is not a
-        // reason to discard that still-wanted decode.
+    auto executeDecode = [this, p, page, forceFull, cancel, knownFullSize, perf, cacheToken](
+                             bool& cancelledBefore,
+                             bool& cancelledAfter) -> DecodeResult {
         if (cancelled(cancel.get())) {
-            trace.outcome("cancelled_before_decode");
-            QMetaObject::invokeMethod(this,
-                [this, p, page, gen, navGen]() {
-                    onFrameSkipped(p, page, gen, navGen);
-                    finishDecode();
-                },
-                Qt::QueuedConnection);
-            return;
+            cancelledBefore = true;
+            return {};
         }
         m_stats.decodeStarted.fetch_add(1, std::memory_order_relaxed);
         QElapsedTimer timer;
@@ -373,6 +367,58 @@ void DocumentSession::startDecode(const InFlight& request) {
         while (ms > prevMax &&
                !m_stats.decodeMsMax.compare_exchange_weak(prevMax, ms, std::memory_order_relaxed)) {}
         if (cancelled(cancel.get())) {
+            cancelledAfter = true;
+            return {};
+        }
+        return r;
+    };
+    if (!QCoreApplication::instance() || !QAbstractEventDispatcher::instance()) {
+        janus::base::PerfScope trace("document.worker", perf);
+        bool cancelledBefore = false;
+        bool cancelledAfter = false;
+        DecodeResult r = executeDecode(cancelledBefore, cancelledAfter);
+        if (cancelledBefore) {
+            trace.outcome("cancelled_before_decode");
+            onFrameSkipped(p, page, gen, navGen);
+            finishDecode();
+            return;
+        }
+        if (cancelledAfter) {
+            trace.outcome("cancelled");
+            onFrameSkipped(p, page, gen, navGen, true);
+            finishDecode();
+            return;
+        }
+        if (r.image.isNull()) trace.outcome(r.fileChanged ? "file_changed" : "failed");
+        const QPointer<DocumentSession> guard(this);
+        janus::base::PerfScope delivery("document.gui_receive", perf, r.image.sizeInBytes());
+        onFrameReady(p, page, gen, navGen, r);
+        if (!guard) return;
+        if (janus::base::perfEnabled())
+            janus::base::perfCounter("document.cache_logical_bytes", m_cache.usedBytes(), perf);
+        r = {};
+        finishDecode();
+        return;
+    }
+    m_pool.start([this, p, page, gen, navGen, perf, executeDecode]() {
+        janus::base::PerfScope trace("document.worker", perf);
+        // Tokens represent task identity. Navigation may reuse the exact same
+        // pending path/page, so a newer navigation generation alone is not a
+        // reason to discard that still-wanted decode.
+        bool cancelledBefore = false;
+        bool cancelledAfter = false;
+        DecodeResult r = executeDecode(cancelledBefore, cancelledAfter);
+        if (cancelledBefore) {
+            trace.outcome("cancelled_before_decode");
+            QMetaObject::invokeMethod(this,
+                [this, p, page, gen, navGen]() {
+                    onFrameSkipped(p, page, gen, navGen);
+                    finishDecode();
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+        if (cancelledAfter) {
             trace.outcome("cancelled");
             QMetaObject::invokeMethod(this,
                 [this, p, page, gen, navGen]() {
@@ -419,6 +465,13 @@ void DocumentSession::onStampVerified(const QString& path, bool stale) {
 void DocumentSession::scheduleStampVerify(const QString& path,
                                           qint64 mtimeMs, qint64 fileSize) {
     if (mtimeMs < 0 || m_verifyInFlight.contains(path)) return;
+    if (!QCoreApplication::instance() || !QAbstractEventDispatcher::instance()) {
+        const FileStamp now = statStamp(path);
+        if (!(now == FileStamp{mtimeMs, fileSize})) {
+            invalidate(path);
+        }
+        return;
+    }
     m_verifyInFlight.insert(path);
     const QString p = path;
     m_pool.start([this, p, mtimeMs, fileSize]() {

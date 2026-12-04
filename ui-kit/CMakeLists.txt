@@ -13,6 +13,8 @@ set(_public_headers
     include/janus/uikit/ICanvasViewportService.h
     include/janus/uikit/PluginDialogHost.h
     include/janus/uikit/ScreenshotSession.h
+    include/janus/uikit/DisplayScreenBridge.h
+    include/janus/uikit/UiKitPlatformRegistry.h
 )
 
 set(_sources
@@ -26,7 +28,32 @@ set(_sources
     src/ScreenshotSession.cpp
     src/ScreenshotCapture.cpp
     src/ScreenshotCapture.h
+    src/UiKitPlatformBackend.h
+    src/DisplayScreenBridge.cpp
+    src/UiKitPlatformRegistry.cpp
 )
+
+if(WIN32)
+    list(APPEND _sources
+        src/platform/win/DisplayScreenBridge_win.cpp
+        src/platform/win/ScreenshotCapture_win.cpp
+    )
+elseif(APPLE)
+    list(APPEND _sources
+        src/platform/macos/DisplayScreenBridge_mac.mm
+        src/platform/macos/ScreenshotCapture_mac_stub.mm
+    )
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _sources
+        src/platform/harmony/DisplayScreenBridge_harmony.cpp
+        src/platform/harmony/ScreenshotCapture_harmony.cpp
+    )
+elseif(UNIX)
+    list(APPEND _sources
+        src/platform/linux/DisplayScreenBridge_linux.cpp
+        src/platform/linux/ScreenshotCapture_linux_stub.cpp
+    )
+endif()
 
 janus_add_module(janus-ui-kit
     PUBLIC_HEADERS_DIR include

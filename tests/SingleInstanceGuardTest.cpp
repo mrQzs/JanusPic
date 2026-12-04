@@ -1,7 +1,11 @@
 #include "janus/base/SingleInstanceGuard.h"
 #include <QDataStream>
+#include <QDir>
+#include <QFileInfo>
 #include <QLocalSocket>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest/QtTest>
 #include <future>
@@ -331,6 +335,57 @@ private slots:
         QCOMPARE(received.paths, QStringList{QStringLiteral("C:/v3/dir")});
         QVERIFY(received.browse);
         QVERIFY(!received.quit);
+    }
+
+    void longTempDirAvoidsDirectoryCollision() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString longSubdir = QStringLiteral(
+            "long_ipc_probe_directory_exceeding_unix_domain_socket_path_limit_96_bytes_pad_0123456789/tmp");
+        QVERIFY(QDir(root.path()).mkpath(longSubdir));
+        const QString longTemp = QDir(root.path()).filePath(longSubdir);
+
+        const auto saveEnv = [](const char* name) {
+            return qMakePair(qEnvironmentVariableIsSet(name), qEnvironmentVariable(name));
+        };
+        const auto restoreEnv = [](const char* name, const QPair<bool, QString>& prev) {
+            if (prev.first) qputenv(name, prev.second.toUtf8());
+            else qunsetenv(name);
+        };
+        const auto prevTmpDir = saveEnv("TMPDIR");
+        const auto prevTmp = saveEnv("TMP");
+        const auto prevTemp = saveEnv("TEMP");
+        const auto prevXdg = saveEnv("XDG_RUNTIME_DIR");
+        const auto guardEnv = qScopeGuard([&] {
+            restoreEnv("TMPDIR", prevTmpDir);
+            restoreEnv("TMP", prevTmp);
+            restoreEnv("TEMP", prevTemp);
+            restoreEnv("XDG_RUNTIME_DIR", prevXdg);
+        });
+
+        const QByteArray nativeTemp = QDir::toNativeSeparators(longTemp).toUtf8();
+        qputenv("TMPDIR", nativeTemp);
+        qputenv("TMP", nativeTemp);
+        qputenv("TEMP", nativeTemp);
+        qunsetenv("XDG_RUNTIME_DIR");
+
+        const QString key = freshKey() + QStringLiteral("-JanusProbeUser");
+        SingleInstanceGuard primary(key);
+        QVERIFY2(primary.tryBecomePrimary(), qPrintable(primary.lastError()));
+        QVERIFY(primary.isPrimary());
+        QVERIFY(!QFileInfo(primary.serverName()).isDir());
+
+        QSignalSpy requestSpy(&primary, &SingleInstanceGuard::requestReceived);
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+        LaunchRequest req;
+        req.quit = true;
+        auto sent = std::async(std::launch::async, [&second, req] {
+            return second.sendRequestToPrimary(req);
+        });
+        QTRY_COMPARE(requestSpy.count(), 1);
+        QVERIFY(sent.get());
+        QVERIFY(qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0)).quit);
     }
 };
 

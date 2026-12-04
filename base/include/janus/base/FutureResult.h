@@ -87,7 +87,7 @@ FutureTakeOutcome<T> takeFutureResult(QFuture<T>& future,
                 }
                 // Must be non-const so pos.value<T>() returns T& for std::move_if_noexcept
                 // (required for move-only T).
-                QtPrivate::ResultIteratorBase pos = store.resultAt(0);
+                auto pos = store.resultAt(0);
                 if (pos == store.end() || !pos.isValid()) {
                     locker.unlock();
                     detail::logFutureFailure(logger, logCategory, actionLabel,

@@ -1,6 +1,7 @@
 #include "janus/core/RecentFiles.h"
 
 #include "janus/base/ConfigStore.h"
+#include "janus/base/PathSemantics.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -54,7 +55,7 @@ void RecentFiles::add(const QString& path) {
 
     QStringList list = items();
     for (int i = list.size() - 1; i >= 0; --i) {
-        if (QString::compare(normalize(list.at(i)), norm, Qt::CaseInsensitive) == 0)
+        if (janus::base::PathSemantics::samePath(normalize(list.at(i)), norm))
             list.removeAt(i);
     }
     list.prepend(norm);
@@ -80,7 +81,7 @@ void RecentFiles::remove(const QString& path) {
     QStringList list = items();
     bool changed = false;
     for (int i = list.size() - 1; i >= 0; --i) {
-        if (QString::compare(normalize(list.at(i)), norm, Qt::CaseInsensitive) == 0) {
+        if (janus::base::PathSemantics::samePath(normalize(list.at(i)), norm)) {
             list.removeAt(i);
             changed = true;
         }

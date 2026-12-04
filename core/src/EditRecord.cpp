@@ -1,5 +1,7 @@
 #include "janus/core/EditRecord.h"
 
+#include "janus/base/PathSemantics.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -22,7 +24,7 @@ constexpr int kSchema = 1;
 constexpr qint64 kFingerprintChunk = 64 * 1024;
 
 QString indexKey(const QString& path, int page) {
-    return QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath()).toCaseFolded()
+    return janus::base::PathSemantics::canonicalCompareKey(path)
          + QLatin1Char('|') + QString::number(page);
 }
 

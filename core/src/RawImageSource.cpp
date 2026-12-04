@@ -1,5 +1,6 @@
 #include "RawImageSource.h"
 
+#include "CodecFileAdapters.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 #include "janus/core/ImageAttributes.h"
@@ -117,13 +118,8 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     janus::base::HeavyWorkPermit permit;
 
     LibRaw raw;
-#ifdef Q_OS_WIN
-    const int openStatus = raw.open_file(reinterpret_cast<const wchar_t*>(filePath.utf16()));
-#else
-    const QByteArray pathBytes = filePath.toUtf8();
-    const int openStatus = raw.open_file(pathBytes.constData());
-#endif
-    if (openStatus != LIBRAW_SUCCESS) return nullptr;
+    detail::QFileRawDatastream stream(filePath);
+    if (raw.open_datastream(&stream) != LIBRAW_SUCCESS) return nullptr;
 
     // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
     // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
@@ -158,14 +154,18 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
             }
         }
         raw.recycle();   // 冲洗残留清理后重开走预览路径
-#ifdef Q_OS_WIN
-        if (raw.open_file(reinterpret_cast<const wchar_t*>(filePath.utf16()))
-            != LIBRAW_SUCCESS)
+        detail::QFileRawDatastream thumbStream(filePath);
+        if (raw.open_datastream(&thumbStream) != LIBRAW_SUCCESS)
             return nullptr;
-#else
-        if (raw.open_file(pathBytes.constData()) != LIBRAW_SUCCESS)
-            return nullptr;
-#endif
+        if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;
+
+        int thumbStatus = LIBRAW_SUCCESS;
+        RawThumb thumb(raw.dcraw_make_mem_thumb(&thumbStatus));
+        if (!thumb || thumbStatus != LIBRAW_SUCCESS) return nullptr;
+
+        QImage image = thumbToImage(*thumb);
+        if (image.isNull()) return nullptr;
+        return std::make_unique<RawImageStream>(std::move(image));
     }
 
     if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;

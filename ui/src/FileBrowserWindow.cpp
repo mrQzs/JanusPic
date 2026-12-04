@@ -31,6 +31,7 @@
 #include "VideoThumbQueue.h"   // F27 片5:元数据回补/焦点兜底请求
 
 #include "janus/base/ConfigStore.h"        // A5:删除策略配置键
+#include "janus/base/PathSemantics.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"   // topics::kSlideshowRequested
@@ -245,11 +246,10 @@ namespace {
 
 bool sameDiskPath(const QString& a, const QString& b) {
     if (a.isEmpty() || b.isEmpty()) return false;
-#ifdef Q_OS_WIN
-    constexpr auto sensitivity = Qt::CaseInsensitive;
-#else
-    constexpr auto sensitivity = Qt::CaseSensitive;
-#endif
+    //
+    const auto sensitivity = janus::base::PathSemantics::qtCaseSensitivityAt(a);
+    //
+    //
     return QString::compare(QFileInfo(a).absoluteFilePath(),
                             QFileInfo(b).absoluteFilePath(), sensitivity) == 0;
 }

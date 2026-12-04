@@ -312,7 +312,17 @@ set(_janus_compare_window_sources
     ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
     ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ImageLoadCoordinator.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellBackend.h
 )
+if(WIN32)
+    list(APPEND _janus_compare_window_sources ${CMAKE_SOURCE_DIR}/ui/src/platform/win/PaintDiagnostics_win.cpp)
+elseif(APPLE)
+    list(APPEND _janus_compare_window_sources ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/PaintDiagnostics_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _janus_compare_window_sources ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/PaintDiagnostics_harmony.cpp)
+elseif(UNIX)
+    list(APPEND _janus_compare_window_sources ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PaintDiagnostics_linux.cpp)
+endif()
 
 file(GLOB _test_lensfun_xml CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/plugins/lens-correction/data/lensfun/*.xml")
 
@@ -621,7 +631,27 @@ add_executable(tUiChromeWidgets
     ${CMAKE_SOURCE_DIR}/ui/src/ViewerTabBar.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/ViewerTabBar.h
     ${CMAKE_SOURCE_DIR}/ui/src/PluginStatusPill.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/UiShellRegistry.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellBackend.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellRegistry.cpp
 )
+if(WIN32)
+    target_sources(tUiChromeWidgets PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/UiShellBackend_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/TrayHostAdapter_win.cpp)
+elseif(APPLE)
+    target_sources(tUiChromeWidgets PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellBackend_mac.mm
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellStubs_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    target_sources(tUiChromeWidgets PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellBackend_harmony.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellStubs_harmony.cpp)
+elseif(UNIX)
+    target_sources(tUiChromeWidgets PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+endif()
 janus_add_suite_dispatch(tUiChromeWidgets ENTRIES WindowControls DockToggleHandle IconRepository FloatToolbar FullScreenBar TrayFlyoutPanel TrayController TrayLifecycleCoordinator BrandBadge BrandIcons ThumbSizeSelector JanusSlider SegmentedControl CompareBar JanusStatusBar StateView CommandPalette TitleBarHitTest AerialOverlay MagnifierPanel ImageHistogram DailyToolbarLayout GestureRecognizer GestureMap GestureOverlay NavigationHistory PluginHubModel PluginMarketWidget InfoManagerModel ViewerTabModel EditHistory TaskCard EditHistoryPanel CanvasBanner CanvasToast NavEdgeArrow PagePill PlaybackBar ViewerTabBar PluginStatusPill)
 target_include_directories(tUiChromeWidgets PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/plugin-sdk/include ${CMAKE_SOURCE_DIR}/core/include)
 target_compile_definitions(tUiChromeWidgets PRIVATE JANUS_UI_API_STATIC_DEFINE JANUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -830,7 +860,34 @@ add_executable(tUiDialogs
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateDialog.h
     ${CMAKE_SOURCE_DIR}/ui/src/RawDevelopDialog.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/RawDevelopDialog.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/UiShellRegistry.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellBackend.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellRegistry.cpp
 )
+if(WIN32)
+    target_sources(tUiDialogs PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/UiShellBackend_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/PaintDiagnostics_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/FileAssociation_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/HostShellService_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/PrinterStatusService_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/AppUpdateService_win.cpp)
+elseif(APPLE)
+    target_sources(tUiDialogs PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellBackend_mac.mm
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/PaintDiagnostics_mac.mm
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellStubs_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    target_sources(tUiDialogs PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellBackend_harmony.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/PaintDiagnostics_harmony.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellStubs_harmony.cpp)
+elseif(UNIX)
+    target_sources(tUiDialogs PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PaintDiagnostics_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+endif()
 janus_add_suite_dispatch(tUiDialogs ENTRIES ConfirmDialog AboutDialog FileOpDialogs OpenUrlDialog PrintPreviewDialog DiagnosticsDialog DailyToolbarLayoutDialog GestureRecordDialog SettingsDialog InfoManagerDialog CompareWindow SlideshowWindow DualPageWindow PluginHubWindow BookInfoCard UpdateDialog RawDevelopDialog)
 target_include_directories(tUiDialogs PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/plugin-sdk/include ${CMAKE_SOURCE_DIR}/base/include)
 target_compile_definitions(tUiDialogs PRIVATE JANUS_UI_API_STATIC_DEFINE JANUS_UPDATE_PUBLISHER="JanusPic")
@@ -847,7 +904,7 @@ if(JANUS_ENABLE_MULTIMEDIA)
     target_link_libraries(tUiDialogs PRIVATE Qt6::Multimedia)
 endif()
 if(WIN32)
-    target_link_libraries(tUiDialogs PRIVATE ole32 shell32 shlwapi wintrust crypt32 version)
+    target_link_libraries(tUiDialogs PRIVATE ole32 shell32 shlwapi wintrust crypt32 version winspool user32)
 endif()
 add_test(NAME PrintPreviewDialog COMMAND tUiDialogs --suite PrintPreviewDialog)
 janus_configure_test_env(PrintPreviewDialog OFFSCREEN LABELS QtWidgetsHost)
@@ -950,7 +1007,30 @@ set(_janus_ui_controller_sources
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
     ${CMAKE_SOURCE_DIR}/ui/src/WindowsShareController.cpp
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
+    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/UiShellRegistry.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellBackend.h
+    ${CMAKE_SOURCE_DIR}/ui/src/UiShellRegistry.cpp
 )
+if(WIN32)
+    list(APPEND _janus_ui_controller_sources
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/UiShellBackend_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/FileAssociation_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/WallpaperService_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/AppUpdateService_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/ShareService_win.cpp)
+elseif(APPLE)
+    list(APPEND _janus_ui_controller_sources
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellBackend_mac.mm
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellStubs_mac.mm)
+elseif(JANUS_PLATFORM_HARMONY)
+    list(APPEND _janus_ui_controller_sources
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellBackend_harmony.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/harmony/UiShellStubs_harmony.cpp)
+elseif(UNIX)
+    list(APPEND _janus_ui_controller_sources
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+endif()
 set(_janus_ui_controller_entries
     AnimationProbe FrameSequencePlayer PyramidRenderer SlideshowController SlideshowImageLoader SlideshowMusic CompareController CullStore CullActions DualPageController SimilaritySort WallpaperSetter PrintLayout PrintOptionsStore UpdateChecker UpdateInstaller UrlImageFetcher FileAssociation ClipboardFileCache WindowsShareController GuiPerfNaturalNavigation
 )
@@ -2044,7 +2124,7 @@ if(JANUS_ENABLE_QRHI_WIDGET)
     endif()
 endif()
 
-# ---- tBaseSuite (12 suites) ----
+# ---- tBaseSuite (13 suites) ----
 add_executable(tBaseSuite
     LoggerTest.cpp
     SingleInstanceGuardTest.cpp
@@ -2058,10 +2138,11 @@ add_executable(tBaseSuite
     CrashHandlerTest.cpp
     CommandLineTest.cpp
     ByteSizeFormatTest.cpp
+    PathSemanticsTest.cpp
     ${CMAKE_SOURCE_DIR}/app/src/CommandLine.cpp
     ${CMAKE_SOURCE_DIR}/app/src/CommandLine.h
 )
-janus_add_suite_dispatch(tBaseSuite ENTRIES Logger SingleInstanceGuard ConfigStore NetworkProxyPolicy TempSessionCleanup FutureResult AutostartManager GlobalHotkeyManager ThreadPoolTuning CrashHandler CommandLine ByteSizeFormat)
+janus_add_suite_dispatch(tBaseSuite ENTRIES Logger SingleInstanceGuard ConfigStore NetworkProxyPolicy TempSessionCleanup FutureResult AutostartManager GlobalHotkeyManager ThreadPoolTuning CrashHandler CommandLine ByteSizeFormat PathSemantics)
 target_include_directories(tBaseSuite PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
 target_link_libraries(tBaseSuite PRIVATE janus::janus-base Qt6::Test Qt6::Network Qt6::Concurrent Qt6::Gui Qt6::Core)
 if(WIN32)
@@ -2091,8 +2172,10 @@ add_test(NAME CommandLine COMMAND tBaseSuite --suite CommandLine)
 janus_configure_test_env(CommandLine OFFSCREEN LABELS CoreEngine)
 add_test(NAME ByteSizeFormat COMMAND tBaseSuite --suite ByteSizeFormat)
 janus_configure_test_env(ByteSizeFormat OFFSCREEN LABELS CoreEngine)
+add_test(NAME PathSemantics COMMAND tBaseSuite --suite PathSemantics)
+janus_configure_test_env(PathSemantics OFFSCREEN LABELS CoreEngine)
 
-# ---- tPluginSdkSuite (8 suites) ----
+# ---- tPluginSdkSuite (9 suites) ----
 add_executable(tPluginSdkSuite
     EventBusThreadTest.cpp
     CommandRegistryTest.cpp
@@ -2102,8 +2185,9 @@ add_executable(tPluginSdkSuite
     PluginMarketplaceTest.cpp
     ScopedPluginContextTest.cpp
     PluginManagerTest.cpp
+    ParamSchemaTest.cpp
 )
-janus_add_suite_dispatch(tPluginSdkSuite ENTRIES EventBusThread CommandRegistry ServiceLocator ThemeTypes MarketSignature PluginMarketplace ScopedPluginContext PluginManager)
+janus_add_suite_dispatch(tPluginSdkSuite ENTRIES EventBusThread CommandRegistry ServiceLocator ThemeTypes MarketSignature PluginMarketplace ScopedPluginContext PluginManager ParamSchema)
 target_include_directories(tPluginSdkSuite PRIVATE ${CMAKE_SOURCE_DIR}/plugin-sdk/src ${CMAKE_SOURCE_DIR}/core/src)
 target_link_libraries(tPluginSdkSuite PRIVATE janus::janus-plugin-sdk janus::janus-base Qt6::Test Qt6::Core Qt6::Gui janus::janus-core)
 add_dependencies(tPluginSdkSuite tPluginManagerFixtures)
@@ -2123,8 +2207,10 @@ add_test(NAME MarketSignature COMMAND tPluginSdkSuite --suite MarketSignature)
 janus_configure_test_env(MarketSignature OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
 add_test(NAME PluginMarketplace COMMAND tPluginSdkSuite --suite PluginMarketplace)
 janus_configure_test_env(PluginMarketplace OFFSCREEN STDERR_LOGGING TIMEOUT 120 LABELS CoreEngine)
+add_test(NAME ParamSchema COMMAND tPluginSdkSuite --suite ParamSchema)
+janus_configure_test_env(ParamSchema OFFSCREEN LABELS CoreEngine)
 
-# ---- tCoreSuite (32 suites) ----
+# ---- tCoreSuite (33 suites) ----
 add_executable(tCoreSuite
     DirectoryNavigatorTest.cpp
     RecentFilesTest.cpp
@@ -2158,9 +2244,10 @@ add_executable(tCoreSuite
     DocumentSessionPyramidTest.cpp
     ImageAttributesTest.cpp
     ImgKernelTest.cpp
+    CoreFacadeTest.cpp
     TestDng.h
 )
-janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel)
+janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel CoreFacade)
 target_include_directories(tCoreSuite PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/libs/imgkernel/src)
 target_compile_definitions(tCoreSuite PRIVATE JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(tCoreSuite PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test Qt6::Gui janus::imgkernel)
@@ -2235,6 +2322,8 @@ add_test(NAME DocumentSessionPyramid COMMAND tCoreSuite --suite DocumentSessionP
 janus_configure_test_env(DocumentSessionPyramid OFFSCREEN STDERR_LOGGING TIMEOUT 180 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 add_test(NAME ImageAttributes COMMAND tCoreSuite --suite ImageAttributes)
 janus_configure_test_env(ImageAttributes OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
+add_test(NAME CoreFacade COMMAND tCoreSuite --suite CoreFacade)
+janus_configure_test_env(CoreFacade OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
 # ---- tUiKitSuite (4 suites) ----
 add_executable(tUiKitSuite
@@ -2263,7 +2352,7 @@ if(WIN32)
         WicRegistryE2ETest.cpp
     )
     janus_add_suite_dispatch(tCoreWin32Suite ENTRIES WicRuntime WicImageSource WicRegistryE2E)
-    target_include_directories(tCoreWin32Suite PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+    target_include_directories(tCoreWin32Suite PRIVATE ${CMAKE_SOURCE_DIR}/core/src/platform/win ${CMAKE_SOURCE_DIR}/core/src)
     target_link_libraries(tCoreWin32Suite PRIVATE janus::janus-core janus::janus-base Qt6::Test Qt6::Gui windowscodecs ole32)
     add_test(NAME WicRuntime COMMAND tCoreWin32Suite --suite WicRuntime)
     janus_configure_test_env(WicRuntime OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS Win32Only)
@@ -2498,7 +2587,7 @@ if(JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
     target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_PERF_QT_PRIVATE_DIAGNOSTICS=1 JANUS_UI_API_STATIC_DEFINE)
     target_link_libraries(tQtPaintProbeTest PRIVATE janus::janus-core janus::janus-ui-kit janus::janus-base Qt6::WidgetsPrivate Qt6::Concurrent Qt6::Svg Qt6::Test)
     if(WIN32)
-        target_link_libraries(tQtPaintProbeTest PRIVATE Psapi)
+        target_link_libraries(tQtPaintProbeTest PRIVATE Psapi user32)
     endif()
     add_test(NAME QtPaintProbe COMMAND tQtPaintProbeTest)
     janus_configure_test_env(QtPaintProbe OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
