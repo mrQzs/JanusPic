@@ -181,6 +181,39 @@ if(NOT JANUS_HEADLESS_CORE_ONLY)
 endif()
 add_subdirectory(plugins)
 
+if(APPLE AND NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_MACOSX_BUNDLE)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_janus_deploy_qt_root "${JANUS_QT_ROOT}")
+    if(NOT _janus_deploy_qt_root AND DEFINED Qt6_DIR)
+        get_filename_component(_janus_qt_cmake_dir "${Qt6_DIR}" DIRECTORY)
+        get_filename_component(_janus_qt_lib_dir "${_janus_qt_cmake_dir}" DIRECTORY)
+        get_filename_component(_janus_deploy_qt_root "${_janus_qt_lib_dir}" DIRECTORY)
+    endif()
+    set(_janus_bundle_deps JanusPic JanusAiWorker)
+    get_property(_janus_plugin_subdirs DIRECTORY "${CMAKE_SOURCE_DIR}/plugins" PROPERTY SUBDIRECTORIES)
+    foreach(_pdir IN LISTS _janus_plugin_subdirs)
+        get_property(_ptargets DIRECTORY "${_pdir}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(_ptgt IN LISTS _ptargets)
+            get_target_property(_ptype "${_ptgt}" TYPE)
+            if(_ptype STREQUAL "MODULE_LIBRARY")
+                list(APPEND _janus_bundle_deps "${_ptgt}")
+            endif()
+        endforeach()
+    endforeach()
+    add_custom_target(JanusPicMacBundle ALL
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/scripts/bundle-macos-app.py"
+                --app-dir "$<TARGET_BUNDLE_DIR:JanusPic>"
+                --runtime-dir "${JANUS_RUNTIME_OUTPUT_DIR}"
+                --plugin-dir "${JANUS_PLUGIN_OUTPUT_DIR}"
+                --qt-root "${_janus_deploy_qt_root}"
+                --entitlements "${CMAKE_SOURCE_DIR}/app/resources/entitlements.plist"
+                --icns "${CMAKE_SOURCE_DIR}/app/resources/JanusPic.icns"
+        DEPENDS ${_janus_bundle_deps}
+        COMMENT "Assembling, relocating, and ad-hoc signing JanusPic.app bundle"
+        VERBATIM
+    )
+endif()
+
 enable_testing()
 if(NOT JANUS_HEADLESS_CORE_ONLY)
     add_subdirectory(shell)

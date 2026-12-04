@@ -239,7 +239,7 @@ QWidget* AboutDialog::buildContent(const AboutInfo& info) {
     auto* version = new QLabel(QStringLiteral("%1 · %2").arg(info.version, info.platform), page);
     version->setFont(janus::plugin::monoFont(version->font()));
     version->setStyleSheet(style(text, px(12)) + QStringLiteral(
-        " font-family: \"JetBrains Mono\", \"Cascadia Mono\", \"Consolas\", monospace;"));
+        " font-family: \"JetBrains Mono\", \"SF Mono\", \"Menlo\", \"Cascadia Mono\", \"Consolas\", monospace;"));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     addRow(qtTrId("版本"), version, QStringLiteral("aboutVersion"));
     auto* core = new QLabel(QStringLiteral("%1 · Qt %2")

@@ -18,4 +18,6 @@ namespace janus::keybindings {
     bool allowModifierOnlyAlt = false,
     bool allowModifierOnlyControl = false);
 
+[[nodiscard]] bool isReservedMacShortcut(const QString& text);
+
 }  // namespace janus::keybindings

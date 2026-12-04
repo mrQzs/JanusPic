@@ -1603,14 +1603,15 @@ bool MainWindow::event(QEvent* e) {
 void MainWindow::Impl::setupFramelessWindow() {
     const auto chrome = UiShellRegistry::windowChromeBridge();
     if (!chrome || !chrome->usesCustomFramelessChrome()) return;
+    if (chrome->usesNativeTrafficLights() && m_ctx && m_ctx->config()
+        && !m_ctx->config()->get(QStringLiteral("ui/macos/nativeTitleBarFusion"), true).toBool()) {
+        return;
+    }
     const WId wid = q->winId();
     if (!wid) return;
-    janus::spi::NativeWindowHandle handle;
-    handle.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
-    handle.handle = uint64_t(wid);
-    chrome->applyFramelessChrome(handle, false);
-    //
-    //
+    chrome->applyFramelessChrome(
+        platform::makeNativeWindowHandle(wid),
+        chromeThemeMode() == janus::plugin::ThemeMode::Dark);
 }
 
 
@@ -1664,9 +1665,7 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
             }
         } host; host.self = this;
 
-        janus::spi::NativeWindowHandle handle;
-        handle.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
-        handle.handle = uint64_t(internalWinId());
+        const auto handle = platform::makeNativeWindowHandle(internalWinId());
         intptr_t nativeRes = 0;
         if (chrome->handleNativeWindowMessage(handle, message, &nativeRes, &host)) {
             *result = qintptr(nativeRes);
@@ -1783,6 +1782,10 @@ void MainWindow::Impl::restoreWindowSession() {
 
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        d->setupFramelessWindow();
+    }
     if (QWindow* wh = windowHandle(); wh && d->m_watchedWindow != wh) {
         d->m_watchedWindow = wh;
         connect(wh, &QWindow::screenChanged, this,

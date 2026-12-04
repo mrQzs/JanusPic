@@ -166,6 +166,8 @@ elseif(APPLE)
     list(APPEND _sources
         src/platform/macos/CharsetDecoder_mac.mm
         src/platform/macos/DisplayColor_mac.mm
+        src/platform/macos/SystemThumbnailer_mac.mm
+        src/platform/macos/VideoThumbnailer_mac.mm
         src/platform/macos/CorePlatformBackend_mac.mm
     )
 elseif(JANUS_PLATFORM_HARMONY)
@@ -218,7 +220,15 @@ if(WIN32)
     target_link_libraries(janus-core PRIVATE windowscodecs ole32 shell32 gdi32 propsys mscms)
 elseif(APPLE)
     find_package(Iconv REQUIRED)
-    target_link_libraries(janus-core PRIVATE Iconv::Iconv "-framework CoreGraphics" "-framework CoreFoundation" "-framework AppKit")
+    target_link_libraries(janus-core PRIVATE
+        Iconv::Iconv
+        "-framework CoreGraphics"
+        "-framework CoreFoundation"
+        "-framework AppKit"
+        "-framework Foundation"
+        "-framework QuickLookThumbnailing"
+        "-framework AVFoundation"
+        "-framework CoreMedia")
 elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
     find_package(Iconv REQUIRED)
     target_link_libraries(janus-core PRIVATE Iconv::Iconv ${CMAKE_DL_LIBS})

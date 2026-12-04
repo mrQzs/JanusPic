@@ -6,7 +6,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QStandardPaths>
+#include <unistd.h>
 
 namespace janus::base::platform {
 namespace {
@@ -57,6 +59,10 @@ public:
         const QString path = plistPathFor(appId);
         if (!on) {
             if (!QFileInfo::exists(path)) return true;
+            // Best-effort unload from launchd user domain before removing plist.
+            const QString domain = QStringLiteral("gui/%1").arg(static_cast<qulonglong>(::getuid()));
+            QProcess::execute(QStringLiteral("/bin/launchctl"),
+                              {QStringLiteral("bootout"), domain, path});
             return QFile::remove(path) && !QFileInfo::exists(path);
         }
         const QFileInfo fi(path);

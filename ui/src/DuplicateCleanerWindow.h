@@ -64,6 +64,7 @@ signals:
     void filesMovedToTrash(const QStringList& movedPaths);
 
 protected:
+    void showEvent(QShowEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
 

@@ -2,7 +2,11 @@
 
 #include <QtTest>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QScopeGuard>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <memory>
@@ -33,6 +37,9 @@ private slots:
     void setEnabledFailsWithoutBackend();
 #ifdef Q_OS_WIN
     void nativeRegistryRoundTrip();
+#endif
+#ifdef Q_OS_MACOS
+    void nativeLaunchAgentPlistRoundTrip();
 #endif
 
 private:
@@ -209,6 +216,37 @@ void AutostartManagerTest::nativeRegistryRoundTrip() {
     }
     QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\JanusPicTest"),
               QSettings::NativeFormat).remove(QStringLiteral("F14Run"));
+}
+#endif
+
+#ifdef Q_OS_MACOS
+void AutostartManagerTest::nativeLaunchAgentPlistRoundTrip() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QByteArray prevHome = qgetenv("HOME");
+    const auto restoreHome = qScopeGuard([&] {
+        if (prevHome.isEmpty()) qunsetenv("HOME");
+        else qputenv("HOME", prevHome);
+    });
+    qputenv("HOME", tmp.path().toUtf8());
+
+    const QString appId = QStringLiteral("JanusPicTestMac");
+    const QString exe = QStringLiteral("/Applications/JanusPic.app/Contents/MacOS/JanusPic");
+    base::AutostartManager mgr(appId, exe);
+    QCOMPARE(mgr.status(), Status::Absent);
+    QVERIFY(mgr.setEnabled(true));
+    QCOMPARE(mgr.status(), Status::EnabledHere);
+
+    const QString plistPath = QDir(tmp.path()).filePath(
+        QStringLiteral("Library/LaunchAgents/com.janus.%1.plist").arg(appId));
+    QVERIFY(QFile::exists(plistPath));
+
+    base::AutostartManager moved(appId, QStringLiteral("/tmp/Other.app/Contents/MacOS/JanusPic"));
+    QCOMPARE(moved.status(), Status::StaleOrForeign);
+
+    QVERIFY(mgr.setEnabled(false));
+    QCOMPARE(mgr.status(), Status::Absent);
+    QVERIFY(!QFile::exists(plistPath));
 }
 #endif
 

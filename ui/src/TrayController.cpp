@@ -55,7 +55,11 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     m_tray = new QSystemTrayIcon(this);
     // 图标与任务栏同源:main.cpp 已 setWindowIcon(多尺寸 ICO 在 app 资源,
     // ui 库经 windowIcon 取,不直连 app qrc)。
-    m_tray->setIcon(QApplication::windowIcon());
+    QIcon trayIcon = QApplication::windowIcon();
+#ifdef Q_OS_MACOS
+    trayIcon.setIsMask(true);
+#endif
+    m_tray->setIcon(trayIcon);
     setResident(false);   // 初始 tooltip
 
     // ---- 右键菜单(原生 QMenu;B11-03:带图标,打开主窗口为默认项加粗,截图带当前快捷键) ----

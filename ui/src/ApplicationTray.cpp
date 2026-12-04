@@ -2,6 +2,7 @@
 #include "janus/ui/MainWindow.h"
 #include "TrayController.h"
 #include "TrayLifecycleCoordinator.h"
+#include "UiShellBackend.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/GlobalHotkeyManager.h"
 #include "janus/base/Logger.h"
@@ -101,6 +102,7 @@ ApplicationTray::ApplicationTray(MainWindow& window,
         if (!d->setting("ui/tray/alwaysShowIcon", true))
             d->tray.setIconVisible(resident);
         if (resident) d->tray.showFirstResidencyBalloonOnce();
+        platform::setMacActivationPolicyAccessory(resident && d->setting("ui/tray/closeToTray", false));
     });
     connect(&window, &MainWindow::trayConfigChanged,
             this, &ApplicationTray::applyConfig);
@@ -128,8 +130,9 @@ void ApplicationTray::applyConfig() {
     QApplication::setQuitOnLastWindowClosed(
         !TrayLifecycleCoordinator::effectiveResidencyCapable(
             closeToTray, isAvailable()));
-    d->tray.setIconVisible(alwaysShow
-                          || (d->window && d->window->isResident()));
+    const bool resident = d->window && d->window->isResident();
+    d->tray.setIconVisible(alwaysShow || resident);
+    platform::setMacActivationPolicyAccessory(resident && closeToTray);
     d->hotkeys.unregisterHotkey(kHotkeyToggleId);
     if (hotkeyOn) {
         const bool ok = d->hotkeys.registerHotkey(

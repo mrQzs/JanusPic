@@ -1,6 +1,9 @@
 #include "janus/ui/FileBrowserWindow.h"
 #include "janus/uikit/IDocumentChangeUiService.h"
 #include "janus/plugin/IThemeService.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
+#include <QGuiApplication>
 
 #include "ArchiveModeBar.h"
 #include "ArchiveTreePanel.h"
@@ -1260,6 +1263,18 @@ void FileBrowserWindow::Impl::setupBrowseToolbar() {
     QToolBar* nav = q->addToolBar(FileBrowserWindow::tr("浏览"));
     nav->setObjectName(QStringLiteral("fbToolbar"));   // 复核修正(中):选择器限定
     nav->setMovable(false);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()
+        && q->menuBar()->isNativeMenuBar()
+        && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0) {
+        auto* trafficSpacer = new QWidget(nav);
+        trafficSpacer->setObjectName(QStringLiteral("fbTrafficLightSpacer"));
+        trafficSpacer->setFixedSize(72, 1);
+        trafficSpacer->setAttribute(Qt::WA_TransparentForMouseEvents);
+        trafficSpacer->setStyleSheet(QStringLiteral("background: transparent;"));
+        nav->addWidget(trafficSpacer);
+        nav->setMinimumHeight(34);
+    }
     // 片7:后退/前进接历史双栈(资源管理器语义);Alt+←/→(标准 Back/
     // Forward 键)全窗生效。
     // 历史移动共用:flag 经 RAII 复位(setDirectory 异常也不残留)。
@@ -2595,6 +2610,14 @@ void FileBrowserWindow::hideEvent(QHideEvent* event) {
 
 void FileBrowserWindow::showEvent(QShowEvent* event) {
     QMainWindow::showEvent(event);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = winId()) {
+            chrome->applyFramelessChrome(
+                platform::makeNativeWindowHandle(wid),
+                janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark);
+        }
+    }
     if (!d->thumbnailsSuspended) return;
     d->thumbnailsSuspended = false;
     d->refreshFocusedEntry();

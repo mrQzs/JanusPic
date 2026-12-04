@@ -1185,19 +1185,19 @@ void StateView::applyTheme() {
         "#stateErrorTitle{font-size:%18;font-weight:600;color:%5;}"
         // B3-11 路径胶囊:等宽、sunken 底、全圆角。
         "#stateErrPath{color:%6;background:%3;border-radius:10px;padding:3px 10px;"
-        "font-family:'JetBrains Mono','Consolas',monospace;font-size:%22;}"
+        "font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;font-size:%22;}"
         // 片5(设计 .sub/.fmt):路径行 12px mono faint;格式药丸 10px
         // mono、全圆角(B3-11)、sunken 底 faint 字。
-        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','Consolas',monospace;font-size:%21;}"
+        "#stateEmptyPath{color:%1;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;font-size:%21;}"
         "#stateFormatChip{color:%1;border:none;border-radius:9px;"
         "padding:3px 8px;font-size:%23;background:%3;"
-        "font-family:'JetBrains Mono','Consolas',monospace;}"
+        "font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;}"
         // 错误详情(加密/损坏原因)须清晰可读:用主文本色 %5(非极淡 faint),
         // 字号 15px、宽松内边距,防中文回退字体行高裁切(F21 手测:原 faint 色几乎
         // 不可见)。
         // 内距由 contentsMargins 承载(QLabel hfw 不计 QSS padding,写
         // padding 会裁切折行文案,片5 快照目检定案)。
-        "#stateErrBox{font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
+        "#stateErrBox{font-family:'PingFang SC','.AppleSystemUIFont','Helvetica Neue','Microsoft YaHei','Segoe UI',sans-serif;color:%5;"
         "font-size:%19;font-weight:500;"
         "background:%3;border:1px solid %2;border-radius:9px;}"
         // 片1 加载卡:统计行 12px muted;进度条 280×5 pill(槽 active 底,

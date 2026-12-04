@@ -59,6 +59,9 @@ private slots:
     void concurrentBeginIsRejectedWithoutCancellingFirst();
     void publicSessionDestructionCancelsPendingCapture();
     void publicSessionOwnerDestructionIsForwarded();
+#ifdef Q_OS_MACOS
+    void nativeScreenCaptureSmokeDoesNotCrash();
+#endif
 };
 
 void ScreenshotCaptureTest::normalizedRectHandlesEveryDragDirection() {
@@ -227,6 +230,22 @@ void ScreenshotCaptureTest::publicSessionOwnerDestructionIsForwarded() {
     QCOMPARE(captured.count(), 0);
     QCOMPARE(failed.count(), 0);
 }
+
+#ifdef Q_OS_MACOS
+void ScreenshotCaptureTest::nativeScreenCaptureSmokeDoesNotCrash() {
+    QWidget owner;
+    ScreenshotCapture capture(&owner);
+    capture.setCaptureDelayForTest(0);
+    QSignalSpy captured(&capture, &ScreenshotCapture::captured);
+    QSignalSpy failed(&capture, &ScreenshotCapture::failed);
+    QSignalSpy cancelled(&capture, &ScreenshotCapture::cancelled);
+
+    QVERIFY(capture.begin(ScreenshotMode::FullScreen));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        captured.count() + failed.count() + cancelled.count() >= 1, 3000);
+    QVERIFY(!capture.isActive());
+}
+#endif
 
 #include "SuiteRunner.h"
 JANUS_TEST_MAIN(ScreenshotCapture, ScreenshotCaptureTest)

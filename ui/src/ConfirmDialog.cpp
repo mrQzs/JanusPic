@@ -87,7 +87,7 @@ ChoiceDialog::ChoiceDialog(const Frame& frame, const QList<Choice>& choices, The
         box->setStyleSheet(QStringLiteral(
             "QFrame#choiceCard { background: %1; border-radius: 8px; }"
             "QFrame#choiceCard QLabel { background: transparent; color: %2;"
-            " font-family: 'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI'; }")
+            " font-family: 'JetBrains Mono','SF Mono','Menlo','Cascadia Mono','Consolas','PingFang SC','Microsoft YaHei UI'; }")
             .arg(color(janus::plugin::ThemeToken::SurfaceSunken).name(),
                  color(janus::plugin::ThemeToken::Text).name()));
         auto* layout = new QVBoxLayout(box);
@@ -126,7 +126,7 @@ void ChoiceDialog::addField(const QString& label, const QString& value, const QS
     if (!objectName.isEmpty()) v->setObjectName(objectName);
     v->setStyleSheet(QStringLiteral(
         "background: %1; color: %2; border-radius: 6px; padding: 6px 10px;"
-        " font-family: 'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI';")
+        " font-family: 'JetBrains Mono','SF Mono','Menlo','Cascadia Mono','Consolas','PingFang SC','Microsoft YaHei UI';")
         .arg(color(janus::plugin::ThemeToken::SurfaceSunken).name(),
              color(janus::plugin::ThemeToken::Text).name()));
     v->setToolTip(value);

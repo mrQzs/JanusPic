@@ -47,6 +47,8 @@
 #include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
 #include <utility>      // std::exchange（T9.2 pending 动作排水）
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 
 
 #include "InfoManagerDialog.h"
@@ -1693,6 +1695,16 @@ void MainWindow::Impl::applyChromeTheme() {
     if (m_statusBar)
         m_statusBar->setMetalPalette(janus::uikit::metalBarPalette(MetalBar::Status, mode));
     if (m_brand) m_brand->setBadgeColors(title.badge, title.badgeRing);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()
+        && (!m_ctx || !m_ctx->config()
+            || m_ctx->config()->get(QStringLiteral("ui/macos/nativeTitleBarFusion"), true).toBool())) {
+        if (const WId wid = q->internalWinId()) {
+            chrome->applyFramelessChrome(
+                platform::makeNativeWindowHandle(wid),
+                mode == janus::plugin::ThemeMode::Dark);
+        }
+    }
 }
 
 

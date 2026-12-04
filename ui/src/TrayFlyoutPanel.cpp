@@ -439,8 +439,7 @@ void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
             &UiShellRegistry::trayHostAdapter, &UiShellRegistry::setTrayHostAdapter,
             &platform::createDefaultTrayHostAdapter)) {
         createWinId();
-        janus::spi::NativeWindowHandle handle{
-            janus::spi::NativeWindowHandle::Kind::Win32Hwnd, uint64_t(winId()), 0};
+        const auto handle = platform::makeNativeWindowHandle(winId());
         if (!trayAdapter->preparePopupActivation(handle)) {
             janus::base::Logger::instance().info(
                 "janus.ui.tray",

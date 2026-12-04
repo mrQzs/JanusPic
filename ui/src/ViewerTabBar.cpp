@@ -58,7 +58,11 @@ ViewerTabBar::ViewerTabBar(QWidget* parent) : QWidget(parent) {
     auto* bar = new InteractiveTabBar(this);
     bar->setObjectName(QStringLiteral("viewerTabBar"));
     bar->setAccessibleName(qtTrId("标签页栏"));
+#ifdef Q_OS_MACOS
+    bar->setDocumentMode(false);
+#else
     bar->setDocumentMode(true);
+#endif
     bar->setDrawBase(false);
     bar->setExpanding(false);
     bar->setElideMode(Qt::ElideRight);

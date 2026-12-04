@@ -30,6 +30,9 @@ private slots:
     void unregisterStopsEmission();
     void destructorReleasesSystemRegistration();
 #endif
+#ifdef Q_OS_MACOS
+    void carbonRegisterConflictAndRelease();
+#endif
     void nonWinOrSmokeConstruct();
 };
 
@@ -163,6 +166,31 @@ void GlobalHotkeyManagerTest::destructorReleasesSystemRegistration() {
 }
 
 #endif   // Q_OS_WIN
+
+#ifdef Q_OS_MACOS
+void GlobalHotkeyManagerTest::carbonRegisterConflictAndRelease() {
+    {
+        base::GlobalHotkeyManager mgr;
+        QVERIFY(mgr.registerHotkey(1, 0x7C /* F13 */,
+                                   base::GlobalHotkeyManager::Control
+                                       | base::GlobalHotkeyManager::Alt));
+        base::GlobalHotkeyManager second;
+        QVERIFY(!second.registerHotkey(2, 0x7C /* F13 */,
+                                       base::GlobalHotkeyManager::Control
+                                           | base::GlobalHotkeyManager::Alt));
+        mgr.unregisterHotkey(1);
+        QVERIFY(second.registerHotkey(2, 0x7C /* F13 */,
+                                      base::GlobalHotkeyManager::Control
+                                          | base::GlobalHotkeyManager::Alt));
+        second.unregisterHotkey(2);
+    }
+    base::GlobalHotkeyManager fresh;
+    QVERIFY(fresh.registerHotkey(3, 0x7C /* F13 */,
+                                 base::GlobalHotkeyManager::Control
+                                     | base::GlobalHotkeyManager::Alt));
+    fresh.unregisterHotkey(3);
+}
+#endif
 
 void GlobalHotkeyManagerTest::nonWinOrSmokeConstruct() {
     // 全平台:裸构造/析构不崩(非 Win 为 stub;Win 未注册时无消息窗)。

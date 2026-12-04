@@ -41,8 +41,10 @@ if(WIN32)
 elseif(APPLE)
     list(APPEND _sources
         src/platform/macos/DisplayScreenBridge_mac.mm
-        src/platform/macos/ScreenshotCapture_mac_stub.mm
+        src/platform/macos/ScreenshotCapture_mac.mm
     )
+    set_source_files_properties(src/platform/macos/ScreenshotCapture_mac.mm PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc")
 elseif(JANUS_PLATFORM_HARMONY)
     list(APPEND _sources
         src/platform/harmony/DisplayScreenBridge_harmony.cpp
@@ -69,5 +71,11 @@ target_compile_definitions(janus-ui-kit PRIVATE JANUS_UI_KIT_BUILD)
 if(WIN32)
     target_link_libraries(janus-ui-kit PRIVATE dwmapi user32)
 elseif(APPLE)
-    target_link_libraries(janus-ui-kit PRIVATE "-framework AppKit" "-framework CoreGraphics")
+    target_link_libraries(janus-ui-kit PRIVATE
+        "-framework AppKit"
+        "-framework CoreGraphics"
+        "-framework Foundation"
+        "-framework CoreMedia"
+        "-framework CoreVideo"
+        "-weak_framework ScreenCaptureKit")
 endif()

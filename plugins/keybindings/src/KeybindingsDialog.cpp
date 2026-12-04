@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "KeybindingsDialog.h"
 #include "KeybindingsStore.h"
+#include "ShortcutBinding.h"
 #include "janus/plugin/CommandRegistry.h"
 #include <QApplication>
 #include <QButtonGroup>
@@ -494,6 +495,15 @@ void KeybindingsDialog::captureKey(QKeyEvent* event) {
     const bool clear = mods == Qt::NoModifier && (key == Qt::Key_Backspace || key == Qt::Key_Delete);
     const QString shortcut = clear ? QString()
         : QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
+#ifdef Q_OS_MACOS
+    if (!clear && janus::keybindings::isReservedMacShortcut(shortcut)) {
+        showHint(qtTrId("%1 已被「%2」占用，换一个组合键，或按 Esc 取消。")
+                     .arg(QKeySequence::fromString(shortcut).toString(QKeySequence::NativeText),
+                          QStringLiteral("macOS")),
+                 true);
+        return;
+    }
+#endif
     if (const QString taken = m_store->conflictingCommand(id, shortcut); !taken.isEmpty()) {
         // 不落盘,留在录制里换一个(同一组键给两条命令时 Qt 哪个都不触发)。
         showHint(qtTrId("%1 已被「%2」占用，换一个组合键，或按 Esc 取消。")

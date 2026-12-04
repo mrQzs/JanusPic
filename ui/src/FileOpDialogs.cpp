@@ -36,7 +36,7 @@ using janus::plugin::ThemeToken;
 namespace {
 
 const QString kMonoFamilies = QStringLiteral(
-    "\"JetBrains Mono\", \"Cascadia Mono\", \"Consolas\", \"Microsoft YaHei UI\", monospace");
+    "\"JetBrains Mono\", \"SF Mono\", \"Menlo\", \"Cascadia Mono\", \"Consolas\", \"PingFang SC\", \"Microsoft YaHei UI\", monospace");
 
 QString cleanDir(const QString& dir) {
     return QDir::cleanPath(QDir::fromNativeSeparators(dir));

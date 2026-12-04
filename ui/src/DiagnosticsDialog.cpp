@@ -75,7 +75,7 @@ QLabel* monoLabel(const QString& text, QWidget* parent) {
     auto* label = new QLabel(text, parent);
     label->setWordWrap(true);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setStyleSheet(QStringLiteral("font-family:'JetBrains Mono','Cascadia Mono',Consolas;"));
+    label->setStyleSheet(QStringLiteral("font-family:'JetBrains Mono','SF Mono','Menlo','Cascadia Mono',Consolas;"));
     return label;
 }
 

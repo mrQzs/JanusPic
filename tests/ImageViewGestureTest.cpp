@@ -3,7 +3,11 @@
 #include <QtTest>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QImage>
+#include <QNativeGestureEvent>
+#include <QScrollBar>
 #include <QSignalSpy>
+#include <QWheelEvent>
 
 using janus::ui::ImageView;
 
@@ -25,6 +29,8 @@ private slots:
     void duplicateTriggerPressDuringGestureConsumed();
     void deactivateCancelsWithoutDispatch();
     void disabledPassthrough();
+    void nativeGestureZoomSmartZoomAndRotate();
+    void trackpadPixelDeltaScrollPansWithoutSteppingZoom();
 
 private:
     struct Rig {
@@ -201,6 +207,76 @@ void ImageViewGestureTest::disabledPassthrough() {
     QCOMPARE(r.menu.count(), 1);
     r.view.simulateGestureForTest({{0, 0}, {200, 0}});
     QCOMPARE(r.gesture.count(), 0);   // 模拟缝同样尊重开关
+}
+
+void ImageViewGestureTest::nativeGestureZoomSmartZoomAndRotate() {
+    Rig r;
+    QImage img(400, 200, QImage::Format_RGB32);
+    img.fill(Qt::darkCyan);
+    r.view.setImage(img);
+    r.view.fitToWindow();
+    const qreal fitScale = r.view.transform().m11();
+
+    QSignalSpy zoomSpy(&r.view, &ImageView::zoomChanged);
+    const QPointF center = QRectF(r.vp()->rect()).center();
+    const QPointF globalCenter = r.vp()->mapToGlobal(center.toPoint());
+
+    QNativeGestureEvent beginEv(Qt::BeginNativeGesture, QPointingDevice::primaryPointingDevice(),
+                                0, center, center, globalCenter, 0.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &beginEv);
+
+    QNativeGestureEvent zoomEv(Qt::ZoomNativeGesture, QPointingDevice::primaryPointingDevice(),
+                               0, center, center, globalCenter, 0.25, QPointF{});
+    QApplication::sendEvent(r.vp(), &zoomEv);
+    QVERIFY(zoomSpy.count() >= 1);
+    QVERIFY(r.view.transform().m11() > fitScale);
+
+    QNativeGestureEvent rotateEv(Qt::RotateNativeGesture, QPointingDevice::primaryPointingDevice(),
+                                 0, center, center, globalCenter, 90.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &rotateEv);
+    QCOMPARE(r.view.rotation(), 90);
+
+    QNativeGestureEvent rotate180Ev(Qt::RotateNativeGesture, QPointingDevice::primaryPointingDevice(),
+                                    0, center, center, globalCenter, 180.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &rotate180Ev);
+    QCOMPARE(r.view.rotation(), 270);
+
+    QNativeGestureEvent rotateNeg180Ev(Qt::RotateNativeGesture, QPointingDevice::primaryPointingDevice(),
+                                       0, center, center, globalCenter, -180.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &rotateNeg180Ev);
+    QCOMPARE(r.view.rotation(), 90);
+
+    r.view.fitToWindow();
+    QNativeGestureEvent smartZoomEv(Qt::SmartZoomNativeGesture, QPointingDevice::primaryPointingDevice(),
+                                    0, center, center, globalCenter, 0.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &smartZoomEv);
+    QCOMPARE(r.view.fitKind(), ImageView::FitKind::Actual);
+    QApplication::sendEvent(r.vp(), &smartZoomEv);
+    QCOMPARE(r.view.fitKind(), ImageView::FitKind::Window);
+
+    QNativeGestureEvent endEv(Qt::EndNativeGesture, QPointingDevice::primaryPointingDevice(),
+                              0, center, center, globalCenter, 0.0, QPointF{});
+    QApplication::sendEvent(r.vp(), &endEv);
+}
+
+void ImageViewGestureTest::trackpadPixelDeltaScrollPansWithoutSteppingZoom() {
+    Rig r;
+    QImage img(1600, 1200, QImage::Format_RGB32);
+    img.fill(Qt::darkBlue);
+    r.view.setImage(img);
+    r.view.actualSize();
+    const qreal initialScale = r.view.transform().m11();
+    const int initialVScroll = r.view.verticalScrollBar()->value();
+
+    const QPointF center = QRectF(r.vp()->rect()).center();
+    const QPointF globalCenter = r.vp()->mapToGlobal(center.toPoint());
+    QWheelEvent panEv(center, globalCenter, QPoint(0, -40), QPoint(0, -40),
+                      Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false,
+                      Qt::MouseEventSynthesizedBySystem);
+    QApplication::sendEvent(r.vp(), &panEv);
+
+    QVERIFY(qFuzzyCompare(r.view.transform().m11(), initialScale));
+    QVERIFY(r.view.verticalScrollBar()->value() > initialVScroll);
 }
 
 #include "SuiteRunner.h"

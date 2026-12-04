@@ -1,4 +1,7 @@
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QMouseEvent>
+#include <QWindow>
 #include "MainWindowImpl.h"
 #include "janus/uikit/IHostUiService.h"
 #include "janus/uikit/ICanvasViewportService.h"
@@ -228,29 +231,84 @@ void MainWindow::Impl::buildMenus() {
 void MainWindow::Impl::setupMenuBarChrome() {
     // 品牌徽标放菜单栏左角(对齐设计稿 .brand);菜单随其右排。
     m_brand = new BrandBadge(q);
-    q->menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
-    if (const auto chrome = UiShellRegistry::windowChromeBridge(); chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
-    auto* rightCluster = new QWidget(q);
-    rightCluster->setObjectName(QStringLiteral("menuRightCluster"));
-    auto* rcl = new QHBoxLayout(rightCluster);
-    rcl->setContentsMargins(0, 0, 0, 0);
-    rcl->setSpacing(2);
-    m_winControls = new WindowControls(rightCluster);
-    rcl->addWidget(m_winControls);
-    connect(m_winControls, &WindowControls::minimizeRequested, q, &QWidget::showMinimized);
-    connect(m_winControls, &WindowControls::maximizeToggleRequested, q,
-            [this] { if (q->isMaximized()) q->showNormal(); else q->showMaximized(); });
-    connect(m_winControls, &WindowControls::closeRequested, q, &QWidget::close);
-    q->menuBar()->setCornerWidget(rightCluster, Qt::TopRightCorner);
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    const bool nativeTitleFusion = chrome
+        && chrome->usesCustomFramelessChrome()
+        && chrome->usesNativeTrafficLights()
+        && q->menuBar()->isNativeMenuBar()
+        && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0
+        && (!m_ctx || !m_ctx->config()
+            || m_ctx->config()->get(QStringLiteral("ui/macos/nativeTitleBarFusion"), true).toBool());
+
+    if (nativeTitleFusion) {
+        m_macTitleBar = new QToolBar(q);
+        m_macTitleBar->setObjectName(QStringLiteral("macTitleBar"));
+        m_macTitleBar->setMovable(false);
+        m_macTitleBar->setFloatable(false);
+        m_macTitleBar->setContextMenuPolicy(Qt::PreventContextMenu);
+        m_macTitleBar->setFixedHeight(36);
+        auto* row = new QWidget(m_macTitleBar);
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(78, 0, 12, 0);
+        layout->setSpacing(8);
+        m_brand->setParent(row);
+        layout->addWidget(m_brand, 0, Qt::AlignVCenter);
+        layout->addStretch(1);
+        m_macTitleBar->addWidget(row);
+        class MacTitleBarDragFilter final : public QObject {
+        public:
+            explicit MacTitleBarDragFilter(QMainWindow* win, QObject* parent)
+                : QObject(parent), m_win(win) {}
+            bool eventFilter(QObject* obj, QEvent* ev) override {
+                if (ev->type() == QEvent::MouseButtonPress) {
+                    auto* me = static_cast<QMouseEvent*>(ev);
+                    if (me->button() == Qt::LeftButton) {
+                        if (QWindow* wh = m_win->windowHandle())
+                            wh->startSystemMove();
+                    }
+                } else if (ev->type() == QEvent::MouseButtonDblClick) {
+                    auto* me = static_cast<QMouseEvent*>(ev);
+                    if (me->button() == Qt::LeftButton) {
+                        if (m_win->isMaximized()) m_win->showNormal();
+                        else m_win->showMaximized();
+                        return true;
+                    }
+                }
+                return QObject::eventFilter(obj, ev);
+            }
+        private:
+            QMainWindow* m_win = nullptr;
+        };
+        auto* dragFilter = new MacTitleBarDragFilter(q, m_macTitleBar);
+        m_macTitleBar->installEventFilter(dragFilter);
+        row->installEventFilter(dragFilter);
+        m_brand->installEventFilter(dragFilter);
+        q->addToolBar(Qt::TopToolBarArea, m_macTitleBar);
+        q->addToolBarBreak(Qt::TopToolBarArea);
+        m_titleBarDecor = new MetalBarDecor(
+            m_macTitleBar, MetalEdge::Bottom,
+            janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode()));
     } else {
-    // 其它平台:保留原生标题栏与窗口控制,右角仅放高频动作条。
-    //
-    //
+        q->menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
+        if (chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
+            auto* rightCluster = new QWidget(q);
+            rightCluster->setObjectName(QStringLiteral("menuRightCluster"));
+            auto* rcl = new QHBoxLayout(rightCluster);
+            rcl->setContentsMargins(0, 0, 0, 0);
+            rcl->setSpacing(2);
+            m_winControls = new WindowControls(rightCluster);
+            rcl->addWidget(m_winControls);
+            connect(m_winControls, &WindowControls::minimizeRequested, q, &QWidget::showMinimized);
+            connect(m_winControls, &WindowControls::maximizeToggleRequested, q,
+                    [this] { if (q->isMaximized()) q->showNormal(); else q->showMaximized(); });
+            connect(m_winControls, &WindowControls::closeRequested, q, &QWidget::close);
+            q->menuBar()->setCornerWidget(rightCluster, Qt::TopRightCorner);
+        }
+        // 品牌色金属标题栏(B2-12):底色在 QMenuBar 自绘前铺,失焦叠层置顶。
+        m_titleBarDecor = new MetalBarDecor(
+            q->menuBar(), MetalEdge::Bottom,
+            janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode()));
     }
-    // 品牌色金属标题栏(B2-12):底色在 QMenuBar 自绘前铺,失焦叠层置顶。
-    m_titleBarDecor = new MetalBarDecor(
-        q->menuBar(), MetalEdge::Bottom,
-        janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode()));
     applyChromeTheme();
     // 菜单栏换字号 / 换主题后,窗控跟随菜单项高度(eventFilter → syncWindowControlsHeight)。
     q->menuBar()->installEventFilter(q);
@@ -280,6 +338,7 @@ void MainWindow::Impl::createTopLevelMenus() {
 
 void MainWindow::Impl::populateSettingsAndEditMenus() {
     auto* settingsAct = m_settingsMenu->addAction(qtTrId("设置..."));
+    settingsAct->setMenuRole(QAction::PreferencesRole);
     settingsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     connect(settingsAct, &QAction::triggered, q, &MainWindow::onSettings);
 
@@ -660,6 +719,7 @@ void MainWindow::Impl::populateFileMenu() {
     // 不设 QKeySequence::Quit:Windows 上它是 PC 键盘没有的 Exit 键,菜单里只会多一个
     // 「Exit」读数;关窗仍是 Alt+F4。
     auto* quitAct = m_fileMenu->addAction(qtTrId("退出(&X)"));
+    quitAct->setMenuRole(QAction::QuitRole);
     // F14 片6:显式退出走 requestQuit(close-to-tray 下 close 会驻留,
     // 「文件→退出」必须真退,设计 T5)。
     connect(quitAct, &QAction::triggered, q, &MainWindow::requestQuit);
@@ -809,7 +869,11 @@ void MainWindow::Impl::populateViewMenu() {
 
     m_hudAct = m_viewMenu->addAction(qtTrId("信息浮层(&H)"));   // 与「属性」对话框区分(简报附录 B #2)
     m_hudAct->setCheckable(true);
+#ifdef Q_OS_MACOS
+    m_hudAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
+#else
     m_hudAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
+#endif
     connect(m_hudAct, &QAction::toggled, q, &MainWindow::onHudToggled);
     q->addAction(m_hudAct);
 
@@ -825,7 +889,11 @@ void MainWindow::Impl::populateViewMenu() {
     m_magnifierAct = m_viewMenu->addAction(qtTrId("画中画放大(&M)"));
     m_magnifierAct->setObjectName(QStringLiteral("actMagnifierPanel"));
     m_magnifierAct->setCheckable(true);
+#ifdef Q_OS_MACOS
+    m_magnifierAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
+#else
     m_magnifierAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
+#endif
     m_magnifierAct->setStatusTip(qtTrId("常驻小窗放大显示鼠标所在区域"));
     connect(m_magnifierAct, &QAction::toggled, q, &MainWindow::onMagnifierToggled);
     q->addAction(m_magnifierAct);   // 全屏隐藏菜单时快捷键仍生效
@@ -1044,6 +1112,7 @@ void MainWindow::Impl::populateHelpMenu() {
 
     m_helpMenu->addSeparator();
     auto* aboutAct = m_helpMenu->addAction(qtTrId("关于 JanusPic"));
+    aboutAct->setMenuRole(QAction::AboutRole);
     connect(aboutAct, &QAction::triggered, q, &MainWindow::onActionAbout);
 }
 

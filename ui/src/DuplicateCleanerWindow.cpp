@@ -7,6 +7,8 @@
 #include "janus/core/ImageAttributes.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/ThemeTypes.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -15,6 +17,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -25,6 +28,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -61,7 +65,11 @@ DuplicateCleanerWindow::DuplicateCleanerWindow(janus::core::ICoreContext* ctx,
     setMinimumSize(700, 460);
 
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(16, 14, 16, 14);
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    const bool nativeTrafficLights = chrome && chrome->usesCustomFramelessChrome()
+        && chrome->usesNativeTrafficLights()
+        && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0;
+    root->setContentsMargins(16, nativeTrafficLights ? 36 : 14, 16, 14);
     root->setSpacing(10);
 
     // Row 1: Directory selector + recursive toggle
@@ -217,6 +225,18 @@ void DuplicateCleanerWindow::setTrashHandlerForTest(std::function<bool(const QSt
     m_trashHandler = std::move(fn);
 }
 
+void DuplicateCleanerWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = winId()) {
+            chrome->applyFramelessChrome(
+                platform::makeNativeWindowHandle(wid),
+                themeModeOf(this) == janus::plugin::ThemeMode::Dark);
+        }
+    }
+}
+
 void DuplicateCleanerWindow::closeEvent(QCloseEvent* event) {
     cancelScan();
     joinWorker();
@@ -253,6 +273,14 @@ void DuplicateCleanerWindow::applyTheme() {
     ).arg(bg.name(), surface.name(), text.name(), muted.name(), border.name(),
           accent.name(), danger.name(), onAccent.name());
     if (styleSheet() != qss) setStyleSheet(qss);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = internalWinId()) {
+            chrome->applyFramelessChrome(
+                platform::makeNativeWindowHandle(wid),
+                mode == janus::plugin::ThemeMode::Dark);
+        }
+    }
     m_applyingTheme = false;
 }
 

@@ -53,10 +53,8 @@ bool WindowsOpenWithController::show(quintptr ownerWindowId, const QString& file
     }
 
     janus::spi::NativeWindowHandle owner;
-    if (ownerWindowId != 0) {
-        owner.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
-        owner.handle = uint64_t(ownerWindowId);
-    }
+    if (ownerWindowId != 0)
+        owner = platform::makeNativeWindowHandle(ownerWindowId);
     const QByteArray pathUtf8 = fileInfo.absoluteFilePath().toUtf8();
     const auto res = svc->showOpenWithDialog(
         owner, std::string_view(pathUtf8.constData(), size_t(pathUtf8.size())));

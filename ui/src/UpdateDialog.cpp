@@ -136,7 +136,7 @@ UpdateDialog::UpdateDialog(ThemeMode mode, QWidget* parent) : BrandDialog(frame(
         auto* texts = new QHBoxLayout;
         m_progressText = new QLabel(m_progressRow);
         m_progressBytes = new QLabel(m_progressRow);
-        const QString mono = QStringLiteral("color: %1; font-family: 'JetBrains Mono','Cascadia Mono','Consolas';")
+        const QString mono = QStringLiteral("color: %1; font-family: 'JetBrains Mono','SF Mono','Menlo','Cascadia Mono','Consolas';")
                                  .arg(color(ThemeToken::TextMuted).name());
         m_progressText->setStyleSheet(mono);
         m_progressBytes->setStyleSheet(mono);

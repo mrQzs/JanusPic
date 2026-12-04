@@ -10,6 +10,28 @@
 
 namespace janus::ui::platform {
 
+inline janus::spi::NativeWindowHandle makeNativeWindowHandle(quintptr winId) {
+    janus::spi::NativeWindowHandle handle;
+    if (winId == 0) return handle;
+#if defined(Q_OS_WIN)
+    handle.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
+#elif defined(Q_OS_MACOS)
+    handle.kind = janus::spi::NativeWindowHandle::Kind::MacOsNSWindow;
+#elif defined(Q_OS_OHOS) || defined(__OHOS__)
+    handle.kind = janus::spi::NativeWindowHandle::Kind::HarmonyXComponent;
+#elif defined(Q_OS_LINUX)
+    handle.kind = janus::spi::NativeWindowHandle::Kind::X11Window;
+#endif
+    handle.handle = uint64_t(winId);
+    return handle;
+}
+
+#ifdef Q_OS_MACOS
+void setMacActivationPolicyAccessory(bool accessory);
+#else
+inline void setMacActivationPolicyAccessory(bool /*accessory*/) {}
+#endif
+
 struct NativePaintProbe {
     bool     valid = false;
     bool     hasUpdate = false;

@@ -540,7 +540,7 @@ void UrlOpenDialog::showFailure(int kind, const QString& error,
                                     : qtTrId("下载失败：%1").arg(error.toHtmlEscaped());
             // 确认轮低:本地 IO/超限类失败首句改中性,不误导「查网络」。
             body = QStringLiteral(
-                       "%1<br/><span style='font-family:JetBrains Mono,"
+                       "%1<br/><span style='font-family:JetBrains Mono,SF Mono,Menlo,"
                        "Consolas'>%2</span>")
                        .arg(error.contains(qtTrId("过大"))
                                     || error.contains(qtTrId("临时"))

@@ -138,6 +138,12 @@ QHash<QString, QString> buildStyleTokens(ThemeMode mode, ThemeAccent accent,
     v["font-size-md"]   = scaledPx(14.0);
     v["font-size-lg"]   = scaledPx(16.0);
     v["font-size-xl"]   = scaledPx(20.0);
+    v["ui-font"] = QStringLiteral(
+        "\"Space Grotesk\", \".AppleSystemUIFont\", \"PingFang SC\", \"Helvetica Neue\", "
+        "\"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Segoe UI\", system-ui, sans-serif");
+    v["mono-font"] = QStringLiteral(
+        "\"JetBrains Mono\", \"SF Mono\", \"Menlo\", \"Cascadia Mono\", \"Consolas\", "
+        "\"PingFang SC\", \"Microsoft YaHei UI\", monospace");
     return v;
 }
 
@@ -152,7 +158,7 @@ void appendBaseAndChromeQss(QString& qss) {
 QWidget {
     background-color: %surface%;
     color: %text%;
-    font-family: "Space Grotesk", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    font-family: %ui-font%;
     font-size: %font-size%;
 }
 QMainWindow, QDialog { background-color: %surface%; }
@@ -186,8 +192,8 @@ QMenu::indicator:checked, QMenu::indicator:exclusive:checked { image: url(%menu-
 /* 品牌色金属状态栏(B3-10):用另一种品牌色,底色由 JanusStatusBar 自绘;
    24 高,文字一律等宽 11px(含临时消息),读数段之间 1px 分隔。
    xs 字号与等宽族须落到常驻 QLabel 段(全局 QWidget 基准会压住)。 */
-QStatusBar { background: transparent; color: %status-ink%; border: none; min-height: 24px; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace; }
-QStatusBar QLabel { background: transparent; color: %status-ink%; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace; }
+QStatusBar { background: transparent; color: %status-ink%; border: none; min-height: 24px; font-size: %font-size-xs%; font-family: %mono-font%; }
+QStatusBar QLabel { background: transparent; color: %status-ink%; font-size: %font-size-xs%; font-family: %mono-font%; }
 QStatusBar QLabel#sbZoom { font-weight: 600; }
 QStatusBar QFrame[janusSbSeg="true"] { background: transparent; border: none; border-left: 1px solid %status-sep%; padding: 0px 12px; }
 QStatusBar::item { border: none; }
@@ -313,12 +319,12 @@ QFrame#findField[janusFocused="true"] { border-color: %accent-ring%; }
 QFrame#findField QLabel { background: transparent; }
 QFrame#findField QLineEdit {
     background: transparent; border: none; padding: 0px;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
     font-size: %font-size-sm%;
 }
 QLabel#findCountLabel {
     background: transparent; font-weight: 600; font-size: %font-size-sm%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 QLabel#findCountLabel[janusRole="warning"] { color: %warning%; }
 QLabel#findCountLabel[janusRole="danger"] { color: %danger%; }
@@ -340,7 +346,7 @@ QFrame#canvasBanner QLabel { background: transparent; color: %text%; }
 QLabel#canvasBannerText { font-weight: 600; }
 QLabel#canvasBannerPath {
     color: %text-muted%; font-size: %font-size-sm%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 /* 主工具栏(Main 主工具栏):chrome 底(白/黑区的工具栏色)、下缘 hairline、
    44 高;按钮中性,悬停/焦点才出现强调色。「编辑」为主操作:强调填充 +
@@ -530,11 +536,11 @@ QFrame[janusStepper="true"] QSpinBox {
     border-right: 1px solid %hairline%;
     border-radius: 0;
     background: transparent;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    font-family: %mono-font%;
 }
 /* 滑杆/步进数值标签(设计 .sslider .val):等宽字体防跳动。 */
 QLabel[janusRole="monoValue"] {
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    font-family: %mono-font%;
     background: transparent;
 }
 /* 坞控制条(S-MAIN,新稿 app.css .dock-controls):行底 hairline 分线,
@@ -667,7 +673,7 @@ QFrame#editPanelHeader { background: transparent; border: none; border-bottom: 1
 QLabel#editPanelTitle { background: transparent; font-weight: 600; }
 QLabel#editPanelSub {
     background: transparent; color: %text-faint%; font-size: %font-size-xs%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 QScrollArea#editPanelScroll, QWidget#editPanelContent { background: transparent; border: none; }
 QFrame[janusEditSection="true"] { background: transparent; border: none; border-bottom: 1px solid %hairline%; }
@@ -711,7 +717,7 @@ QLabel#editCompareNote {
 QLabel#editStageTag {
     background-color: %overlay-canvas%; color: %overlay-text%; border-radius: 6px; padding: 4px 8px;
     font-size: %font-size-xs%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 QFrame[janusMsg="plain"] { background: transparent; }
 /* B7 AI:模型准备块(按状态换描边与芯片色)与画布底部的处理状态条。 */
@@ -744,7 +750,7 @@ QLabel#bookInfoThumb { border: 1px solid %hairline%; border-radius: 4px; }
 QLabel#bookInfoTitle { font-size: %font-size-md%; font-weight: 600; }
 QLabel#bookInfoFile {
     color: %text-muted%; font-size: %font-size-xs%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 QLabel[bookInfoRole="meta"] { color: %text-muted%; font-size: %font-size-sm%; }
 QLabel[bookInfoRole="key"] { color: %text-faint%; font-size: %font-size-sm%; }
@@ -765,7 +771,7 @@ QFrame[janusToolList="true"] QLabel { background: transparent; }
 QLabel[janusRole="toolListTitle"] { font-weight: 600; }
 QLabel[janusRole="toolListCount"] {
     border-radius: 10px; padding: 0px 7px; background-color: %accent-soft%; color: %accent-ink%;
-    font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    font-size: %font-size-xs%; font-family: %mono-font%;
 }
 QLabel[janusRole="toolListCount"][janusTone="warning"] { background-color: %warning-soft%; color: %warning%; }
 QListWidget[janusToolListView="true"] { background: transparent; border: none; outline: none; }
@@ -777,7 +783,7 @@ QPushButton[janusToolFlat="muted"]:disabled, QPushButton[janusToolFlat="accent"]
 QFrame[janusStagePill="true"] { background-color: %overlay-canvas%; border: none; border-radius: 14px; }
 QFrame[janusStagePill="true"] QLabel {
     background: transparent; color: %overlay-text%; font-size: %font-size-sm%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 QFrame[janusStagePill="true"] QToolButton { background: transparent; border: none; color: %overlay-text%; padding: 0px 4px; font-size: %font-size-md%; }
 QFrame[janusStagePill="true"] QToolButton:disabled { color: rgba(242,242,244,0.35); }
@@ -833,7 +839,7 @@ QLabel[janusRole="rowBadge"] { color: %success%; border: 1px solid %success%; bo
 QLabel[janusRole="pageTitle"] { font-size: %font-size-xl%; font-weight: 600; background: transparent; }
 QLabel[janusRole="searchHint"] {
     color: %text-faint%; background: transparent; font-size: %font-size-xs%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    font-family: %mono-font%;
 }
 QPushButton[janusJumpRow="true"] {
     background: transparent; border: 1px dashed %hairline-strong%; border-radius: 10px; text-align: left; padding: 0px;
@@ -860,7 +866,7 @@ QPushButton[janusPrimary="true"]:pressed { background-color: %accent-press%; }
 QLabel[janusRole="kbd"] {
     color: %text-muted%; background: transparent; border: 1px solid %hairline-strong%; border-bottom-width: 2px;
     border-radius: 5px; padding: 1px 7px; font-size: %font-size-xs%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    font-family: %mono-font%;
 }
 QLabel[janusRole="gestureArrow"] {
     color: %accent-ink%; background-color: %surface-sunken%; border: 1px solid %hairline%;
@@ -898,7 +904,7 @@ QWidget[janusHubDrawer="true"] { background-color: %surface%; border-left: 1px s
 QWidget[janusHubDrawer="true"] QLabel { background: transparent; }
 QLabel[janusRole="hubDrawerName"] { font-size: %font-size-md%; font-weight: 600; }
 QLabel[janusRole="hubDrawerVersion"], QLabel[janusRole="hubKvMono"] {
-    color: %text-faint%; font-size: %font-size-xs%; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    color: %text-faint%; font-size: %font-size-xs%; font-family: %mono-font%;
 }
 QLabel[janusRole="hubIconTile"] { background-color: %surface-sunken%; border: 1px solid %hairline%; border-radius: 10px; }
 QLabel[janusRole="hubPill"] { border-radius: 10px; padding: 1px 9px; font-size: %font-size-xs%; font-weight: 600; }
@@ -963,7 +969,7 @@ void appendTrayProAndTabsQss(QString& qss) {
 #trayFlyoutPanel QToolButton[flyRecent="true"] {
     border: none; border-radius: 6px; padding: 0 6px; text-align: left; color: %text%;
     font-size: %font-size-sm%;
-    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    font-family: %mono-font%;
 }
 #trayFlyoutPanel QToolButton[flyRecent="true"]:hover { background: %hover-wash%; }
 #trayFlyoutPanel QLabel[flyRecentWhen="true"] { color: %text-faint%; font-size: %font-size-xs%; }

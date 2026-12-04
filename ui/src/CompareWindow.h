@@ -59,6 +59,7 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
     bool nativeEvent(const QByteArray&, void*, qintptr*) override;
     void paintEvent(QPaintEvent*) override;
+    void showEvent(QShowEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;

@@ -254,9 +254,7 @@ class WindowsShareController::Impl final {
             return false;
         }
 
-        janus::spi::NativeWindowHandle owner;
-        owner.kind = janus::spi::NativeWindowHandle::Kind::Win32Hwnd;
-        owner.handle = uint64_t(ownerWindowId);
+        const auto owner = platform::makeNativeWindowHandle(ownerWindowId);
         const QByteArray pathUtf8 = fileInfo.absoluteFilePath().toUtf8();
         int32_t nativeErr = 0;
         std::string detail;

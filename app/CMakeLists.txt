@@ -41,6 +41,23 @@ elseif(APPLE)
         BUILD_RPATH   "@executable_path;@executable_path/../Frameworks"
         INSTALL_RPATH "@executable_path;@executable_path/../Frameworks"
     )
+    if(JANUS_MACOSX_BUNDLE)
+        set_target_properties(JanusPic PROPERTIES
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/Info.plist.in"
+            MACOSX_BUNDLE_GUI_IDENTIFIER "com.janus.JanusPic"
+            MACOSX_BUNDLE_BUNDLE_NAME "JanusPic"
+            MACOSX_BUNDLE_EXECUTABLE_NAME "JanusPic"
+            MACOSX_BUNDLE_ICON_FILE "JanusPic.icns"
+            MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        )
+        set(_janus_mac_icns "${CMAKE_CURRENT_SOURCE_DIR}/resources/JanusPic.icns")
+        if(EXISTS "${_janus_mac_icns}")
+            target_sources(JanusPic PRIVATE "${_janus_mac_icns}")
+            set_source_files_properties("${_janus_mac_icns}" PROPERTIES
+                MACOSX_PACKAGE_LOCATION "Resources")
+        endif()
+    endif()
 elseif(UNIX)
     set_target_properties(JanusPic PROPERTIES
         BUILD_RPATH_USE_ORIGIN ON

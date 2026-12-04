@@ -560,6 +560,19 @@ private slots:
                     .isEmpty());
         QCOMPARE(createCount, 0);
     }
+
+#ifdef Q_OS_MACOS
+    void launchServicesProbeSmokeMac() {
+        DefaultAppProbe probe;
+        QVERIFY(!probe.isDefaultFor(QString()));
+        const bool jpgDefault = probe.isDefaultFor(QStringLiteral("jpg"));
+        Q_UNUSED(jpgDefault);
+        const QStringList sub = probe.defaultExtensions(allFormats());
+        QVERIFY(sub.size() <= allFormats().size());
+        for (const QString& ext : sub)
+            QVERIFY(allFormats().contains(ext));
+    }
+#endif
 };
 
 #include "SuiteRunner.h"

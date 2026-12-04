@@ -122,7 +122,7 @@ target_compile_definitions(janus-base PRIVATE JANUS_BASE_BUILD)
 if(WIN32)
     target_link_libraries(janus-base PRIVATE ole32)
 elseif(APPLE)
-    target_link_libraries(janus-base PRIVATE "-framework Foundation")
+    target_link_libraries(janus-base PRIVATE "-framework Foundation" "-framework Carbon")
 endif()
 
 if(JANUS_HAS_BREAKPAD AND WIN32)

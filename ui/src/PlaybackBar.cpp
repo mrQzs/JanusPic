@@ -43,7 +43,7 @@ public:
         // B3-06:浅底深字的气泡,压在深色条上一眼能看到。
         m_bubble->setStyleSheet(QStringLiteral(
             "color:#121722;background:#F2F2F4;border-radius:4px;"
-            "padding:1px 6px;font-family:'JetBrains Mono','Consolas',monospace;"
+            "padding:1px 6px;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;"
             "font-size:10px;"));
         m_bubble->hide();
     }
@@ -198,12 +198,12 @@ PlaybackBar::PlaybackBar(QWidget* parent) : QWidget(parent) {
     m_frameLabel->setObjectName(QStringLiteral("playbarFrame"));
     m_frameLabel->setTextFormat(Qt::RichText);
     m_frameLabel->setStyleSheet(QStringLiteral(
-        "color:#F2F2F4;font-family:'JetBrains Mono','Consolas',monospace;"
+        "color:#F2F2F4;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;"
         "font-size:12px;"));
     m_timeLabel = new QLabel(this);
     m_timeLabel->setObjectName(QStringLiteral("playbarTime"));
     m_timeLabel->setStyleSheet(QStringLiteral(
-        "color:#A9ACB5;font-family:'JetBrains Mono','Consolas',monospace;"
+        "color:#A9ACB5;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;"
         "font-size:11px;"));
     // 设计稿倍速段前的「速度」小字不写(规则 6,0.5× / 1× / 2× 自明)。
     m_speedSeg = new SegmentedControl(this);

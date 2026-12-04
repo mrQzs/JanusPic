@@ -52,12 +52,18 @@ bool TranslationManager::install(QCoreApplication& app,
     // The application source language is Simplified Chinese.  Load Qt's own
     // catalog only for standard widgets; failure is harmless because native
     // dialogs still follow Windows' locale and app strings need no catalog.
-    const QString translationsDir =
-        QDir(QCoreApplication::applicationDirPath())
-            .absoluteFilePath(QStringLiteral("translations"));
-    if (m_qtTranslator.load(QStringLiteral("qt_zh_CN"), translationsDir)
-        || m_qtTranslator.load(QStringLiteral("qtbase_zh_CN"), translationsDir))
-        app.installTranslator(&m_qtTranslator);
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    const QStringList searchDirs{
+        appDir.absoluteFilePath(QStringLiteral("translations")),
+        appDir.absoluteFilePath(QStringLiteral("../Resources/translations")),
+    };
+    for (const QString& translationsDir : searchDirs) {
+        if (m_qtTranslator.load(QStringLiteral("qt_zh_CN"), translationsDir)
+            || m_qtTranslator.load(QStringLiteral("qtbase_zh_CN"), translationsDir)) {
+            app.installTranslator(&m_qtTranslator);
+            break;
+        }
+    }
     return true;
 }
 

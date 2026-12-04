@@ -33,7 +33,7 @@ EditHistoryPanel::EditHistoryPanel(QWidget* parent) : QFrame(parent) {
     m_file = new QLabel(head);
     m_file->setObjectName(QStringLiteral("editHistoryFile"));
     m_file->setProperty("janusRole", QStringLiteral("rowDesc"));
-    m_file->setStyleSheet(QStringLiteral("font-family:'JetBrains Mono',Consolas;font-size:11px;"));
+    m_file->setStyleSheet(QStringLiteral("font-family:'JetBrains Mono','SF Mono',Menlo,Consolas;font-size:11px;"));
     auto* revert = new QPushButton(qtTrId("复原到原图"), head);
     revert->setObjectName(QStringLiteral("editHistoryRevert"));
     revert->setProperty("janusToolFlat", QStringLiteral("muted"));

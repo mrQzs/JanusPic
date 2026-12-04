@@ -2,6 +2,8 @@
 
 #include <QStringList>
 
+#include <functional>
+
 namespace janus::app {
 
 class AppPlatformBootstrap final {
@@ -29,6 +31,11 @@ public:
 
     static Scope beforeApplicationInit(int& argc, char** argv);
     static bool  hasCommandLineOutput(bool error);
+#ifdef Q_OS_MACOS
+    static void  setReopenHandler(std::function<void()> handler);
+#else
+    static void  setReopenHandler(const std::function<void()>&) {}
+#endif
 };
 
 class PlatformPaths final {

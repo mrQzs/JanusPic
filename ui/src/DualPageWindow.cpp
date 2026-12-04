@@ -7,7 +7,11 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 #include <QCloseEvent>
+#include <QGuiApplication>
+#include <QShowEvent>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
@@ -76,7 +80,8 @@ const char* const kKeyGap = "dualPage/continuousGap";
 // 首选设计字体，再以中文族兜底——QFont 单 family 不会为中字自动 fallback。
 QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
     QFont f;
-    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("Microsoft YaHei")});
+    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("PingFang SC"),
+                   QStringLiteral("Helvetica Neue"), QStringLiteral("Microsoft YaHei")});
     f.setPixelSize(qMax(1, px));
     f.setWeight(w);
     return f;
@@ -298,7 +303,11 @@ void DualPageWindow::buildChrome() {
     // 点在标题 / 页码 / 按钮间隙上不能漏到窗口去翻页。
     m_topBar->setAttribute(Qt::WA_NoMousePropagation);
     auto* row = new QHBoxLayout(m_topBar);
-    row->setContentsMargins(18, 0, 18, 0);
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    const bool nativeTrafficLights = chrome && chrome->usesCustomFramelessChrome()
+        && chrome->usesNativeTrafficLights()
+        && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0;
+    row->setContentsMargins(nativeTrafficLights ? 84 : 18, 0, 18, 0);
     row->setSpacing(10);
 
     const auto passThrough = [](QWidget* w) {
@@ -521,7 +530,7 @@ void DualPageWindow::applyTheme() {
         "QWidget#readerTopBar{background:transparent;}"
         "#readerTopBar QLabel{background:transparent;color:%2;font-size:12px;}"
         "QLabel#readerTitle{font-size:14px;font-weight:600;}"
-        "QLabel#readerCounter{font-family:'JetBrains Mono','Consolas';font-size:13px;}"
+        "QLabel#readerCounter{font-family:'JetBrains Mono','SF Mono','Menlo','Consolas';font-size:13px;}"
         "QFrame#readerLayoutSeg{background:rgba(242,242,244,0.10);border:none;border-radius:8px;}"
         "QFrame#readerDivider{background:rgba(242,242,244,0.22);border:none;}"
         "QPushButton[readerSeg=\"true\"]{background:transparent;color:%3;border:none;border-radius:6px;"
@@ -533,10 +542,10 @@ void DualPageWindow::applyTheme() {
         "QPushButton[readerChip=\"true\"]:disabled{background:rgba(242,242,244,0.05);}"
         "QPushButton[readerFlat=\"true\"]{background:transparent;border:none;border-radius:6px;}"
         "QPushButton[readerFlat=\"true\"]:hover{background:rgba(242,242,244,0.10);}"
-        "QLabel[readerKey=\"true\"]{color:rgba(242,242,244,0.6);font-family:'JetBrains Mono','Consolas';"
+        "QLabel[readerKey=\"true\"]{color:rgba(242,242,244,0.6);font-family:'JetBrains Mono','SF Mono','Menlo','Consolas';"
         "font-size:10px;}"
         "QLabel[readerKbd=\"true\"]{color:%2;background:transparent;border:1px solid rgba(242,242,244,0.35);"
-        "border-radius:4px;padding:1px 5px;font-family:'JetBrains Mono','Consolas';font-size:11px;}"
+        "border-radius:4px;padding:1px 5px;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas';font-size:11px;}"
         "QFrame#readerImmersiveHint{background:rgba(18,20,23,0.9);border:1px solid rgba(242,242,244,0.14);"
         "border-radius:14px;}"
         "#readerImmersiveHint QLabel{background:transparent;color:%2;}"
@@ -546,8 +555,22 @@ void DualPageWindow::applyTheme() {
         "padding:0 14px;font-weight:600;}")
         .arg(dark ? QStringLiteral("#050506") : QStringLiteral("#131416"), ink, muted, acc, accInk);
     setStyleSheet(qss);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = internalWinId())
+            chrome->applyFramelessChrome(platform::makeNativeWindowHandle(wid), dark);
+    }
     syncChrome();
     refreshTitle();
+}
+
+void DualPageWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = winId())
+            chrome->applyFramelessChrome(platform::makeNativeWindowHandle(wid), m_mode == ThemeMode::Dark);
+    }
 }
 
 void DualPageWindow::setBookSource(const QString& archivePath) {

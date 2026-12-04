@@ -251,7 +251,7 @@ void MagnifierPanel::setAccent(const QColor& accent, const QColor& ink) {
             "SegmentedControl, QWidget#magZoomSeg{background:rgba(242,242,244,26);border-radius:6px;}"
             "QPushButton[janusSegment]{background:transparent;border:0;"
             "border-radius:4px;padding:1px 6px;color:#F2F2F4;"
-            "font-family:'JetBrains Mono','Consolas',monospace;}"
+            "font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;}"
             "QPushButton[janusSegment]:hover{background:rgba(255,255,255,26);}"
             "QPushButton[janusSegment]:checked{background:%1;color:%2;font-weight:600;}")
             .arg(accent.name(), ink.name()));

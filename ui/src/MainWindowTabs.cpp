@@ -599,6 +599,7 @@ void MainWindow::onPrevTab() {
 
 void MainWindow::openImageInNewTab(const QString& path) {
     if (path.isEmpty() || !d->m_ctx || !d->m_tabModel || d->m_editPromptActive || d->m_saveInProgress) return;
+    d->m_startupOpenRequested = true;
     const int existing = d->m_tabModel->findByPath(path);
     if (existing >= 0) {
         if (existing != d->m_tabModel->activeIndex()) d->activateTab(existing);

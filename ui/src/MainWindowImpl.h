@@ -594,6 +594,7 @@ struct MainWindow::Impl {
     int                                       m_ratingValue = 0;
     QPointer<RatingStars>                     m_ratingStars;
     QToolBar*                                 m_dailyToolbar = nullptr;
+    QToolBar*                                 m_macTitleBar = nullptr;
     DailyToolbarLayout                        m_dailyToolbarLayout;
     DailyToolbarLayout                        m_modeToolbarLayout;   // 当前模式(非日常看图)的专属工具布局
     QPointer<QDialog>                         m_dailyToolbarDialog;

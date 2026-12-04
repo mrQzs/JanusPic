@@ -84,4 +84,12 @@ QString canonicalPortableText(const QString& text,
     return sequence.toString(QKeySequence::PortableText).trimmed();
 }
 
+bool isReservedMacShortcut(const QString& text) {
+    const QString canon = canonicalPortableText(text);
+    return canon.compare(QLatin1String("Ctrl+Q"), Qt::CaseInsensitive) == 0
+        || canon.compare(QLatin1String("Ctrl+W"), Qt::CaseInsensitive) == 0
+        || canon.compare(QLatin1String("Ctrl+H"), Qt::CaseInsensitive) == 0
+        || canon.compare(QLatin1String("Ctrl+M"), Qt::CaseInsensitive) == 0;
+}
+
 }  // namespace janus::keybindings

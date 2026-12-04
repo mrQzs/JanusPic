@@ -666,7 +666,7 @@ void CommandPalette::applyTheme() {
         qss += QStringLiteral(
             "#cmdPaletteEscChip{color:%1;background:%2;border:1px solid %3;"
             "border-radius:4px;padding:3px 6px;"
-            "font-family:'JetBrains Mono','Consolas',monospace;}")
+            "font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;}")
             .arg(faintName, sunkenName, hairName);
         qss += QStringLiteral("#cmdPaletteEscChip{font-size:%1;}").arg(px11);
         qss += QStringLiteral("#cmdPaletteList{background:transparent;border:none;}");
@@ -678,7 +678,7 @@ void CommandPalette::applyTheme() {
         qss += QStringLiteral(
             "#cmdPaletteKeyChip{color:%1;background:%2;border:1px solid %3;"
             "border-radius:4px;padding:2px 6px;min-width:14px;"
-            "font-family:'JetBrains Mono','Consolas',monospace;}")
+            "font-family:'JetBrains Mono','SF Mono','Menlo','Consolas',monospace;}")
             .arg(muted.name(), sunkenName, hairName);
         qss += QStringLiteral("#cmdPaletteKeyChip{font-size:%1;}").arg(px11);
         qss += QStringLiteral(

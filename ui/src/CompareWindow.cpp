@@ -14,7 +14,10 @@
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/uikit/IconRepository.h"
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 #include <QButtonGroup>
+#include <QShowEvent>
 #include <QCloseEvent>
 #include <QDateTime>
 #include <QDir>
@@ -332,7 +335,7 @@ void CompareWindow::applyPalette() {
         "#cmpTop QPushButton:checked{background:%2;color:%3;font-weight:600;}"
         "#cmpTop QLabel{background:transparent;color:#A9ACB5;font-size:12px;}"
         "#cmpTop QFrame#cmpSep{background:rgba(242,242,244,56);}"
-        "#cmpZoom{color:#F2F2F4;font-family:'JetBrains Mono','Consolas','Microsoft YaHei',monospace;"
+        "#cmpZoom{color:#F2F2F4;font-family:'JetBrains Mono','SF Mono','Menlo','Consolas','PingFang SC','Microsoft YaHei',monospace;"
         "font-size:12px;min-width:40px;}"
         "#cmpStripRow,#cullBar{background:%4;border-top:1px solid %5;}"
         "#compareStrip{background:transparent;border:0;}")
@@ -365,13 +368,35 @@ void CompareWindow::applyPalette() {
         for (QPushButton* star : m_stars)
             if (star && star->styleSheet() != starQss) star->setStyleSheet(starQss);
     }
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = internalWinId())
+            chrome->applyFramelessChrome(platform::makeNativeWindowHandle(wid), dark);
+    }
     update();
+}
+
+void CompareWindow::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    if (const auto chrome = UiShellRegistry::windowChromeBridge();
+        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        if (const WId wid = winId()) {
+            chrome->applyFramelessChrome(
+                platform::makeNativeWindowHandle(wid),
+                janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark);
+        }
+    }
 }
 
 void CompareWindow::placeCapsule() {
     if (!m_topBar) return;
     m_topBar->adjustSize();
-    m_topBar->move(std::max(kStageSide, (width() - m_topBar->width()) / 2), 10);
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    const bool nativeTrafficLights = chrome && chrome->usesCustomFramelessChrome()
+        && chrome->usesNativeTrafficLights()
+        && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0;
+    const int minLeft = nativeTrafficLights ? 78 : kStageSide;
+    m_topBar->move(std::max(minLeft, (width() - m_topBar->width()) / 2), 10);
     m_topBar->raise();
 }
 

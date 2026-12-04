@@ -997,6 +997,7 @@ void MainWindow::onActionFullScreen() {
                     .normalGeometry);
         }
         menuBar()->show();
+        if (d->m_macTitleBar) d->m_macTitleBar->show();
         if (d->m_dailyToolbar) d->m_dailyToolbar->show();
         d->syncTabBarUi();
         statusBar()->show();
@@ -1014,6 +1015,7 @@ void MainWindow::onActionFullScreen() {
         d->refreshPlaybackBar();    // F18 联审:退出全屏恢复 playbar
     } else {
         menuBar()->hide();
+        if (d->m_macTitleBar) d->m_macTitleBar->hide();
         if (d->m_dailyToolbar) d->m_dailyToolbar->hide();
         if (d->m_tabToolbar) d->m_tabToolbar->hide();
         statusBar()->hide();
@@ -1195,7 +1197,7 @@ void MainWindow::Impl::updateHud() {
     }
     addRow(qtTrId("缩放"), QStringLiteral("%1%").arg(qRound(m_zoom * 100)));
     const QString newText = QStringLiteral(
-        "<div style=\"font-family:'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI';\">"
+        "<div style=\"font-family:'JetBrains Mono','SF Mono','Menlo','Cascadia Mono','Consolas','PingFang SC','Microsoft YaHei UI';\">"
         "<div style='font-size:12px;font-weight:600;padding-bottom:6px'>%1</div>"
         "<table cellspacing='0' cellpadding='0' style='font-size:11px'>%2</table></div>")
         .arg(QFileInfo(path).fileName().toHtmlEscaped(), rows);
@@ -1485,7 +1487,7 @@ void MainWindow::Impl::showPickCard(bool copied) {
         "<table cellspacing='0' cellpadding='0'><tr>"
         "<td width='40' height='40' bgcolor='%1' style='border-radius:6px'>&nbsp;</td>"
         "<td width='10'></td><td><table cellspacing='0' cellpadding='1'"
-        " style=\"font-family:'JetBrains Mono','Consolas';font-size:11px\">")
+        " style=\"font-family:'JetBrains Mono','SF Mono','Menlo','Consolas';font-size:11px\">")
         .arg(c.name());
     html += row(QStringLiteral("X · Y"), QStringLiteral("%1 · %2").arg(p.x()).arg(p.y()), false);
     if (deep) {

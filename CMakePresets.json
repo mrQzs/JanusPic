@@ -119,7 +119,8 @@
         "CMAKE_CXX_STANDARD": "20",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "JANUS_REQUIRE_EXACT_QT_PATCH": "OFF",
-        "JANUS_ENABLE_THIRDPARTY": "OFF"
+        "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "JANUS_MACOSX_BUNDLE": "ON"
       }
     },
     {
@@ -137,7 +138,8 @@
         "CMAKE_CXX_STANDARD": "20",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "JANUS_REQUIRE_EXACT_QT_PATCH": "OFF",
-        "JANUS_ENABLE_THIRDPARTY": "OFF"
+        "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "JANUS_MACOSX_BUNDLE": "ON"
       }
     },
     {
@@ -155,7 +157,8 @@
         "CMAKE_CXX_STANDARD": "20",
         "CMAKE_OSX_ARCHITECTURES": "x86_64",
         "JANUS_REQUIRE_EXACT_QT_PATCH": "OFF",
-        "JANUS_ENABLE_THIRDPARTY": "OFF"
+        "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "JANUS_MACOSX_BUNDLE": "ON"
       }
     },
     {
@@ -173,7 +176,8 @@
         "CMAKE_CXX_STANDARD": "20",
         "CMAKE_OSX_ARCHITECTURES": "x86_64",
         "JANUS_REQUIRE_EXACT_QT_PATCH": "OFF",
-        "JANUS_ENABLE_THIRDPARTY": "OFF"
+        "JANUS_ENABLE_THIRDPARTY": "OFF",
+        "JANUS_MACOSX_BUNDLE": "ON"
       }
     },
     {

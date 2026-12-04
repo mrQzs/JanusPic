@@ -29,11 +29,13 @@
 #include <QTimer>
 #include <QMouseEvent>
 #include <QMovie>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPointer>
 #include <QPixmap>
 #include <QResizeEvent>
+#include <QScrollBar>
 #include <QPainterPath>
 #include <QScopeGuard>
 #include <QTransform>
@@ -1440,7 +1442,64 @@ QRect ImageView::bandToSourceRect(const QRect& band) const {
         [this](const QPoint& pt) { return displayToSource(pt); });
 }
 
+bool ImageView::handleNativeGesture(QEvent* e) {
+    if (!e || e->type() != QEvent::NativeGesture) return false;
+    auto* ge = static_cast<QNativeGestureEvent*>(e);
+    switch (ge->gestureType()) {
+    case Qt::BeginNativeGesture:
+    case Qt::EndNativeGesture:
+        m_nativeRotateAccum = 0.0;
+        ge->accept();
+        return true;
+    case Qt::ZoomNativeGesture: {
+        if (imageSize().isEmpty()) return false;
+        const qreal delta = ge->value();
+        if (!std::isfinite(delta)) return false;
+        const qreal rawFactor = 1.0 + delta;
+        if (rawFactor <= 0.05) return false;
+        const qreal target = std::clamp(m_scale * rawFactor, minimumScale(), kMax);
+        const qreal factor = target / m_scale;
+        if (!qFuzzyCompare(factor, qreal(1.0))) {
+            m_mode = Mode::Free;
+            scale(factor, factor);
+            m_scale = transform().m11();
+            emit zoomChanged(m_scale);
+            updateOverlay();
+            refreshMagnifierFocus();
+        }
+        ge->accept();
+        return true;
+    }
+    case Qt::RotateNativeGesture: {
+        if (imageSize().isEmpty()) return false;
+        const qreal delta = ge->value();
+        if (!std::isfinite(delta)) return false;
+        m_nativeRotateAccum += delta;
+        while (m_nativeRotateAccum >= 45.0) {
+            rotateRight();
+            m_nativeRotateAccum -= 90.0;
+        }
+        while (m_nativeRotateAccum <= -45.0) {
+            rotateLeft();
+            m_nativeRotateAccum += 90.0;
+        }
+        ge->accept();
+        return true;
+    }
+    case Qt::SmartZoomNativeGesture:
+        if (imageSize().isEmpty()) return false;
+        if (m_mode == Mode::Fit) actualSize();
+        else fitToWindow();
+        ge->accept();
+        return true;
+    default:
+        break;
+    }
+    return false;
+}
+
 bool ImageView::event(QEvent* e) {
+    if (handleNativeGesture(e)) return true;
     // 圈选中先认领 Esc 的 ShortcutOverride，否则窗口级"退出全屏"动作会抢走按键
     // （同 P04 搜索栏的处理思路）。
     if (m_crop.isActive() && e->type() == QEvent::ShortcutOverride) {
@@ -1468,6 +1527,7 @@ bool ImageView::event(QEvent* e) {
 // (qwidget.cpp:9186)——拦在这里是 emit 的唯一上游。仅 reason==Mouse 消费
 // 旗标(键盘菜单键不误吃);UngrabMouse 作取消挂点(不吞事件)。
 bool ImageView::viewportEvent(QEvent* e) {
+    if (handleNativeGesture(e)) return true;
     if (e->type() == QEvent::Hide) cancelExactPresentation();
     if (e->type() == QEvent::ContextMenu) {
         auto* ce = static_cast<QContextMenuEvent*>(e);
@@ -2070,6 +2130,30 @@ void ImageView::setZoom(qreal factor) { m_mode = Mode::Free; setAbsoluteScale(fa
 
 void ImageView::wheelEvent(QWheelEvent* e) {
     if (imageSize().isEmpty()) { QGraphicsView::wheelEvent(e); return; }
+
+    // Trackpad two-finger scroll delivers non-null pixelDelta; pan smoothly when scrollable
+    // rather than unexpectedly stepping zoom (pinch handles trackpad zoom).
+    if (!e->pixelDelta().isNull() && !(e->modifiers() & Qt::ControlModifier)) {
+        const bool scrollable = horizontalScrollBar()->maximum() > 0
+            || verticalScrollBar()->maximum() > 0 || isLongImage();
+        if (scrollable) {
+            QGraphicsView::wheelEvent(e);
+            updateOverlay();
+            refreshMagnifierFocus();
+            e->accept();
+            return;
+        }
+        if (m_wheelNavigates) {
+            const int dy = e->angleDelta().y();
+            if (std::abs(dy) >= 60)
+                emit wheelNavigateRequested(dy > 0 ? -1 : +1);
+            e->accept();
+            return;
+        }
+        e->accept();
+        return;
+    }
+
     const int dy = e->angleDelta().y();
     if (dy == 0) { QGraphicsView::wheelEvent(e); return; }
 

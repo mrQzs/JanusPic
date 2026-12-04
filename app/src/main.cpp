@@ -6,6 +6,9 @@
 #include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QIcon>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
 #include <QScopeGuard>
@@ -55,10 +58,15 @@ class FileOpenEventFilter final : public QObject {
 public:
     explicit FileOpenEventFilter(QObject* parent = nullptr) : QObject(parent) {}
 
-    void bindWindow(janus::ui::MainWindow* window) {
+    bool hasPendingPaths() const noexcept { return !m_pendingPaths.isEmpty(); }
+    QStringList pendingPaths() const { return m_pendingPaths; }
+
+    void bindWindow(janus::ui::MainWindow* window, bool replayPending = true) {
         m_window = window;
-        for (const QString& path : std::as_const(m_pendingPaths)) {
-            dispatchPath(path);
+        if (replayPending) {
+            for (const QString& path : std::as_const(m_pendingPaths)) {
+                dispatchPath(path);
+            }
         }
         m_pendingPaths.clear();
     }
@@ -124,7 +132,11 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
     QCoreApplication::setApplicationVersion(QStringLiteral(JANUS_VERSION));
     // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
+#ifdef Q_OS_MACOS
+    app.setWindowIcon(QIcon(QStringLiteral(":/janus/brand/logo-metal.png")));
+#else
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
+#endif
 
     // 「立即重启」:新进程要等这一个把配置写盘、放开单实例锁之后再起,否则会读到旧设置,
     // 或者当不上主实例。放在 config 之前声明 → 析构晚于它和其后的一切。
@@ -316,7 +328,49 @@ int main(int argc, char** argv) {
         logger.warn("janus.market", warning);
     pluginMgr.setVerifiedPluginProvider([marketCandidates] { return marketCandidates; });
     janus::ui::MainWindow window(&ctx, &pluginMgr);
-    fileOpenFilter.bindWindow(&window);
+
+    janus::app::AppPlatformBootstrap::setReopenHandler([&window]() {
+        window.leaveResidencyAndShow();
+    });
+    const auto clearReopen = qScopeGuard([] {
+        janus::app::AppPlatformBootstrap::setReopenHandler({});
+    });
+
+#ifdef Q_OS_MACOS
+    // Parentless persistent menu bar on macOS keeps the global app menu alive
+    // when all MainWindow instances are closed/hidden during tray residency.
+    auto macPersistentMenuBar = std::make_unique<QMenuBar>(nullptr);
+    {
+        QMenu* fileMenu = macPersistentMenuBar->addMenu(qtTrId("文件(&F)"));
+        QAction* openAct = fileMenu->addAction(qtTrId("打开(&O)..."));
+        openAct->setShortcut(QKeySequence::Open);
+        QObject::connect(openAct, &QAction::triggered, &window, [&window] {
+            window.leaveResidencyAndShow();
+            window.onActionOpen();
+        });
+        fileMenu->addSeparator();
+        QAction* quitAct = fileMenu->addAction(qtTrId("退出(&X)"));
+        quitAct->setMenuRole(QAction::QuitRole);
+        QObject::connect(quitAct, &QAction::triggered, &window, &janus::ui::MainWindow::requestQuit);
+
+        QMenu* settingsMenu = macPersistentMenuBar->addMenu(qtTrId("设置(&S)"));
+        QAction* settingsAct = settingsMenu->addAction(qtTrId("设置..."));
+        settingsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+        settingsAct->setMenuRole(QAction::PreferencesRole);
+        QObject::connect(settingsAct, &QAction::triggered, &window, [&window] {
+            window.leaveResidencyAndShow();
+            QMetaObject::invokeMethod(&window, "onSettings", Qt::DirectConnection);
+        });
+
+        QMenu* helpMenu = macPersistentMenuBar->addMenu(qtTrId("帮助(&H)"));
+        QAction* aboutAct = helpMenu->addAction(qtTrId("关于 JanusPic"));
+        aboutAct->setMenuRole(QAction::AboutRole);
+        QObject::connect(aboutAct, &QAction::triggered, &window, [&window] {
+            window.leaveResidencyAndShow();
+            QMetaObject::invokeMethod(&window, "onActionAbout", Qt::DirectConnection);
+        });
+    }
+#endif
 
     if (auto* nav = ctx.navigator(); nav && (!cli.sortMode.isEmpty() || cli.descending))
         nav->setSortMode(cli.sortMode.isEmpty() ? nav->sortMode() : cli.sortMode,
@@ -471,8 +525,14 @@ int main(int argc, char** argv) {
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/
     // 关联引导,不 show 直接驻留;托盘不可达则回落正常启动(防不可达)。
+    const QStringList startupOpenEventPaths = fileOpenFilter.pendingPaths();
+    const bool hasStartupFileOpen = !startupOpenEventPaths.isEmpty();
+    if (!cli.browse && hasStartupFileOpen) {
+        window.noteLaunchPaths(startupOpenEventPaths);
+    }
     const bool silentTrayLaunch =
-        trayStart && cliPaths.isEmpty() && tray.isAvailable();
+        trayStart && cliPaths.isEmpty() && !hasStartupFileOpen && tray.isAvailable();
+    fileOpenFilter.bindWindow(&window, !cli.browse && !silentTrayLaunch);
     if (silentTrayLaunch) {
         window.setStartupIntent(janus::ui::MainWindow::StartupIntent::TrayStart);
         window.startInTrayResidency();

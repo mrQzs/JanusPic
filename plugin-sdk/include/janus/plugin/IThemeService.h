@@ -50,8 +50,11 @@ inline ThemeMode themeMode(const IThemeService* theme = nullptr) {
 inline const QStringList& monoFontFamilies() {
     static const QStringList kFamilies{
         QStringLiteral("JetBrains Mono"),
+        QStringLiteral("SF Mono"),
+        QStringLiteral("Menlo"),
         QStringLiteral("Cascadia Mono"),
         QStringLiteral("Consolas"),
+        QStringLiteral("PingFang SC"),
         QStringLiteral("Microsoft YaHei UI"),
         QStringLiteral("Microsoft YaHei"),
     };

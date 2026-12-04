@@ -272,9 +272,17 @@ if(WIN32)
     )
 elseif(APPLE)
     list(APPEND _sources
+        src/platform/macos/MacHandleSupport.h
         src/platform/macos/UiShellBackend_mac.mm
         src/platform/macos/PaintDiagnostics_mac.mm
-        src/platform/macos/UiShellStubs_mac.mm
+        src/platform/macos/MacWindowChrome.mm
+        src/platform/macos/FileAssociation_mac.mm
+        src/platform/macos/HostShellService_mac.mm
+        src/platform/macos/ShareService_mac.mm
+        src/platform/macos/WallpaperService_mac.mm
+        src/platform/macos/TrayHostAdapter_mac.mm
+        src/platform/macos/AppUpdateService_mac.mm
+        src/platform/macos/PrinterStatusService_mac.mm
     )
 elseif(JANUS_PLATFORM_HARMONY)
     list(APPEND _sources
@@ -328,6 +336,15 @@ endif()
 # shlwapi:B11-T1 诊断页 AssocQueryStringW 取各扩展名的默认应用名。
 if(WIN32)
     target_link_libraries(janus-ui PRIVATE dwmapi user32 shell32 ole32 shlwapi windowsapp wintrust crypt32 version winspool)
+elseif(APPLE)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(janus-ui PRIVATE
+        "-framework Cocoa"
+        "-framework AppKit"
+        "-framework CoreServices"
+        "-framework ApplicationServices"
+        "-framework Security"
+        "${JANUS_CUPS_LIBRARY}")
 endif()
 
 set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING

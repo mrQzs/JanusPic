@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Assemble, relocate, and ad-hoc sign JanusPic.app on macOS."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+
+OTOOL_DEP_RE = re.compile(r"^\s+(\S+)\s+\(compatibility version ")
+
+
+def run(cmd: list[str], check: bool = True) -> subprocess.CompletedProcess[str]:
+    proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    if check and proc.returncode != 0:
+        if proc.stdout:
+            sys.stderr.write(proc.stdout)
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+        raise subprocess.CalledProcessError(
+            proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr
+        )
+    return proc
+
+
+def is_macho(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb") as f:
+        magic = f.read(4)
+    return magic in (
+        b"\xfe\xed\xfa\xce",
+        b"\xce\xfa\xed\xfe",
+        b"\xfe\xed\xfa\xcf",
+        b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe",
+        b"\xbe\xba\xfe\xca",
+    )
+
+
+def is_external_non_system_dep(dep: str) -> bool:
+    if dep.startswith(("@rpath/", "@loader_path/", "@executable_path/")):
+        return False
+    if dep.startswith(("/System/Library/", "/usr/lib/")):
+        return False
+    return dep.startswith("/")
+
+
+def normalize_file_permissions(path: Path) -> None:
+    if path.is_symlink() or not path.is_file():
+        return
+    mode = path.stat().st_mode
+    rw_mode = mode | stat.S_IRUSR | stat.S_IWUSR
+    if rw_mode != mode:
+        path.chmod(rw_mode)
+        mode = rw_mode
+    is_exec = (
+        is_macho(path)
+        or bool(mode & stat.S_IXUSR)
+        or path.parent.name in ("MacOS", "Helpers")
+        or path.suffix == ".dylib"
+    )
+    target_mode = 0o755 if is_exec else 0o644
+    if stat.S_IMODE(mode) != target_mode:
+        path.chmod(target_mode)
+
+
+def normalize_tree_permissions(root: Path) -> None:
+    if root.is_symlink() or not root.exists():
+        return
+    if root.is_file():
+        normalize_file_permissions(root)
+        return
+    if stat.S_IMODE(root.stat().st_mode) != 0o755:
+        root.chmod(0o755)
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        for dname in dirnames:
+            dpath = current / dname
+            if not dpath.is_symlink() and stat.S_IMODE(dpath.stat().st_mode) != 0o755:
+                dpath.chmod(0o755)
+        for fname in filenames:
+            normalize_file_permissions(current / fname)
+
+
+def copy_if_newer(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.is_symlink() or dst.is_file():
+        if dst.is_symlink() or src.stat().st_mtime > dst.stat().st_mtime or src.stat().st_size != dst.stat().st_size:
+            if not dst.is_symlink():
+                mode = dst.stat().st_mode
+                if (mode & (stat.S_IRUSR | stat.S_IWUSR)) != (stat.S_IRUSR | stat.S_IWUSR):
+                    dst.chmod(mode | stat.S_IRUSR | stat.S_IWUSR)
+            dst.unlink()
+        else:
+            normalize_file_permissions(dst)
+            return
+    shutil.copy2(src, dst, follow_symlinks=True)
+    normalize_file_permissions(dst)
+
+
+def otool_install_ids(path: Path) -> set[str]:
+    proc = run(["otool", "-D", str(path)], check=True)
+    ids: set[str] = set()
+    for line in proc.stdout.splitlines():
+        s = line.strip()
+        if s and not s.endswith(":"):
+            ids.add(s)
+    return ids
+
+
+def otool_deps(path: Path) -> list[str]:
+    install_ids = otool_install_ids(path)
+    proc = run(["otool", "-L", str(path)], check=True)
+    deps: list[str] = []
+    seen: set[str] = set()
+    for line in proc.stdout.splitlines():
+        m = OTOOL_DEP_RE.match(line)
+        if m:
+            dep = m.group(1)
+            if dep in install_ids or dep in seen:
+                continue
+            seen.add(dep)
+            deps.append(dep)
+    return deps
+
+
+def otool_rpaths(path: Path) -> list[str]:
+    proc = run(["otool", "-l", str(path)], check=True)
+    rpaths: list[str] = []
+    lines = proc.stdout.splitlines()
+    for idx, line in enumerate(lines):
+        if line.strip() == "cmd LC_RPATH":
+            for j in range(idx + 1, min(idx + 5, len(lines))):
+                s = lines[j].strip()
+                if s.startswith("path "):
+                    rpaths.append(s[5:].split(" (offset ", 1)[0])
+                    break
+    return rpaths
+
+
+def add_rpath_if_missing(macho: Path, rpath: str, existing: set[str]) -> None:
+    norm_target = rpath.rstrip("/")
+    if any(rp.rstrip("/") == norm_target for rp in existing):
+        return
+    normalize_file_permissions(macho)
+    run(["install_name_tool", "-add_rpath", rpath, str(macho)], check=True)
+    existing.add(rpath)
+
+
+def collect_machos(app_dir: Path) -> list[Path]:
+    contents = app_dir / "Contents"
+    out: list[Path] = []
+    for sub in ("MacOS", "Helpers", "Frameworks", "PlugIns", "Resources/plugins"):
+        base = contents / sub
+        if not base.exists() or base.is_symlink():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_symlink() and is_macho(p):
+                out.append(p)
+    return out
+
+
+def relocate_and_bundle_deps(app_dir: Path, runtime_dir: Path) -> None:
+    frameworks_dir = app_dir / "Contents" / "Frameworks"
+    frameworks_dir.mkdir(parents=True, exist_ok=True)
+
+    # Iterate until fixed point because copied 3rd-party dylibs may themselves reference other dylibs.
+    processed: set[Path] = set()
+    while True:
+        machos = collect_machos(app_dir)
+        pending = [m for m in machos if m not in processed]
+        if not pending:
+            break
+        for macho in pending:
+            processed.add(macho)
+            normalize_file_permissions(macho)
+
+            # Fix LC_ID_DYLIB for any dylib inside Contents/Frameworks
+            if macho.parent == frameworks_dir and macho.suffix == ".dylib":
+                run(["install_name_tool", "-id", f"@rpath/{macho.name}", str(macho)], check=True)
+
+            deps = otool_deps(macho)
+            needs_rpath = any(d.startswith("@rpath/") for d in deps)
+            for dep in deps:
+                if not is_external_non_system_dep(dep):
+                    continue
+                needs_rpath = True
+                if ".framework/" in dep:
+                    fw_rel = dep[dep.find(".framework/") - len(dep.split(".framework/")[0].rsplit("/", 1)[-1]):]
+                    new_dep = f"@rpath/{fw_rel}"
+                    run(["install_name_tool", "-change", dep, new_dep, str(macho)], check=True)
+                    continue
+                dep_path = Path(dep)
+                if not dep_path.exists():
+                    alt = runtime_dir / dep_path.name
+                    if alt.exists():
+                        dep_path = alt
+                if not dep_path.exists():
+                    raise FileNotFoundError(f"Unbundled dependency {dep} referenced by {macho}")
+                bundled = frameworks_dir / dep_path.name
+                if not bundled.exists():
+                    copy_if_newer(dep_path, bundled)
+                    processed.discard(bundled)
+                run(["install_name_tool", "-change", dep, f"@rpath/{dep_path.name}", str(macho)], check=True)
+
+            existing_rpaths = set(otool_rpaths(macho))
+            for rp in list(existing_rpaths):
+                if rp.startswith(("/Users/", "/opt/homebrew/", "/usr/local/")):
+                    run(["install_name_tool", "-delete_rpath", rp, str(macho)], check=True)
+                    existing_rpaths.discard(rp)
+
+            if needs_rpath:
+                if macho.parent.name in ("MacOS", "Helpers"):
+                    add_rpath_if_missing(macho, "@executable_path/../Frameworks", existing_rpaths)
+                    add_rpath_if_missing(macho, "@loader_path/../Frameworks", existing_rpaths)
+                else:
+                    rel_fw = os.path.relpath(frameworks_dir, macho.parent).replace("\\", "/")
+                    loader_rpath = "@loader_path" if rel_fw == "." else f"@loader_path/{rel_fw}"
+                    add_rpath_if_missing(macho, loader_rpath, existing_rpaths)
+
+
+def adhoc_sign_bundle(app_dir: Path, entitlements: Path | None) -> None:
+    contents = app_dir / "Contents"
+    # Sign nested binaries bottom-up before signing the outer .app bundle.
+    nested: list[Path] = []
+    for sub in ("Frameworks", "PlugIns", "Helpers", "Resources/plugins"):
+        base = contents / sub
+        if not base.exists() or base.is_symlink():
+            continue
+        for p in sorted(base.rglob("*")):
+            if p.is_symlink():
+                continue
+            if p.suffix == ".framework" and p.is_dir():
+                nested.append(p)
+            elif is_macho(p) and ".framework/" not in p.as_posix():
+                nested.append(p)
+
+    # Sign standalone dylibs/helpers first, then frameworks, then main executable & bundle.
+    dylibs_and_helpers = [p for p in nested if p.is_file()]
+    frameworks = [p for p in nested if p.is_dir()]
+    for item in dylibs_and_helpers + frameworks:
+        run(["codesign", "--force", "--sign", "-", str(item)])
+
+    main_cmd = ["codesign", "--force", "--sign", "-"]
+    if entitlements and entitlements.is_file():
+        main_cmd.extend(["--entitlements", str(entitlements)])
+    main_cmd.append(str(app_dir))
+    run(main_cmd)
+    run(["codesign", "--verify", "--deep", "--strict", str(app_dir)])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app-dir", type=Path, required=True)
+    parser.add_argument("--runtime-dir", type=Path, required=True)
+    parser.add_argument("--plugin-dir", type=Path, required=True)
+    parser.add_argument("--qt-root", type=Path, required=True)
+    parser.add_argument("--entitlements", type=Path, default=None)
+    parser.add_argument("--icns", type=Path, default=None)
+    args = parser.parse_args()
+
+    app_dir = args.app_dir.resolve()
+    contents = app_dir / "Contents"
+    frameworks_dir = contents / "Frameworks"
+    plugins_root = contents / "PlugIns"
+    plugins_link = plugins_root / "plugins"
+    helpers_dir = contents / "Helpers"
+    resources_dir = contents / "Resources"
+    plugins_dst = resources_dir / "plugins"
+    translations_dir = resources_dir / "translations"
+
+    for d in (frameworks_dir, plugins_root, plugins_dst, helpers_dir, translations_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # Apple codesign rejects dotted non-bundle directories (com.janus.*) inside Contents/PlugIns.
+    # Store plugins in Contents/Resources/plugins and expose Contents/PlugIns/plugins as a relative symlink.
+    if plugins_link.is_dir() and not plugins_link.is_symlink():
+        shutil.rmtree(plugins_link)
+    if not plugins_link.is_symlink():
+        if plugins_link.exists():
+            plugins_link.unlink()
+        plugins_link.symlink_to("../Resources/plugins")
+
+    # 1. Copy Janus shared libraries into Contents/Frameworks
+    if args.runtime_dir.is_dir():
+        for dylib in sorted(args.runtime_dir.glob("libjanus-*.dylib")):
+            copy_if_newer(dylib, frameworks_dir / dylib.name)
+
+    # 2. Copy built plugins into Contents/PlugIns/plugins (preserving build/bin/plugins)
+    if args.plugin_dir.is_dir():
+        for entry in sorted(args.plugin_dir.iterdir()):
+            if not entry.is_dir():
+                continue
+            dst_sub = plugins_dst / entry.name
+            dst_sub.mkdir(parents=True, exist_ok=True)
+            for item in sorted(entry.iterdir()):
+                if item.is_file():
+                    copy_if_newer(item, dst_sub / item.name)
+
+    # 3. Ensure JanusAiWorker helper is present
+    worker_src = args.runtime_dir / "JanusAiWorker"
+    worker_dst = helpers_dir / "JanusAiWorker"
+    if worker_src.is_file():
+        copy_if_newer(worker_src, worker_dst)
+        worker_dst.chmod(worker_dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+    # 4. Copy Qt Chinese translation catalogs and .icns
+    qt_tr_dir = args.qt_root / "translations"
+    if qt_tr_dir.is_dir():
+        for qm_name in ("qt_zh_CN.qm", "qtbase_zh_CN.qm"):
+            qm_src = qt_tr_dir / qm_name
+            if qm_src.is_file():
+                copy_if_newer(qm_src, translations_dir / qm_name)
+
+    if args.icns and args.icns.is_file():
+        copy_if_newer(args.icns, resources_dir / "JanusPic.icns")
+
+    # 5. Run macdeployqt for Qt frameworks & QPA plugins
+    if contents.is_dir():
+        normalize_tree_permissions(contents)
+    macdeployqt = args.qt_root / "bin" / "macdeployqt"
+    if macdeployqt.is_file():
+        cmd = [str(macdeployqt), str(app_dir), "-no-strip", "-always-overwrite"]
+        if worker_dst.is_file():
+            cmd.append(f"-executable={worker_dst}")
+        run(cmd, check=True)
+    normalize_tree_permissions(contents)
+
+    # 5b. Bundle offscreen (and minimal) Qt platform plugins and prune unused SQL drivers
+    qt_platforms_dir = args.qt_root / "plugins" / "platforms"
+    bundle_platforms_dir = plugins_root / "platforms"
+    qoffscreen_src = qt_platforms_dir / "libqoffscreen.dylib"
+    if not qoffscreen_src.is_file():
+        raise FileNotFoundError(f"Required Qt platform plugin missing: {qoffscreen_src}")
+    copy_if_newer(qoffscreen_src, bundle_platforms_dir / "libqoffscreen.dylib")
+    qminimal_src = qt_platforms_dir / "libqminimal.dylib"
+    if qminimal_src.is_file():
+        copy_if_newer(qminimal_src, bundle_platforms_dir / "libqminimal.dylib")
+
+    sqldrivers_dir = plugins_root / "sqldrivers"
+    if sqldrivers_dir.is_dir():
+        for item in list(sqldrivers_dir.iterdir()):
+            if item.name != "libqsqlite.dylib" and not item.is_dir():
+                if not item.is_symlink():
+                    mode = item.stat().st_mode
+                    if (mode & stat.S_IWUSR) == 0:
+                        item.chmod(mode | stat.S_IWUSR)
+                item.unlink()
+
+    # 6. Relocate remaining non-system dylibs & clean LC_RPATH
+    relocate_and_bundle_deps(app_dir, args.runtime_dir)
+    normalize_tree_permissions(contents)
+
+    # 7. Ad-hoc sign nested Mach-O items and bundle
+    adhoc_sign_bundle(app_dir, args.entitlements)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

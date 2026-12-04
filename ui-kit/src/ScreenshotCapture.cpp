@@ -293,7 +293,9 @@ public:
         m_accentInk = uikit::chromeColor(uikit::ChromeToken::OverlayAccentInk, themeMode);
         m_mono = plugin::monoFont(m_mono, 12);
         m_monoSmall = plugin::monoFont(m_mono, 10);
-        m_ui.setFamilies({QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI")});
+        m_ui.setFamilies({QStringLiteral(".AppleSystemUIFont"), QStringLiteral("PingFang SC"),
+                          QStringLiteral("Helvetica Neue"), QStringLiteral("Microsoft YaHei UI"),
+                          QStringLiteral("Segoe UI")});
         m_ui.setPixelSize(12);
         m_uiBold = m_ui;
         m_uiBold.setWeight(QFont::DemiBold);

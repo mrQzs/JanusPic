@@ -36,7 +36,7 @@ PagePill::PagePill(QWidget* parent) : QFrame(parent) {
     setStyleSheet(QStringLiteral(
         "QFrame#pagePill { background: rgba(18,20,23,204); border-radius: %1px; }"
         "QFrame#pagePill QLabel { background: transparent; color: #F2F2F4;"
-        " font-family: 'JetBrains Mono','Cascadia Mono','Consolas','Microsoft YaHei UI'; }"
+        " font-family: 'JetBrains Mono','SF Mono','Menlo','Cascadia Mono','Consolas','PingFang SC','Microsoft YaHei UI'; }"
         "QFrame#pagePill QToolButton { background: transparent; border: none; border-radius: 4px; }"
         "QFrame#pagePill QToolButton:hover { background: rgba(255,255,255,26); }")
         .arg(fontMetrics().height()));

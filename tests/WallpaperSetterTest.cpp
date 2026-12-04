@@ -28,6 +28,9 @@ private slots:
     void prepareRejectsNullImage();
     void uniqueTargetPathAppendsSequenceOnCollision();
     void cleanupKeepsOnlyLatestWallpaper();
+#ifdef Q_OS_MACOS
+    void applySystemFailsGracefullyForMissingFileMac();
+#endif
 };
 
 // 注册表值映射:填充 {10,0} 居中 {0,0} 平铺 {0,1}(REG_SZ 字符串)。
@@ -218,6 +221,16 @@ void WallpaperSetterTest::cleanupKeepsOnlyLatestWallpaper() {
     QVERIFY(QFile::exists(keep));
     QVERIFY(QFile::exists(dir.absoluteFilePath(QStringLiteral("unrelated.png"))));
 }
+
+#ifdef Q_OS_MACOS
+void WallpaperSetterTest::applySystemFailsGracefullyForMissingFileMac() {
+    QString err;
+    QVERIFY(!WallpaperSetter::applySystem(
+        QStringLiteral("/nonexistent/januspic/wallpaper.png"),
+        WallpaperStyle::Fill, &err));
+    QVERIFY(!err.isEmpty());
+}
+#endif
 
 #include "SuiteRunner.h"
 JANUS_TEST_GUI_MAIN(WallpaperSetter, WallpaperSetterTest)
