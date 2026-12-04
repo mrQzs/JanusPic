@@ -15,6 +15,8 @@ jobs:
     # this labelled runner owns the audited dependency bundle, Qt and Inno 6.
     runs-on: [self-hosted, Windows, X64, januspic-release]
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,20 +100,15 @@ jobs:
           ./scripts/make-release.ps1 -Version '${{ steps.version.outputs.version }}' -CertificateThumbprint '${{ steps.certificate.outputs.thumbprint }}'
           ./scripts/verify-release.ps1 -ReleaseDir ./dist -ExpectedVersion '${{ steps.version.outputs.version }}' -ExpectedPublisher '${{ vars.WINDOWS_SIGNING_PUBLISHER }}'
 
-      - name: Publish GitHub release and stable update manifest
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $v = '${{ steps.version.outputs.version }}'
-          $assets = @(
-            "dist/JanusPic-$v-windows-x64-setup.exe",
-            "dist/JanusPic-$v-portable-x64.zip",
-            "dist/JanusPic-$v-portable-x64.zip.p7s",
-            'dist/latest.json', 'dist/latest.json.p7s',
-            'dist/SHA256SUMS.txt', 'dist/SHA256SUMS.txt.p7s'
-          )
-          gh release create "v$v" @assets --verify-tag --generate-notes --title "JanusPic $v"
+      - name: Upload signed Windows release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-release-artifacts
+          retention-days: 1
+          path: |
+            dist/JanusPic-*-windows-x64-setup.exe
+            dist/JanusPic-*-portable-x64.zip
+            dist/JanusPic-*-portable-x64.zip.p7s
 
       - name: Remove signing certificate
         if: always()
@@ -124,3 +121,153 @@ jobs:
             }
           }
           Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'januspic-signing.pfx') -Force -ErrorAction SilentlyContinue
+
+  macos-release:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: arm64
+            preset: macos-arm64-release
+          - os: macos-15-intel
+            arch: x64
+            preset: macos-x64-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Resolve and validate version
+        id: version
+        run: |
+          VERSION="$(python3 -B -c 'import pathlib, re; print(re.search(r"VERSION\s+(\d+\.\d+\.\d+)", pathlib.Path("CMakeLists.txt").read_text()).group(1))')"
+          if [[ "${{ github.ref_type }}" != "tag" ]]; then
+            echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
+            exit 1
+          fi
+          if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
+            echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+      - name: Install macOS third-party codec and packaging dependencies
+        run: |
+          brew install ninja pkg-config libtiff libraw libheif jpeg-xl libarchive libexif jpeg-turbo create-dmg openssl@3
+      - name: Install Qt 6.10.1
+        uses: jurplel/install-qt-action/action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        with:
+          version: '6.10.1'
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtimageformats qtmultimedia qtshadertools
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.0.0'
+          cache: true
+          cache-key-prefix: januspic-qt-6.10.1-macos-shadertools-v1
+      - name: Configure, build, and test Release
+        run: |
+          bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
+            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --stage Configure --parallel 4
+          bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
+            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+          bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
+            --qt-root "${{ env.Qt6_DIR }}" --stage Test
+      - name: Package .dmg and .app.zip (with optional Developer ID signing & notarization)
+        env:
+          APPLE_DEVELOPER_ID_APP: ${{ secrets.APPLE_DEVELOPER_ID_APP }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          PKG_ARGS=(
+            bash packaging/macos/build-dmg.sh
+            --build-dir "build/${{ matrix.preset }}"
+            --output-dir "./dist"
+            --version "${{ steps.version.outputs.version }}"
+            --arch "${{ matrix.arch }}"
+            --skip-jenkins
+          )
+          if [[ -n "${APPLE_DEVELOPER_ID_APP:-}" ]]; then
+            PKG_ARGS+=(--sign-identity "${APPLE_DEVELOPER_ID_APP}")
+            if [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+              PKG_ARGS+=(--notarize)
+            fi
+          fi
+          "${PKG_ARGS[@]}"
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macos-${{ matrix.arch }}-release-artifacts
+          retention-days: 1
+          path: |
+            dist/JanusPic-*-darwin-${{ matrix.arch }}.dmg
+            dist/JanusPic-*-darwin-${{ matrix.arch }}.app.zip
+
+  publish-release:
+    needs: [windows-release, macos-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Download platform release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a62b5c3b2fe31c77b257 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate and verify multi-platform release manifest and CMS signatures
+        env:
+          CMS_CERT_B64: ${{ secrets.RELEASE_CMS_CERT_PEM_BASE64 }}
+          CMS_KEY_B64: ${{ secrets.RELEASE_CMS_KEY_PEM_BASE64 }}
+          CMS_CA_B64: ${{ secrets.RELEASE_CMS_CA_PEM_BASE64 }}
+          PUBLISHER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CMS_CERT_B64:-}" || -z "${CMS_KEY_B64:-}" || -z "${CMS_CA_B64:-}" ]]; then
+            echo "Error: RELEASE_CMS_CERT_PEM_BASE64, RELEASE_CMS_KEY_PEM_BASE64, and RELEASE_CMS_CA_PEM_BASE64 are required." >&2
+            exit 1
+          fi
+          v="${{ needs.windows-release.outputs.version }}"
+          pub="${PUBLISHER:-JanusPic}"
+          printf '%s' "${CMS_CERT_B64}" | base64 -d > "${RUNNER_TEMP}/cms-cert.pem"
+          printf '%s' "${CMS_KEY_B64}" | base64 -d > "${RUNNER_TEMP}/cms-key.pem"
+          printf '%s' "${CMS_CA_B64}" | base64 -d > "${RUNNER_TEMP}/cms-ca.pem"
+          chmod 0600 "${RUNNER_TEMP}/cms-key.pem"
+          python3 -B scripts/make-release.py \
+            --version "${v}" \
+            --output-dir ./dist \
+            --allow-partial \
+            --cert-pem "${RUNNER_TEMP}/cms-cert.pem" \
+            --key-pem "${RUNNER_TEMP}/cms-key.pem" \
+            --ca-cert "${RUNNER_TEMP}/cms-ca.pem"
+          python3 -B scripts/verify-release.py \
+            --release-dir ./dist \
+            --expected-version "${v}" \
+            --expected-publisher "${pub}" \
+            --ca-cert "${RUNNER_TEMP}/cms-ca.pem" \
+            --allow-partial-platforms \
+            --reject-unmanifested
+          git archive --format=tar.gz --prefix="JanusPic-${v}/" -o "dist/JanusPic-${v}-src.tar.gz" "v${v}"
+      - name: Publish GitHub release and stable update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.windows-release.outputs.version }}"
+          gh release create "v${v}" dist/* --verify-tag --generate-notes --title "JanusPic ${v}"
+      - name: Cleanup temporary CMS credentials
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/cms-cert.pem" "${RUNNER_TEMP}/cms-key.pem" "${RUNNER_TEMP}/cms-ca.pem"
+

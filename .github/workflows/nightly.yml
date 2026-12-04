@@ -129,3 +129,62 @@ jobs:
             build/vs-x64/build-*.log
             build/vs-x64/ctest-*.xml
             build/vs-x64/coverage/cobertura.xml
+
+  macos-full-thirdparty:
+    name: macOS arm64 full thirdparty (Release + Coverage)
+    needs: preflight
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install macOS third-party codec and packaging dependencies
+        run: |
+          brew install ninja pkg-config libtiff libraw libheif jpeg-xl libarchive libexif jpeg-turbo create-dmg openssl@3
+      - name: Install Qt 6.10.1
+        uses: jurplel/install-qt-action/action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
+        with:
+          version: '6.10.1'
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtimageformats qtmultimedia qtshadertools
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.0.0'
+          cache: true
+          cache-key-prefix: januspic-qt-6.10.1-macos-shadertools-v1
+      - name: Configure macos-arm64-release with full third-party libs and LLVM coverage
+        run: |
+          bash scripts/ci-macos.sh --preset macos-arm64-release \
+            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --coverage --stage Configure --parallel 4
+      - name: Build Release (full thirdparty + coverage)
+        run: |
+          bash scripts/ci-macos.sh --preset macos-arm64-release \
+            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+      - name: Test Release and collect LLVM coverage (>= 50.0%)
+        run: |
+          bash scripts/ci-macos.sh --preset macos-arm64-release \
+            --qt-root "${{ env.Qt6_DIR }}" --enable-jxl-gate --require-ort-fixture-tests \
+            --coverage --minimum-coverage 50.0 --stage Test
+      - name: Package .dmg and .app.zip
+        run: |
+          bash scripts/ci-macos.sh --preset macos-arm64-release \
+            --qt-root "${{ env.Qt6_DIR }}" --stage Package --output-dir ./dist
+      - name: Upload macOS nightly logs, test reports, and coverage
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.upload_diagnostics)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-macos-arm64-diagnostics
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: warn
+          path: |
+            build/macos-arm64-release/ctest.xml
+            build/macos-arm64-release/coverage/cobertura.xml
+            build/macos-arm64-release/coverage/coverage-summary.json
+

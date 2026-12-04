@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble, relocate, and ad-hoc sign JanusPic.app on macOS."""
+"""Assemble, relocate, bundle licenses, and sign JanusPic.app on macOS."""
 
 from __future__ import annotations
 
@@ -226,8 +226,85 @@ def relocate_and_bundle_deps(app_dir: Path, runtime_dir: Path) -> None:
                     add_rpath_if_missing(macho, loader_rpath, existing_rpaths)
 
 
-def adhoc_sign_bundle(app_dir: Path, entitlements: Path | None) -> None:
+def copy_dir_contents(src_dir: Path, dst_dir: Path) -> None:
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"Required license directory missing: {src_dir}")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for item in sorted(src_dir.rglob("*")):
+        if item.is_symlink():
+            continue
+        rel = item.relative_to(src_dir)
+        target = dst_dir / rel
+        if item.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        elif item.is_file():
+            copy_if_newer(item, target)
+
+
+def bundle_licenses(repo_root: Path, resources_dir: Path) -> None:
+    for root_doc in ("LICENSE", "LICENSING.md"):
+        src = repo_root / root_doc
+        if not src.is_file():
+            raise FileNotFoundError(f"Required license file missing: {src}")
+        copy_if_newer(src, resources_dir / root_doc)
+
+    licenses_out = resources_dir / "licenses"
+    copy_dir_contents(repo_root / "licenses" / "snow-apps", licenses_out / "snow-apps")
+    copy_dir_contents(repo_root / "licenses" / "multimedia", licenses_out / "multimedia")
+    copy_dir_contents(repo_root / "libs" / "ai" / "licenses", licenses_out / "ai")
+
+
+def bundle_onnxruntime(runtime_dir: Path, frameworks_dir: Path) -> None:
+    frameworks_dir.mkdir(parents=True, exist_ok=True)
+    candidates: list[Path] = []
+    if runtime_dir.is_dir():
+        candidates.extend(sorted(runtime_dir.glob("libonnxruntime*.dylib")))
+    ort_env = os.environ.get("JANUS_ORT_RUNTIME_PATH", "").strip()
+    if ort_env:
+        ort_path = Path(ort_env)
+        if ort_path.is_file() and ort_path.name.startswith("libonnxruntime") and ort_path.suffix == ".dylib":
+            candidates.append(ort_path)
+        elif ort_path.is_dir():
+            candidates.extend(sorted(ort_path.glob("libonnxruntime*.dylib")))
+
+    seen_names: set[str] = set()
+    for src in candidates:
+        if src.name in seen_names:
+            continue
+        seen_names.add(src.name)
+        dst = frameworks_dir / src.name
+        if src.is_symlink():
+            resolved = src.resolve()
+            if resolved.is_file() and resolved.parent == src.parent.resolve() and resolved.name.startswith("libonnxruntime"):
+                if not (frameworks_dir / resolved.name).exists():
+                    copy_if_newer(resolved, frameworks_dir / resolved.name)
+                    seen_names.add(resolved.name)
+                if dst.is_symlink() or dst.exists():
+                    dst.unlink()
+                dst.symlink_to(resolved.name)
+                continue
+            if resolved.is_file():
+                copy_if_newer(resolved, dst)
+        elif src.is_file():
+            copy_if_newer(src, dst)
+
+
+def sign_bundle(
+    app_dir: Path,
+    entitlements: Path | None,
+    sign_identity: str = "-",
+    hardened_runtime: bool = False,
+) -> None:
     contents = app_dir / "Contents"
+    identity = (sign_identity or "-").strip() or "-"
+    use_runtime = hardened_runtime or (identity != "-")
+
+    base_flags = ["--force", "--sign", identity]
+    if use_runtime:
+        base_flags.extend(["--options", "runtime"])
+    if identity != "-":
+        base_flags.append("--timestamp")
+
     # Sign nested binaries bottom-up before signing the outer .app bundle.
     nested: list[Path] = []
     for sub in ("Frameworks", "PlugIns", "Helpers", "Resources/plugins"):
@@ -245,28 +322,48 @@ def adhoc_sign_bundle(app_dir: Path, entitlements: Path | None) -> None:
     # Sign standalone dylibs/helpers first, then frameworks, then main executable & bundle.
     dylibs_and_helpers = [p for p in nested if p.is_file()]
     frameworks = [p for p in nested if p.is_dir()]
-    for item in dylibs_and_helpers + frameworks:
-        run(["codesign", "--force", "--sign", "-", str(item)])
+    has_entitlements = bool(entitlements and entitlements.is_file())
 
-    main_cmd = ["codesign", "--force", "--sign", "-"]
-    if entitlements and entitlements.is_file():
+    for item in dylibs_and_helpers:
+        cmd = ["codesign", *base_flags]
+        if has_entitlements and item.parent.name == "Helpers":
+            cmd.extend(["--entitlements", str(entitlements)])
+        cmd.append(str(item))
+        run(cmd)
+
+    for fw in frameworks:
+        run(["codesign", *base_flags, str(fw)])
+
+    main_cmd = ["codesign", *base_flags]
+    if has_entitlements:
         main_cmd.extend(["--entitlements", str(entitlements)])
     main_cmd.append(str(app_dir))
     run(main_cmd)
     run(["codesign", "--verify", "--deep", "--strict", str(app_dir)])
 
 
+def adhoc_sign_bundle(app_dir: Path, entitlements: Path | None) -> None:
+    sign_bundle(app_dir, entitlements, sign_identity="-", hardened_runtime=False)
+
+
 def main() -> int:
+    default_repo_root = Path(__file__).resolve().parents[1]
+    default_sign_identity = os.environ.get("APPLE_DEVELOPER_ID_APP", "").strip() or "-"
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-dir", type=Path, required=True)
     parser.add_argument("--runtime-dir", type=Path, required=True)
     parser.add_argument("--plugin-dir", type=Path, required=True)
     parser.add_argument("--qt-root", type=Path, required=True)
+    parser.add_argument("--repo-root", type=Path, default=default_repo_root)
     parser.add_argument("--entitlements", type=Path, default=None)
     parser.add_argument("--icns", type=Path, default=None)
+    parser.add_argument("--sign-identity", default=default_sign_identity)
+    parser.add_argument("--hardened-runtime", action="store_true")
     args = parser.parse_args()
 
     app_dir = args.app_dir.resolve()
+    repo_root = args.repo_root.resolve()
     contents = app_dir / "Contents"
     frameworks_dir = contents / "Frameworks"
     plugins_root = contents / "PlugIns"
@@ -293,6 +390,9 @@ def main() -> int:
         for dylib in sorted(args.runtime_dir.glob("libjanus-*.dylib")):
             copy_if_newer(dylib, frameworks_dir / dylib.name)
 
+    # 1b. Copy optional ONNX Runtime dylibs if present in runtime_dir or JANUS_ORT_RUNTIME_PATH
+    bundle_onnxruntime(args.runtime_dir, frameworks_dir)
+
     # 2. Copy built plugins into Contents/PlugIns/plugins (preserving build/bin/plugins)
     if args.plugin_dir.is_dir():
         for entry in sorted(args.plugin_dir.iterdir()):
@@ -311,7 +411,7 @@ def main() -> int:
         copy_if_newer(worker_src, worker_dst)
         worker_dst.chmod(worker_dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    # 4. Copy Qt Chinese translation catalogs and .icns
+    # 4. Copy Qt Chinese translation catalogs, .icns, and license attributions BEFORE codesign
     qt_tr_dir = args.qt_root / "translations"
     if qt_tr_dir.is_dir():
         for qm_name in ("qt_zh_CN.qm", "qtbase_zh_CN.qm"):
@@ -321,6 +421,8 @@ def main() -> int:
 
     if args.icns and args.icns.is_file():
         copy_if_newer(args.icns, resources_dir / "JanusPic.icns")
+
+    bundle_licenses(repo_root, resources_dir)
 
     # 5. Run macdeployqt for Qt frameworks & QPA plugins
     if contents.is_dir():
@@ -358,8 +460,13 @@ def main() -> int:
     relocate_and_bundle_deps(app_dir, args.runtime_dir)
     normalize_tree_permissions(contents)
 
-    # 7. Ad-hoc sign nested Mach-O items and bundle
-    adhoc_sign_bundle(app_dir, args.entitlements)
+    # 7. Sign nested Mach-O items and bundle bottom-up
+    sign_bundle(
+        app_dir,
+        args.entitlements,
+        sign_identity=args.sign_identity,
+        hardened_runtime=args.hardened_runtime,
+    )
     return 0
 
 

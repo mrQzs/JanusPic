@@ -91,6 +91,7 @@
       "qtVersion": "6.10.1",
       "ffmpegVersion": "7.1.2",
       "ffmpegLicense": "LGPL version 2.1 or later",
+      "auditedSource": "Qt online installer macos (universal2) binaries; matching installed qtmultimedia 6.10.1 source attribution",
       "files": [
         "QtMultimedia.framework",
         "plugins/multimedia/libffmpegmediaplugin.dylib",
@@ -100,6 +101,64 @@
         "libavutil.59.39.100.dylib",
         "libswresample.5.3.100.dylib",
         "libswscale.8.3.100.dylib"
+      ],
+      "fileHashes": [
+        {
+          "path": "lib/QtMultimedia.framework/Versions/A/QtMultimedia",
+          "bundlePath": "Contents/Frameworks/QtMultimedia.framework/Versions/A/QtMultimedia",
+          "arch": "universal2",
+          "size": 2616176,
+          "sha256": "754fd5da0ff1ae6f11a694087737990fbdad13462855cbd282885db87f4e698b"
+        },
+        {
+          "path": "plugins/multimedia/libffmpegmediaplugin.dylib",
+          "bundlePath": "Contents/PlugIns/multimedia/libffmpegmediaplugin.dylib",
+          "arch": "universal2",
+          "size": 1289616,
+          "sha256": "abe5a602ce9ae860efd64e421875fd6143f0e00099a456e64cf1bb8f80a8dbed"
+        },
+        {
+          "path": "plugins/multimedia/libdarwinmediaplugin.dylib",
+          "bundlePath": "Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib",
+          "arch": "universal2",
+          "size": 729840,
+          "sha256": "74e68fea9482be8903f1ca5e642ed58efc74cf07ea1cee29b770d688453d777c"
+        },
+        {
+          "path": "lib/libavcodec.61.19.101.dylib",
+          "bundlePath": "Contents/Frameworks/libavcodec.61.dylib",
+          "arch": "universal2",
+          "size": 28527504,
+          "sha256": "68c4f43d9e4f4e249b4312f282a8d81f85c25451e7ee7c65c24f284936629360"
+        },
+        {
+          "path": "lib/libavformat.61.7.100.dylib",
+          "bundlePath": "Contents/Frameworks/libavformat.61.dylib",
+          "arch": "universal2",
+          "size": 4847328,
+          "sha256": "dc2b9adde75a347e7883061cbcfdfc479d3d6fdc11a215727f6f6ba4e0a03fbf"
+        },
+        {
+          "path": "lib/libavutil.59.39.100.dylib",
+          "bundlePath": "Contents/Frameworks/libavutil.59.dylib",
+          "arch": "universal2",
+          "size": 1627264,
+          "sha256": "259e69893fa29b3bc56b570f7b4deab82e7430c070e8ae925a506fe5a657a2cd"
+        },
+        {
+          "path": "lib/libswresample.5.3.100.dylib",
+          "bundlePath": "Contents/Frameworks/libswresample.5.dylib",
+          "arch": "universal2",
+          "size": 285616,
+          "sha256": "510ecf249ad698b0b505b55730752df8a0a23b7e5d4263e8ad10a3fbc4bd70f1"
+        },
+        {
+          "path": "lib/libswscale.8.3.100.dylib",
+          "bundlePath": "Contents/Frameworks/libswscale.8.dylib",
+          "arch": "universal2",
+          "size": 1799664,
+          "sha256": "1e743ba42aadf60da787e324791a1d8e1db18936ddcc3fc57348c2043da70676"
+        }
       ]
     },
     "linux": {
