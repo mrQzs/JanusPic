@@ -18,7 +18,7 @@
 
 namespace janus::core {
 
-class ScopedPluginContext final : public ICoreContext {
+class JANUS_CORE_API ScopedPluginContext final : public ICoreContext {
 public:
     ScopedPluginContext(ICoreContext* parent, QString ownerId);
     ~ScopedPluginContext() override;

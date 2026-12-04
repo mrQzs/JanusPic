@@ -23,7 +23,7 @@ class IImageSourceRegistry;
 
 // T9.2:setCurrent 的目录扫描后台化(QObject 化供 queued 回投)。
 // refresh() 恒同步(v2 收窄:删除/移动最近邻与 watcher 链零改动)。
-class DirectoryNavigator final : public QObject, public IDirectoryNavigator {
+class JANUS_CORE_API DirectoryNavigator final : public QObject, public IDirectoryNavigator {
     Q_OBJECT
 public:
     explicit DirectoryNavigator(IImageSourceRegistry* registry,

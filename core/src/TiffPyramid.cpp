@@ -48,7 +48,9 @@ Handle open(const QString& path, ErrorState& error, bool headerOnly = false) {
     TIFFOpenOptions* options = TIFFOpenOptionsAlloc();
     if (!options) return {};
     TIFFOpenOptionsSetMaxSingleMemAlloc(options, tmsize_t(kBlockBytes));
+#if defined(TIFFLIB_AT_LEAST) && TIFFLIB_AT_LEAST(4, 6, 0)
     TIFFOpenOptionsSetMaxCumulatedMemAlloc(options, tmsize_t(kInternalBytes));
+#endif
     TIFFOpenOptionsSetErrorHandlerExtR(options, errorHandler, &error);
     TIFFOpenOptionsSetWarningHandlerExtR(options, warningHandler, nullptr);
     // No whole-file mapping, no eager strile arrays, no strip chopping. A

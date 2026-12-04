@@ -24,6 +24,7 @@
 #include <QInputDialog>
 #include <QProcess>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QThreadPool>
 #include <QtConcurrentRun>
@@ -40,11 +41,10 @@ void editFeedback(janus::core::ICoreContext* ctx, const char* kind, const QStrin
         host->showEditFeedback(QString::fromLatin1(kind), title, detail, commandId);
 }
 
-// jpegtran 随 geometry 插件部署到 exe 目录（CMake POST_BUILD）。
-QString jpegtranPath() {
-    return QDir(QCoreApplication::applicationDirPath())
-        .absoluteFilePath(QStringLiteral("jpegtran.exe"));
-}
+// Cross-platform jpegtran lookup (application dir, plugin dir, PATH, or
+// CMake-configured JANUS_JPEGTRAN_EXECUTABLE). Forward-declared here so
+// line numbers below match lupdate; defined at the bottom of the file.
+QString jpegtranPath();
 
 struct LosslessResult {
     bool ok = false;
@@ -186,7 +186,7 @@ public:
 
         // P11 切片 4：无损 JPEG 旋转（jpegtran，文件级，免重编码）。
         // 工具不存在的构建不注册命令。
-        if (QFile::exists(jpegtranPath())) {
+        if (!jpegtranPath().isEmpty()) {
             registerSimple(QStringLiteral("com.janus.geometry.lossless-90"),
                            qtTrId("无损旋转 JPEG 90°（文件）"), QString(),
                            [this]() { onLosslessRotate(90); });
@@ -462,6 +462,39 @@ private:
     QFutureWatcher<LosslessResult>* m_losslessWatcher = nullptr;
     quint64                         m_jobGeneration = 0;
 };
+
+QString jpegtranPath() {
+#ifdef Q_OS_WIN
+    const QString bundled = QDir(QCoreApplication::applicationDirPath())
+                                .absoluteFilePath(QStringLiteral("jpegtran.exe"));
+    if (QFileInfo::exists(bundled)) return bundled;
+#  ifdef JANUS_JPEGTRAN_EXECUTABLE
+    const QString configured = QString::fromUtf8(JANUS_JPEGTRAN_EXECUTABLE);
+    if (!configured.isEmpty() && QFileInfo::exists(configured)) return configured;
+#  endif
+    return {};
+#else
+    const QString appLocal = QDir(QCoreApplication::applicationDirPath())
+                                 .absoluteFilePath(QStringLiteral("jpegtran"));
+    if (QFileInfo(appLocal).isExecutable()) return appLocal;
+
+    const QString pluginLocal = QDir(QCoreApplication::applicationDirPath())
+                                    .absoluteFilePath(QStringLiteral("plugins/com.janus.geometry/jpegtran"));
+    if (QFileInfo(pluginLocal).isExecutable()) return pluginLocal;
+
+    const QString onPath = QStandardPaths::findExecutable(QStringLiteral("jpegtran"));
+    if (!onPath.isEmpty()) return onPath;
+
+#  ifdef JANUS_JPEGTRAN_EXECUTABLE
+    const QString configured = QString::fromUtf8(JANUS_JPEGTRAN_EXECUTABLE);
+    if (!configured.isEmpty()) {
+        const QFileInfo fi(configured);
+        if (fi.exists() && fi.isExecutable()) return configured;
+    }
+#  endif
+    return {};
+#endif
+}
 
 }  // namespace
 

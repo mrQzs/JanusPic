@@ -61,3 +61,4 @@ target_link_libraries(tThumbnailProvider PRIVATE
 )
 add_dependencies(tThumbnailProvider janus-thumbnail-provider)
 add_test(NAME ThumbnailProvider COMMAND tThumbnailProvider)
+set_tests_properties(ThumbnailProvider PROPERTIES LABELS "Win32Only")

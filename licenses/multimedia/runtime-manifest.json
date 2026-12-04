@@ -41,5 +41,85 @@
       "size": 752864,
       "sha256": "a42b898728beb936d7afeb6dbf4da00ea70b4c859eb9c5526d4491db11c42e7e"
     }
-  ]
+  ],
+  "platforms": {
+    "windows": {
+      "arch": "x86_64",
+      "qtVersion": "6.10.1",
+      "ffmpegVersion": "7.1.2",
+      "ffmpegLicense": "LGPL version 2.1 or later",
+      "files": [
+        {
+          "path": "Qt6Multimedia.dll",
+          "size": 1236704,
+          "sha256": "8c8dc100a6cb380a63bdceb2d31260fd86f960efa02a4f680ffc007308e5d38d"
+        },
+        {
+          "path": "multimedia/ffmpegmediaplugin.dll",
+          "size": 636128,
+          "sha256": "32e376f8c5eacbebc14c67de643e158e9d348a3a2687b1de30c51685f60610cc"
+        },
+        {
+          "path": "avcodec-61.dll",
+          "size": 13922528,
+          "sha256": "4940786f6142a7f3aaf1f7eda0d900e034e5f52647877d0561be09a14af982a1"
+        },
+        {
+          "path": "avformat-61.dll",
+          "size": 2643168,
+          "sha256": "b83090d4b48106fc356bdd87f82308c61d74b535cc54a5fcddedd3e2769461ee"
+        },
+        {
+          "path": "avutil-59.dll",
+          "size": 1199328,
+          "sha256": "a3bc0cec3d31605ba6bf04b1e86751db75412df79893a3fc36304d182dde438a"
+        },
+        {
+          "path": "swresample-5.dll",
+          "size": 248032,
+          "sha256": "9a9de93e8d0a49e19bda03b34830973b31788b95cc425463b8cd3b18e394c48e"
+        },
+        {
+          "path": "swscale-8.dll",
+          "size": 752864,
+          "sha256": "a42b898728beb936d7afeb6dbf4da00ea70b4c859eb9c5526d4491db11c42e7e"
+        }
+      ]
+    },
+    "darwin": {
+      "arch": "universal2",
+      "qtVersion": "6.10.1",
+      "ffmpegVersion": "7.1.2",
+      "ffmpegLicense": "LGPL version 2.1 or later",
+      "files": [
+        "QtMultimedia.framework",
+        "plugins/multimedia/libffmpegmediaplugin.dylib",
+        "plugins/multimedia/libdarwinmediaplugin.dylib",
+        "libavcodec.61.19.101.dylib",
+        "libavformat.61.7.100.dylib",
+        "libavutil.59.39.100.dylib",
+        "libswresample.5.3.100.dylib",
+        "libswscale.8.3.100.dylib"
+      ]
+    },
+    "linux": {
+      "arch": "x86_64",
+      "qtVersion": "6.10.1",
+      "ffmpegVersion": "7.1.2",
+      "ffmpegLicense": "LGPL version 2.1 or later",
+      "files": [
+        "libQt6Multimedia.so.6.10.1",
+        "plugins/multimedia/libffmpegmediaplugin.so",
+        "libavcodec.so.61.19.101",
+        "libavformat.so.61.7.100",
+        "libavutil.so.59.39.100",
+        "libswresample.so.5.3.100",
+        "libswscale.so.8.3.100"
+      ]
+    },
+    "ohos": {
+      "status": "placeholder",
+      "backend": "ohos-avplayer"
+    }
+  }
 }

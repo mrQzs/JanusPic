@@ -4,7 +4,7 @@
 
 namespace janus::core {
 
-class TiffImageSource final : public IImageSource {
+class JANUS_CORE_API TiffImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;

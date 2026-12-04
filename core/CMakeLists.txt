@@ -81,10 +81,6 @@ set(_sources
     src/QtImageSource.h
     src/SvgImageSource.cpp
     src/SvgImageSource.h
-    src/WicRuntime.cpp
-    src/WicRuntime.h
-    src/WicImageSource.cpp
-    src/WicImageSource.h
     src/SystemThumbnailer.cpp
     src/VideoThumbnailer.cpp
     src/FloatNormalize.cpp
@@ -118,13 +114,20 @@ if(JANUS_HAS_LIBHEIF)
 endif()
 
 if(JANUS_HAS_LIBJXL)
-    # 当前随仓库分发的 libjxl 为 /MD Release 静态库；与 MSVC Debug
-    # 的 /MDd、_ITERATOR_DEBUG_LEVEL=2 ABI 不兼容。多配置构建中仅在兼容
-    # 的非 Debug 配置编译源，Debug 则明确降级为无 JXL 能力。
-    list(APPEND _sources
-        "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/src/JxlImageSource.cpp>"
-        src/JxlImageSource.h
-    )
+    if(MSVC)
+        # 当前随仓库分发的 libjxl 为 /MD Release 静态库；与 MSVC Debug
+        # 的 /MDd、_ITERATOR_DEBUG_LEVEL=2 ABI 不兼容。多配置构建中仅在兼容
+        # 的非 Debug 配置编译源，Debug 则明确降级为无 JXL 能力。
+        list(APPEND _sources
+            "$<$<NOT:$<CONFIG:Debug>>:${CMAKE_CURRENT_SOURCE_DIR}/src/JxlImageSource.cpp>"
+            src/JxlImageSource.h
+        )
+    else()
+        list(APPEND _sources
+            src/JxlImageSource.cpp
+            src/JxlImageSource.h
+        )
+    endif()
 endif()
 
 # F21(规划P44)片1/片2:压缩包直读纯核心抽取器 + 会话(libarchive 封装)。
@@ -140,6 +143,15 @@ endif()
 # F21 浏览器工作台 片1:导出浏览会话(无条件编入;无 libarchive 时走文内 stub,
 # 导出面恒在,消费方免条件编译)。
 list(APPEND _sources src/ArchiveBrowseSession.cpp)
+
+if(WIN32)
+    list(APPEND _sources
+        src/WicRuntime.cpp
+        src/WicRuntime.h
+        src/WicImageSource.cpp
+        src/WicImageSource.h
+    )
+endif()
 
 janus_add_module(janus-core
     PUBLIC_HEADERS_DIR include
@@ -171,12 +183,10 @@ endif()
 
 # R1/T6:WIC 兜底源基建。Windows 系统组件(Win7+ 恒有),零部署增量、
 # 双配置可用,不设 JANUS_HAS_* 门控(设计 T6 §3)。
-target_link_libraries(janus-core PRIVATE windowscodecs ole32)
-
 # F27 片1:Shell 视频缩略图(IShellItemImageFactory/IPropertyStore)。
 # shell32/gdi32 在 MSVC 默认库,propsys 不在——显式全列防默认库策略变化。
 if(WIN32)
-    target_link_libraries(janus-core PRIVATE shell32 gdi32 propsys mscms)
+    target_link_libraries(janus-core PRIVATE windowscodecs ole32 shell32 gdi32 propsys mscms)
 endif()
 
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
@@ -184,13 +194,15 @@ endif()
 if(JANUS_HAS_ZLIB)
     target_compile_definitions(janus-core PRIVATE JANUS_SVG_HAS_ZLIB=1)
     target_link_libraries(janus-core PRIVATE janus::zlib)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_ZLIB_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying zlib runtime DLL next to janus-core (SVG .svgz)"
-        VERBATIM
-    )
+    if(WIN32 AND JANUS_ZLIB_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_ZLIB_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying zlib runtime DLL next to janus-core (SVG .svgz)"
+            VERBATIM
+        )
+    endif()
 endif()
 
 # R1/T6.5:core 不再依赖 OpenCV(OpenCvImageSource 已删,兜底由
@@ -200,46 +212,57 @@ endif()
 if(JANUS_HAS_TIFF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_TIFF=1)
     target_link_libraries(janus-core PRIVATE TIFF::tiff)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_TIFF_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying TIFF runtime DLLs next to janus-core"
-        VERBATIM
-    )
+    if(WIN32 AND JANUS_TIFF_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_TIFF_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying TIFF runtime DLLs next to janus-core"
+            VERBATIM
+        )
+    endif()
 endif()
 
 if(JANUS_HAS_LIBRAW)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBRAW=1)
     target_link_libraries(janus-core PRIVATE janus::libraw)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_LIBRAW_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying LibRaw runtime DLLs next to janus-core"
-        VERBATIM
-    )
+    if(WIN32 AND JANUS_LIBRAW_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_LIBRAW_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying LibRaw runtime DLLs next to janus-core"
+            VERBATIM
+        )
+    endif()
 endif()
 
 if(JANUS_HAS_LIBHEIF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBHEIF=1)
     target_link_libraries(janus-core PRIVATE janus::libheif)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_LIBHEIF_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying libheif runtime DLLs next to janus-core"
-        VERBATIM
-    )
+    if(WIN32 AND JANUS_LIBHEIF_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_LIBHEIF_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying libheif runtime DLLs next to janus-core"
+            VERBATIM
+        )
+    endif()
 endif()
 
 # F20(规划P36):libjxl 五库静态编入——无运行时 DLL,无拷贝段;能力
 # 与 janus-core.dll 同生死,不存在半配置状态(设计 §2.3/§6)。
 if(JANUS_HAS_LIBJXL)
-    target_compile_definitions(janus-core PRIVATE
-        "$<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_LIBJXL=1>")
-    target_link_libraries(janus-core PRIVATE
-        "$<$<NOT:$<CONFIG:Debug>>:janus::libjxl>")
+    if(MSVC)
+        target_compile_definitions(janus-core PRIVATE
+            "$<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_LIBJXL=1>")
+        target_link_libraries(janus-core PRIVATE
+            "$<$<NOT:$<CONFIG:Debug>>:janus::libjxl>")
+    else()
+        target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBJXL=1)
+        target_link_libraries(janus-core PRIVATE janus::libjxl)
+    endif()
 endif()
 
 # F21(规划P44):压缩包直读 ZIP/RAR/7z。libarchive SHARED IMPORTED,运行时
@@ -249,23 +272,31 @@ endif()
 if(JANUS_HAS_LIBARCHIVE)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBARCHIVE=1)
     target_link_libraries(janus-core PRIVATE janus::libarchive)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_LIBARCHIVE_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying libarchive runtime DLLs next to janus-core (F21 压缩包直读)"
-        VERBATIM
-    )
+    if(NOT WIN32)
+        find_package(Iconv REQUIRED)
+        target_link_libraries(janus-core PRIVATE Iconv::Iconv)
+    endif()
+    if(WIN32 AND JANUS_LIBARCHIVE_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_LIBARCHIVE_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying libarchive runtime DLLs next to janus-core (F21 压缩包直读)"
+            VERBATIM
+        )
+    endif()
 endif()
 
 if(JANUS_HAS_LIBEXIF)
     target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBEXIF=1)
     target_link_libraries(janus-core PRIVATE janus::libexif)
-    add_custom_command(TARGET janus-core POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${JANUS_LIBEXIF_RUNTIME_DLLS}
-                "$<TARGET_FILE_DIR:janus-core>"
-        COMMENT "Copying libexif runtime DLLs next to janus-core"
-        VERBATIM
-    )
+    if(WIN32 AND JANUS_LIBEXIF_RUNTIME_DLLS)
+        add_custom_command(TARGET janus-core POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${JANUS_LIBEXIF_RUNTIME_DLLS}
+                    "$<TARGET_FILE_DIR:janus-core>"
+            COMMENT "Copying libexif runtime DLLs next to janus-core"
+            VERBATIM
+        )
+    endif()
 endif()

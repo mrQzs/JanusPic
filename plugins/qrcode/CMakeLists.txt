@@ -57,4 +57,11 @@ if(MSVC)
         third_party/quirc/identify.c
         third_party/quirc/version_db.c
         PROPERTIES COMPILE_OPTIONS "/W0")
+else()
+    set_source_files_properties(
+        third_party/quirc/quirc.c
+        third_party/quirc/decode.c
+        third_party/quirc/identify.c
+        third_party/quirc/version_db.c
+        PROPERTIES COMPILE_OPTIONS "-w")
 endif()

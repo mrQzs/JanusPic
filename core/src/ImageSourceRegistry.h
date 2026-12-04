@@ -7,7 +7,7 @@
 
 namespace janus::core {
 
-class ImageSourceRegistry final : public IImageSourceRegistry {
+class JANUS_CORE_API ImageSourceRegistry final : public IImageSourceRegistry {
 public:
     void                          registerSource(std::shared_ptr<IImageSource> src) override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;

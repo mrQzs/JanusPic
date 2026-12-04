@@ -256,19 +256,28 @@ janus_add_module(janus-ui
     PUBLIC_HEADERS_DIR include
     SOURCES        ${_public_headers} ${_sources}
     PUBLIC_LINKS   Qt6::Widgets Qt6::Svg Qt6::Concurrent Qt6::PrintSupport janus::janus-core janus::janus-plugin-sdk janus::janus-base janus::janus-ui-kit
-    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets Qt6::Multimedia Qt6::GuiPrivate
+    PRIVATE_LINKS  Qt6::Network Qt6::OpenGLWidgets
     EXPORT_MACRO   JANUS_UI_API
     EXPORT_HEADER  janus/ui/janus_ui_export.h
 )
 
 target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 
-qt_add_shaders(janus-ui janus_residency_shaders
-    PREFIX "/janus/shaders"
-    BASE resources/shaders
-    GLSL "300 es,330"
-    FILES resources/shaders/residency.vert resources/shaders/residency.frag
-)
+if(JANUS_ENABLE_MULTIMEDIA)
+    target_compile_definitions(janus-ui PRIVATE JANUS_ENABLE_MULTIMEDIA=1)
+    target_link_libraries(janus-ui PRIVATE Qt6::Multimedia)
+endif()
+
+if(JANUS_ENABLE_QRHI_WIDGET)
+    target_compile_definitions(janus-ui PRIVATE JANUS_ENABLE_QRHI_WIDGET=1)
+    target_link_libraries(janus-ui PRIVATE Qt6::GuiPrivate)
+    qt_add_shaders(janus-ui janus_residency_shaders
+        PREFIX "/janus/shaders"
+        BASE resources/shaders
+        GLSL "300 es,330"
+        FILES resources/shaders/residency.vert resources/shaders/residency.frag
+    )
+endif()
 
 # 无边框窗口:DWM 阴影/帧扩展(MainWindow::setupFramelessWindow / nativeEvent)。
 # user32:片F4 设为壁纸(WallpaperSetter::applySystem 的 SystemParametersInfoW)。

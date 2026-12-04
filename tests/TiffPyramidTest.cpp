@@ -341,7 +341,8 @@ void TiffPyramidTest::leadingReducedDirectoriesAndReducedOnlyFallback() {
     auto stream = source.open(makeFile(dir.path(), QStringLiteral("leading-reduced.tif"), {reduced, base}));
     QVERIFY(stream); QCOMPARE(stream->frameCount(), 1); QCOMPARE(stream->size(), QSize(64, 48));
     QCOMPARE(stream->readFrame(0), expected(base));
-    const auto pyramid = dynamic_cast<ITiledImageStream*>(stream.get())->pyramid(0); QVERIFY(pyramid);
+    const auto* tiled = dynamic_cast<ITiledImageStream*>(stream.get()); QVERIFY(tiled);
+    const auto pyramid = tiled->pyramid(0); QVERIFY(pyramid);
     const int half = pyramid->levelSizes().indexOf(QSize(32, 24)); QVERIFY(half >= 0);
     QCOMPARE(pyramid->readRegion(half, QRect(0, 0, 32, 24)), expected(reduced));
     auto alone = source.open(makeFile(dir.path(), QStringLiteral("reduced-only.tif"), {reduced}));

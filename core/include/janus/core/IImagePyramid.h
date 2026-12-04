@@ -14,9 +14,9 @@ class ExactImageBackingProof;
 // Independent capability interfaces: the existing IImageStream and
 // IDocumentSession vtables remain unchanged. Providers outlive their stream,
 // are immutable and support concurrent worker-thread reads.
-class IImagePyramid {
+class JANUS_CORE_API IImagePyramid {
 public:
-    virtual ~IImagePyramid() = default;
+    virtual ~IImagePyramid();
     // Full, orientation-correct page first, then strictly smaller levels.
     // Levels need not be exact powers of two. Use their actual size ratios.
     virtual QList<QSize> levelSizes() const = 0;
@@ -28,15 +28,15 @@ public:
                               const std::atomic_bool* cancel = nullptr) const = 0;
 };
 
-class ITiledImageStream {
+class JANUS_CORE_API ITiledImageStream {
 public:
-    virtual ~ITiledImageStream() = default;
+    virtual ~ITiledImageStream();
     virtual std::shared_ptr<const IImagePyramid> pyramid(int page = 0) const = 0;
 };
 
-class IPyramidDocumentSession {
+class JANUS_CORE_API IPyramidDocumentSession {
 public:
-    virtual ~IPyramidDocumentSession() = default;
+    virtual ~IPyramidDocumentSession();
     virtual std::shared_ptr<const IImagePyramid> currentPyramid() const = 0;
 };
 

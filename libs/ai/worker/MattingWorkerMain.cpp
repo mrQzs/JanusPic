@@ -37,7 +37,9 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace {
 
@@ -1250,11 +1252,15 @@ int main(int argc, char* argv[]) {
         QByteArray model = readVerifiedModel(request);
         verifyAsset(request.runtimePath, request.runtimeSha256, kMaxRuntimeBytes);
         if (request.provider == QStringLiteral("dml")) {
+#ifdef _WIN32
             verifyAsset(request.providerLibraryPath, request.providerLibrarySha256, kMaxRuntimeBytes);
             // onnxruntime.dll 静态导入 DirectML.dll;System32 里也有一份旧版。先按完整路径
             // 装入校验过的这份,之后按名字解析时加载器直接复用已装入的模块。
             require(LoadLibraryExW(reinterpret_cast<LPCWSTR>(request.providerLibraryPath.utf16()), nullptr,
                                    LOAD_WITH_ALTERED_SEARCH_PATH) != nullptr, "gpu_unavailable");
+#else
+            require(false, "gpu_unavailable");
+#endif
         }
         if (request.protocol == 4) {
             QByteArray recModel = readVerifiedBytes(request.recModelPath, request.recModelSha256, kMaxModelBytes);

@@ -15,6 +15,7 @@ namespace janus::ai::detail {
 
 inline constexpr const char* kWorkerStartupEnvironment = "JANUS_PERF_WORKER_STARTUP_DIAGNOSTICS";
 
+#ifdef Q_OS_WIN
 // Recognize the numeric value 1 accepted by the base-0 JANUS_PERF_DISABLE
 // switch without invoking Qt, locale initialization, or allocating at main entry.
 inline bool startupDisableIsOne(const wchar_t* value) noexcept {
@@ -43,6 +44,7 @@ inline bool startupDisableIsOne(const wchar_t* value) noexcept {
     while (space(*value)) ++value;
     return digitSeen && !*value && number == 1;
 }
+#endif
 
 struct WorkerStartupPlatform {
     static bool requested() noexcept {

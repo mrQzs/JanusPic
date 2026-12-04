@@ -3,7 +3,9 @@
 #include "janus/base/ThreadPoolTuning.h"
 
 #include <libheif/heif.h>
-#include <libheif/heif_items.h>
+#if LIBHEIF_NUMERIC_VERSION >= 0x01120000
+#  include <libheif/heif_items.h>
+#endif
 
 #include <QColorSpace>
 #include <QFile>
@@ -31,10 +33,12 @@ using ImagePtr  = std::unique_ptr<heif_image, ImageDeleter>;
 // 只做粗分流,「主项编码是否可解」由 open() 的 primaryDecodable 钉死,
 // 不可解则返回 nullptr 让 registry 回退,避免本源吃死文件。
 // F19:av01 在 dav1d 编入构建下判可解,AVIF 走通;旧构建照旧拒收回退。
+#if LIBHEIF_NUMERIC_VERSION >= 0x01120000
 constexpr uint32_t fourcc(const char (&s)[5]) {
     return (uint32_t(uint8_t(s[0])) << 24) | (uint32_t(uint8_t(s[1])) << 16) |
            (uint32_t(uint8_t(s[2])) << 8) | uint32_t(uint8_t(s[3]));
 }
+#endif
 
 // 主图像项的编码是否为当前构建可解:
 // - hvc1(HEVC)/unci(ISO 23001-17 无压缩)按编入的解码器查询;
@@ -43,6 +47,7 @@ constexpr uint32_t fourcc(const char (&s)[5]) {
 //   灰区,注释声明);
 // - av01 及其他未知编码(jpeg/j2k1/vvc1…)一律判不可解 → open 返回空。
 bool primaryDecodable(heif_context* ctx, heif_image_handle* handle) {
+#if LIBHEIF_NUMERIC_VERSION >= 0x01120000
     const uint32_t type =
         heif_item_get_item_type(ctx, heif_image_handle_get_item_id(handle));
     if (type == fourcc("grid") || type == fourcc("iden") || type == fourcc("iovl"))
@@ -56,6 +61,12 @@ bool primaryDecodable(heif_context* ctx, heif_image_handle* handle) {
         fmt = heif_compression_AV1;
     if (fmt == heif_compression_undefined) return false;
     return heif_have_decoder_for_format(fmt) != 0;
+#else
+    Q_UNUSED(ctx)
+    Q_UNUSED(handle)
+    return heif_have_decoder_for_format(heif_compression_HEVC) != 0 ||
+           heif_have_decoder_for_format(heif_compression_AV1) != 0;
+#endif
 }
 
 }  // namespace
@@ -154,6 +165,7 @@ QColorSpace readIccColorSpace(heif_image_handle* handle) {
 // 精确命中白名单才开——坏 ICC + P3 nclx 的文件仍正确 passthrough +
 // 贴 P3。其余组合(缺失/unspecified/sRGB/HDR/其他 SDR)走 libheif
 // 默认「转 sRGB」(heif_decoding.h v10 注释)。
+#if LIBHEIF_NUMERIC_VERSION >= 0x01150000
 bool nclxWhitelistHit(heif_image_handle* handle) {
     heif_color_profile_nclx* nclx = nullptr;
     if (heif_image_handle_get_nclx_color_profile(handle, &nclx).code !=
@@ -164,6 +176,7 @@ bool nclxWhitelistHit(heif_image_handle* handle) {
     heif_nclx_color_profile_free(nclx);
     return hit;
 }
+#endif
 
 // T7.2/F19 §3.2 规则3(复核修正:贴标与决策同源):
 // - ICC:iccSpace 由 readIccColorSpace 预解析并与 passthrough 决策共用
@@ -230,10 +243,14 @@ QImage decodePrimary(heif_image_handle* handle, qint64 encodedBytes) {
     // nclx 白名单判定,「passthrough 范围 == 可贴标范围」构造性闭环。
     const QColorSpace iccSpace = readIccColorSpace(handle);
     bool passthrough = false;
+#if LIBHEIF_NUMERIC_VERSION >= 0x01150000
     if (gateOk && (iccSpace.isValid() || nclxWhitelistHit(handle))) {
         opts->output_image_nclx_profile_passthrough = 1;
         passthrough = true;
     }
+#else
+    Q_UNUSED(gateOk)
+#endif
 
     heif_image* rawImg = nullptr;
     const heif_error err = heif_decode_image(
@@ -247,8 +264,15 @@ QImage decodePrimary(heif_image_handle* handle, qint64 encodedBytes) {
     const int h = heif_image_get_primary_height(img.get());
     if (w <= 0 || h <= 0) return {};
     size_t stride = 0;
+#if LIBHEIF_NUMERIC_VERSION >= 0x01140000
     const uint8_t* src = heif_image_get_plane_readonly2(
         img.get(), heif_channel_interleaved, &stride);
+#else
+    int strideInt = 0;
+    const uint8_t* src = heif_image_get_plane_readonly(
+        img.get(), heif_channel_interleaved, &strideInt);
+    stride = strideInt > 0 ? size_t(strideInt) : 0;
+#endif
     if (!src) return {};
 
     if (deep) {

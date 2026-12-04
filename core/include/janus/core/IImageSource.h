@@ -15,7 +15,7 @@ namespace janus::core {
 
 class JANUS_CORE_API IImageStream {
 public:
-    virtual ~IImageStream() = default;
+    virtual ~IImageStream();
 
     virtual QSize   size() const noexcept   = 0;
     virtual int     frameCount() const noexcept { return 1; }
@@ -50,13 +50,13 @@ public:
 // compression) directly to DocumentSession instead of generic "decode failed".
 class JANUS_CORE_API IDiagnosticImageStream {
 public:
-    virtual ~IDiagnosticImageStream() = default;
+    virtual ~IDiagnosticImageStream();
     virtual QString lastError() const = 0;
 };
 
 class JANUS_CORE_API IImageSource {
 public:
-    virtual ~IImageSource() = default;
+    virtual ~IImageSource();
 
     virtual bool canHandle(const QByteArray& magicHeader,
                            const QString&     filePath) const = 0;
@@ -68,7 +68,7 @@ public:
 
 class JANUS_CORE_API IImageSourceRegistry {
 public:
-    virtual ~IImageSourceRegistry() = default;
+    virtual ~IImageSourceRegistry();
 
     virtual void                          registerSource(std::shared_ptr<IImageSource> src) = 0;
     virtual std::unique_ptr<IImageStream> open(const QString& filePath) = 0;

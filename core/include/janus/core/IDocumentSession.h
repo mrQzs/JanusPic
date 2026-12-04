@@ -10,7 +10,7 @@ namespace janus::core {
 
 class JANUS_CORE_API IDocumentSession {
 public:
-    virtual ~IDocumentSession() = default;
+    virtual ~IDocumentSession();
 
     virtual bool    open(const QString& filePath) = 0;
     virtual void    close() = 0;

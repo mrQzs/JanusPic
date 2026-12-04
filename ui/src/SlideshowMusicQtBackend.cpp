@@ -1,7 +1,10 @@
 #include "SlideshowMusicController.h"
 
+#ifdef JANUS_ENABLE_MULTIMEDIA
 #include <QAudioBuffer>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QAudioBufferOutput>
+#endif
 #include <QAudioOutput>
 #include <QFileInfo>
 #include <QMediaPlayer>
@@ -36,9 +39,10 @@ public:
         auto* player = new QMediaPlayer(this);
         player->setObjectName(QStringLiteral("slideshowMusicPlayer"));
         m_player = player;
-        m_hadAudioFrames = false;
         player->setAudioOutput(m_output);
         player->setLoops(QMediaPlayer::Once);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        m_hadAudioFrames = false;
         auto* decoded = new QAudioBufferOutput(player);
         player->setAudioBufferOutput(decoded);
         connect(decoded, &QAudioBufferOutput::audioBufferReceived, this,
@@ -49,6 +53,7 @@ public:
                 emit audioDecoded(generation, buffer.frameCount(), buffer.startTime());
             }
         });
+#endif
         auto* loadingTimeout = new QTimer(player);
         loadingTimeout->setSingleShot(true);
         loadingTimeout->setInterval(15000);
@@ -63,7 +68,11 @@ public:
                 loadingTimeout->stop();
                 emit eventOccurred(generation, player->hasAudio() ? Event::Ready : Event::Failed);
             } else if (status == QMediaPlayer::EndOfMedia) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
                 emit eventOccurred(generation, m_hadAudioFrames ? Event::Ended : Event::Failed);
+#else
+                emit eventOccurred(generation, Event::Ended);
+#endif
             } else if (status == QMediaPlayer::InvalidMedia) {
                 loadingTimeout->stop();
                 emit eventOccurred(generation, Event::Failed);
@@ -105,7 +114,9 @@ public:
         for (auto* child : children) child->disconnect(this);
         previous->stop();
         previous->setAudioOutput(nullptr);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         previous->setAudioBufferOutput(nullptr);
+#endif
         previous->deleteLater();
     }
     void setVolume(int volume) override {
@@ -124,13 +135,40 @@ private:
     int m_volume = 35;
     bool m_muted = false;
     bool m_silentDecode = false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     bool m_hadAudioFrames = false;
+#endif
 };
 } // namespace
 
 SlideshowMusicBackend* createQtSlideshowMusicBackend(QObject* parent, bool silentDecode) {
     return new QtMusicBackend(parent, silentDecode);
 }
+
+#else
+
+namespace janus::ui {
+namespace {
+class NullMusicBackend final : public SlideshowMusicBackend {
+public:
+    explicit NullMusicBackend(QObject* parent) : SlideshowMusicBackend(parent) {}
+
+    void load(const QString&, quint64 generation) override {
+        emit eventOccurred(generation, Event::Failed);
+    }
+    void play(quint64) override {}
+    void pause(quint64) override {}
+    void stop() override {}
+    void setVolume(int) override {}
+    void setMuted(bool) override {}
+};
+} // namespace
+
+SlideshowMusicBackend* createQtSlideshowMusicBackend(QObject* parent, bool) {
+    return new NullMusicBackend(parent);
+}
+
+#endif
 
 SlideshowMusicController::SlideshowMusicController(QObject* parent)
     : SlideshowMusicController(createQtSlideshowMusicBackend(), parent) {}

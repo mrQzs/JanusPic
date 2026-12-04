@@ -33,6 +33,9 @@ set_source_files_properties(third_party/miniz/miniz.c third_party/miniz/miniz_ti
 if(MSVC)
     set_source_files_properties(third_party/miniz/miniz.c third_party/miniz/miniz_tinfl.c
         third_party/miniz/miniz_zip.c PROPERTIES COMPILE_OPTIONS /W0)
+else()
+    set_source_files_properties(third_party/miniz/miniz.c third_party/miniz/miniz_tinfl.c
+        third_party/miniz/miniz_zip.c PROPERTIES COMPILE_OPTIONS -w)
 endif()
 set_target_properties(janus-ai PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_subdirectory(worker)

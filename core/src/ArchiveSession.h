@@ -14,7 +14,7 @@
 
 namespace janus::core {
 
-class ArchiveSession {
+class JANUS_CORE_API ArchiveSession {
 public:
     explicit ArchiveSession(const QString& archivePath);
 

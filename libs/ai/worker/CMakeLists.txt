@@ -10,6 +10,19 @@ target_include_directories(JanusAiWorker PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/onnxruntime/include")
 target_link_libraries(JanusAiWorker PRIVATE Qt6::Core Qt6::Gui janus::perf)
 set_target_properties(JanusAiWorker PROPERTIES WIN32_EXECUTABLE FALSE)
+if(APPLE)
+    set_target_properties(JanusAiWorker PROPERTIES
+        MACOSX_RPATH  ON
+        BUILD_RPATH   "@executable_path;@executable_path/../Frameworks"
+        INSTALL_RPATH "@executable_path;@executable_path/../Frameworks"
+    )
+elseif(UNIX)
+    set_target_properties(JanusAiWorker PROPERTIES
+        BUILD_RPATH_USE_ORIGIN ON
+        BUILD_RPATH            "$ORIGIN"
+        INSTALL_RPATH          "$ORIGIN"
+    )
+endif()
 janus_apply_lto(JanusAiWorker)
 
 # Resolve QtGui after the initial Windows loader work has completed to avoid

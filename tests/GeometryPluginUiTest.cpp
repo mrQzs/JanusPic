@@ -22,11 +22,13 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QImage>
 #include <QGraphicsView>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QScopeGuard>
@@ -57,6 +59,35 @@ QString writeProbeImage(const QDir& dir, const QString& name) {
 // 仅在"插件"菜单内找：内核视图菜单有同名"水平/垂直翻转"（显示级，不改源图），
 // 插件的像素级命令锚定在 main_menu/plugins。
 using janus::test::findPluginActionByText;
+
+bool hasJpegtran() {
+#ifdef Q_OS_WIN
+    const QString bundled = QDir(QCoreApplication::applicationDirPath())
+                                .absoluteFilePath(QStringLiteral("jpegtran.exe"));
+    if (QFileInfo::exists(bundled)) return true;
+#  ifdef JANUS_JPEGTRAN_EXECUTABLE
+    const QString configured = QString::fromUtf8(JANUS_JPEGTRAN_EXECUTABLE);
+    if (!configured.isEmpty() && QFileInfo::exists(configured)) return true;
+#  endif
+    return false;
+#else
+    const QString appLocal = QDir(QCoreApplication::applicationDirPath())
+                                 .absoluteFilePath(QStringLiteral("jpegtran"));
+    if (QFileInfo(appLocal).isExecutable()) return true;
+    const QString pluginLocal = QDir(QCoreApplication::applicationDirPath())
+                                    .absoluteFilePath(QStringLiteral("plugins/com.janus.geometry/jpegtran"));
+    if (QFileInfo(pluginLocal).isExecutable()) return true;
+    if (!QStandardPaths::findExecutable(QStringLiteral("jpegtran")).isEmpty()) return true;
+#  ifdef JANUS_JPEGTRAN_EXECUTABLE
+    const QString configured = QString::fromUtf8(JANUS_JPEGTRAN_EXECUTABLE);
+    if (!configured.isEmpty()) {
+        const QFileInfo fi(configured);
+        if (fi.exists() && fi.isExecutable()) return true;
+    }
+#  endif
+    return false;
+#endif
+}
 
 }  // namespace
 
@@ -348,8 +379,7 @@ void GeometryPluginUiTest::cropRotateWorkbenchApplySaveAsPublishes() {
 // 的 JPEG（尺寸换边），文档自动重载。jpegtran.exe 随 geometry 插件部署。
 void GeometryPluginUiTest::losslessJpegRotateRewritesFile() {
     // jpegtran 是可选依赖（CMake JANUS_HAS_JPEGTRAN）：未部署的构建跳过本用例。
-    if (!QFile::exists(QDir(QCoreApplication::applicationDirPath())
-                           .absoluteFilePath(QStringLiteral("jpegtran.exe"))))
+    if (!hasJpegtran())
         QSKIP("jpegtran 未部署（可选依赖），跳过无损旋转用例");
 
     QTemporaryDir tmp; QVERIFY(tmp.isValid());

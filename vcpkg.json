@@ -1,0 +1,51 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "januspic",
+  "version": "2.0.0",
+  "description": "JanusPic cross-platform third-party codec and archive dependencies (aligned with S02 baseline).",
+  "$janusBaselineVersions": {
+    "zlib": "1.3.1",
+    "tiff": "4.7.1",
+    "libraw": "0.22.0",
+    "libheif": "1.23.1",
+    "libjxl": "0.12.0",
+    "libarchive": "3.8.5",
+    "libexif": "0.6.25",
+    "libjpeg-turbo": "3.1.4"
+  },
+  "dependencies": [
+    "zlib",
+    {
+      "name": "tiff",
+      "features": [
+        "jpeg",
+        "zstd"
+      ]
+    },
+    "libraw",
+    {
+      "name": "libheif",
+      "features": [
+        "libde265",
+        "dav1d"
+      ]
+    },
+    "libjxl",
+    {
+      "name": "libarchive",
+      "features": [
+        "crypto",
+        "lz4",
+        "lzma",
+        "zstd"
+      ]
+    },
+    "libexif",
+    {
+      "name": "libjpeg-turbo",
+      "features": [
+        "tools"
+      ]
+    }
+  ]
+}

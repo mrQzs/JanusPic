@@ -86,4 +86,9 @@ QStringList ImageSourceRegistry::sourceNames() const {
     return out;
 }
 
+IImageStream::~IImageStream() = default;
+IDiagnosticImageStream::~IDiagnosticImageStream() = default;
+IImageSource::~IImageSource() = default;
+IImageSourceRegistry::~IImageSourceRegistry() = default;
+
 }  // namespace janus::core

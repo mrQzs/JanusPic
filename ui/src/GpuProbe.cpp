@@ -4,7 +4,7 @@
 #include <QOpenGLContext>
 #include <QGuiApplication>
 #include <QThread>
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && defined(JANUS_ENABLE_QRHI_WIDGET)
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
 #include <memory>
@@ -71,7 +71,7 @@ bool supported() {
 }
 
 bool d3d11Supported() {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) && defined(JANUS_ENABLE_QRHI_WIDGET)
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
     if (!app || QThread::currentThread() != app->thread()
         || QGuiApplication::platformName() != QStringLiteral("windows"))

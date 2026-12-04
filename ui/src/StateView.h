@@ -24,6 +24,9 @@ class LoadSpinner;   // 片1:52px conic 环形加载环(StateView.cpp 内部)
 class StateBadge;    // 片2:92px 圆形 state-ic 徽标(StateView.cpp 内部)
 class ThumbnailLoader;   // 片3:最近 chips 缩略块异步解码
 
+// B8-04:损坏时写「读到第 N 个条目时数据中断」,无图时写还有几个其他文件 / 文件夹。
+struct StateViewArchiveDetail { int brokenAt = 0; int otherFiles = 0; int folders = 0; };
+
 // 看图态「无图像」状态视图：欢迎/加载/错误/空文件夹四页（设计稿 P24）。内部非导出类，仅 MainWindow 使用。
 class StateView : public QWidget {
     Q_OBJECT
@@ -49,8 +52,7 @@ public:
     void showMissing(const QString& fullPath);
     // B8-04:压缩包打不开的几种原因,各自的说明与按钮。
     enum class ArchiveProblem { Encrypted, Corrupt, NoImages, DiskFull, TooLarge, CantOpen };
-    // B8-04:损坏时写「读到第 N 个条目时数据中断」,无图时写还有几个其他文件 / 文件夹。
-    struct ArchiveDetail { int brokenAt = 0; int otherFiles = 0; int folders = 0; };
+    using ArchiveDetail = StateViewArchiveDetail;
     void showArchiveError(const QString& fullPath, ArchiveProblem problem,
                           const ArchiveDetail& detail = {});
     void showEmptyFolder(const QString& dirPath);    // 空文件夹整页态

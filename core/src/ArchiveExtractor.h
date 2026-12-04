@@ -7,6 +7,8 @@
 // 非图 data_skip;solid 只解压一遍。内部 pathname 永不用于构造写盘路径(zip-slip
 // 结构性消除,设计 §6.1);完成后 finalizeNaturalOrder 排自然序 + 安全名重命名。
 
+#include "janus/core/janus_core_export.h"
+
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -63,7 +65,7 @@ struct ExtractHooks {
     std::function<qint64(const QString& dir)>  freeBytes;      // 测试可用空间(空=QStorageInfo)
 };
 
-class ArchiveExtractor {
+class JANUS_CORE_API ArchiveExtractor {
 public:
     // 快速探测(扩展名 + 魔数,不解压):供 openPath 分流。
     static bool        looksLikeArchive(const QString& path);

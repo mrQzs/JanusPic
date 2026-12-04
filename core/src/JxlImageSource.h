@@ -34,9 +34,9 @@ inline constexpr bool jxlWithinPixelLimit(quint32 w, quint32 h,
 // 形态:裸码流 FF 0A;ISOBMFF 容器 12 字节签名盒
 // 00 00 00 0C "JXL " 0D 0A 87 0A。自写判据不依赖链接即可单测,语义
 // 与 JxlSignatureCheck 对 64 字节读头等价。
-bool jxlAcceptsExtension(const QString& ext);
-bool jxlAcceptsMagic(const QByteArray& magic);
-QStringList jxlSupportedExtensions();
+JANUS_CORE_API bool jxlAcceptsExtension(const QString& ext);
+JANUS_CORE_API bool jxlAcceptsMagic(const QByteArray& magic);
+JANUS_CORE_API QStringList jxlSupportedExtensions();
 
 // 设计 §3.2:事件循环穷尽状态机——转移判定为纯函数,生产薄壳只执行
 // action 副作用并原样携带 next 状态,漏更新在构造上不可能;非法序列
@@ -54,7 +54,7 @@ struct JxlLoopStep {
     JxlLoopAction action;
     JxlLoopState  next;
 };
-JxlLoopStep jxlLoopStep(int decoderStatus, bool inputClosed, JxlLoopState s);
+JANUS_CORE_API JxlLoopStep jxlLoopStep(int decoderStatus, bool inputClosed, JxlLoopState s);
 
 // 设计 §3.3:输出格式选择纯函数——alpha 是独立 extra channel,位深/
 // 浮点维度与颜色通道无关,deep 判据四条件或;灰+α 无对应 QImage 格式,
@@ -66,7 +66,7 @@ struct JxlOutputPlan {
     quint32        numChannels;  // 1/2(灰) 4(彩;无α时 libjxl 补不透明)
     QImage::Format format;       // 最终 QImage 格式(中转路=扩展后格式)
 };
-JxlOutputPlan jxlSelectOutputPlan(quint32 colorBits, quint32 colorExponentBits,
+JANUS_CORE_API JxlOutputPlan jxlSelectOutputPlan(quint32 colorBits, quint32 colorExponentBits,
                                   quint32 numColorChannels, quint32 alphaBits,
                                   quint32 alphaExponentBits,
                                   bool alphaPremultiplied);
@@ -80,9 +80,9 @@ JxlOutputPlan jxlSelectOutputPlan(quint32 colorBits, quint32 colorExponentBits,
 //   实际触发面≈0,libjxl 对 enum 灰空间恒能合成 ICC)。
 enum class JxlGrayEncoded { SrgbGray, NonSrgb, Unavailable };
 enum class JxlGrayColorOutcome { UseIcc, ContinueUntagged, Fail };
-JxlGrayColorOutcome jxlGrayColorDecision(bool iccUsable, JxlGrayEncoded encoded);
+JANUS_CORE_API JxlGrayColorOutcome jxlGrayColorDecision(bool iccUsable, JxlGrayEncoded encoded);
 
-class JxlImageSource final : public IImageSource {
+class JANUS_CORE_API JxlImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;

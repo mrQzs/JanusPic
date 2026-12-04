@@ -293,3 +293,59 @@ class BaselineProfileTests(Fixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlatformPortabilityTests(Fixture):
+    def test_non_platform_file_cannot_include_platform_private_header(self):
+        self.write("core/src/platform/win/WicRuntime.h", "#pragma once\n")
+        self.write("core/src/CoreContext.cpp", '#include "platform/win/WicRuntime.h"\n')
+        errors = "\n".join(self.check())
+        self.assertIn("core/src/CoreContext.cpp:1: non-platform or cross-OS file must not include platform-private header", errors)
+
+        self.write("base/src/platform/win/WinHelper.h", "#pragma once\n")
+        self.write("base/include/janus/base/Public.h", '#include "../../../src/platform/win/WinHelper.h"\n')
+        errors = "\n".join(self.check())
+        self.assertIn("base/include/janus/base/Public.h:1: public header exposes private", errors)
+        self.assertIn("base/include/janus/base/Public.h:1: non-platform or cross-OS file must not include platform-private header", errors)
+
+    def test_cross_os_platform_backend_cannot_include_other_os_header(self):
+        self.write("core/src/platform/win/WicRuntime.h", "#pragma once\n")
+        self.write("core/src/platform/win/WicImageSource.cpp", '#include "WicRuntime.h"\n')
+        self.assertEqual([], self.check())
+
+        self.write("core/src/platform/linux/LinuxImpl.cpp", '#include "../win/WicRuntime.h"\n')
+        errors = "\n".join(self.check())
+        self.assertIn("core/src/platform/linux/LinuxImpl.cpp:1: non-platform or cross-OS file must not include platform-private header", errors)
+
+    def test_objective_c_mm_import_is_checked(self):
+        self.write("base/include/janus/base/Log.h", "#pragma once\n")
+        self.write("core/src/platform/macos/MacColor.mm", '#import <Cocoa/Cocoa.h>\n#import "janus/base/Log.h"\n')
+        self.write("core/src/platform/macos/MacHelper.m", '#import "janus/base/Log.h"\n')
+        self.assertEqual([], self.check())
+
+        self.write("ui/include/janus/ui/MainWindow.h", "#pragma once\n")
+        self.write("core/src/platform/macos/MacBad.mm", '#import "janus/ui/MainWindow.h"\n')
+        errors = "\n".join(self.check())
+        self.assertIn("core/src/platform/macos/MacBad.mm:1: forbidden include", errors)
+
+    def test_strict_core_portability_rejects_win32_in_non_platform_core_and_base(self):
+        self.write("base/src/platform/win/Good.cpp", '#include <windows.h>\n#ifdef _WIN32\n#endif\n')
+        self.write("core/src/platform/win/WicGood.cpp", '#include <wincodec.h>\n#ifdef Q_OS_WIN\n#endif\n')
+        self.write(
+            "core/src/CommentOnly.cpp",
+            '// #ifdef Q_OS_WIN\n/* #include <windows.h> */\nauto s = R"(#ifdef _WIN32\n)";\nauto q = "Q_OS_WIN";\n',
+        )
+        self.write("ui/src/UiWin.cpp", '#include <windows.h>\n#ifdef Q_OS_WIN\n#endif\n')
+        strict_checker = BOUNDARIES.BoundaryChecker(self.root, self.policy, strict_core_portability=True)
+        self.assertEqual([], strict_checker.check())
+
+        self.write("base/src/Bad.cpp", '#ifdef Q_OS_WIN\n#endif\n')
+        self.write("core/include/janus/core/Bad.h", '#include <windows.h>\n')
+        self.assertEqual([], self.check())
+
+        strict_errors = "\n".join(
+            BOUNDARIES.BoundaryChecker(self.root, self.policy, strict_core_portability=True).check()
+        )
+        self.assertIn("base/src/Bad.cpp:1: non-platform base file contains forbidden platform dependency (Q_OS_WIN)", strict_errors)
+        self.assertIn("core/include/janus/core/Bad.h:1: non-platform core file contains forbidden platform dependency (windows.h)", strict_errors)
+

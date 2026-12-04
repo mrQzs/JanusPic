@@ -21,7 +21,9 @@
 #include "ExrImageSource.h"
 #include "TgaImageSource.h"
 #include "DdsImageSource.h"
+#ifdef Q_OS_WIN
 #include "WicImageSource.h"
+#endif
 #if JANUS_HAS_LIBRAW
 #include "RawImageSource.h"
 #endif
@@ -110,7 +112,9 @@ void CoreContext::registerBuiltinImageSources() {
     // 兜底后的根治:系统组件零第三方 DLL、双配置可用、GetSize 读头后
     // 分配前拒超限(128MP 同口径,回退链不绕护栏);顺带 JXR/DDS 与系统
     // codec 盲区(装了 HEVC/AV1 扩展即可解,canHandle 认 ftyp 图像品牌)。
+#ifdef Q_OS_WIN
     m_impl->imageSources.registerSource(std::make_shared<WicImageSource>());
+#endif
 }
 
 }  // namespace janus::core

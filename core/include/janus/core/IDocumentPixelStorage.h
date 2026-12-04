@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/core/janus_core_export.h"
 #include "janus/core/ExactImageBacking.h"
 #include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/FrameCache.h"
@@ -143,9 +144,9 @@ public:
     }
 };
 
-class IDocumentPixelStorage {
+class JANUS_CORE_API IDocumentPixelStorage {
 public:
-    virtual ~IDocumentPixelStorage() = default;
+    virtual ~IDocumentPixelStorage();
     virtual DocumentPixelState pixelStorageState() const = 0; // metadata only
     virtual DocumentBackingRequest prepareExactBacking() const = 0;
     virtual bool attachExactBacking(const DocumentBackingResult& result) = 0;

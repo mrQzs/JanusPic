@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.28)
 project(JanusPic
     VERSION      2.0.0
     DESCRIPTION  "JanusPic Viewer — micro-kernel + plugin-based image viewer"
-    LANGUAGES    CXX
+    LANGUAGES    C CXX
 )
 
 # ---------------------------------------------------------------------------
@@ -18,12 +18,32 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
+if(OHOS OR CMAKE_SYSTEM_NAME MATCHES "^(OHOS|HarmonyOS)$")
+    set(JANUS_PLATFORM_HARMONY TRUE)
+else()
+    set(JANUS_PLATFORM_HARMONY FALSE)
+endif()
+
 # Output everything next to the .exe so the launched binary finds DLLs.
 set(JANUS_RUNTIME_OUTPUT_DIR "${CMAKE_BINARY_DIR}/bin")
 set(JANUS_PLUGIN_OUTPUT_DIR  "${JANUS_RUNTIME_OUTPUT_DIR}/plugins")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${JANUS_RUNTIME_OUTPUT_DIR}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${JANUS_RUNTIME_OUTPUT_DIR}")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+set(CMAKE_MACOSX_RPATH ON)
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+if(APPLE)
+    set(CMAKE_BUILD_RPATH "@loader_path;@executable_path;@executable_path/../Frameworks")
+    set(CMAKE_INSTALL_RPATH "@loader_path;@executable_path;@executable_path/../Frameworks")
+elseif(UNIX)
+    set(CMAKE_BUILD_RPATH "$ORIGIN")
+    set(CMAKE_INSTALL_RPATH "$ORIGIN")
+endif()
 
 if(MSVC)
     set(JANUS_MSVC_COMPILE_JOBS "" CACHE STRING "Per-project /MP limit (empty uses MSVC default)")
@@ -32,6 +52,14 @@ if(MSVC)
     endif()
     add_compile_options(/W4 /permissive- /Zc:__cplusplus /utf-8 "/MP${JANUS_MSVC_COMPILE_JOBS}")
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    add_compile_options(-Wall -Wextra -Wpedantic -Wno-unused-parameter)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(-finput-charset=UTF-8 -fexec-charset=UTF-8)
+    endif()
+endif()
+if(UNIX)
+    find_package(Threads REQUIRED)
 endif()
 
 # T10.3:janus 自有二进制(4 模块+20 插件+exe)Release 开 IPO/LTO(/GL+
@@ -61,17 +89,51 @@ endfunction()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
 # ---------------------------------------------------------------------------
-# Qt 6 — pinned to the local install requested by the project owner
+# Qt 6 — pinned to the local install requested by the project owner on Windows
 # ---------------------------------------------------------------------------
-if(NOT DEFINED JANUS_QT_ROOT)
+if(WIN32 AND NOT DEFINED JANUS_QT_ROOT)
     set(JANUS_QT_ROOT "C:/Qt/6.10.1/msvc2022_64" CACHE PATH "Qt 6 install root")
 endif()
-list(APPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
+if(DEFINED JANUS_QT_ROOT AND NOT JANUS_QT_ROOT STREQUAL "")
+    list(PREPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
+elseif(DEFINED ENV{QT_ROOT_DIR} AND NOT "$ENV{QT_ROOT_DIR}" STREQUAL "")
+    set(JANUS_QT_ROOT "$ENV{QT_ROOT_DIR}" CACHE PATH "Qt 6 install root")
+    list(PREPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
+endif()
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets Multimedia LinguistTools)
-# QRhi residency experiments are pinned to the installed Qt private ABI and stay inside janus-ui.
-find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS GuiPrivate)
-find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS ShaderTools)
+option(JANUS_REQUIRE_EXACT_QT_PATCH "Require exact Qt 6.10.1 patch for private RHI ABI" ${WIN32})
+if(JANUS_REQUIRE_EXACT_QT_PATCH)
+    set(_janus_qt_min_version 6.10)
+else()
+    set(_janus_qt_min_version 6.4)
+endif()
+
+find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets LinguistTools)
+
+set(_janus_rhi_default ON)
+if(Qt6_VERSION VERSION_LESS 6.7)
+    set(_janus_rhi_default OFF)
+endif()
+option(JANUS_ENABLE_QRHI_WIDGET "Enable QRhiWidget GPU residency canvas" ${_janus_rhi_default})
+option(JANUS_ENABLE_MULTIMEDIA "Enable Qt6::Multimedia slideshow background music" ON)
+
+if(JANUS_ENABLE_MULTIMEDIA)
+    if(JANUS_REQUIRE_EXACT_QT_PATCH)
+        find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS Multimedia)
+    else()
+        find_package(Qt6 ${Qt6_VERSION} EXACT REQUIRED COMPONENTS Multimedia)
+    endif()
+endif()
+if(JANUS_ENABLE_QRHI_WIDGET)
+    # QRhi residency experiments are pinned to the installed Qt private ABI and stay inside janus-ui.
+    if(JANUS_REQUIRE_EXACT_QT_PATCH)
+        find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS GuiPrivate)
+        find_package(Qt6 6.10.1 EXACT REQUIRED COMPONENTS ShaderTools)
+    else()
+        find_package(Qt6 ${Qt6_VERSION} EXACT REQUIRED COMPONENTS GuiPrivate)
+        find_package(Qt6 ${Qt6_VERSION} EXACT REQUIRED COMPONENTS ShaderTools)
+    endif()
+endif()
 qt_standard_project_setup()
 
 # ---------------------------------------------------------------------------

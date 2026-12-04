@@ -222,7 +222,11 @@ namespace {
 // 与产品同一解析通道,零外部资产)。
 QString makeIccTiff(const QDir& dir, const QString& name, const QColorSpace& cs) {
     const QString path = dir.absoluteFilePath(name);
+#ifdef Q_OS_WIN
     TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+#else
+    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), "w");
+#endif
     Q_ASSERT(tiff);
     const QByteArray icc = cs.iccProfile();
     Q_ASSERT(!icc.isEmpty());

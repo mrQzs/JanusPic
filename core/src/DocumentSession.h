@@ -34,7 +34,7 @@ struct SessionStats {
     qint64 decodeMsMax    = -1;
 };
 
-class DocumentSession final : public QObject, public IDocumentSession, public IPyramidDocumentSession, public IDocumentPixelStorage {
+class JANUS_CORE_API DocumentSession final : public QObject, public IDocumentSession, public IPyramidDocumentSession, public IDocumentPixelStorage {
     Q_OBJECT
 public:
     // precisionPipeline:16d 逃生舱(D2),false=全链降 8。构造读定,重启生效。

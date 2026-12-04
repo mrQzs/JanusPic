@@ -9,7 +9,7 @@ namespace janus::core {
 // Immutable pixel states with independent CPU-history and backing-file budgets.
 // The current state is never evicted. Only explicit releaseCpu drops a state's
 // resident pixels while retaining its backing; ordinary callers stay resident.
-class EditUndoStack {
+class JANUS_CORE_API EditUndoStack {
 public:
     static constexpr qint64 kDefaultBudgetBytes = 512LL * 1024 * 1024;
     static constexpr qint64 kDefaultBackingBudgetBytes = 4LL * 1024 * 1024 * 1024;

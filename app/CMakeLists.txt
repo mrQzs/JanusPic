@@ -18,9 +18,25 @@ if(WIN32)
 endif()
 
 set_target_properties(JanusPic PROPERTIES
-    WIN32_EXECUTABLE TRUE
-    OUTPUT_NAME      JanusPic
+    OUTPUT_NAME JanusPic
 )
+if(WIN32)
+    set_target_properties(JanusPic PROPERTIES WIN32_EXECUTABLE TRUE)
+elseif(APPLE)
+    option(JANUS_MACOSX_BUNDLE "Build JanusPic as a macOS .app bundle" OFF)
+    set_target_properties(JanusPic PROPERTIES
+        MACOSX_BUNDLE ${JANUS_MACOSX_BUNDLE}
+        MACOSX_RPATH  ON
+        BUILD_RPATH   "@executable_path;@executable_path/../Frameworks"
+        INSTALL_RPATH "@executable_path;@executable_path/../Frameworks"
+    )
+elseif(UNIX)
+    set_target_properties(JanusPic PROPERTIES
+        BUILD_RPATH_USE_ORIGIN ON
+        BUILD_RPATH            "$ORIGIN"
+        INSTALL_RPATH          "$ORIGIN"
+    )
+endif()
 
 janus_apply_lto(JanusPic)   # T10.3:Release IPO/LTO(开关见顶层)
 

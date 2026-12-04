@@ -131,6 +131,10 @@ private:
 };
 } // namespace
 
+IImagePyramid::~IImagePyramid() = default;
+ITiledImageStream::~ITiledImageStream() = default;
+IPyramidDocumentSession::~IPyramidDocumentSession() = default;
+
 std::shared_ptr<const IImagePyramid> makeMemoryPyramid(const QImage& image) {
     if (image.isNull()) return {};
     try { return std::make_shared<MemoryPyramid>(image); }

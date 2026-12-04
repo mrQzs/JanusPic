@@ -48,7 +48,28 @@ function(janus_add_module target)
         WINDOWS_EXPORT_ALL_SYMBOLS OFF
         POSITION_INDEPENDENT_CODE  ON
         DEBUG_POSTFIX              "d"
+        CXX_VISIBILITY_PRESET      hidden
+        C_VISIBILITY_PRESET        hidden
+        VISIBILITY_INLINES_HIDDEN  ON
     )
+
+    if(APPLE)
+        set_target_properties(${target} PROPERTIES
+            MACOSX_RPATH  ON
+            BUILD_RPATH   "@loader_path;@executable_path;@executable_path/../Frameworks"
+            INSTALL_RPATH "@loader_path;@executable_path;@executable_path/../Frameworks"
+        )
+    elseif(UNIX)
+        set_target_properties(${target} PROPERTIES
+            BUILD_RPATH_USE_ORIGIN ON
+            BUILD_RPATH            "$ORIGIN"
+            INSTALL_RPATH          "$ORIGIN"
+        )
+    endif()
+
+    if(UNIX AND TARGET Threads::Threads)
+        target_link_libraries(${target} PRIVATE Threads::Threads)
+    endif()
 
     janus_apply_lto(${target})   # T10.3:Release IPO/LTO(开关见顶层)
 endfunction()
@@ -71,9 +92,27 @@ function(janus_add_plugin target)
     add_library(${target} MODULE ${P_SOURCES})
 
     set_target_properties(${target} PROPERTIES
-        PREFIX        ""
-        DEBUG_POSTFIX ""
+        PREFIX                    ""
+        DEBUG_POSTFIX             ""
+        CXX_VISIBILITY_PRESET     hidden
+        C_VISIBILITY_PRESET       hidden
+        VISIBILITY_INLINES_HIDDEN ON
     )
+
+    if(APPLE)
+        set_target_properties(${target} PROPERTIES
+            SUFFIX        ".dylib"
+            MACOSX_RPATH  ON
+            BUILD_RPATH   "@loader_path/../..;@executable_path;@executable_path/../Frameworks"
+            INSTALL_RPATH "@loader_path/../..;@executable_path;@executable_path/../Frameworks"
+        )
+    elseif(UNIX)
+        set_target_properties(${target} PROPERTIES
+            BUILD_RPATH_USE_ORIGIN ON
+            BUILD_RPATH            "$ORIGIN/../..;$ORIGIN"
+            INSTALL_RPATH          "$ORIGIN/../..;$ORIGIN"
+        )
+    endif()
 
     # Mirror the .exe's per-config output so the plugin lands at
     #   <exe_dir>/plugins/<id>/<basename>.dll for every configuration.
@@ -93,6 +132,9 @@ function(janus_add_plugin target)
     endif()
 
     target_link_libraries(${target} PRIVATE ${P_LINKS})
+    if(UNIX AND TARGET Threads::Threads)
+        target_link_libraries(${target} PRIVATE Threads::Threads)
+    endif()
 
     janus_apply_lto(${target})   # T10.3:Release IPO/LTO(开关见顶层)
 

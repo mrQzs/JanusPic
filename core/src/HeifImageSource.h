@@ -32,10 +32,10 @@ inline constexpr bool heifWithinPixelLimit(qint64 w, qint64 h,
 // 二进制只能命中真实能力的一支);生产薄壳传 heifHasAv1Decoder() 真值。
 // avif 仅在有 AV1 解码器时认领/上报:旧 3rdparty(无 dav1d)不产生
 // 「对话框可选但打不开」的假可用(WIC 源同款原则,T6 §2.6)。
-bool heifHasAv1Decoder() noexcept;   // .cpp 封装 heif_have_decoder_for_format
-bool heifAcceptsExtension(const QString& ext, bool hasAv1);
-bool heifAcceptsMagic(const QByteArray& magic, bool hasAv1);
-QStringList heifSupportedExtensions(bool hasAv1);
+JANUS_CORE_API bool heifHasAv1Decoder() noexcept;   // .cpp 封装 heif_have_decoder_for_format
+JANUS_CORE_API bool heifAcceptsExtension(const QString& ext, bool hasAv1);
+JANUS_CORE_API bool heifAcceptsMagic(const QByteArray& magic, bool hasAv1);
+JANUS_CORE_API QStringList heifSupportedExtensions(bool hasAv1);
 
 // F19 §3.2 规则1:decoding options 版本闸——output_image_nclx_profile_
 // passthrough 是 v10 字段(libheif ≥1.21 分配);新 EXE 配旧 heif.dll 时
@@ -45,7 +45,7 @@ inline constexpr bool heifOptionsAllowPassthrough(bool optionsValid,
     return optionsValid && optionsVersion >= 10;
 }
 
-class HeifImageSource final : public IImageSource {
+class JANUS_CORE_API HeifImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;

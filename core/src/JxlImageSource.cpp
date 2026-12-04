@@ -162,8 +162,14 @@ bool probeBasicInfo(const QByteArray& bytes, JxlBasicInfo* out) {
 // 显式 DATA target,防误用 ORIGINAL)。
 JxlGrayEncoded classifyEncodedGray(JxlDecoder* dec) {
     JxlColorEncoding enc;
+#if JPEGXL_NUMERIC_VERSION < JPEGXL_COMPUTE_NUMERIC_VERSION(0, 9, 0)
+    if (JxlDecoderGetColorAsEncodedProfile(dec, nullptr,
+                                           JXL_COLOR_PROFILE_TARGET_DATA,
+                                           &enc) != JXL_DEC_SUCCESS)
+#else
     if (JxlDecoderGetColorAsEncodedProfile(dec, JXL_COLOR_PROFILE_TARGET_DATA,
                                            &enc) != JXL_DEC_SUCCESS)
+#endif
         return JxlGrayEncoded::Unavailable;
     // 实现审(中2):白点是独立维度,Gray+sRGB transfer 不必然 D65——
     // 等价判定三条件齐全才算(非 D65 走 NonSrgb → UseIcc 转换或支3)。
@@ -178,6 +184,18 @@ JxlGrayEncoded classifyEncodedGray(JxlDecoder* dec) {
 // 空;设计 §3.2 两分规则的非致命面)。
 QByteArray readTargetDataIcc(JxlDecoder* dec) {
     size_t len = 0;
+#if JPEGXL_NUMERIC_VERSION < JPEGXL_COMPUTE_NUMERIC_VERSION(0, 9, 0)
+    if (JxlDecoderGetICCProfileSize(dec, nullptr, JXL_COLOR_PROFILE_TARGET_DATA,
+                                    &len) != JXL_DEC_SUCCESS ||
+        len == 0 || len > kMaxIccBytes)
+        return {};
+    QByteArray buf(int(len), Qt::Uninitialized);
+    if (JxlDecoderGetColorAsICCProfile(dec, nullptr,
+                                       JXL_COLOR_PROFILE_TARGET_DATA,
+                                       reinterpret_cast<uint8_t*>(buf.data()),
+                                       len) != JXL_DEC_SUCCESS)
+        return {};
+#else
     if (JxlDecoderGetICCProfileSize(dec, JXL_COLOR_PROFILE_TARGET_DATA, &len) !=
             JXL_DEC_SUCCESS ||
         len == 0 || len > kMaxIccBytes)
@@ -187,6 +205,7 @@ QByteArray readTargetDataIcc(JxlDecoder* dec) {
                                        reinterpret_cast<uint8_t*>(buf.data()),
                                        len) != JXL_DEC_SUCCESS)
         return {};
+#endif
     return buf;
 }
 

@@ -19,7 +19,12 @@ bool writeZip(const QString& zipPath,
     struct archive* a = archive_write_new();
     if (!a) return false;
     bool ok = archive_write_set_format_zip(a) == ARCHIVE_OK;
-    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+#ifdef Q_OS_WIN
+    ok = ok && archive_write_open_filename_w(a, reinterpret_cast<const wchar_t*>(zipPath.utf16())) == ARCHIVE_OK;
+#else
+    const QByteArray encodedZipPath = QFile::encodeName(zipPath);
+    ok = ok && archive_write_open_filename(a, encodedZipPath.constData()) == ARCHIVE_OK;
+#endif
     for (const auto& [name, data] : entries) {
         if (!ok) break;
         struct archive_entry* e = archive_entry_new();
@@ -70,8 +75,14 @@ void ArchiveSmokeTest::writeThenReadRoundTrip() {
     QVERIFY(a);
     QCOMPARE(archive_read_support_format_all(a), ARCHIVE_OK);
     QCOMPARE(archive_read_support_filter_all(a), ARCHIVE_OK);
-    QCOMPARE(archive_read_open_filename(a, zipPath.toLocal8Bit().constData(), 10240),
+#ifdef Q_OS_WIN
+    QCOMPARE(archive_read_open_filename_w(a, reinterpret_cast<const wchar_t*>(zipPath.utf16()), 10240),
              ARCHIVE_OK);
+#else
+    const QByteArray encodedZipRead = QFile::encodeName(zipPath);
+    QCOMPARE(archive_read_open_filename(a, encodedZipRead.constData(), 10240),
+             ARCHIVE_OK);
+#endif
 
     int seen = 0;
     QByteArray firstName, firstData;

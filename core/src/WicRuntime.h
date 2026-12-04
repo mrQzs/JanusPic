@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/base/Win32ComScope.h"
+#include "janus/core/janus_core_export.h"
 
 #include <wrl/client.h>
 
@@ -18,7 +19,7 @@ namespace janus::core::wic {
 // 调用级守卫全部在正常调用栈上构造/析构:完全配对、零 TLS、借用路径
 // 生命周期天然短于公寓所有者。MTA 重复初始化仅引用计数递增,开销
 // 相对解码可忽略。
-class ComCallGuard {
+class JANUS_CORE_API ComCallGuard {
 public:
     // 按 MTA 请求初始化本线程 COM。S_OK/S_FALSE 记账,析构在同一调用栈
     // 配对 CoUninitialize;RPC_E_CHANGED_MODE(线程已 STA)不记账不配对,
@@ -39,6 +40,6 @@ private:
 // 缓存的两条生命周期缺陷见上;CoCreateInstance inproc 微秒级)。
 // 须在 usable() 的 ComCallGuard 作用域内调用;失败返回空(调用方按
 // open-null 走回退)。
-Microsoft::WRL::ComPtr<IWICImagingFactory> createFactory();
+JANUS_CORE_API Microsoft::WRL::ComPtr<IWICImagingFactory> createFactory();
 
 }  // namespace janus::core::wic

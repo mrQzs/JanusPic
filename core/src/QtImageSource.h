@@ -8,7 +8,7 @@ namespace janus::core {
 // formats Qt supports out of the box (PNG/JPG/BMP/GIF/WebP via the standard
 // Qt imageformats plugins). Plugins ship higher-priority sources for TIFF /
 // RAW / HEIC / etc.
-class QtImageSource final : public IImageSource {
+class JANUS_CORE_API QtImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;

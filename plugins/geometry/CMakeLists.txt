@@ -26,6 +26,13 @@ janus_add_plugin(geometry
 # DLL 拷贝/delay-load 已随换实现退场,Debug 配置任意角不再禁用。
 
 # P11 切片 4：jpegtran 随插件部署到 exe 目录（QProcess 运行时调用）。
+if(JANUS_HAS_JPEGTRAN)
+    target_compile_definitions(geometry PRIVATE JANUS_HAS_JPEGTRAN=1)
+    if(JANUS_JPEGTRAN_EXECUTABLE)
+        target_compile_definitions(geometry PRIVATE
+            JANUS_JPEGTRAN_EXECUTABLE="${JANUS_JPEGTRAN_EXECUTABLE}")
+    endif()
+endif()
 if(WIN32 AND JANUS_HAS_JPEGTRAN)
     add_custom_command(TARGET geometry POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -13,9 +13,13 @@
 
 #ifdef _WIN32
 #  include <windows.h>
+#else
+#  include <cerrno>
+#  include <iconv.h>
 #endif
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 namespace janus::core {
@@ -60,9 +64,15 @@ ArchiveExtractor::ArchiveExtractor(QStringList imageExtensions, ArchiveBudget bu
 // -------- 文件名解码(设计 §6.7:utf8 → UTF-8 校验 → CP936/GBK → latin1)--------
 QString ArchiveExtractor::decodePathname(const char* utf8OrNull, const char* rawBytesOrNull) {
     if (utf8OrNull && *utf8OrNull) {
-        // libarchive 的 utf8 访问器已成功转换 → 采信。
+        // libarchive 的 utf8 访问器已成功转换 → 采信；但排除 C locale 下将
+        // 非 ASCII 原始字节按 Latin-1 逐字节放宽产生的伪 UTF-8，回退走原始字节解码。
         const QString s = QString::fromUtf8(utf8OrNull);
-        if (!s.isEmpty()) return s;
+        const bool isLatin1Widening =
+            rawBytesOrNull && *rawBytesOrNull &&
+            s == QString::fromLatin1(rawBytesOrNull) &&
+            std::any_of(rawBytesOrNull, rawBytesOrNull + std::strlen(rawBytesOrNull),
+                        [](unsigned char c) { return c >= 0x80; });
+        if (!s.isEmpty() && !isLatin1Widening) return s;
     }
     if (!rawBytesOrNull || !*rawBytesOrNull) return {};
     const QByteArray bytes(rawBytesOrNull);
@@ -82,6 +92,44 @@ QString ArchiveExtractor::decodePathname(const char* utf8OrNull, const char* raw
         MultiByteToWideChar(936, MB_ERR_INVALID_CHARS, bytes.constData(), bytes.size(),
                             w.data(), wlen);
         return QString::fromWCharArray(w.data(), wlen);
+    }
+#else
+    QStringDecoder decGbk("GB18030",
+                          QStringConverter::Flag::Stateless | QStringConverter::Flag::ConvertInvalidToNull);
+    if (decGbk.isValid()) {
+        const QString asGbk = decGbk(bytes);
+        if (!decGbk.hasError()) return asGbk;
+    } else {
+        iconv_t cd = iconv_open("UTF-8", "GB18030");
+        if (cd != reinterpret_cast<iconv_t>(-1)) {
+            const char* inPtr = bytes.constData();
+            size_t inLeft = static_cast<size_t>(bytes.size());
+            QByteArray out(std::max<qsizetype>(bytes.size() * 2, 16), '\0');
+            size_t outOffset = 0;
+            bool ok = true;
+            while (inLeft > 0) {
+                if (outOffset == static_cast<size_t>(out.size())) {
+                    out.resize(out.size() * 2);
+                }
+                char* outPtr = out.data() + outOffset;
+                size_t outLeft = static_cast<size_t>(out.size()) - outOffset;
+                errno = 0;
+                const size_t rc = iconv(cd, const_cast<char**>(&inPtr), &inLeft, &outPtr, &outLeft);
+                outOffset = static_cast<size_t>(out.size()) - outLeft;
+                if (rc == static_cast<size_t>(-1)) {
+                    if (errno == E2BIG) {
+                        out.resize(out.size() * 2);
+                        continue;
+                    }
+                    ok = false;
+                    break;
+                }
+            }
+            iconv_close(cd);
+            if (ok && inLeft == 0) {
+                return QString::fromUtf8(out.constData(), static_cast<qsizetype>(outOffset));
+            }
+        }
     }
 #endif
     // latin1 兜底(至少可落盘/显示,不丢字节)。
@@ -165,9 +213,15 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
     archive_read_support_filter_all(a);
     archive_read_support_format_all(a);
 
+#ifdef Q_OS_WIN
     const std::wstring wpath = archivePath.toStdWString();
     if (archive_read_open_filename_w(a, wpath.c_str(), 1 << 16) != ARCHIVE_OK)
         return ArchiveOpenStatus::NotAnArchive;
+#else
+    const QByteArray encodedPath = QFile::encodeName(archivePath);
+    if (archive_read_open_filename(a, encodedPath.constData(), 1 << 16) != ARCHIVE_OK)
+        return ArchiveOpenStatus::NotAnArchive;
+#endif
 
     quint64 totalWritten = 0;
     int     physIdx      = 0;

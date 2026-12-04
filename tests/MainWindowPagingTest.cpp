@@ -58,7 +58,11 @@ void writeTiffDirectory(TIFF* tiff, uint32_t width, uint32_t height, Rgb color) 
 
 QString makeTwoPageTiff(const QDir& dir, const QString& name) {
     const QString path = dir.absoluteFilePath(name);
+#ifdef Q_OS_WIN
     TIFF* tiff = TIFFOpenW(reinterpret_cast<const wchar_t*>(path.utf16()), "w");
+#else
+    TIFF* tiff = TIFFOpen(path.toUtf8().constData(), "w");
+#endif
     Q_ASSERT(tiff);
     writeTiffDirectory(tiff, 32, 24, {200, 30, 30});   // 页 0:红
     writeTiffDirectory(tiff, 32, 24, {30, 30, 200});   // 页 1:蓝

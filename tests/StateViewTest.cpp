@@ -451,7 +451,7 @@ private slots:
     void longRecentNameElidedAndBounded() {
         StateView v(m_ctx);
         v.setRecentFiles({QStringLiteral("C:/x/%1.png")
-                              .arg(QString(120, QLatin1Char('图')))});
+                              .arg(QString(120, QChar(u'图')))});
         v.showWelcome();
         auto* chip = v.findChild<QPushButton*>(QStringLiteral("stateRecentChip"));
         QVERIFY(chip);

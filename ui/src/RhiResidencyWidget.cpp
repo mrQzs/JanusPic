@@ -11,9 +11,11 @@
 #include <QTimer>
 #include <QThread>
 #include <QVBoxLayout>
+#ifdef JANUS_ENABLE_QRHI_WIDGET
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <qrhiwidget.h>
+#endif
 #include <array>
 #include <algorithm>
 #include <limits>
@@ -21,13 +23,17 @@
 
 namespace janus::ui {
 namespace {
+constexpr qint64 kMaxSourceBytes = 64ll * 1024 * 1024;
+constexpr int kMaxSourceDimension = 8192;
+} // namespace
+
+#ifdef JANUS_ENABLE_QRHI_WIDGET
+namespace {
 using Widget = RhiResidencyWidget;
 using Result = Widget::ReadbackResult;
 constexpr int kMaxReadbacks = 4;
 constexpr qint64 kMaxReadbackBytes = 256ll * 1024 * 1024;
 constexpr int kReadbackTimeoutMs = 5000;
-constexpr qint64 kMaxSourceBytes = 64ll * 1024 * 1024;
-constexpr int kMaxSourceDimension = 8192;
 constexpr int kUniformBytes = 224;
 constexpr qint64 kMaximumTilePayload = 258ll * 258 * 4;
 constexpr qint64 kMinimumPyramidBudget = 2 * (kMaximumTilePayload + kUniformBytes);
@@ -1153,6 +1159,57 @@ private:
     std::shared_ptr<ReadbackBudget> m_readbackBudget = std::make_shared<ReadbackBudget>();
     std::shared_ptr<ReadbackRegistry> m_readbackRegistry;
 };
+#else
+class RhiResidencyWidget::Impl final : public QWidget {
+public:
+    explicit Impl(RhiResidencyWidget *owner) : QWidget(owner) {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+
+    Backend backend() const noexcept { return Backend::Null; }
+    bool setBackend(Backend) { return false; }
+    QString activeBackendName() const { return QStringLiteral("Null"); }
+    QString adapterName() const { return {}; }
+    bool hardwareAccelerated() const noexcept { return false; }
+    int maximumTextureDimension() const noexcept { return kMaxSourceDimension; }
+    bool supportsSourceSize(const QSize &size) const noexcept {
+        if (size.width() <= 0 || size.height() <= 0)
+            return false;
+        if (size.width() > kMaxSourceDimension || size.height() > kMaxSourceDimension)
+            return false;
+        return qint64(size.width()) * size.height() * 4 <= kMaxSourceBytes;
+    }
+    void setTile(const QImage &tile) {
+        ++m_generation;
+        m_cpuTile = tile;
+    }
+    bool setPyramidSource(PyramidRenderer *) { return false; }
+    PyramidRenderer *pyramidSource() const noexcept { return nullptr; }
+    void setPyramidCacheBudget(qint64) {}
+    void setPyramidUploadBudget(qint64) {}
+    PyramidDiagnostics pyramidDiagnostics() const noexcept { return {}; }
+    qint64 sourceTextureBytes() const noexcept { return 0; }
+    bool setSourceToViewportTransform(const QTransform &) { return false; }
+    void resetSourceToViewportTransform() {}
+    quint64 presentationRevision() const noexcept { return 0; }
+    void setCanvasBackground(const QColor &, bool, const QColor &, const QColor &, qreal, const QPointF &) {}
+    void resetCanvasBackground() {}
+    QImage cpuTile() const { return m_cpuTile; }
+    ReadbackResult readbackTile() const {
+        return {ReadbackSource::None, {}, QStringLiteral("QRhiWidget disabled"), ReadbackResult::Status::Failed};
+    }
+    quint64 requestReadback() { return 0; }
+    void cancelReadback(quint64) {}
+    int pendingReadbackCount() const noexcept { return 0; }
+    QImage grabRenderedImage() { return {}; }
+    ResidencyState residencyState() const noexcept { return ResidencyState::CpuFallback; }
+    quint64 generation() const noexcept { return m_generation; }
+
+private:
+    QImage m_cpuTile;
+    quint64 m_generation = 0;
+};
+#endif
 
 RhiResidencyWidget::RhiResidencyWidget(QWidget *parent)
     : QWidget(parent), m_impl(std::make_unique<Impl>(this))

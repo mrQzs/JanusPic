@@ -39,7 +39,12 @@ static bool writeZip(const QString& zipPath, const QVector<ZipItem>& items) {
     struct archive* a = archive_write_new();
     if (!a) return false;
     bool ok = archive_write_set_format_zip(a) == ARCHIVE_OK;
-    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+#ifdef Q_OS_WIN
+    ok = ok && archive_write_open_filename_w(a, reinterpret_cast<const wchar_t*>(zipPath.utf16())) == ARCHIVE_OK;
+#else
+    const QByteArray encodedZipPath = QFile::encodeName(zipPath);
+    ok = ok && archive_write_open_filename(a, encodedZipPath.constData()) == ARCHIVE_OK;
+#endif
     for (const ZipItem& it : items) {
         if (!ok) break;
         struct archive_entry* e = archive_entry_new();

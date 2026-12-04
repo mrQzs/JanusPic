@@ -30,7 +30,13 @@ bool writeZip(const QString& zipPath, const QVector<ZipItem>& items,
     struct archive* a = archive_write_new();
     if (!a) return false;
     bool ok = archive_write_set_format_by_name(a, format) == ARCHIVE_OK;
-    ok = ok && archive_write_open_filename(a, zipPath.toLocal8Bit().constData()) == ARCHIVE_OK;
+#ifdef Q_OS_WIN
+    const std::wstring wZipPath = zipPath.toStdWString();
+    ok = ok && archive_write_open_filename_w(a, wZipPath.c_str()) == ARCHIVE_OK;
+#else
+    const QByteArray encodedZipPath = QFile::encodeName(zipPath);
+    ok = ok && archive_write_open_filename(a, encodedZipPath.constData()) == ARCHIVE_OK;
+#endif
     for (const ZipItem& it : items) {
         if (!ok) break;
         struct archive_entry* e = archive_entry_new();
@@ -83,6 +89,7 @@ private slots:
     void longFileNamePreservesExtension();
     void truncatedArchiveSalvagesOrReportsCorrupt();
     void corruptDataKeepsPriorGoodPages();
+    void extractsChineseArchivePathAndCp936Entries();
 };
 
 void ArchiveExtractorTest::extensionsAndMagic() {
@@ -445,6 +452,97 @@ void ArchiveExtractorTest::corruptDataKeepsPriorGoodPages() {
     QCOMPARE(ex.extractAll(zip, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
     QCOMPARE(entries.size(), 2);                        // 两条完好都在
     for (const ArchiveEntry& en : entries) QVERIFY(QFileInfo::exists(en.tempFilePath));
+}
+
+void ArchiveExtractorTest::extractsChineseArchivePathAndCp936Entries() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString zip = QDir(tmp.path()).absoluteFilePath(QString::fromUtf8("中文测试_归档.zip"));
+    const QByteArray cp936Entry("\xC2\xFE\xBB\xAD\xC4\xBF\xC2\xBC/\xB5\xDA" "1\xBB\xB0.jpg");
+    const QByteArray payload("cp936-archive-payload");
+
+    // Build a raw stored ZIP with general-purpose bit flag 0 (non-UTF-8) and raw CP936 filename bytes.
+    const auto crc32 = [](const QByteArray& data) -> quint32 {
+        quint32 crc = 0xFFFFFFFFu;
+        for (const unsigned char ch : data) {
+            crc ^= ch;
+            for (int bit = 0; bit < 8; ++bit) {
+                crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+            }
+        }
+        return ~crc;
+    };
+    const auto appendU16 = [](QByteArray& buf, quint16 v) {
+        buf.append(char(v & 0xFFu));
+        buf.append(char((v >> 8) & 0xFFu));
+    };
+    const auto appendU32 = [](QByteArray& buf, quint32 v) {
+        for (int i = 0; i < 4; ++i) buf.append(char((v >> (8 * i)) & 0xFFu));
+    };
+    const quint32 crc = crc32(payload);
+    const quint32 sz = quint32(payload.size());
+    const quint16 nameLen = quint16(cp936Entry.size());
+    QByteArray rawZip;
+    // Local file header
+    appendU32(rawZip, 0x04034B50u);
+    appendU16(rawZip, 20);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU32(rawZip, crc);
+    appendU32(rawZip, sz);
+    appendU32(rawZip, sz);
+    appendU16(rawZip, nameLen);
+    appendU16(rawZip, 0);
+    rawZip.append(cp936Entry);
+    rawZip.append(payload);
+    const quint32 cdOffset = quint32(rawZip.size());
+    // Central directory header
+    appendU32(rawZip, 0x02014B50u);
+    appendU16(rawZip, 20);
+    appendU16(rawZip, 20);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU32(rawZip, crc);
+    appendU32(rawZip, sz);
+    appendU32(rawZip, sz);
+    appendU16(rawZip, nameLen);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU32(rawZip, 0);
+    appendU32(rawZip, 0);
+    rawZip.append(cp936Entry);
+    const quint32 cdSize = quint32(rawZip.size()) - cdOffset;
+    // End of central directory
+    appendU32(rawZip, 0x06054B50u);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 0);
+    appendU16(rawZip, 1);
+    appendU16(rawZip, 1);
+    appendU32(rawZip, cdSize);
+    appendU32(rawZip, cdOffset);
+    appendU16(rawZip, 0);
+    {
+        QFile zf(zip);
+        QVERIFY(zf.open(QIODevice::WriteOnly));
+        QCOMPARE(zf.write(rawZip), qint64(rawZip.size()));
+    }
+
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(zip, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
+    QCOMPARE(entries.size(), 1);
+    QCOMPARE(entries[0].displayPath, QString::fromUtf8("漫画目录/第1话.jpg"));
+    ArchiveExtractor::finalizeNaturalOrder(entries);
+    QVERIFY(QFileInfo::exists(entries[0].tempFilePath));
+    QFile f(entries[0].tempFilePath);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QCOMPARE(f.readAll(), payload);
 }
 
 #include "SuiteRunner.h"

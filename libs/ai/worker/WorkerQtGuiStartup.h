@@ -2,6 +2,7 @@
 
 // MSVC/Windows shared-Qt path. Included only when the worker's delay-load
 // option is enabled; every QtGui import is resolved before normal worker work.
+#if defined(_WIN32) && defined(JANUS_AI_DELAY_QTGUI_DLL)
 #include <windows.h>
 #include <delayimp.h>
 
@@ -36,3 +37,4 @@ inline DWORD loadWorkerQtGuiImports() noexcept {
 }
 
 } // namespace janus::ai::detail
+#endif // defined(_WIN32) && defined(JANUS_AI_DELAY_QTGUI_DLL)

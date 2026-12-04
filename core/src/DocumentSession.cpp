@@ -948,4 +948,7 @@ void DocumentSession::publishState(const char* topic, QVariantMap payload) {
     if (m_bus) m_bus->publish(QString::fromUtf8(topic), payload);
 }
 
+IDocumentSession::~IDocumentSession() = default;
+IDocumentPixelStorage::~IDocumentPixelStorage() = default;
+
 }  // namespace janus::core

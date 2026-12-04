@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/core/janus_core_export.h"
+
 #include <QtGlobal>
 
 #include <cstddef>
@@ -10,7 +12,7 @@ namespace janus::core::floatnorm {
 // 语义修正:min/max 与非有限统计仅扫颜色样本,alpha 不参与)。两遍式:
 // Accumulator 逐块累计(TIFF strip/tile 第一遍 / WIC RGBA 整幅)→
 // paramsFor 定映射 → mapColor/mapAlpha 逐样本(第二遍)。
-class Accumulator {
+class JANUS_CORE_API Accumulator {
 public:
     // 连续颜色样本(灰度平面 / 已剔 alpha 的任意排布)。
     void addSamples(const float* samples, size_t count);
@@ -36,11 +38,11 @@ struct NormParams {
 
 // foldTo8U 决策:全非有限→黑;[0,1]⊆值域→绝对亮度 ×255;min<max→拉伸;
 // 常数→正白非正黑。
-NormParams paramsFor(const Accumulator& acc);
+JANUS_CORE_API NormParams paramsFor(const Accumulator& acc);
 
-quint8 mapColor(float v, const NormParams& p);
+JANUS_CORE_API quint8 mapColor(float v, const NormParams& p);
 
 // alpha 独立映射:[0,1] clamp ×255;非有限 → 255(保守不透明)。
-quint8 mapAlpha(float a);
+JANUS_CORE_API quint8 mapAlpha(float a);
 
 }  // namespace janus::core::floatnorm

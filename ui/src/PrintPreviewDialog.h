@@ -17,6 +17,31 @@ class QSpinBox;
 
 namespace janus::ui {
 
+// 打印选项快照（渲染与打印共用）。
+struct PrintPreviewDialogOptions {
+    int    paperIndex = 2;          // 默认 A4
+    bool   landscape = false;
+    bool   borderless = false;
+    print_layout::LayoutMode layout = print_layout::LayoutMode::Single;
+    int    nupCount = 4;
+    int    contactColumns = 5;
+    double gapMm = 3.0;
+    bool   rotateToFit = true;
+    print_layout::ScaleMode scale = print_layout::ScaleMode::Fit;
+    double customPercent = 100.0;
+    bool   centered = true;
+    double marginTop = 12.0, marginLeft = 12.0,
+           marginRight = 12.0, marginBottom = 12.0;
+    int    copies = 1;
+    bool   collate = true;
+    bool   reverse = false;
+    bool   grayscale = false;
+    int    sharpen = 1;             // 0 关 / 1 标准 / 2 高
+    bool   markCrop = false;
+    bool   markName = false;
+    bool   markNum = false;
+};
+
 // P23 打印工作台：左纸张台面（白纸 + 可打印区虚线 + 版式网格 + 序号/
 // 文件名标注 + 裁切标记 + 页码导航），右参数栏（打印机/纸张方向/版式/
 // 缩放/页边距/份数/色彩/页面标记/输出摘要）。预览与真实打印共用同一
@@ -29,30 +54,7 @@ public:
     // 纸张种类数（papers() 表长度，供选项序列化钳制 paperIndex）。
     static constexpr int kPaperCount = 8;
 
-    // 打印选项快照（渲染与打印共用）。
-    struct Options {
-        int    paperIndex = 2;          // 默认 A4
-        bool   landscape = false;
-        bool   borderless = false;
-        print_layout::LayoutMode layout = print_layout::LayoutMode::Single;
-        int    nupCount = 4;
-        int    contactColumns = 5;
-        double gapMm = 3.0;
-        bool   rotateToFit = true;
-        print_layout::ScaleMode scale = print_layout::ScaleMode::Fit;
-        double customPercent = 100.0;
-        bool   centered = true;
-        double marginTop = 12.0, marginLeft = 12.0,
-               marginRight = 12.0, marginBottom = 12.0;
-        int    copies = 1;
-        bool   collate = true;
-        bool   reverse = false;
-        bool   grayscale = false;
-        int    sharpen = 1;             // 0 关 / 1 标准 / 2 高
-        bool   markCrop = false;
-        bool   markName = false;
-        bool   markNum = false;
-    };
+    using Options = PrintPreviewDialogOptions;
 
     // paths：待打印图片集（单张版式=每页一张；多版/联系表按页填充）；
     // currentIndex：初始定位到该图所在页。

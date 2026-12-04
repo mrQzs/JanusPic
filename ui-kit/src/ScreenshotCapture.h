@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/uikit/janus_uikit_export.h"
 #include "janus/uikit/ScreenshotSession.h"
 
 #include <QImage>
@@ -31,7 +32,7 @@ struct ScreenshotFrame {
 // Immutable snapshot shown by the selector. Coordinates exposed to the UI are
 // Qt global logical coordinates; crop() composes only the accepted region at
 // the highest DPR of the screens it intersects.
-struct ScreenshotDesktop {
+struct JANUS_UI_KIT_API ScreenshotDesktop {
     QRect geometry;
     QList<ScreenshotFrame> frames;
 
@@ -42,10 +43,10 @@ struct ScreenshotDesktop {
 // Coordinates may arrive in either drag direction. This helper is deliberately
 // public-to-the-module so selection and boundary behaviour can be unit tested
 // without grabbing the real desktop.
-QRect normalizedScreenshotRect(const QPoint& start, const QPoint& end,
+JANUS_UI_KIT_API QRect normalizedScreenshotRect(const QPoint& start, const QPoint& end,
                                const QRect& bounds);
 
-class ScreenshotCapture final : public QObject {
+class JANUS_UI_KIT_API ScreenshotCapture final : public QObject {
     Q_OBJECT
 public:
     using Grabber = std::function<ScreenshotDesktop()>;
