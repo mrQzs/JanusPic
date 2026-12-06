@@ -1,4 +1,5 @@
 #include "janus/base/Logger.h"
+#include "BasePlatformHooks.h"
 
 #include <QDebug>
 
@@ -20,6 +21,7 @@ void Logger::log(Level level, const QString& category, const QString& message) {
     case Level::Warn:  qCWarning (cat).noquote() << message; break;
     case Level::Error: qCCritical(cat).noquote() << message; break;
     }
+    platform::platformEmitLog(static_cast<int>(level), category, message);
 }
 
 }  // namespace janus::base

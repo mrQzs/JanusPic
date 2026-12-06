@@ -547,8 +547,15 @@ public:
             runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
             const char* keys[] = {"device_type"};
             const char* values[] = {"GPU"};
-            runtime.checked(api->SessionOptionsAppendExecutionProvider_OpenVINO_V2(options.get(), keys, values, 1),
-                            "gpu_unavailable");
+            if (api->SessionOptionsAppendExecutionProvider_OpenVINO_V2) {
+                runtime.checked(api->SessionOptionsAppendExecutionProvider_OpenVINO_V2(options.get(), keys, values, 1),
+                                "gpu_unavailable");
+            } else if (api->SessionOptionsAppendExecutionProvider) {
+                runtime.checked(api->SessionOptionsAppendExecutionProvider(options.get(), "OpenVINO", keys, values, 1),
+                                "gpu_unavailable");
+            } else {
+                require(false, "gpu_unavailable");
+            }
         } else if (request.provider == QStringLiteral("nnrt")) {
             runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
             using NnrtAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*);

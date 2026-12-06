@@ -3,6 +3,7 @@
 #include "janus/spi/UiShellPlatformSpi.h"
 
 #include <QByteArray>
+#include <QGuiApplication>
 #include <QString>
 
 #include <cstdint>
@@ -20,7 +21,12 @@ inline janus::spi::NativeWindowHandle makeNativeWindowHandle(quintptr winId) {
 #elif defined(Q_OS_OHOS) || defined(__OHOS__)
     handle.kind = janus::spi::NativeWindowHandle::Kind::HarmonyXComponent;
 #elif defined(Q_OS_LINUX)
-    handle.kind = janus::spi::NativeWindowHandle::Kind::X11Window;
+    if (QGuiApplication::instance()
+        && QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive)) {
+        handle.kind = janus::spi::NativeWindowHandle::Kind::WaylandSurface;
+    } else {
+        handle.kind = janus::spi::NativeWindowHandle::Kind::X11Window;
+    }
 #endif
     handle.handle = uint64_t(winId);
     return handle;

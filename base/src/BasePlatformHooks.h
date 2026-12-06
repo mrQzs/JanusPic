@@ -19,5 +19,6 @@ bool clearFileReadOnlyAttribute(const QString& path);
 QString platformIpcRuntimeDir(const QString& user, const QString& xdgRuntimeDirEnv);
 QString platformFallbackShortIpcDir();
 bool isVolumeReadOnly(const QString& dirPath);
+void platformEmitLog(int level, const QString& category, const QString& message);
 
 }  // namespace janus::base::platform

@@ -2,6 +2,7 @@
 
 #include <QtTest>
 #include <QCoreApplication>
+#include <QScopeGuard>
 #include <QSignalSpy>
 
 #ifdef Q_OS_WIN
@@ -32,6 +33,9 @@ private slots:
 #endif
 #ifdef Q_OS_MACOS
     void carbonRegisterConflictAndRelease();
+#endif
+#ifdef Q_OS_LINUX
+    void waylandSessionReturnsFalseWithoutPortal();
 #endif
     void nonWinOrSmokeConstruct();
 };
@@ -189,6 +193,35 @@ void GlobalHotkeyManagerTest::carbonRegisterConflictAndRelease() {
                                  base::GlobalHotkeyManager::Control
                                      | base::GlobalHotkeyManager::Alt));
     fresh.unregisterHotkey(3);
+}
+#endif
+
+#ifdef Q_OS_LINUX
+void GlobalHotkeyManagerTest::waylandSessionReturnsFalseWithoutPortal() {
+    const auto saveEnv = [](const char* k) {
+        return qMakePair(qEnvironmentVariableIsSet(k), qEnvironmentVariable(k));
+    };
+    const auto restoreEnv = [](const char* k, const QPair<bool, QString>& v) {
+        if (v.first) qputenv(k, v.second.toUtf8());
+        else qunsetenv(k);
+    };
+    const auto prevWayland = saveEnv("WAYLAND_DISPLAY");
+    const auto prevSession = saveEnv("XDG_SESSION_TYPE");
+    const auto prevQpa = saveEnv("QT_QPA_PLATFORM");
+    const auto guard = qScopeGuard([&] {
+        restoreEnv("WAYLAND_DISPLAY", prevWayland);
+        restoreEnv("XDG_SESSION_TYPE", prevSession);
+        restoreEnv("QT_QPA_PLATFORM", prevQpa);
+    });
+
+    qputenv("WAYLAND_DISPLAY", "wayland-test-0");
+    qputenv("XDG_SESSION_TYPE", "wayland");
+    qputenv("QT_QPA_PLATFORM", "wayland");
+
+    base::GlobalHotkeyManager mgr;
+    QVERIFY(!mgr.registerHotkey(1, 'J',
+                                base::GlobalHotkeyManager::Control
+                                    | base::GlobalHotkeyManager::Alt));
 }
 #endif
 

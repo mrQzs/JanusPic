@@ -166,18 +166,18 @@ set(_sources
     src/RhiResidencyWidget.cpp
     src/RhiResidencyWidget.h
     src/WindowGeometryPolicy.cpp
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowGeometryPolicy.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowGeometryPolicy.h
     src/WindowsOpenWithController.cpp
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowsOpenWithController.h
     src/WindowsFileExplorerController.cpp
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h
     src/WindowsLockScreenController.cpp
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsLockScreenController.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowsLockScreenController.h
     src/WindowsShareController.cpp
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
-    ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/UsageModes.h   # QT_TRID_NOOP 表:lupdate 只扫目标源列表
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowsShareController.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/DailyToolbarLayout.h
+    ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/UsageModes.h   # QT_TRID_NOOP 表:lupdate 只扫目标源列表
     src/FileAssociation.cpp
     src/FileAssociation.h
     src/CommandPalette.cpp
@@ -294,7 +294,14 @@ elseif(UNIX)
     list(APPEND _sources
         src/platform/linux/UiShellBackend_linux.cpp
         src/platform/linux/PaintDiagnostics_linux.cpp
-        src/platform/linux/UiShellStubs_linux.cpp
+        src/platform/linux/FileAssociation_linux.cpp
+        src/platform/linux/HostShellService_linux.cpp
+        src/platform/linux/ShareService_linux.cpp
+        src/platform/linux/WallpaperService_linux.cpp
+        src/platform/linux/WindowChromeBridge_linux.cpp
+        src/platform/linux/TrayHostAdapter_linux.cpp
+        src/platform/linux/AppUpdateService_linux.cpp
+        src/platform/linux/PrinterStatusService_linux.cpp
     )
 endif()
 
@@ -345,6 +352,14 @@ elseif(APPLE)
         "-framework ApplicationServices"
         "-framework Security"
         "${JANUS_CUPS_LIBRARY}")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(janus-ui PRIVATE "${JANUS_CUPS_LIBRARY}")
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(janus-ui PRIVATE Qt6::DBus)
+        target_compile_definitions(janus-ui PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 
 set(JANUS_UPDATE_PUBLISHER "JanusPic" CACHE STRING

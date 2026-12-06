@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=JanusPic
+GenericName=Image Viewer
+GenericName[zh_CN]=图片查看器
+Comment=Fast cross-platform image viewer and editor
+Comment[zh_CN]=高性能跨平台图片查看与编辑工具
+Exec=@JANUS_DESKTOP_EXEC@ %F
+TryExec=@JANUS_DESKTOP_TRYEXEC@
+Icon=com.janus.JanusPic
+Terminal=false
+Categories=Graphics;Viewer;Photography;
+StartupNotify=true
+StartupWMClass=com.janus.JanusPic
+MimeType=image/jpeg;image/png;image/gif;image/bmp;image/webp;image/tiff;image/svg+xml;image/x-icon;image/vnd.microsoft.icon;image/heic;image/heif;image/avif;image/jxl;image/x-exr;image/x-tga;image/vnd-ms.dds;image/vnd.adobe.photoshop;image/x-sony-arw;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-adobe-dng;image/x-fuji-raf;image/x-olympus-orf;image/x-panasonic-rw2;
+Actions=Browse;
+
+[Desktop Action Browse]
+Name=Browse Images with JanusPic
+Name[zh_CN]=使用 JanusPic 浏览图片
+Exec=@JANUS_DESKTOP_EXEC@ --browse %F

@@ -70,10 +70,10 @@ QString VideoThumbnailer::formatDuration(qint64 ms) {
 
 bool VideoThumbnailer::isPermanentFailure(long hresult) {
     if (hresult == 0) return false;
-    switch (static_cast<unsigned long>(hresult)) {
-    case 0x8004B200UL:   // WTS_E_FAILEDEXTRACTION(fake.mp4 实测)
-    case 0x80004001UL:   // E_NOTIMPL
-    case 0x80070032UL:   // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
+    switch (static_cast<uint32_t>(hresult)) {
+    case 0x8004B200U:   // WTS_E_FAILEDEXTRACTION(fake.mp4 实测)
+    case 0x80004001U:   // E_NOTIMPL
+    case 0x80070032U:   // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
         return true;
     default:
         return false;

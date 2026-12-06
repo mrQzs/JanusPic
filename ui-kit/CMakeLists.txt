@@ -53,7 +53,7 @@ elseif(JANUS_PLATFORM_HARMONY)
 elseif(UNIX)
     list(APPEND _sources
         src/platform/linux/DisplayScreenBridge_linux.cpp
-        src/platform/linux/ScreenshotCapture_linux_stub.cpp
+        src/platform/linux/ScreenshotCapture_linux.cpp
     )
 endif()
 
@@ -78,4 +78,11 @@ elseif(APPLE)
         "-framework CoreMedia"
         "-framework CoreVideo"
         "-weak_framework ScreenCaptureKit")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    target_link_libraries(janus-ui-kit PRIVATE ${CMAKE_DL_LIBS})
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(janus-ui-kit PRIVATE Qt6::DBus)
+        target_compile_definitions(janus-ui-kit PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()

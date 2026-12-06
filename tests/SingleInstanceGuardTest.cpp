@@ -387,6 +387,42 @@ private slots:
         QVERIFY(sent.get());
         QVERIFY(qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0)).quit);
     }
+
+#ifdef Q_OS_LINUX
+    void xdgRuntimeDirAndActivationTokenRoundTrip() {
+        QTemporaryDir rtDir;
+        QVERIFY(rtDir.isValid());
+        const bool hadXdg = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR");
+        const QByteArray prevXdg = qgetenv("XDG_RUNTIME_DIR");
+        const auto restoreXdg = qScopeGuard([&] {
+            if (!hadXdg) qunsetenv("XDG_RUNTIME_DIR");
+            else qputenv("XDG_RUNTIME_DIR", prevXdg);
+        });
+        qputenv("XDG_RUNTIME_DIR", rtDir.path().toUtf8());
+
+        const QString key = freshKey();
+        SingleInstanceGuard primary(key);
+        QVERIFY2(primary.tryBecomePrimary(), qPrintable(primary.lastError()));
+        QVERIFY(primary.serverName().startsWith(rtDir.path()));
+
+        QSignalSpy requestSpy(&primary, &SingleInstanceGuard::requestReceived);
+        SingleInstanceGuard second(key);
+        QVERIFY(!second.tryBecomePrimary());
+
+        LaunchRequest req;
+        req.paths = {QStringLiteral("/tmp/test-image.png")};
+        req.activationToken = QStringLiteral("wayland-act-token-42");
+        auto sent = std::async(std::launch::async, [&second, req] {
+            return second.sendRequestToPrimary(req);
+        });
+        QTRY_COMPARE(requestSpy.count(), 1);
+        QVERIFY(sent.get());
+        const LaunchRequest received =
+            qvariant_cast<LaunchRequest>(requestSpy.takeFirst().at(0));
+        QCOMPARE(received.paths, req.paths);
+        QCOMPARE(received.activationToken, QStringLiteral("wayland-act-token-42"));
+    }
+#endif
 };
 
 #include "SuiteRunner.h"

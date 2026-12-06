@@ -2552,7 +2552,7 @@ void MainWindow::onCopyFile() {
 // 抢键理由;纯位图对文本框无意义,不让位——注:剪贴板完全不可粘贴时本
 // 动作已置灰,快捷键自然落回控件默认处理,无需在此兜底)。
 void MainWindow::onPasteClipboard() {
-    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    { if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && !QGuiApplication::focusWindow()) QCoreApplication::processEvents(QEventLoop::AllEvents, 20); } const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
     if (mime && mime->hasText() && pasteIntoFocusedEditor()) return;
     if (mime) {
         if (mime->hasUrls()) {
@@ -2621,7 +2621,7 @@ bool MainWindow::Impl::pasteImageData(const QImage& image) {
 
 
 void MainWindow::openClipboardImageThen(const QString& followUp) {
-    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    { if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && !QGuiApplication::focusWindow()) QCoreApplication::processEvents(QEventLoop::AllEvents, 20); } const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
     const QImage img = mime && mime->hasImage() ? qvariant_cast<QImage>(mime->imageData()) : QImage();
     if (img.isNull()) {
         statusBar()->showMessage(qtTrId("剪贴板中没有可打开的图像或文件"), 4000);
@@ -2640,7 +2640,7 @@ void MainWindow::openClipboardImageThen(const QString& followUp) {
 // 高频到达)。URL 本地性与存在性校验留给粘贴触发时,失败有状态栏兜底提示。
 void MainWindow::Impl::refreshPasteAction() {
     if (!m_pasteAct) return;
-    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    { if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && !QGuiApplication::focusWindow()) return; } const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
     // 可用态只做轻量格式探测(片F3a 边界,Codex 复核重申):绝不在高频
     // dataChanged 上取任何剪贴板数据——含文本。有文本即乐观启用,真正能否
     // 打开(网址 vs 无意义文本)推迟到触发时(onPasteClipboard,用户主动,
@@ -2655,7 +2655,7 @@ void MainWindow::Impl::refreshPasteAction() {
 // 转 openImageFromUrl 下载并打开。对话框成员懒建复用。
 void MainWindow::onOpenFromUrl() {
     QString preset;
-    const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
+    const QMimeData* mime = (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && !QGuiApplication::focusWindow()) ? nullptr : QGuiApplication::clipboard()->mimeData();
     if (mime && mime->hasText()) {
         const QString text = mime->text().trimmed();
         if (UrlImageFetcher::looksLikeSupportedUrl(QUrl(text, QUrl::StrictMode)))

@@ -1,5 +1,5 @@
 if(NOT DEFINED JANUS_3RDPARTY_DIR)
-    set(JANUS_3RDPARTY_DIR "${CMAKE_SOURCE_DIR}/3rdparty"
+    set(JANUS_3RDPARTY_DIR "${PROJECT_SOURCE_DIR}/3rdparty"
         CACHE PATH "Pre-built local dependencies directory")
 endif()
 

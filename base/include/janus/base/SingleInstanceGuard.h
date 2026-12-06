@@ -24,6 +24,7 @@ struct JANUS_BASE_API LaunchRequest {
     bool fullscreen = false;
     bool browse = false;   // V3:进文件浏览窗(资源管理器「使用 JanusPic 浏览」)
     bool quit = false;     // V4:请求已运行的主实例优雅退出
+    QString activationToken; // V5:Wayland XDG_ACTIVATION_TOKEN
 };
 
 // 单实例守卫:主实例持 QLockFile(锁内记录 pid,崩溃后新实例可自动抢占)

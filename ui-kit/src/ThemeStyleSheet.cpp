@@ -139,11 +139,13 @@ QHash<QString, QString> buildStyleTokens(ThemeMode mode, ThemeAccent accent,
     v["font-size-lg"]   = scaledPx(16.0);
     v["font-size-xl"]   = scaledPx(20.0);
     v["ui-font"] = QStringLiteral(
-        "\"Space Grotesk\", \".AppleSystemUIFont\", \"PingFang SC\", \"Helvetica Neue\", "
+        "\"Space Grotesk\", \".AppleSystemUIFont\", \"PingFang SC\", \"Noto Sans CJK SC\", "
+        "\"Ubuntu\", \"Noto Sans\", \"DejaVu Sans\", \"Helvetica Neue\", "
         "\"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Segoe UI\", system-ui, sans-serif");
     v["mono-font"] = QStringLiteral(
         "\"JetBrains Mono\", \"SF Mono\", \"Menlo\", \"Cascadia Mono\", \"Consolas\", "
-        "\"PingFang SC\", \"Microsoft YaHei UI\", monospace");
+        "\"Noto Sans Mono\", \"Liberation Mono\", \"DejaVu Sans Mono\", "
+        "\"PingFang SC\", \"Noto Sans CJK SC\", \"Microsoft YaHei UI\", monospace");
     return v;
 }
 

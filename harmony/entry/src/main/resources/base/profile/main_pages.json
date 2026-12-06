@@ -1,0 +1,9 @@
+{
+  "src": [
+    "pages/MainViewerPage",
+    "pages/BrowserPage",
+    "pages/DualPage",
+    "pages/ComparePage",
+    "pages/SettingsPage"
+  ]
+}

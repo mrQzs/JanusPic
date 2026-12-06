@@ -2,7 +2,7 @@
 # Prebuilt third-party lookup scaffold for HarmonyOS Desktop (OHOS_PREBUILT).
 
 if(NOT DEFINED JANUS_3RDPARTY_DIR OR JANUS_3RDPARTY_DIR STREQUAL "")
-    set(JANUS_3RDPARTY_DIR "${CMAKE_SOURCE_DIR}/3rdparty"
+    set(JANUS_3RDPARTY_DIR "${PROJECT_SOURCE_DIR}/3rdparty"
         CACHE PATH "Pre-built local dependencies directory")
 endif()
 

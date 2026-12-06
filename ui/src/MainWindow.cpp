@@ -716,7 +716,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 看图态状态覆盖层（欢迎/加载/错误），覆盖画布视口。
     d->m_stateView = new StateView(d->m_ctx, d->m_view->viewport());
     d->m_stateView->setGeometry(d->m_view->viewport()->rect());
-    d->m_stateView->raise();
+    d->m_stateView->raise(); d->m_stateView->installEventFilter(this);
     d->m_view->viewport()->installEventFilter(this);   // 视口 resize → 同步几何
     // R1/T3.1:未命中缓存不再立即清屏——旧帧保留 150ms,超时仍未 opened/error
     // 才显示加载指示(短解码无白屏闪烁)。成员单定时器 + stop/start 串行于 GUI
@@ -1542,7 +1542,9 @@ void MainWindow::changeEvent(QEvent* e) {
         d->m_bookInfoSig.clear();   // 卷号段的强调色随主题
         d->refreshBookInfo();
     }
-    else if (e->type() == QEvent::WindowStateChange) {
+    else if (e->type() == QEvent::ActivationChange && isActiveWindow()) {
+        d->refreshPasteAction();
+    } else if (e->type() == QEvent::WindowStateChange) {
         if (d->m_winControls) d->m_winControls->setMaximized(isMaximized());   // 同步最大化/还原图标
         d->refreshFloatToolbar();   // 系统级全屏还原(非 F11 路径)也保持显隐一致
         d->refreshCompareBar();     // 片F6b:同上,系统级全屏切换保持控制条显隐一致
@@ -1572,14 +1574,19 @@ void MainWindow::changeEvent(QEvent* e) {
 
 void MainWindow::resizeEvent(QResizeEvent* e) {
     QMainWindow::resizeEvent(e);
-    if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
-        d->m_lastNormalWindowGeometry = geometry();
+    if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen))) {
+        if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && d->m_lastNormalWindowGeometry.isValid())
+            d->m_lastNormalWindowGeometry.setSize(geometry().size());
+        else
+            d->m_lastNormalWindowGeometry = geometry();
+    }
     d->refreshDockToggle();   // 片2:窗口尺寸变化,手柄保持居中骑坞
 }
 
 
 void MainWindow::moveEvent(QMoveEvent* e) {
     QMainWindow::moveEvent(e);
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive)) return;
     if (isVisible() && !(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
         d->m_lastNormalWindowGeometry = geometry();
 }
@@ -1607,6 +1614,16 @@ void MainWindow::Impl::setupFramelessWindow() {
         && !m_ctx->config()->get(QStringLiteral("ui/macos/nativeTitleBarFusion"), true).toBool()) {
         return;
     }
+#if !defined(Q_OS_WIN)
+    if (!chrome->usesNativeTrafficLights()) {
+        if (!q->windowFlags().testFlag(Qt::FramelessWindowHint)) q->setWindowFlag(Qt::FramelessWindowHint, true);
+        q->setAttribute(Qt::WA_Hover, true);
+        q->setMouseTracking(true);
+        q->installEventFilter(q);
+        if (m_statusBar) m_statusBar->installEventFilter(q);
+        if (m_view) { m_view->installEventFilter(q); if (m_view->viewport()) m_view->viewport()->installEventFilter(q); }
+    }
+#endif
     const WId wid = q->winId();
     if (!wid) return;
     chrome->applyFramelessChrome(
@@ -1698,29 +1715,6 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
     //
     //
     //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
-    //
     return QMainWindow::nativeEvent(eventType, message, result);
 }
 
@@ -1751,7 +1745,8 @@ void MainWindow::Impl::restoreWindowSession() {
         // Apply state after the first Show, when Qt has a native normal rect.
         // Setting maximized before Show loses that rect on some platforms.
         q->setWindowState(Qt::WindowNoState);
-        q->setGeometry(fitted.normalGeometry);
+        if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive)) q->resize(fitted.normalGeometry.size());
+        else q->setGeometry(fitted.normalGeometry);
     }
 
     // 复核修正(中4):恢复期间阻断坞位置回写,恢复后按 config 重施——
@@ -1794,8 +1789,12 @@ void MainWindow::showEvent(QShowEvent* e) {
     d->refreshDisplayColorProfile();
     d->updatePixelResidency();
     if (d->m_pendingWindowGeometry.isEmpty()) {
-        if (!(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen)))
-            d->m_lastNormalWindowGeometry = geometry();
+        if (!(windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen))) {
+            if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) && d->m_lastNormalWindowGeometry.isValid())
+                d->m_lastNormalWindowGeometry.setSize(geometry().size());
+            else
+                d->m_lastNormalWindowGeometry = geometry();
+        }
         return;
     }
     // A tray-only startup may wait hours before Show; screens can change meanwhile.
@@ -1807,7 +1806,8 @@ void MainWindow::showEvent(QShowEvent* e) {
     const Qt::WindowStates state = d->m_pendingWindowState
         | (windowState() & (Qt::WindowFullScreen | Qt::WindowMaximized));
     setWindowState(Qt::WindowNoState);
-    setGeometry(normal);
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive)) resize(normal.size());
+    else setGeometry(normal);
     d->m_lastNormalWindowGeometry = normal;
     if (state.testFlag(Qt::WindowMaximized))
         setWindowState(Qt::WindowMaximized);
@@ -1913,8 +1913,12 @@ void MainWindow::Impl::saveWindowSession() {
         const bool maximized = q->isMaximized();
         // Custom Windows non-client frames can distort Qt's normalGeometry()
         // while maximized. Keep the last actual normal move/resize snapshot.
+        const bool isWayland = QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive);
         QRect normal = (q->windowState() & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen))
-            ? m_lastNormalWindowGeometry : q->geometry();
+            ? m_lastNormalWindowGeometry
+            : ((isWayland && m_lastNormalWindowGeometry.isValid())
+                   ? QRect(m_lastNormalWindowGeometry.topLeft(), q->geometry().size())
+                   : q->geometry());
         if (normal.isEmpty()) normal = q->normalGeometry();
         if (normal.isEmpty()) normal = q->geometry();
         cfg->set(QString::fromLatin1(kWindowGeometryKey), q->saveGeometry());
@@ -2035,6 +2039,86 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         d->refreshLongImageUi();       // 长图胶囊居中 / 提示贴底
         d->refreshProFormatBar();      // B3-T2 专业格式浮条居中
     }
+#if !defined(Q_OS_WIN)
+    if (watched == this || watched == menuBar() || watched == d->m_statusBar
+        || watched == d->m_view || (d->m_view && watched == d->m_view->viewport())
+        || watched == d->m_stateView || watched == d->m_thumbDock) {
+        const auto chrome = UiShellRegistry::windowChromeBridge();
+        if (chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
+            const QEvent::Type et = event->type();
+            if (et == QEvent::MouseButtonPress || et == QEvent::MouseButtonDblClick
+                || et == QEvent::MouseMove || et == QEvent::HoverMove) {
+                QWidget* src = qobject_cast<QWidget*>(watched);
+                QPoint local;
+                if (et == QEvent::HoverMove) {
+                    const auto* he = static_cast<QHoverEvent*>(event);
+                    local = (src && src != this) ? src->mapTo(this, he->position().toPoint())
+                                                 : he->position().toPoint();
+                } else {
+                    const auto* me = static_cast<QMouseEvent*>(event);
+                    local = (src && src != this) ? src->mapTo(this, me->position().toPoint())
+                                                 : me->position().toPoint();
+                }
+                const bool inViewport = d->m_view && watched == d->m_view->viewport();
+                TitleHitQuery query;
+                query.local = local;
+                query.size = size();
+                query.border = 8;
+                query.resizable = !isMaximized() && !isFullScreen();
+                if (d->m_winControls && menuBar() && menuBar()->isVisible())
+                    query.maxButton = d->m_winControls->maxButtonRect(this);
+                query.onButton = qobject_cast<QAbstractButton*>(childAt(local)) != nullptr;
+                query.inCaption = !inViewport && d->isInTitleBar(local);
+                const TitleHit hit = titleBarHit(query);
+
+                Qt::Edges edges;
+                switch (hit) {
+                case TitleHit::Left:        edges = Qt::LeftEdge; break;
+                case TitleHit::Right:       edges = Qt::RightEdge; break;
+                case TitleHit::Top:         edges = Qt::TopEdge; break;
+                case TitleHit::Bottom:      edges = Qt::BottomEdge; break;
+                case TitleHit::TopLeft:     edges = Qt::TopEdge | Qt::LeftEdge; break;
+                case TitleHit::TopRight:    edges = Qt::TopEdge | Qt::RightEdge; break;
+                case TitleHit::BottomLeft:  edges = Qt::BottomEdge | Qt::LeftEdge; break;
+                case TitleHit::BottomRight: edges = Qt::BottomEdge | Qt::RightEdge; break;
+                default: break;
+                }
+
+                if (et == QEvent::HoverMove || et == QEvent::MouseMove) {
+                    if (edges != 0) {
+                        if (hit == TitleHit::Left || hit == TitleHit::Right) setCursor(Qt::SizeHorCursor);
+                        else if (hit == TitleHit::Top || hit == TitleHit::Bottom) setCursor(Qt::SizeVerCursor);
+                        else if (hit == TitleHit::TopLeft || hit == TitleHit::BottomRight) setCursor(Qt::SizeFDiagCursor);
+                        else setCursor(Qt::SizeBDiagCursor);
+                    } else if (!inViewport && cursor().shape() != Qt::ArrowCursor) {
+                        unsetCursor();
+                    }
+                } else if (et == QEvent::MouseButtonPress) {
+                    const auto* me = static_cast<QMouseEvent*>(event);
+                    if (me->button() == Qt::LeftButton) {
+                        if (QWindow* wh = windowHandle()) {
+                            if (edges != 0) {
+                                wh->startSystemResize(edges);
+                                return true;
+                            }
+                            if (hit == TitleHit::Caption) {
+                                wh->startSystemMove();
+                                return true;
+                            }
+                        }
+                    }
+                } else if (et == QEvent::MouseButtonDblClick && !inViewport) {
+                    const auto* me = static_cast<QMouseEvent*>(event);
+                    if (me->button() == Qt::LeftButton && hit == TitleHit::Caption) {
+                        if (isMaximized()) showNormal();
+                        else showMaximized();
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+#endif
     return QMainWindow::eventFilter(watched, event);
 }
 

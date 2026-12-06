@@ -2,11 +2,21 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QGuiApplication>
 
 namespace janus::app {
+namespace {
+
+void configureLinuxDesktopIdentity() {
+    if (QGuiApplication::instance()) {
+        QGuiApplication::setDesktopFileName(QStringLiteral("com.janus.JanusPic"));
+    }
+}
+
+}  // namespace
 
 AppPlatformBootstrap::Scope AppPlatformBootstrap::beforeApplicationInit(int& /*argc*/, char** /*argv*/) {
-    return Scope{};
+    return Scope{&configureLinuxDesktopIdentity};
 }
 
 bool AppPlatformBootstrap::hasCommandLineOutput(bool /*error*/) {

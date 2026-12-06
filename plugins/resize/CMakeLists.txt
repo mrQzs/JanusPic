@@ -51,18 +51,18 @@ janus_add_plugin(resize
 # Standalone .jplug packages collect this directory too, so the GPL notices
 # must travel with the plugin as well as with the full portable application.
 set(_resize_notices
-    "${CMAKE_SOURCE_DIR}/licenses/snow-apps/GPL-3.0-or-later.txt"
-    "${CMAKE_SOURCE_DIR}/licenses/snow-apps/snow_image_viewer-COPYRIGHT.txt"
-    "${CMAKE_SOURCE_DIR}/licenses/snow-apps/snow_shot-COPYRIGHT.txt"
-    "${CMAKE_SOURCE_DIR}/licenses/snow-apps/NOTICE.md")
+    "${PROJECT_SOURCE_DIR}/licenses/snow-apps/GPL-3.0-or-later.txt"
+    "${PROJECT_SOURCE_DIR}/licenses/snow-apps/snow_image_viewer-COPYRIGHT.txt"
+    "${PROJECT_SOURCE_DIR}/licenses/snow-apps/snow_shot-COPYRIGHT.txt"
+    "${PROJECT_SOURCE_DIR}/licenses/snow-apps/NOTICE.md")
 set_property(TARGET resize APPEND PROPERTY LINK_DEPENDS
-    ${_resize_notices} "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/LICENSING.md")
+    ${_resize_notices} "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/LICENSING.md")
 add_custom_command(TARGET resize POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:resize>/licenses/snow-apps"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_resize_notices}
         "$<TARGET_FILE_DIR:resize>/licenses/snow-apps"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/LICENSE"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/LICENSE"
         "$<TARGET_FILE_DIR:resize>/licenses/Apache-2.0.txt"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/LICENSING.md"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PROJECT_SOURCE_DIR}/LICENSING.md"
         "$<TARGET_FILE_DIR:resize>/LICENSING.md"
     VERBATIM)

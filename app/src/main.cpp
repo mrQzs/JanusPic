@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
     QCoreApplication::setApplicationVersion(QStringLiteral(JANUS_VERSION));
     // 任务栏/Alt-Tab 图标:多尺寸 ICO(与 exe 资源图标同源,见 JanusPic.rc)
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_LINUX)
     app.setWindowIcon(QIcon(QStringLiteral(":/janus/brand/logo-metal.png")));
 #else
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
@@ -244,6 +244,7 @@ int main(int argc, char** argv) {
             request.slideshow = cli.slideshow;
             request.fullscreen = cli.fullscreen;
             request.browse = cli.browse;
+            request.activationToken = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
             if (instanceGuard.sendRequestToPrimary(request)) {
                 logger.info("janus.app",
                             QStringLiteral("forwarded %1 path(s) to primary instance, exiting")
@@ -267,7 +268,6 @@ int main(int argc, char** argv) {
         logger.warn("janus.app", QStringLiteral("crash dumps disabled: %1")
                                       .arg(crashHandler.message));
     }
-
     // Must outlive CoreContext, plugins, and MainWindow so screenshots/downloaded
     // cleanup runs only after decode pools and watchers drain, and before
     // instanceGuard unlocks / relaunchOnExit respawns.
@@ -479,6 +479,9 @@ int main(int argc, char** argv) {
                              return;
                          }
                          // 先离驻留:驻留时浏览窗已销毁(residencyEntered),不在驻留态里留着它。
+                         if (!request.activationToken.isEmpty()) {
+                             qputenv("XDG_ACTIVATION_TOKEN", request.activationToken.toUtf8());
+                         }
                          window.leaveResidencyAndShow();
                          if (request.browse) {
                              browseTo(request.paths);

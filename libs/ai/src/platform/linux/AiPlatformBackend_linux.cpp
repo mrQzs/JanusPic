@@ -405,10 +405,26 @@ QString workerExecutablePath() {
 
 QString defaultGpuProvider() {
     const QVector<GpuAdapter> adapters = enumerateGpuAdapters();
+    const GpuAdapter* bestDiscrete = nullptr;
     for (const GpuAdapter& a : adapters) {
+        if (a.integrated) continue;
+        if (!bestDiscrete || a.dedicatedBytes > bestDiscrete->dedicatedBytes) {
+            bestDiscrete = &a;
+        }
+    }
+    const auto mapAdapter = [](const GpuAdapter& a) -> QString {
         const QString lower = a.name.toLower();
         if (lower.contains(QLatin1String("nvidia"))) return QStringLiteral("cuda");
         if (lower.contains(QLatin1String("intel"))) return QStringLiteral("openvino");
+        return {};
+    };
+    if (bestDiscrete) {
+        const QString ep = mapAdapter(*bestDiscrete);
+        if (!ep.isEmpty()) return ep;
+    }
+    for (const GpuAdapter& a : adapters) {
+        const QString ep = mapAdapter(a);
+        if (!ep.isEmpty()) return ep;
     }
     return QStringLiteral("cpu");
 }

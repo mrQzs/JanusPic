@@ -64,6 +64,20 @@ elseif(UNIX)
         BUILD_RPATH            "$ORIGIN"
         INSTALL_RPATH          "$ORIGIN"
     )
+    if(NOT JANUS_PLATFORM_HARMONY)
+        set(JANUS_DESKTOP_EXEC "JanusPic" CACHE STRING "Exec command in com.janus.JanusPic.desktop")
+        set(JANUS_DESKTOP_TRYEXEC "JanusPic" CACHE STRING "TryExec command in com.janus.JanusPic.desktop")
+        configure_file(resources/com.janus.JanusPic.desktop.in
+                       "${CMAKE_CURRENT_BINARY_DIR}/com.janus.JanusPic.desktop" @ONLY)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/com.janus.JanusPic.desktop"
+                DESTINATION share/applications)
+        install(FILES resources/januspic-mime.xml
+                DESTINATION share/mime/packages
+                RENAME januspic.xml)
+        install(FILES "${PROJECT_SOURCE_DIR}/ui/resources/brand/logo-metal.png"
+                DESTINATION share/icons/hicolor/256x256/apps
+                RENAME com.janus.JanusPic.png)
+    endif()
 endif()
 
 janus_apply_lto(JanusPic)   # T10.3:Release IPO/LTO(开关见顶层)

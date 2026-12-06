@@ -1,0 +1,510 @@
+{
+  "schemaVersion": 1,
+  "source": "plugin-sdk/include/janus/plugin/ThemeTypes.h + ui-kit/src/ThemeTokens.cpp",
+  "light": {
+    "Stage": "#E6E6E6",
+    "StageEdge": "#DADADC",
+    "Surface": "#FFFFFF",
+    "SurfaceRaised": "#FFFFFF",
+    "SurfaceSunken": "#F5F5F6",
+    "SurfaceHover": "#F0F0F2",
+    "SurfaceActive": "#E4E4E8",
+    "Hairline": "#E2E2E6",
+    "HairlineStrong": "#C9CAD0",
+    "Text": "#121722",
+    "TextMuted": "#4B5161",
+    "TextFaint": "#626876",
+    "TextOnAccent": "#06222B",
+    "AccentCyan": "#52E4FC",
+    "AccentCyanHover": "#3CD9F5",
+    "AccentCyanPress": "#1FC6E9",
+    "AccentCyanSoft": "#DDF7FC",
+    "AccentCyanLine": "#0089C7",
+    "AccentMagenta": "#52E4FC",
+    "AccentMagentaHover": "#3CD9F5",
+    "AccentMagentaPress": "#1FC6E9",
+    "AccentMagentaSoft": "#DDF7FC",
+    "AccentMagentaLine": "#0089C7",
+    "Success": "#1F7A47",
+    "Warning": "#9A5800",
+    "Danger": "#C0391B"
+  },
+  "dark": {
+    "Stage": "#161616",
+    "StageEdge": "#101011",
+    "Surface": "#111113",
+    "SurfaceRaised": "#1A1A1E",
+    "SurfaceSunken": "#0D0D0F",
+    "SurfaceHover": "#1F1F24",
+    "SurfaceActive": "#26262B",
+    "Hairline": "#26262B",
+    "HairlineStrong": "#393A41",
+    "Text": "#F2F2F4",
+    "TextMuted": "#A9ACB5",
+    "TextFaint": "#8B8E98",
+    "TextOnAccent": "#FFFFFF",
+    "AccentCyan": "#B60651",
+    "AccentCyanHover": "#CC0A5D",
+    "AccentCyanPress": "#9E0547",
+    "AccentCyanSoft": "#3C0E23",
+    "AccentCyanLine": "#FF4F9D",
+    "AccentMagenta": "#B60651",
+    "AccentMagentaHover": "#CC0A5D",
+    "AccentMagentaPress": "#9E0547",
+    "AccentMagentaSoft": "#3C0E23",
+    "AccentMagentaLine": "#FF4F9D",
+    "Success": "#4CC38A",
+    "Warning": "#F0A43A",
+    "Danger": "#FF7A5C"
+  },
+  "chromeLight": {
+    "Chrome": {
+      "hex": "#F3F3F4",
+      "argb": "#FFF3F3F4",
+      "alpha": 1.0
+    },
+    "AccentInk": {
+      "hex": "#0072A8",
+      "argb": "#FF0072A8",
+      "alpha": 1.0
+    },
+    "AccentRing": {
+      "hex": "#0089C7",
+      "argb": "#FF0089C7",
+      "alpha": 1.0
+    },
+    "AccentFillTop": {
+      "hex": "#7EECFD",
+      "argb": "#FF7EECFD",
+      "alpha": 1.0
+    },
+    "AccentFillBottom": {
+      "hex": "#3CD9F5",
+      "argb": "#FF3CD9F5",
+      "alpha": 1.0
+    },
+    "AccentHoverTop": {
+      "hex": "#5FE6FC",
+      "argb": "#FF5FE6FC",
+      "alpha": 1.0
+    },
+    "AccentHoverBottom": {
+      "hex": "#27CDEE",
+      "argb": "#FF27CDEE",
+      "alpha": 1.0
+    },
+    "HoverWash": {
+      "hex": "#121722",
+      "argb": "#0F121722",
+      "alpha": 0.06
+    },
+    "PressWash": {
+      "hex": "#121722",
+      "argb": "#1C121722",
+      "alpha": 0.11
+    },
+    "DangerHover": {
+      "hex": "#C0391B",
+      "argb": "#12C0391B",
+      "alpha": 0.07
+    },
+    "DangerPress": {
+      "hex": "#C0391B",
+      "argb": "#21C0391B",
+      "alpha": 0.13
+    },
+    "DangerSoft": {
+      "hex": "#FBE9E4",
+      "argb": "#FFFBE9E4",
+      "alpha": 1.0
+    },
+    "WarningSoft": {
+      "hex": "#FBF1E2",
+      "argb": "#FFFBF1E2",
+      "alpha": 1.0
+    },
+    "Scrim": {
+      "hex": "#000000",
+      "argb": "#66000000",
+      "alpha": 0.4
+    },
+    "OverlayCanvas": {
+      "hex": "#121417",
+      "argb": "#CC121417",
+      "alpha": 0.8
+    },
+    "OverlayText": {
+      "hex": "#F2F2F4",
+      "argb": "#FFF2F2F4",
+      "alpha": 1.0
+    },
+    "OverlayTextMuted": {
+      "hex": "#A9ACB5",
+      "argb": "#FFA9ACB5",
+      "alpha": 1.0
+    },
+    "OverlayAccent": {
+      "hex": "#52E4FC",
+      "argb": "#FF52E4FC",
+      "alpha": 1.0
+    },
+    "OverlayAccentInk": {
+      "hex": "#06222B",
+      "argb": "#FF06222B",
+      "alpha": 1.0
+    }
+  },
+  "chromeDark": {
+    "Chrome": {
+      "hex": "#0A0A0B",
+      "argb": "#FF0A0A0B",
+      "alpha": 1.0
+    },
+    "AccentInk": {
+      "hex": "#FF4F9D",
+      "argb": "#FFFF4F9D",
+      "alpha": 1.0
+    },
+    "AccentRing": {
+      "hex": "#FF4F9D",
+      "argb": "#FFFF4F9D",
+      "alpha": 1.0
+    },
+    "AccentFillTop": {
+      "hex": "#C70B5D",
+      "argb": "#FFC70B5D",
+      "alpha": 1.0
+    },
+    "AccentFillBottom": {
+      "hex": "#A1044A",
+      "argb": "#FFA1044A",
+      "alpha": 1.0
+    },
+    "AccentHoverTop": {
+      "hex": "#DA1C6E",
+      "argb": "#FFDA1C6E",
+      "alpha": 1.0
+    },
+    "AccentHoverBottom": {
+      "hex": "#B2084F",
+      "argb": "#FFB2084F",
+      "alpha": 1.0
+    },
+    "HoverWash": {
+      "hex": "#FFFFFF",
+      "argb": "#12FFFFFF",
+      "alpha": 0.07
+    },
+    "PressWash": {
+      "hex": "#FFFFFF",
+      "argb": "#1FFFFFFF",
+      "alpha": 0.12
+    },
+    "DangerHover": {
+      "hex": "#FF7A5C",
+      "argb": "#1AFF7A5C",
+      "alpha": 0.1
+    },
+    "DangerPress": {
+      "hex": "#FF7A5C",
+      "argb": "#2EFF7A5C",
+      "alpha": 0.18
+    },
+    "DangerSoft": {
+      "hex": "#3A1A12",
+      "argb": "#FF3A1A12",
+      "alpha": 1.0
+    },
+    "WarningSoft": {
+      "hex": "#2E2210",
+      "argb": "#FF2E2210",
+      "alpha": 1.0
+    },
+    "Scrim": {
+      "hex": "#000000",
+      "argb": "#8C000000",
+      "alpha": 0.55
+    },
+    "OverlayCanvas": {
+      "hex": "#121417",
+      "argb": "#CC121417",
+      "alpha": 0.8
+    },
+    "OverlayText": {
+      "hex": "#F2F2F4",
+      "argb": "#FFF2F2F4",
+      "alpha": 1.0
+    },
+    "OverlayTextMuted": {
+      "hex": "#A9ACB5",
+      "argb": "#FFA9ACB5",
+      "alpha": 1.0
+    },
+    "OverlayAccent": {
+      "hex": "#FF4F9D",
+      "argb": "#FFFF4F9D",
+      "alpha": 1.0
+    },
+    "OverlayAccentInk": {
+      "hex": "#1A0A10",
+      "argb": "#FF1A0A10",
+      "alpha": 1.0
+    }
+  },
+  "metal": {
+    "cyan": {
+      "bands": [
+        {
+          "pos": 0.0,
+          "hex": "#19BEF3",
+          "argb": "#FF19BEF3",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.12,
+          "hex": "#2ACCF8",
+          "argb": "#FF2ACCF8",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.26,
+          "hex": "#4FE2FD",
+          "argb": "#FF4FE2FD",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.38,
+          "hex": "#27C7F7",
+          "argb": "#FF27C7F7",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.56,
+          "hex": "#15B5EE",
+          "argb": "#FF15B5EE",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.74,
+          "hex": "#33D1FA",
+          "argb": "#FF33D1FA",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.88,
+          "hex": "#1DBFF3",
+          "argb": "#FF1DBFF3",
+          "alpha": 1.0
+        },
+        {
+          "pos": 1.0,
+          "hex": "#11ADE9",
+          "argb": "#FF11ADE9",
+          "alpha": 1.0
+        }
+      ],
+      "sheen": {
+        "hex": "#FFFFFF",
+        "argb": "#4CFFFFFF",
+        "alpha": 0.3
+      },
+      "shade": {
+        "hex": "#015D99",
+        "argb": "#38015D99",
+        "alpha": 0.22
+      },
+      "glint": {
+        "hex": "#FFFFFF",
+        "argb": "#3DFFFFFF",
+        "alpha": 0.24
+      },
+      "brushLight": {
+        "hex": "#FFFFFF",
+        "argb": "#12FFFFFF",
+        "alpha": 0.07
+      },
+      "brushDark": {
+        "hex": "#016FAE",
+        "argb": "#12016FAE",
+        "alpha": 0.07
+      },
+      "bevelLight": {
+        "hex": "#FFFFFF",
+        "argb": "#99FFFFFF",
+        "alpha": 0.6
+      },
+      "bevelDark": {
+        "hex": "#015D99",
+        "argb": "#59015D99",
+        "alpha": 0.35
+      },
+      "ink": {
+        "hex": "#06222B",
+        "argb": "#FF06222B",
+        "alpha": 1.0
+      },
+      "ink2": {
+        "hex": "#0B3A46",
+        "argb": "#FF0B3A46",
+        "alpha": 1.0
+      },
+      "hover": {
+        "hex": "#06222B",
+        "argb": "#2406222B",
+        "alpha": 0.14
+      },
+      "press": {
+        "hex": "#06222B",
+        "argb": "#3806222B",
+        "alpha": 0.22
+      },
+      "separator": {
+        "hex": "#06222B",
+        "argb": "#4706222B",
+        "alpha": 0.28
+      },
+      "track": {
+        "hex": "#06222B",
+        "argb": "#3806222B",
+        "alpha": 0.22
+      }
+    },
+    "crimson": {
+      "bands": [
+        {
+          "pos": 0.0,
+          "hex": "#A90246",
+          "argb": "#FFA90246",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.12,
+          "hex": "#B8054F",
+          "argb": "#FFB8054F",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.26,
+          "hex": "#CF0D61",
+          "argb": "#FFCF0D61",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.38,
+          "hex": "#BA0652",
+          "argb": "#FFBA0652",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.56,
+          "hex": "#AC0349",
+          "argb": "#FFAC0349",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.74,
+          "hex": "#C4095A",
+          "argb": "#FFC4095A",
+          "alpha": 1.0
+        },
+        {
+          "pos": 0.88,
+          "hex": "#B30450",
+          "argb": "#FFB30450",
+          "alpha": 1.0
+        },
+        {
+          "pos": 1.0,
+          "hex": "#A40144",
+          "argb": "#FFA40144",
+          "alpha": 1.0
+        }
+      ],
+      "sheen": {
+        "hex": "#FFFFFF",
+        "argb": "#29FFFFFF",
+        "alpha": 0.16
+      },
+      "shade": {
+        "hex": "#2A0010",
+        "argb": "#4C2A0010",
+        "alpha": 0.3
+      },
+      "glint": {
+        "hex": "#FF8AC8",
+        "argb": "#33FF8AC8",
+        "alpha": 0.2
+      },
+      "brushLight": {
+        "hex": "#FFFFFF",
+        "argb": "#0DFFFFFF",
+        "alpha": 0.05
+      },
+      "brushDark": {
+        "hex": "#000000",
+        "argb": "#12000000",
+        "alpha": 0.07
+      },
+      "bevelLight": {
+        "hex": "#FF9ACF",
+        "argb": "#8CFF9ACF",
+        "alpha": 0.55
+      },
+      "bevelDark": {
+        "hex": "#000000",
+        "argb": "#59000000",
+        "alpha": 0.35
+      },
+      "ink": {
+        "hex": "#FFFFFF",
+        "argb": "#FFFFFFFF",
+        "alpha": 1.0
+      },
+      "ink2": {
+        "hex": "#FFEAF3",
+        "argb": "#FFFFEAF3",
+        "alpha": 1.0
+      },
+      "hover": {
+        "hex": "#FFFFFF",
+        "argb": "#29FFFFFF",
+        "alpha": 0.16
+      },
+      "press": {
+        "hex": "#FFFFFF",
+        "argb": "#3DFFFFFF",
+        "alpha": 0.24
+      },
+      "separator": {
+        "hex": "#FFFFFF",
+        "argb": "#52FFFFFF",
+        "alpha": 0.32
+      },
+      "track": {
+        "hex": "#FFFFFF",
+        "argb": "#47FFFFFF",
+        "alpha": 0.28
+      }
+    }
+  },
+  "fontSize": {
+    "2xs": 10,
+    "xs": 11,
+    "sm": 12,
+    "base": 13,
+    "md": 14,
+    "lg": 16,
+    "xl": 20
+  },
+  "radius": {
+    "sm": 6,
+    "md": 10
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 6,
+    "md": 8,
+    "lg": 12,
+    "xl": 16
+  }
+}

@@ -350,7 +350,14 @@ elseif(UNIX)
     list(APPEND _janus_compare_window_sources
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PaintDiagnostics_linux.cpp
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/FileAssociation_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/HostShellService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/ShareService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WallpaperService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WindowChromeBridge_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/TrayHostAdapter_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/AppUpdateService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PrinterStatusService_linux.cpp)
 endif()
 
 file(GLOB _test_lensfun_xml CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/plugins/lens-correction/data/lensfun/*.xml")
@@ -511,7 +518,14 @@ elseif(JANUS_PLATFORM_HARMONY)
 elseif(UNIX)
     target_sources(tFileBrowserSuite PRIVATE
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/FileAssociation_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/HostShellService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/ShareService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WallpaperService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WindowChromeBridge_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/TrayHostAdapter_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/AppUpdateService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PrinterStatusService_linux.cpp)
 endif()
 janus_add_suite_dispatch(tFileBrowserSuite ENTRIES FileBrowserWindowE2E ThumbnailGridView BrowseDetailsView BrowseModel BreadcrumbBar ArchiveModeBar ArchiveTreePanel FolderTreePanel FileInfoPanel XmpSidecar ThumbnailModel ThumbnailLoader)
 target_include_directories(tFileBrowserSuite PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include)
@@ -524,6 +538,14 @@ elseif(APPLE)
     target_link_libraries(tFileBrowserSuite PRIVATE
         "-framework AppKit" "-framework Cocoa" "-framework CoreServices"
         "-framework ApplicationServices" "-framework Security" "${JANUS_CUPS_LIBRARY}")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(tFileBrowserSuite PRIVATE "${JANUS_CUPS_LIBRARY}")
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(tFileBrowserSuite PRIVATE Qt6::DBus)
+        target_compile_definitions(tFileBrowserSuite PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 if(JANUS_HAS_LIBARCHIVE)
     target_compile_definitions(tFileBrowserSuite PRIVATE JANUS_TEST_HAS_LIBARCHIVE=1)
@@ -721,7 +743,14 @@ elseif(JANUS_PLATFORM_HARMONY)
 elseif(UNIX)
     target_sources(tUiChromeWidgets PRIVATE
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/FileAssociation_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/HostShellService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/ShareService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WallpaperService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WindowChromeBridge_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/TrayHostAdapter_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/AppUpdateService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PrinterStatusService_linux.cpp)
 endif()
 janus_add_suite_dispatch(tUiChromeWidgets ENTRIES WindowControls DockToggleHandle IconRepository FloatToolbar FullScreenBar TrayFlyoutPanel TrayController TrayLifecycleCoordinator BrandBadge BrandIcons ThumbSizeSelector JanusSlider SegmentedControl CompareBar JanusStatusBar StateView CommandPalette TitleBarHitTest AerialOverlay MagnifierPanel ImageHistogram DailyToolbarLayout GestureRecognizer GestureMap GestureOverlay NavigationHistory PluginHubModel PluginMarketWidget InfoManagerModel ViewerTabModel EditHistory TaskCard EditHistoryPanel CanvasBanner CanvasToast NavEdgeArrow PagePill PlaybackBar ViewerTabBar PluginStatusPill)
 target_include_directories(tUiChromeWidgets PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/plugin-sdk/include ${CMAKE_SOURCE_DIR}/core/include)
@@ -734,6 +763,14 @@ elseif(APPLE)
     target_link_libraries(tUiChromeWidgets PRIVATE
         "-framework Cocoa" "-framework AppKit" "-framework CoreServices"
         "-framework ApplicationServices" "-framework Security" "${JANUS_CUPS_LIBRARY}")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(tUiChromeWidgets PRIVATE "${JANUS_CUPS_LIBRARY}")
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(tUiChromeWidgets PRIVATE Qt6::DBus)
+        target_compile_definitions(tUiChromeWidgets PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 add_test(NAME ImageHistogram COMMAND tUiChromeWidgets --suite ImageHistogram)
 janus_configure_test_env(ImageHistogram OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
@@ -969,7 +1006,14 @@ elseif(UNIX)
     target_sources(tUiDialogs PRIVATE
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PaintDiagnostics_linux.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/FileAssociation_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/HostShellService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/ShareService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WallpaperService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WindowChromeBridge_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/TrayHostAdapter_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/AppUpdateService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PrinterStatusService_linux.cpp)
 endif()
 janus_add_suite_dispatch(tUiDialogs ENTRIES ConfirmDialog AboutDialog FileOpDialogs OpenUrlDialog PrintPreviewDialog DiagnosticsDialog DailyToolbarLayoutDialog GestureRecordDialog SettingsDialog InfoManagerDialog CompareWindow SlideshowWindow DualPageWindow PluginHubWindow BookInfoCard UpdateDialog RawDevelopDialog)
 target_include_directories(tUiDialogs PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_BINARY_DIR}/ui/include ${CMAKE_SOURCE_DIR}/plugin-sdk/include ${CMAKE_SOURCE_DIR}/base/include)
@@ -983,6 +1027,14 @@ if(APPLE)
     target_link_libraries(tUiDialogs PRIVATE
         "-framework Cocoa" "-framework AppKit" "-framework CoreServices"
         "-framework ApplicationServices" "-framework Security" "${JANUS_CUPS_LIBRARY}")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(tUiDialogs PRIVATE "${JANUS_CUPS_LIBRARY}")
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(tUiDialogs PRIVATE Qt6::DBus)
+        target_compile_definitions(tUiDialogs PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 if(JANUS_ENABLE_QRHI_WIDGET)
     target_compile_definitions(tUiDialogs PRIVATE JANUS_ENABLE_QRHI_WIDGET=1)
@@ -1125,7 +1177,14 @@ elseif(JANUS_PLATFORM_HARMONY)
 elseif(UNIX)
     list(APPEND _janus_ui_controller_sources
         ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellBackend_linux.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/UiShellStubs_linux.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/FileAssociation_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/HostShellService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/ShareService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WallpaperService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/WindowChromeBridge_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/TrayHostAdapter_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/AppUpdateService_linux.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/linux/PrinterStatusService_linux.cpp)
 endif()
 set(_janus_ui_controller_entries
     AnimationProbe FrameSequencePlayer PyramidRenderer SlideshowController SlideshowImageLoader SlideshowMusic CompareController CullStore CullActions DualPageController SimilaritySort WallpaperSetter PrintLayout PrintOptionsStore UpdateChecker UpdateInstaller UrlImageFetcher FileAssociation ClipboardFileCache WindowsShareController GuiPerfNaturalNavigation
@@ -1144,6 +1203,14 @@ if(APPLE)
     target_link_libraries(tUiControllersSuite PRIVATE
         "-framework Cocoa" "-framework AppKit" "-framework CoreServices"
         "-framework ApplicationServices" "-framework Security" "${JANUS_CUPS_LIBRARY}")
+elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+    find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+    target_link_libraries(tUiControllersSuite PRIVATE "${JANUS_CUPS_LIBRARY}")
+    find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+    if(TARGET Qt6::DBus)
+        target_link_libraries(tUiControllersSuite PRIVATE Qt6::DBus)
+        target_compile_definitions(tUiControllersSuite PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
 endif()
 if(JANUS_ENABLE_MULTIMEDIA)
     target_compile_definitions(tUiControllersSuite PRIVATE JANUS_ENABLE_MULTIMEDIA=1)
@@ -2823,6 +2890,14 @@ if(NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_BUILD_QT_PAINT_DIAGNOSTICS)
         target_link_libraries(tQtPaintProbeTest PRIVATE
             "-framework AppKit" "-framework Cocoa" "-framework CoreServices"
             "-framework ApplicationServices" "-framework Security" "${JANUS_CUPS_LIBRARY}")
+    elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
+        find_library(JANUS_CUPS_LIBRARY cups REQUIRED)
+        target_link_libraries(tQtPaintProbeTest PRIVATE "${JANUS_CUPS_LIBRARY}")
+        find_package(Qt6 ${_janus_qt_min_version} QUIET COMPONENTS DBus)
+        if(TARGET Qt6::DBus)
+            target_link_libraries(tQtPaintProbeTest PRIVATE Qt6::DBus)
+            target_compile_definitions(tQtPaintProbeTest PRIVATE JANUS_HAS_QT_DBUS=1)
+        endif()
     endif()
     add_test(NAME QtPaintProbe COMMAND tQtPaintProbeTest)
     janus_configure_test_env(QtPaintProbe OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
@@ -2849,6 +2924,28 @@ target_link_libraries(tMacPlatformSpi PRIVATE
 )
 add_test(NAME MacPlatformSpi COMMAND tMacPlatformSpi)
 janus_configure_test_env(MacPlatformSpi OFFSCREEN LABELS QtWidgetsHost)
+
+if(UNIX AND NOT APPLE AND NOT JANUS_PLATFORM_HARMONY)
+add_executable(tLinuxPlatformSpi
+    LinuxPlatformSpiTest.cpp
+)
+target_include_directories(tLinuxPlatformSpi PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui/src
+)
+target_link_libraries(tLinuxPlatformSpi PRIVATE
+    janus::janus-ui
+    janus::janus-ui-kit
+    janus::janus-core
+    janus::janus-base
+    janus::janus-plugin-sdk
+    Qt6::Widgets
+    Qt6::Test
+)
+add_test(NAME LinuxPlatformSpi COMMAND tLinuxPlatformSpi)
+janus_configure_test_env(LinuxPlatformSpi OFFSCREEN LABELS QtWidgetsHost)
+add_test(NAME LinuxPlatformSpiFileReveal COMMAND tLinuxPlatformSpi fileRevealMissingAndDbusPayload)
+janus_configure_test_env(LinuxPlatformSpiFileReveal OFFSCREEN LABELS QtWidgetsHost)
+endif()
 
 # ---- M3: Headless Multi-Process App Launcher E2E ----
 add_executable(tAppLauncherE2E AppLauncherE2ETest.cpp)

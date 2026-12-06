@@ -180,6 +180,8 @@ elseif(UNIX)
     list(APPEND _sources
         src/platform/linux/CharsetDecoder_linux.cpp
         src/platform/linux/DisplayColor_linux.cpp
+        src/platform/linux/SystemThumbnailer_linux.cpp
+        src/platform/linux/VideoThumbnailer_linux.cpp
         src/platform/linux/CorePlatformBackend_linux.cpp
     )
 endif()
@@ -236,6 +238,18 @@ elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
     if(TARGET Qt6::DBus)
         target_link_libraries(janus-core PRIVATE Qt6::DBus)
         target_compile_definitions(janus-core PRIVATE JANUS_HAS_QT_DBUS=1)
+    endif()
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(JANUS_FFMPEG QUIET IMPORTED_TARGET libavformat libavcodec libavutil libswscale)
+        if(JANUS_FFMPEG_FOUND)
+            target_link_libraries(janus-core PRIVATE PkgConfig::JANUS_FFMPEG)
+            target_compile_definitions(janus-core PRIVATE JANUS_HAS_FFMPEG=1)
+        endif()
+    endif()
+    if(JANUS_ENABLE_MULTIMEDIA AND TARGET Qt6::Multimedia)
+        target_link_libraries(janus-core PRIVATE Qt6::Multimedia)
+        target_compile_definitions(janus-core PRIVATE JANUS_HAS_QT_MULTIMEDIA=1)
     endif()
 endif()
 

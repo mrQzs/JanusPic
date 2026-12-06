@@ -23,16 +23,38 @@ QString desktopFilePath(std::string_view appId) {
     return QDir(configRoot).filePath(QStringLiteral("autostart/%1.desktop").arg(id));
 }
 
-QString readExecLine(const QString& desktopPath) {
+struct DesktopEntryInfo {
+    QString execLine;
+    bool hidden = false;
+    bool gnomeDisabled = false;
+};
+
+DesktopEntryInfo readDesktopEntry(const QString& desktopPath) {
+    DesktopEntryInfo info;
     QFile file(desktopPath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return info;
+    bool inDesktopEntry = false;
     while (!file.atEnd()) {
         const QString line = QString::fromUtf8(file.readLine()).trimmed();
-        if (line.startsWith(QLatin1String("Exec="))) {
-            return line.mid(5).trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            inDesktopEntry = (line == QLatin1String("[Desktop Entry]"));
+            continue;
+        }
+        if (!inDesktopEntry) continue;
+        const qsizetype eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = line.left(eq).trimmed();
+        const QString val = line.mid(eq + 1).trimmed();
+        if (key == QLatin1String("Exec")) {
+            info.execLine = val;
+        } else if (key == QLatin1String("Hidden")) {
+            info.hidden = (val.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0);
+        } else if (key == QLatin1String("X-GNOME-Autostart-enabled")) {
+            info.gnomeDisabled = (val.compare(QLatin1String("false"), Qt::CaseInsensitive) == 0);
         }
     }
-    return {};
+    return info;
 }
 
 class LinuxAutostartService final : public janus::spi::IAutostartService {
@@ -40,9 +62,12 @@ public:
     Status status(std::string_view appId, std::string_view executablePath) const override {
         const QString path = desktopFilePath(appId);
         if (!QFileInfo::exists(path)) return Status::Absent;
-        const QString execLine = readExecLine(path);
+        const DesktopEntryInfo info = readDesktopEntry(path);
+        if (info.hidden || info.gnomeDisabled) {
+            return Status::StaleOrForeign;
+        }
         const QString exe = QString::fromUtf8(executablePath.data(), qsizetype(executablePath.size()));
-        return AutostartManager::commandsEquivalent(execLine, AutostartManager::buildCommand(exe))
+        return AutostartManager::commandsEquivalent(info.execLine, AutostartManager::buildCommand(exe))
             ? Status::EnabledHere
             : Status::StaleOrForeign;
     }
@@ -67,10 +92,13 @@ public:
            << "Name=" << id << "\n"
            << "Exec=" << cmd << "\n"
            << "Terminal=false\n"
+           << "Hidden=false\n"
            << "X-GNOME-Autostart-enabled=true\n";
         ts.flush();
         if (!out.commit()) return false;
-        return AutostartManager::commandsEquivalent(readExecLine(path), cmd);
+        const DesktopEntryInfo info = readDesktopEntry(path);
+        return !info.hidden && !info.gnomeDisabled
+            && AutostartManager::commandsEquivalent(info.execLine, cmd);
     }
 
     bool clearStaleEntry(std::string_view appId) override {
@@ -80,7 +108,7 @@ public:
     }
 
     std::string registeredCommand(std::string_view appId) const override {
-        return readExecLine(desktopFilePath(appId)).toUtf8().toStdString();
+        return readDesktopEntry(desktopFilePath(appId)).execLine.toUtf8().toStdString();
     }
 };
 

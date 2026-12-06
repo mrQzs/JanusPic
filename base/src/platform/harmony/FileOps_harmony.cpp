@@ -16,18 +16,26 @@ bool clearFileReadOnlyAttribute(const QString& path) {
         path, fi.permissions() | QFileDevice::WriteOwner | QFileDevice::WriteUser);
 }
 
-QString platformIpcRuntimeDir(const QString& user, const QString& /*xdgRuntimeDirEnv*/) {
+QString platformIpcRuntimeDir(const QString& user, const QString& xdgRuntimeDirEnv) {
     const QString suffix = user.trimmed().isEmpty() ? QStringLiteral("default") : user.trimmed();
-    const QString dir = QDir::temp().filePath(QStringLiteral("JanusPic-") + suffix);
-    if (QDir().mkpath(dir)) {
-        QFile::setPermissions(dir,
-                              QFileDevice::ReadOwner | QFileDevice::WriteOwner
-                                  | QFileDevice::ExeOwner);
-        if (QFileInfo(dir).isWritable()) {
-            return dir;
+    const auto tryRoot = [&suffix](const QString& root) -> QString {
+        if (root.trimmed().isEmpty()) return {};
+        const QString dir = QDir(root.trimmed()).filePath(QStringLiteral("JanusPic-") + suffix);
+        if (QDir().mkpath(dir)) {
+            QFile::setPermissions(dir,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+            if (QFileInfo(dir).isWritable()) {
+                return dir;
+            }
         }
-    }
-    return {};
+        return {};
+    };
+
+    const QString ohosCache = qEnvironmentVariable("JANUS_OHOS_CACHE_DIR");
+    if (const QString found = tryRoot(ohosCache); !found.isEmpty()) return found;
+    if (const QString found = tryRoot(xdgRuntimeDirEnv); !found.isEmpty()) return found;
+    return tryRoot(QDir::tempPath());
 }
 
 QString platformFallbackShortIpcDir() {

@@ -80,8 +80,8 @@ const char* const kKeyGap = "dualPage/continuousGap";
 // 首选设计字体，再以中文族兜底——QFont 单 family 不会为中字自动 fallback。
 QFont uiFont(int px, QFont::Weight w = QFont::Normal) {
     QFont f;
-    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("PingFang SC"),
-                   QStringLiteral("Helvetica Neue"), QStringLiteral("Microsoft YaHei")});
+    f.setFamilies({QStringLiteral("Space Grotesk"), QStringLiteral("PingFang SC"), QStringLiteral("Noto Sans CJK SC"),
+                   QStringLiteral("Ubuntu"), QStringLiteral("Noto Sans"), QStringLiteral("Helvetica Neue"), QStringLiteral("Microsoft YaHei")});
     f.setPixelSize(qMax(1, px));
     f.setWeight(w);
     return f;

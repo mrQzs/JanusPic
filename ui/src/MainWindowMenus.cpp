@@ -390,7 +390,7 @@ void MainWindow::Impl::populateSettingsAndEditMenus() {
     connect(m_pasteAct, &QAction::triggered, q, &MainWindow::onPasteClipboard);
     // 可用态随剪贴板内容联动(本进程与外部进程的变更都经 dataChanged 到达)。
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged,
-            q, [this] { refreshPasteAction(); });
+            q, [this] { if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) || QGuiApplication::focusWindow()) refreshPasteAction(); });
     refreshPasteAction();
 }
 

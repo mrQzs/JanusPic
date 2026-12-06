@@ -29,4 +29,7 @@ std::shared_ptr<janus::spi::IProcessPerfSampler> createDefaultProcessPerfSampler
     return std::make_shared<LinuxProcessPerfSampler>();
 }
 
+void platformEmitLog(int /*level*/, const QString& /*category*/, const QString& /*message*/) {
+}
+
 }  // namespace janus::base::platform

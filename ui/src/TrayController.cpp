@@ -14,16 +14,16 @@
 #include <QMimeData>
 #include <QPalette>
 #include <QSystemTrayIcon>
-
+#include "janus/ui/UiShellRegistry.h"
+#include "UiShellBackend.h"
 namespace janus::ui {
 using namespace janus::uikit;
-
 namespace {
-constexpr const char* kClipboardCardKey = "ui/tray/clipboardCard";
-constexpr const char* kBalloonShownKey  = "ui/tray/balloonShown";
+constexpr const char* kClipboardCardKey = "ui/tray/clipboardCard"; constexpr const char* kBalloonShownKey  = "ui/tray/balloonShown";
 constexpr const char* kScreenshotCommand = "com.janus.screenshot.capture-region";
+bool defaultTraySupported();
+bool waylandTrayFallbackNeeded(const QSystemTrayIcon* tray);
 
-// 最近项右侧时间:「今天 09:41」/「昨天」/ 日期(轻量,不探盘);没有时间才退回扩展名。
 QString recentSubtitle(const janus::core::RecentEntry& e) {
     const QString ext = QFileInfo(e.path).suffix().toUpper();
     QString when;
@@ -50,7 +50,7 @@ TrayController::TrayController(janus::base::IConfigStore* config,
       m_recents(recents),
       m_probe(std::move(probe)) {
     if (!m_probe)
-        m_probe = []() { return QSystemTrayIcon::isSystemTrayAvailable(); };
+        m_probe = &defaultTraySupported;
 
     m_tray = new QSystemTrayIcon(this);
     // 图标与任务栏同源:main.cpp 已 setWindowIcon(多尺寸 ICO 在 app 资源,
@@ -207,7 +207,7 @@ void TrayController::onActivated(int reason) {
 }
 
 void TrayController::popupFlyout() {
-    // 弹出现装配(设计:不缓存、不常驻监听)。
+    if (waylandTrayFallbackNeeded(m_tray)) { emit openMainRequested(); return; }
     m_flyout->setStatusLine(statusText());
 
     QVector<TrayFlyoutPanel::RecentItem> items;
@@ -225,8 +225,8 @@ void TrayController::popupFlyout() {
     // 剪贴板 formats 轻探(hasImage 只查格式列表,零像素读取,设计 T4);
     // 设置关则连探测都不做。
     bool clipImage = false;
-    if (m_config
-        && m_config->get(QLatin1String(kClipboardCardKey), true).toBool()) {
+    if (m_config && m_config->get(QLatin1String(kClipboardCardKey), true).toBool()
+        && (!QGuiApplication::platformName().startsWith(QLatin1String("wayland"), Qt::CaseInsensitive) || QGuiApplication::focusWindow())) {
         const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
         clipImage = mime && mime->hasImage();
     }
@@ -251,5 +251,21 @@ void TrayController::rebuildRecentMenu() {
                 [this, path]() { emit recentActivated(path); });
     }
 }
+
+namespace {
+bool defaultTraySupported() {
+    const auto adapter = platform::resolveShellService<janus::spi::ITrayHostAdapter>(
+        &UiShellRegistry::trayHostAdapter, &UiShellRegistry::setTrayHostAdapter,
+        &platform::createDefaultTrayHostAdapter);
+    return adapter ? adapter->isTraySupported() : QSystemTrayIcon::isSystemTrayAvailable();
+}
+bool waylandTrayFallbackNeeded(const QSystemTrayIcon* tray) {
+    const auto trayAdapter = platform::resolveShellService<janus::spi::ITrayHostAdapter>(
+        &UiShellRegistry::trayHostAdapter, &UiShellRegistry::setTrayHostAdapter,
+        &platform::createDefaultTrayHostAdapter);
+    return trayAdapter && !trayAdapter->supportsAnchoredFlyout()
+        && (!tray || tray->geometry().isNull() || tray->geometry().isEmpty());
+}
+}  // namespace
 
 }  // namespace janus::ui

@@ -407,6 +407,16 @@ void TrayFlyoutPanel::setStatusLine(const QString& text) {
 }
 
 void TrayFlyoutPanel::popupAt(const QRect& trayIconGeometry) {
+    const auto trayAdapter = platform::resolveShellService<janus::spi::ITrayHostAdapter>(
+        &UiShellRegistry::trayHostAdapter, &UiShellRegistry::setTrayHostAdapter,
+        &platform::createDefaultTrayHostAdapter);
+    if (trayAdapter && !trayAdapter->supportsAnchoredFlyout()
+        && (trayIconGeometry.isNull() || trayIconGeometry.isEmpty())) {
+        janus::base::Logger::instance().info(
+            "janus.ui.tray",
+            QStringLiteral("flyout: anchored flyout unsupported with empty tray geometry"));
+        return;
+    }
     // 目标屏回退链(设计 T8):trayRect 屏 → 鼠标屏 → 主屏 → 不弹。
     QScreen* screen = nullptr;
     if (trayIconGeometry.isValid() && !trayIconGeometry.isEmpty())

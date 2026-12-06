@@ -1,0 +1,13 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "JanusPic Desktop Image Viewer Entry" },
+    { "name": "main_ability_desc", "value": "JanusPic Main Image Viewer" },
+    { "name": "browser_ability_desc", "value": "JanusPic Media Library Browser" },
+    { "name": "browser_ability_label", "value": "JanusPic Browser" },
+    { "name": "dual_ability_desc", "value": "JanusPic Dual Page Reader" },
+    { "name": "dual_ability_label", "value": "JanusPic Dual Reader" },
+    { "name": "perm_read_image_reason", "value": "Open and browse user-selected images" },
+    { "name": "perm_write_image_reason", "value": "Export edited images" },
+    { "name": "perm_internet_reason", "value": "Download SHA-256 verified ONNX AI models" }
+  ]
+}

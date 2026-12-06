@@ -33,6 +33,9 @@ private slots:
     void oversizedPanelGeometryPureFunctions();
     void repopupClearsStaleLatch();
     void brandHeaderDrawsLogo();
+#ifdef Q_OS_LINUX
+    void waylandEmptyTrayGeometryFallback();
+#endif
 };
 
 void TrayFlyoutPanelTest::popupFlagAndTranslucency() {
@@ -243,6 +246,19 @@ void TrayFlyoutPanelTest::brandHeaderDrawsLogo() {
     if (const QByteArray dir = qgetenv("JANUS_SNAP_DIR"); !dir.isEmpty())
         panel.grab().save(QString::fromLocal8Bit(dir) + QStringLiteral("/tray-flyout.png"));
 }
+
+#ifdef Q_OS_LINUX
+void TrayFlyoutPanelTest::waylandEmptyTrayGeometryFallback() {
+    qputenv("JANUS_TEST_WAYLAND_TRAY_EMPTY_GEOM", "1");
+    struct EnvRestore {
+        ~EnvRestore() { qunsetenv("JANUS_TEST_WAYLAND_TRAY_EMPTY_GEOM"); }
+    } restore;
+    TrayFlyoutPanel panel;
+    panel.popupAt(QRect());
+    QVERIFY(!panel.isVisible());
+    panel.dismiss();
+}
+#endif
 
 #include "SuiteRunner.h"
 JANUS_TEST_MAIN(TrayFlyoutPanel, TrayFlyoutPanelTest)

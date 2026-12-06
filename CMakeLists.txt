@@ -102,7 +102,7 @@ function(janus_apply_lto target)
     endif()
 endfunction()
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 # ---------------------------------------------------------------------------
 # Qt 6 — pinned to the local install requested by the project owner on Windows
@@ -117,7 +117,7 @@ elseif(DEFINED ENV{QT_ROOT_DIR} AND NOT "$ENV{QT_ROOT_DIR}" STREQUAL "")
     list(PREPEND CMAKE_PREFIX_PATH "${JANUS_QT_ROOT}")
 endif()
 
-option(JANUS_HEADLESS_CORE_ONLY "Build core/SDK without Qt Widgets UI" OFF)
+option(JANUS_HEADLESS_CORE_ONLY "Build core/SDK without Qt Widgets UI" ${JANUS_PLATFORM_HARMONY})
 option(JANUS_PLUGINS_HEADLESS "Build pure algorithm plugin engines without QWidget UI" ${JANUS_HEADLESS_CORE_ONLY})
 if(JANUS_HEADLESS_CORE_ONLY)
     set(JANUS_PLUGINS_HEADLESS ON CACHE BOOL "Build pure algorithm plugin engines without QWidget UI" FORCE)
@@ -131,7 +131,11 @@ else()
 endif()
 
 if(JANUS_HEADLESS_CORE_ONLY)
-    find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Sql Test Concurrent Svg Network LinguistTools)
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Sql Test Concurrent Svg Network LinguistTools)
+    else()
+        find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Sql Concurrent Svg Network)
+    endif()
 else()
     find_package(Qt6 ${_janus_qt_min_version} REQUIRED COMPONENTS Core Gui Widgets Sql Test Concurrent PrintSupport Svg Network OpenGL OpenGLWidgets LinguistTools)
 endif()
@@ -200,7 +204,7 @@ if(APPLE AND NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_MACOSX_BUNDLE)
         get_filename_component(_janus_deploy_qt_root "${_janus_qt_lib_dir}" DIRECTORY)
     endif()
     set(_janus_bundle_deps JanusPic JanusAiWorker)
-    get_property(_janus_plugin_subdirs DIRECTORY "${CMAKE_SOURCE_DIR}/plugins" PROPERTY SUBDIRECTORIES)
+    get_property(_janus_plugin_subdirs DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/plugins" PROPERTY SUBDIRECTORIES)
     foreach(_pdir IN LISTS _janus_plugin_subdirs)
         get_property(_ptargets DIRECTORY "${_pdir}" PROPERTY BUILDSYSTEM_TARGETS)
         foreach(_ptgt IN LISTS _ptargets)
@@ -211,24 +215,26 @@ if(APPLE AND NOT JANUS_HEADLESS_CORE_ONLY AND JANUS_MACOSX_BUNDLE)
         endforeach()
     endforeach()
     add_custom_target(JanusPicMacBundle ALL
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/scripts/bundle-macos-app.py"
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/bundle-macos-app.py"
                 --app-dir "$<TARGET_BUNDLE_DIR:JanusPic>"
                 --runtime-dir "${JANUS_RUNTIME_OUTPUT_DIR}"
                 --plugin-dir "${JANUS_PLUGIN_OUTPUT_DIR}"
                 --qt-root "${_janus_deploy_qt_root}"
-                --entitlements "${CMAKE_SOURCE_DIR}/app/resources/entitlements.plist"
-                --icns "${CMAKE_SOURCE_DIR}/app/resources/JanusPic.icns"
+                --entitlements "${CMAKE_CURRENT_SOURCE_DIR}/app/resources/entitlements.plist"
+                --icns "${CMAKE_CURRENT_SOURCE_DIR}/app/resources/JanusPic.icns"
         DEPENDS ${_janus_bundle_deps}
         COMMENT "Assembling, relocating, and ad-hoc signing JanusPic.app bundle"
         VERBATIM
     )
 endif()
 
-enable_testing()
 if(NOT JANUS_HEADLESS_CORE_ONLY)
     add_subdirectory(shell)
 endif()
-add_subdirectory(tests)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
 
 # A2:one application catalog covers the host, shared modules and all bundled
 # plugins.  It is embedded into both the product and the translation smoke
@@ -249,25 +255,25 @@ if(NOT JANUS_HEADLESS_CORE_ONLY)
                 mosaic watermark annotation frame filters redeye magnifier convert batch
                 palette image-to-pdf long-image-split collage screenshot qrcode ocr)
             list(APPEND _janus_translation_extra_sources
-                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsDialog.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/KeybindingsPlugin.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/keybindings/src/ShortcutUpdateDialog.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/resize/src/EncodedArtifact.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeDialog.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeExportWorker.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizeOperation.cpp"
-                "${CMAKE_SOURCE_DIR}/plugins/resize/src/ResizePlugin.cpp")
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/keybindings/src/KeybindingsDialog.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/keybindings/src/KeybindingsPlugin.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/keybindings/src/ShortcutUpdateDialog.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/resize/src/EncodedArtifact.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/resize/src/ResizeDialog.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/resize/src/ResizeExportWorker.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/resize/src/ResizeOperation.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/plugins/resize/src/ResizePlugin.cpp")
         endif()
     else()
         file(GLOB_RECURSE _janus_headless_plugin_srcs CONFIGURE_DEPENDS
-            "${CMAKE_SOURCE_DIR}/plugins/*.cpp")
+            "${CMAKE_CURRENT_SOURCE_DIR}/plugins/*.cpp")
         list(APPEND _janus_translation_extra_sources ${_janus_headless_plugin_srcs})
     endif()
     qt_add_translations(
         TARGETS JanusPic tTranslationManager tUiDialogs
         SOURCE_TARGETS ${_janus_translation_sources}
         SOURCES ${_janus_translation_extra_sources}
-        TS_FILES "${CMAKE_SOURCE_DIR}/translations/januspic_en_US.ts"
+        TS_FILES "${CMAKE_CURRENT_SOURCE_DIR}/translations/januspic_en_US.ts"
         RESOURCE_PREFIX "/i18n"
         LUPDATE_TARGET janus_update_translations
         LRELEASE_TARGET release_translations_januspic

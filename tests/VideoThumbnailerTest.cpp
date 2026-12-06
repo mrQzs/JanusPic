@@ -47,6 +47,11 @@ private slots:
     void fakeVideoFailsGracefullyMac();
     void missingFileFailsGracefullyMac();
 #endif
+#ifdef Q_OS_LINUX
+    void extractsRepresentativeFrameAndMetadataLinux();
+    void fakeVideoFailsCleanlyWithoutTempLeaksLinux();
+    void missingFileFailsGracefullyLinux();
+#endif
 };
 
 void VideoThumbnailerTest::resolutionLabels() {
@@ -216,6 +221,44 @@ void VideoThumbnailerTest::fakeVideoFailsGracefullyMac() {
 }
 
 void VideoThumbnailerTest::missingFileFailsGracefullyMac() {
+    const VideoThumbnail t = VideoThumbnailer::extract(
+        QStringLiteral("/nonexistent/januspic/nothing.mp4"), 256);
+    QVERIFY(!t.thumbnailOk);
+    QVERIFY(!t.meta.valid);
+}
+#endif
+
+#ifdef Q_OS_LINUX
+void VideoThumbnailerTest::extractsRepresentativeFrameAndMetadataLinux() {
+    const VideoThumbnail t = VideoThumbnailer::extract(fixture(QStringLiteral("tiny.mp4")), 256);
+    QVERIFY(t.thumbnailOk);
+    QVERIFY(!t.frame.isNull());
+    const double ratio = double(t.frame.width()) / double(t.frame.height());
+    QVERIFY2(ratio > 1.15 && ratio < 1.55, qPrintable(QString::number(ratio)));
+    QCOMPARE(t.frame.pixelColor(t.frame.width() / 2, t.frame.height() / 2).alpha(), 255);
+    QVERIFY(t.meta.valid);
+    QVERIFY2(t.meta.durationMs >= 200 && t.meta.durationMs <= 350,
+             qPrintable(QString::number(t.meta.durationMs)));
+    QCOMPARE(t.meta.dimensions, QSize(128, 96));
+}
+
+void VideoThumbnailerTest::fakeVideoFailsCleanlyWithoutTempLeaksLinux() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString fake = dir.filePath(QStringLiteral("fake.mp4"));
+    {
+        QFile f(fake);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("this is not a video");
+    }
+    const VideoThumbnail t = VideoThumbnailer::extract(fake, 256);
+    QVERIFY(!t.thumbnailOk);
+    QVERIFY(t.frame.isNull());
+    QVERIFY(t.hresult != 0);
+    QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::NoDotAndDotDot).size(), 1);
+}
+
+void VideoThumbnailerTest::missingFileFailsGracefullyLinux() {
     const VideoThumbnail t = VideoThumbnailer::extract(
         QStringLiteral("/nonexistent/januspic/nothing.mp4"), 256);
     QVERIFY(!t.thumbnailOk);

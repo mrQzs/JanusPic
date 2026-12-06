@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "2.0.0",
+  "description": "JanusPic Desktop Entry Module",
+  "main": "",
+  "author": "JanusPic",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "libjanus_napi.so": "file:./src/main/cpp/types/libjanus_napi"
+  }
+}

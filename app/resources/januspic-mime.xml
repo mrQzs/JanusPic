@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+    <mime-type type="image/jxl">
+        <comment>JPEG XL image</comment>
+        <comment xml:lang="zh_CN">JPEG XL 图像</comment>
+        <magic priority="50">
+            <match type="string" value="\xff\x0a" offset="0"/>
+            <match type="string" value="\x00\x00\x00\x0cJXL\x20\x0d\x0a\x87\x0a" offset="0"/>
+        </magic>
+        <glob pattern="*.jxl"/>
+    </mime-type>
+    <mime-type type="image/avif">
+        <comment>AVIF image</comment>
+        <comment xml:lang="zh_CN">AVIF 图像</comment>
+        <glob pattern="*.avif"/>
+    </mime-type>
+    <mime-type type="image/heic">
+        <comment>HEIC image</comment>
+        <comment xml:lang="zh_CN">HEIC 图像</comment>
+        <glob pattern="*.heic"/>
+    </mime-type>
+    <mime-type type="image/heif">
+        <comment>HEIF image</comment>
+        <comment xml:lang="zh_CN">HEIF 图像</comment>
+        <glob pattern="*.heif"/>
+    </mime-type>
+    <mime-type type="image/x-exr">
+        <comment>OpenEXR image</comment>
+        <comment xml:lang="zh_CN">OpenEXR 高动态范围图像</comment>
+        <magic priority="50">
+            <match type="little32" value="20000630" offset="0"/>
+        </magic>
+        <glob pattern="*.exr"/>
+    </mime-type>
+    <mime-type type="image/vnd.adobe.photoshop">
+        <comment>Adobe Photoshop document</comment>
+        <comment xml:lang="zh_CN">Photoshop 图像</comment>
+        <magic priority="50">
+            <match type="string" value="8BPS" offset="0"/>
+        </magic>
+        <glob pattern="*.psd"/>
+        <glob pattern="*.psb"/>
+    </mime-type>
+    <mime-type type="image/x-tga">
+        <comment>TGA image</comment>
+        <glob pattern="*.tga"/>
+    </mime-type>
+    <mime-type type="image/vnd-ms.dds">
+        <comment>DirectDraw Surface image</comment>
+        <magic priority="50">
+            <match type="string" value="DDS " offset="0"/>
+        </magic>
+        <glob pattern="*.dds"/>
+    </mime-type>
+    <mime-type type="image/x-sony-arw">
+        <comment>Sony Alpha RAW image</comment>
+        <glob pattern="*.arw"/>
+    </mime-type>
+    <mime-type type="image/x-canon-cr2">
+        <comment>Canon CR2 RAW image</comment>
+        <glob pattern="*.cr2"/>
+    </mime-type>
+    <mime-type type="image/x-canon-cr3">
+        <comment>Canon CR3 RAW image</comment>
+        <glob pattern="*.cr3"/>
+    </mime-type>
+    <mime-type type="image/x-nikon-nef">
+        <comment>Nikon NEF RAW image</comment>
+        <glob pattern="*.nef"/>
+    </mime-type>
+    <mime-type type="image/x-adobe-dng">
+        <comment>Adobe Digital Negative RAW image</comment>
+        <glob pattern="*.dng"/>
+    </mime-type>
+    <mime-type type="image/x-fuji-raf">
+        <comment>Fujifilm RAF RAW image</comment>
+        <glob pattern="*.raf"/>
+    </mime-type>
+    <mime-type type="image/x-olympus-orf">
+        <comment>Olympus ORF RAW image</comment>
+        <glob pattern="*.orf"/>
+    </mime-type>
+    <mime-type type="image/x-panasonic-rw2">
+        <comment>Panasonic RW2 RAW image</comment>
+        <glob pattern="*.rw2"/>
+    </mime-type>
+</mime-info>

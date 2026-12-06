@@ -41,6 +41,9 @@ private slots:
 #ifdef Q_OS_MACOS
     void nativeLaunchAgentPlistRoundTrip();
 #endif
+#ifdef Q_OS_LINUX
+    void nativeLinuxDesktopEntryAndDisabledStates();
+#endif
 
 private:
     // 每用例独享 ini 后端(QTemporaryDir 生命周期由 lambda 捕获共享)。
@@ -247,6 +250,50 @@ void AutostartManagerTest::nativeLaunchAgentPlistRoundTrip() {
     QVERIFY(mgr.setEnabled(false));
     QCOMPARE(mgr.status(), Status::Absent);
     QVERIFY(!QFile::exists(plistPath));
+}
+#endif
+
+#ifdef Q_OS_LINUX
+void AutostartManagerTest::nativeLinuxDesktopEntryAndDisabledStates() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const bool hadXdg = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+    const QByteArray prevXdg = qgetenv("XDG_CONFIG_HOME");
+    const auto restoreXdg = qScopeGuard([&] {
+        if (!hadXdg) qunsetenv("XDG_CONFIG_HOME");
+        else qputenv("XDG_CONFIG_HOME", prevXdg);
+    });
+    qputenv("XDG_CONFIG_HOME", tmp.path().toUtf8());
+
+    const QString appId = QStringLiteral("com.janus.JanusPicTest");
+    const QString exe = QStringLiteral("/usr/bin/JanusPic");
+    base::AutostartManager mgr(appId, exe);
+    QCOMPARE(mgr.status(), Status::Absent);
+    QVERIFY(mgr.setEnabled(true));
+    QCOMPARE(mgr.status(), Status::EnabledHere);
+
+    const QString desktopPath = QDir(tmp.path()).filePath(
+        QStringLiteral("autostart/%1.desktop").arg(appId));
+    QVERIFY(QFile::exists(desktopPath));
+
+    // Hidden=true must report StaleOrForeign
+    {
+        QFile f(desktopPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+        f.write("[Desktop Entry]\nType=Application\nExec=/usr/bin/JanusPic --tray-start\nHidden=true\n");
+    }
+    QCOMPARE(mgr.status(), Status::StaleOrForeign);
+
+    // X-GNOME-Autostart-enabled=false must report StaleOrForeign
+    {
+        QFile f(desktopPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+        f.write("[Desktop Entry]\nType=Application\nExec=/usr/bin/JanusPic --tray-start\nX-GNOME-Autostart-enabled=false\n");
+    }
+    QCOMPARE(mgr.status(), Status::StaleOrForeign);
+
+    QVERIFY(mgr.clearStaleEntry());
+    QCOMPARE(mgr.status(), Status::Absent);
 }
 #endif
 

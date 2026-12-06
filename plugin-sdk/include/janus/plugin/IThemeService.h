@@ -54,7 +54,11 @@ inline const QStringList& monoFontFamilies() {
         QStringLiteral("Menlo"),
         QStringLiteral("Cascadia Mono"),
         QStringLiteral("Consolas"),
+        QStringLiteral("Noto Sans Mono"),
+        QStringLiteral("Liberation Mono"),
+        QStringLiteral("DejaVu Sans Mono"),
         QStringLiteral("PingFang SC"),
+        QStringLiteral("Noto Sans CJK SC"),
         QStringLiteral("Microsoft YaHei UI"),
         QStringLiteral("Microsoft YaHei"),
     };

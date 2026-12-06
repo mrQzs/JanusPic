@@ -185,6 +185,7 @@
       "displayName": "HarmonyOS ARM64 Release (Ninja)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/ohos.cmake",
       "condition": {
         "type": "notEquals",
         "lhs": "$env{OHOS_NDK_HOME}",
@@ -193,8 +194,9 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_CXX_STANDARD": "20",
-        "CMAKE_TOOLCHAIN_FILE": "$env{OHOS_NDK_HOME}/native/build/cmake/ohos.toolchain.cmake",
         "OHOS_ARCH": "arm64-v8a",
+        "JANUS_HEADLESS_CORE_ONLY": "ON",
+        "JANUS_PLUGINS_HEADLESS": "ON",
         "JANUS_REQUIRE_EXACT_QT_PATCH": "OFF",
         "JANUS_ENABLE_THIRDPARTY": "OFF",
         "JANUS_ENABLE_QRHI_WIDGET": "OFF",
