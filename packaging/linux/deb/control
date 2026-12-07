@@ -1,0 +1,12 @@
+Package: januspic
+Version: @VERSION@
+Section: graphics
+Priority: optional
+Architecture: @ARCH@
+Maintainer: JanusPic Maintainers <maintainers@janus.local>
+Installed-Size: @INSTALLED_SIZE@
+Depends: @DEPENDS@
+Homepage: https://github.com/mrQzs/JanusPic
+Description: Fast cross-platform image viewer and editor
+ JanusPic is a high-performance image viewer, browser, dual-page comparator,
+ and extensible plugin-based image editor built with Qt 6.

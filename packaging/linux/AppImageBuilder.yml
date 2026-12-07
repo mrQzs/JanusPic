@@ -1,0 +1,41 @@
+version: 1
+
+AppDir:
+  path: ./AppDir
+  app_info:
+    id: com.janus.JanusPic
+    name: JanusPic
+    icon: com.janus.JanusPic
+    version: 2.0.0
+    exec: usr/bin/JanusPic
+    exec_args: "$@"
+
+  runtime:
+    env:
+      QT_PLUGIN_PATH: "${APPDIR}/usr/plugins"
+      JANUS_AI_WORKER_PATH: "${APPDIR}/usr/bin/JanusAiWorker"
+      XDG_DATA_DIRS: "${APPDIR}/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
+  files:
+    include:
+      - usr/bin/JanusPic
+      - usr/bin/JanusAiWorker
+      - usr/bin/plugins
+      - usr/bin/translations
+      - usr/lib
+      - usr/plugins
+      - usr/share/applications/com.janus.JanusPic.desktop
+      - usr/share/mime/packages/januspic.xml
+      - usr/share/icons/hicolor/256x256/apps/com.janus.JanusPic.png
+      - usr/share/doc/januspic
+    exclude:
+      - usr/plugins/sqldrivers/libqsqlibase.so
+      - usr/plugins/sqldrivers/libqsqlmimer.so
+      - usr/plugins/sqldrivers/libqsqlmysql.so
+      - usr/plugins/sqldrivers/libqsqloci.so
+      - usr/plugins/sqldrivers/libqsqlodbc.so
+      - usr/plugins/sqldrivers/libqsqlpsql.so
+
+AppImage:
+  arch: x86_64
+  update-information: guess

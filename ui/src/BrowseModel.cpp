@@ -9,6 +9,7 @@
 #include <QFutureWatcher>
 #include <QHash>
 #include <QImageReader>
+#include <QLocale>
 #include <QSet>
 #include <QtConcurrent>
 #include <algorithm>
@@ -36,6 +37,18 @@ QString dateBucket(const QDateTime& mtime, const QDateTime& now) {
     if (d == t.addDays(-1)) return qtTrId("昨天");
     if (d > t.addDays(-7)) return qtTrId("本周");
     return qtTrId("更早");
+}
+
+QCollator makeNaturalCollator() {
+    // On minimal Linux locales (C / C.UTF-8), QCollator() disables numericMode;
+    // fall back to ICU-backed en-US collation so natural filename ordering works.
+    const QLocale loc;
+    QCollator collator(loc.language() == QLocale::C
+                           ? QLocale(QLocale::English, QLocale::UnitedStates)
+                           : loc);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    return collator;
 }
 }  // namespace
 
@@ -254,9 +267,7 @@ void BrowseModel::rebuildGroups() {
     m_groups.clear();
 
     // 文件名比较用数字感知排序（img2 在 img10 之前），与 DirectoryNavigator 行为一致。
-    QCollator coll;
-    coll.setNumericMode(true);
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator coll = makeNaturalCollator();
     auto byName = [&coll](const Entry& a, const Entry& b) {
         return coll.compare(a.name, b.name) < 0;
     };
@@ -574,9 +585,7 @@ ArchiveTreeNode BrowseModel::buildArchiveTree(
         }
         if (!parts.isEmpty()) ++cur->imageCount;       // 末段落在其父目录
     }
-    QCollator coll;
-    coll.setNumericMode(true);
-    coll.setCaseSensitivity(Qt::CaseInsensitive);
+    const QCollator coll = makeNaturalCollator();
     std::function<void(ArchiveTreeNode&)> sortDirs = [&](ArchiveTreeNode& n) {
         std::sort(n.dirs.begin(), n.dirs.end(),
                   [&coll](const ArchiveTreeNode& a, const ArchiveTreeNode& b) {

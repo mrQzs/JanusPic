@@ -1,0 +1,22 @@
+// Template only — NEVER store real signing credentials or passwords in git.
+// In CI, decode OHOS_SIGN_P12_BASE64, OHOS_SIGN_PROFILE_BASE64, and OHOS_SIGN_CERT_BASE64
+// into runner temp files with mode 0600 and invoke packaging/harmony/build-hap.sh.
+{
+  "app": {
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "${OHOS_SIGN_CERT}",
+          "storePassword": "${OHOS_KEYSTORE_PASS}",
+          "keyAlias": "${OHOS_KEY_ALIAS}",
+          "keyPassword": "${OHOS_KEY_PASS}",
+          "profile": "${OHOS_SIGN_PROFILE}",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "${OHOS_SIGN_P12}"
+        }
+      }
+    ]
+  }
+}

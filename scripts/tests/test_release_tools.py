@@ -513,6 +513,73 @@ class ReleaseToolsTests(unittest.TestCase):
                 allow_partial_platforms=True,
             )
 
+    @unittest.skipUnless(OPENSSL3 is not None, "OpenSSL >= 3.0 CLI unavailable")
+    def test_linux_deb_appimage_and_harmony_hap_manifest_signature_and_sums(self):
+        self.assertEqual(
+            MAKE_RELEASE.CANONICAL_ARTIFACTS["linux-x64-appimage"],
+            ("JanusPic-{ver}-linux-x86_64.AppImage", "cms-detached"),
+        )
+        self.assertEqual(
+            MAKE_RELEASE.CANONICAL_ARTIFACTS["linux-x64-deb"],
+            ("JanusPic-{ver}-linux-amd64.deb", "cms-detached"),
+        )
+        self.assertEqual(
+            MAKE_RELEASE.CANONICAL_ARTIFACTS["harmony-arm64-hap"],
+            ("JanusPic-{ver}-harmony-arm64.hap", "ohos-hap+cms-detached"),
+        )
+
+        cert, key, ca = _mint_ca_and_signer(OPENSSL3, self.root / "certs_lh", publisher="JanusPic")
+        rdir = self.root / "rel_lh"
+        keys = ["linux-x64-appimage", "linux-x64-deb", "harmony-arm64-hap"]
+        _populate_artifacts(rdir, "2.1.0", keys)
+
+        latest_path, sums_path = MAKE_RELEASE.make_release(
+            repo_root=REPO_ROOT,
+            output_dir=rdir,
+            version="2.1.0",
+            platforms=keys,
+            cert_pem=cert,
+            key_pem=key,
+            ca_cert=ca,
+        )
+        manifest = json.loads(latest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["artifacts"]["linux-x64-appimage"]["signature"], "cms-detached")
+        self.assertEqual(manifest["artifacts"]["linux-x64-deb"]["signature"], "cms-detached")
+        self.assertEqual(manifest["artifacts"]["harmony-arm64-hap"]["signature"], "ohos-hap+cms-detached")
+
+        for fname in (
+            "JanusPic-2.1.0-linux-x86_64.AppImage",
+            "JanusPic-2.1.0-linux-amd64.deb",
+            "JanusPic-2.1.0-harmony-arm64.hap",
+        ):
+            self.assertTrue((rdir / f"{fname}.p7s").is_file(), f"Missing .p7s for {fname}")
+            self.assertIn(fname, sums_path.read_text(encoding="utf-8"))
+
+        count, _ = VERIFY_RELEASE.verify_release(
+            release_dir=rdir,
+            repo_root=REPO_ROOT,
+            expected_version="2.1.0",
+            ca_cert=ca,
+            allow_partial_platforms=True,
+            reject_unmanifested=True,
+        )
+        self.assertEqual(count, 3)
+
+        # Tamper .hap.p7s -> must fail closed
+        hap_p7s = rdir / "JanusPic-2.1.0-harmony-arm64.hap.p7s"
+        raw = bytearray(hap_p7s.read_bytes())
+        raw[len(raw) // 2] ^= 0xFF
+        hap_p7s.write_bytes(bytes(raw))
+        with self.assertRaises(ValueError):
+            VERIFY_RELEASE.verify_release(
+                release_dir=rdir,
+                repo_root=REPO_ROOT,
+                expected_version="2.1.0",
+                ca_cert=ca,
+                allow_partial_platforms=True,
+                reject_unmanifested=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

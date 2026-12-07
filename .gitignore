@@ -27,3 +27,14 @@ Testing/
 .claude/
 _bmad/
 _bmad-output/
+
+# HarmonyOS Stage build, NDK staging, and generated rawfile outputs (keep theme-tokens.json tracked)
+harmony/.hvigor/
+harmony/oh_modules/
+harmony/entry/.cxx/
+harmony/entry/build/
+harmony/entry/oh_modules/
+harmony/entry/libs/
+harmony/entry/src/main/resources/rawfile/*.qm
+harmony/entry/src/main/resources/rawfile/plugins/
+harmony/entry/src/main/resources/rawfile/licenses/

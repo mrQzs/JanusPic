@@ -166,6 +166,7 @@
       "qtVersion": "6.10.1",
       "ffmpegVersion": "7.1.2",
       "ffmpegLicense": "LGPL version 2.1 or later",
+      "auditedSource": "Qt online installer linux_gcc_64 binaries; matching installed qtmultimedia 6.10.1 source attribution",
       "files": [
         "libQt6Multimedia.so.6.10.1",
         "plugins/multimedia/libffmpegmediaplugin.so",
@@ -174,11 +175,73 @@
         "libavutil.so.59.39.100",
         "libswresample.so.5.3.100",
         "libswscale.so.8.3.100"
+      ],
+      "fileHashes": [
+        {
+          "path": "lib/libQt6Multimedia.so.6.10.1",
+          "bundlePath": "usr/lib/januspic/libQt6Multimedia.so.6.10.1",
+          "arch": "x86_64",
+          "size": 1846224,
+          "sha256": "fae449eab7d117a0052d91a9177ed3ea11f9c7dbe9d7c1c31a96627fc7286ef9"
+        },
+        {
+          "path": "plugins/multimedia/libffmpegmediaplugin.so",
+          "bundlePath": "usr/lib/januspic/qtplugins/multimedia/libffmpegmediaplugin.so",
+          "arch": "x86_64",
+          "size": 753104,
+          "sha256": "a5bf5edf1e80bb0b6d212ce77df0a8de25f922aedbde3af33c27eded8b602bfe"
+        },
+        {
+          "path": "lib/libavcodec.so.61.19.101",
+          "bundlePath": "usr/lib/januspic/libavcodec.so.61",
+          "arch": "x86_64",
+          "size": 14858921,
+          "sha256": "e1776c6ca88a5ac5f440872a1af0d64e13f421eb8061ca9fc3c9c7574f2f4c5b"
+        },
+        {
+          "path": "lib/libavformat.so.61.7.100",
+          "bundlePath": "usr/lib/januspic/libavformat.so.61",
+          "arch": "x86_64",
+          "size": 2728697,
+          "sha256": "69e9c7f5bd036d895e1197256259c027c9bafd260c2602d60be68fa0874e3b90"
+        },
+        {
+          "path": "lib/libavutil.so.59.39.100",
+          "bundlePath": "usr/lib/januspic/libavutil.so.59",
+          "arch": "x86_64",
+          "size": 1120353,
+          "sha256": "c7cebda1cc97a9eff188fb700aad0d42e5c2fa3795405506417e49be84cccb0d"
+        },
+        {
+          "path": "lib/libswresample.so.5.3.100",
+          "bundlePath": "usr/lib/januspic/libswresample.so.5",
+          "arch": "x86_64",
+          "size": 124937,
+          "sha256": "c2590e4ab9a2195ffdb4c736c8b64fea46b7c5b6302a18e0e7e38ac79898ac0b"
+        },
+        {
+          "path": "lib/libswscale.so.8.3.100",
+          "bundlePath": "usr/lib/januspic/libswscale.so.8",
+          "arch": "x86_64",
+          "size": 612529,
+          "sha256": "c73a3aca72bc88d8b38a29e55777ae918cca98ea08c7403a6a8d0f40ad62c3d0"
+        }
+      ],
+      "stubLibraries": [
+        "libQt6FFmpegStub-crypto.so.3",
+        "libQt6FFmpegStub-ssl.so.3",
+        "libQt6FFmpegStub-va.so.2",
+        "libQt6FFmpegStub-va-drm.so.2",
+        "libQt6FFmpegStub-va-x11.so.2"
       ]
     },
     "ohos": {
-      "status": "placeholder",
-      "backend": "ohos-avplayer"
+      "arch": "arm64-v8a",
+      "status": "static-config-only",
+      "harmonyDeviceVerified": false,
+      "backend": "ohos-avplayer",
+      "ffmpegLicense": "not-bundled (system AVPlayer)",
+      "files": []
     }
   }
 }
