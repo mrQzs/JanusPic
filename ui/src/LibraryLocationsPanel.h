@@ -7,6 +7,7 @@
 
 class QLabel;
 class QListWidget;
+class QListWidgetItem;
 class QPushButton;
 class QToolButton;
 
@@ -37,7 +38,11 @@ signals:
     void pauseResumeRequested();
     void rebuildRequested();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    void activateRootItem(QListWidgetItem* item);
     void rebuildList();
     void updateActionVisibility();
 

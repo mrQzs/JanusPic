@@ -10,8 +10,10 @@
 #include "janus/uikit/IDocumentChangeUiService.h"
 #include "janus/uikit/IconRepository.h"
 #include <QDesktopServices>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFrame>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QStackedWidget>
 #include <QTimer>
@@ -256,21 +258,9 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
 
     // 双击或回车（itemActivated）打开对应图片（目录导航也切过去），
     // 面板保持打开便于连续浏览收藏。
-    const auto openItem = [this](QListWidgetItem* item) {
-        const QString path = item ? item->data(Qt::UserRole).toString() : QString{};
-        if (path.isEmpty() || !m_ctx) return;
-        auto* doc = m_ctx->document();
-        const quint64 revision = doc ? doc->stateRevision() : 0;
-        QPointer<FavoritesDialog> alive(this);
-        if (auto* guard = m_ctx->services()
-                ? m_ctx->services()->get<janus::uikit::IDocumentChangeUiService>() : nullptr;
-            guard && !guard->confirmDocumentChange()) return;
-        if (!alive || (doc && doc->stateRevision() != revision)) return;
-        if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
-        if (doc) doc->open(path);
-    };
-    connect(m_list, &QListWidget::itemDoubleClicked, this, openItem);
-    connect(m_list, &QListWidget::itemActivated, this, openItem);
+    connect(m_list, &QListWidget::itemDoubleClicked, this, &FavoritesDialog::openItem);
+    connect(m_list, &QListWidget::itemActivated, this, &FavoritesDialog::openItem);
+    m_list->installEventFilter(this);
 
     // P02 收藏集:新建(空集经指派产生)与移入。
     connect(newColBtn, &QPushButton::clicked, this, [this] {
@@ -433,4 +423,33 @@ FavoritesDialog::~FavoritesDialog() {
     m_thumbWatcher->cancel();
     m_thumbPool.clear();
     m_thumbPool.waitForDone();
+}
+
+void FavoritesDialog::openItem(QListWidgetItem* item) {
+    const QString path = item ? item->data(Qt::UserRole).toString() : QString{};
+    if (path.isEmpty() || !m_ctx) return;
+    auto* doc = m_ctx->document();
+    const quint64 revision = doc ? doc->stateRevision() : 0;
+    QPointer<FavoritesDialog> alive(this);
+    if (auto* guard = m_ctx->services()
+            ? m_ctx->services()->get<janus::uikit::IDocumentChangeUiService>() : nullptr;
+        guard && !guard->confirmDocumentChange()) return;
+    if (!alive || (doc && doc->stateRevision() != revision)) return;
+    if (auto* nav = m_ctx->navigator()) nav->setCurrent(path);
+    if (doc) doc->open(path);
+}
+
+bool FavoritesDialog::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_list && event->type() == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            if (QListWidgetItem* item = m_list->currentItem()) {
+                openItem(item);
+                return true;
+            }
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }

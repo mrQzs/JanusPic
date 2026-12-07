@@ -25,10 +25,14 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -100,6 +104,9 @@ private slots:
     void menuBarChromeFollowsMetalBar();
     void titleAndStatusBarsWearOppositeBrandMetals();
     void quickBarMenuButtonsStayFlatWithChevronRoom();
+#if defined(Q_OS_LINUX) && !defined(JANUS_PLATFORM_HARMONY)
+    void linuxCsdBorderResizeReachesThumbViewportAndStateScrollBar();
+#endif
 };
 
 namespace {
@@ -1180,6 +1187,78 @@ void MainWindowChromeTest::assocOnboardingHintGatesByConfig() {
     cfg.remove(QStringLiteral("ui/assoc/onboardDismissed"));
     cfg.remove(QStringLiteral("ui/assoc/firstRunProbeDone"));
 }
+
+#if defined(Q_OS_LINUX) && !defined(JANUS_PLATFORM_HARMONY)
+void MainWindowChromeTest::linuxCsdBorderResizeReachesThumbViewportAndStateScrollBar() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeLinuxCsdEdge"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(640, 260);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    auto* thumbDock = window.findChild<QWidget*>(QStringLiteral("thumbnailDock"));
+    QVERIFY(thumbDock);
+    auto* thumbView = thumbDock->findChild<QListView*>();
+    QVERIFY(thumbView && thumbView->viewport() && thumbView->viewport()->isVisible());
+
+    QWidget* thumbVp = thumbView->viewport();
+    const QPoint leftBorderInVp = thumbVp->mapFrom(&window, QPoint(2, thumbVp->mapTo(&window, QPoint(0, 10)).y()));
+    QVERIFY(thumbVp->rect().contains(leftBorderInVp));
+
+    QMouseEvent hoverMove(QEvent::MouseMove, QPointF(leftBorderInVp),
+                          QPointF(thumbVp->mapToGlobal(leftBorderInVp)),
+                          Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(thumbVp, &hoverMove);
+    QCOMPARE(window.cursor().shape(), Qt::SizeHorCursor);
+
+    QObject* windowAsObj = &window;
+    QMouseEvent pressBorder(QEvent::MouseButtonPress, QPointF(leftBorderInVp),
+                            QPointF(thumbVp->mapToGlobal(leftBorderInVp)),
+                            Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QVERIFY(windowAsObj->eventFilter(thumbVp, &pressBorder));
+
+    const QPoint innerInVp = thumbVp->mapFrom(&window, QPoint(24, thumbVp->mapTo(&window, QPoint(0, 10)).y()));
+    QMouseEvent moveInner(QEvent::MouseMove, QPointF(innerInVp),
+                          QPointF(thumbVp->mapToGlobal(innerInVp)),
+                          Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(thumbVp, &moveInner);
+    QCOMPARE(window.cursor().shape(), Qt::ArrowCursor);
+    QMouseEvent pressInner(QEvent::MouseButtonPress, QPointF(innerInVp),
+                           QPointF(thumbVp->mapToGlobal(innerInVp)),
+                           Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QVERIFY(!windowAsObj->eventFilter(thumbVp, &pressInner));
+
+    QScrollBar* visibleStateSb = nullptr;
+    for (QScrollArea* sa : window.findChildren<QScrollArea*>(QStringLiteral("stateScroll"))) {
+        if (sa->isVisible() && sa->verticalScrollBar() && sa->verticalScrollBar()->isVisible()) {
+            visibleStateSb = sa->verticalScrollBar();
+            break;
+        }
+    }
+    QVERIFY2(visibleStateSb, "Expected #stateScroll verticalScrollBar to be visible at height 260");
+    visibleStateSb->setValue(0);
+    const QPoint sbGlobal = visibleStateSb->mapTo(&window, QPoint(0, visibleStateSb->height() / 2));
+    const QPoint sbRightBorder = visibleStateSb->mapFrom(&window, QPoint(window.width() - 2, sbGlobal.y()));
+    QVERIFY(visibleStateSb->rect().contains(sbRightBorder));
+
+    QMouseEvent sbMove(QEvent::MouseMove, QPointF(sbRightBorder),
+                       QPointF(visibleStateSb->mapToGlobal(sbRightBorder)),
+                       Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(visibleStateSb, &sbMove);
+    QCOMPARE(window.cursor().shape(), Qt::SizeHorCursor);
+
+    QTest::mousePress(visibleStateSb, Qt::LeftButton, Qt::NoModifier, sbRightBorder);
+    QVERIFY(!visibleStateSb->isSliderDown());
+    QCOMPARE(visibleStateSb->value(), 0);
+    QMouseEvent sbPress(QEvent::MouseButtonPress, QPointF(sbRightBorder),
+                        QPointF(visibleStateSb->mapToGlobal(sbRightBorder)),
+                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QVERIFY(windowAsObj->eventFilter(visibleStateSb, &sbPress));
+}
+#endif
 
 #include "SuiteRunner.h"
 JANUS_TEST_MAIN(MainWindowChrome, MainWindowChromeTest)

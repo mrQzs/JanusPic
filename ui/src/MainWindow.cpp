@@ -162,6 +162,7 @@
 #include <QStyleOptionMenuItem>
 #include <QSysInfo>
 #include <QScreen>       // 片F4:壁纸降采样按屏幕物理像素
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QMovie>
 #include <QListView>
@@ -717,6 +718,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     d->m_stateView = new StateView(d->m_ctx, d->m_view->viewport());
     d->m_stateView->setGeometry(d->m_view->viewport()->rect());
     d->m_stateView->raise(); d->m_stateView->installEventFilter(this);
+    d->installCsdEdgeFilters();
     d->m_view->viewport()->installEventFilter(this);   // 视口 resize → 同步几何
     // R1/T3.1:未命中缓存不再立即清屏——旧帧保留 150ms,超时仍未 opened/error
     // 才显示加载指示(短解码无白屏闪烁)。成员单定时器 + stop/start 串行于 GUI
@@ -807,6 +809,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // P03 完成：Ctrl+滚轮调节缩略图大小（步长 16px，范围同 setThumbnailSize）
     d->m_thumbView->setContextMenuPolicy(Qt::NoContextMenu);
     d->m_thumbView->installEventFilter(this);
+    d->installCsdEdgeFilters();
 
     // P10: 图像区域右键上下文菜单
     d->m_view->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1622,6 +1625,7 @@ void MainWindow::Impl::setupFramelessWindow() {
         q->installEventFilter(q);
         if (m_statusBar) m_statusBar->installEventFilter(q);
         if (m_view) { m_view->installEventFilter(q); if (m_view->viewport()) m_view->viewport()->installEventFilter(q); }
+        installCsdEdgeFilters();
     }
 #endif
     const WId wid = q->winId();
@@ -1629,6 +1633,36 @@ void MainWindow::Impl::setupFramelessWindow() {
     chrome->applyFramelessChrome(
         platform::makeNativeWindowHandle(wid),
         chromeThemeMode() == janus::plugin::ThemeMode::Dark);
+}
+
+
+void MainWindow::Impl::installCsdEdgeFilters() {
+#if !defined(Q_OS_WIN)
+    const auto chrome = UiShellRegistry::windowChromeBridge();
+    if (!chrome || !chrome->usesCustomFramelessChrome() || chrome->usesNativeTrafficLights()) return;
+    const auto registerTarget = [this](QWidget* w) {
+        if (!w) return;
+        w->setAttribute(Qt::WA_Hover, true);
+        w->setMouseTracking(true);
+        if (!m_csdChildTargets.contains(w)) {
+            w->installEventFilter(q);
+            m_csdChildTargets.append(w);
+        }
+    };
+    if (m_thumbView) {
+        registerTarget(m_thumbView->viewport());
+        registerTarget(m_thumbView->horizontalScrollBar());
+    }
+    if (m_stateView) {
+        for (QScrollArea* sa : m_stateView->findChildren<QScrollArea*>(QStringLiteral("stateScroll"))) {
+            if (!sa) continue;
+            registerTarget(sa);
+            registerTarget(sa->viewport());
+            registerTarget(sa->verticalScrollBar());
+            registerTarget(sa->horizontalScrollBar());
+        }
+    }
+#endif
 }
 
 
@@ -2040,9 +2074,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         d->refreshProFormatBar();      // B3-T2 专业格式浮条居中
     }
 #if !defined(Q_OS_WIN)
+    const bool isCsdChild = std::any_of(
+        d->m_csdChildTargets.cbegin(), d->m_csdChildTargets.cend(),
+        [watched](const QPointer<QObject>& ptr) { return ptr.data() == watched; });
     if (watched == this || watched == menuBar() || watched == d->m_statusBar
         || watched == d->m_view || (d->m_view && watched == d->m_view->viewport())
-        || watched == d->m_stateView || watched == d->m_thumbDock) {
+        || watched == d->m_stateView || watched == d->m_thumbDock || isCsdChild) {
         const auto chrome = UiShellRegistry::windowChromeBridge();
         if (chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
             const QEvent::Type et = event->type();
@@ -2059,7 +2096,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                     local = (src && src != this) ? src->mapTo(this, me->position().toPoint())
                                                  : me->position().toPoint();
                 }
-                const bool inViewport = d->m_view && watched == d->m_view->viewport();
+                const bool inMainViewport = d->m_view && watched == d->m_view->viewport();
+                const bool inViewport = inMainViewport || isCsdChild;
                 TitleHitQuery query;
                 query.local = local;
                 query.size = size();
@@ -2090,7 +2128,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                         else if (hit == TitleHit::Top || hit == TitleHit::Bottom) setCursor(Qt::SizeVerCursor);
                         else if (hit == TitleHit::TopLeft || hit == TitleHit::BottomRight) setCursor(Qt::SizeFDiagCursor);
                         else setCursor(Qt::SizeBDiagCursor);
-                    } else if (!inViewport && cursor().shape() != Qt::ArrowCursor) {
+                    } else if (!inMainViewport && cursor().shape() != Qt::ArrowCursor) {
                         unsetCursor();
                     }
                 } else if (et == QEvent::MouseButtonPress) {

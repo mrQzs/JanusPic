@@ -16,6 +16,7 @@ struct FavoriteThumb {
 class QFrame;
 class QLabel;
 class QListWidget;
+class QListWidgetItem;
 class QPushButton;
 class QStackedWidget;
 class QTabBar;
@@ -34,7 +35,11 @@ public:
 
     void reload();   // 重新从 store 拉取列表（toggle 后插件调用）
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    void openItem(QListWidgetItem* item);
     QString activeCollection() const;   // 当前 tab 的收藏集名(空 = 全部)
     void updateCounts();                // 工具条右侧「N 项 · 已选 M」与移除钮
     void relocateMissing();             // 在用户选的文件夹里按文件名找回失效项

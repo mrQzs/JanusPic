@@ -1,4 +1,5 @@
 #include "AiFixtureSupport.h"
+#include "AiPlatformBackend.h"
 #include "janus/ai/OcrModel.h"
 #include "../libs/ai/worker/OcrPostprocess.h"
 
@@ -7,12 +8,14 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
 #include <QPainter>
 #include <QProcess>
 #include <QRgba64>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <cmath>
@@ -150,6 +153,7 @@ private slots:
     void rejectsCorruptModelOrContractWithRealOrt_data();
     void rejectsCorruptModelOrContractWithRealOrt();
     void rejectsUnknownProviderAndAllowsMultiEpValidation();
+    void spawnManagedWorkerReturnsLivePidAndExecutes();
 };
 
 void AiWorkerTest::rejectsMalformedRequests_data() {
@@ -821,6 +825,63 @@ void AiWorkerTest::rejectsUnknownProviderAndAllowsMultiEpValidation() {
         // Without staged files, request parsing accepts the EP and reaches asset verification.
         const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
         QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("asset_unavailable"));
+    }
+}
+
+void AiWorkerTest::spawnManagedWorkerReturnsLivePidAndExecutes() {
+    auto sandbox = janus::ai::platform::createDefaultProcessSandbox();
+    QVERIFY(sandbox);
+
+    janus::spi::SandboxLaunchSpec badSpec;
+    badSpec.executablePath = "/nonexistent/janus-missing-worker-bin";
+    QCOMPARE(sandbox->spawnManagedWorker(badSpec), int64_t(-1));
+    QVERIFY(!sandbox->terminateWorker(-1));
+    QVERIFY(!sandbox->terminateWorker(0));
+    QCOMPARE(sandbox->peakMemoryBytes(-1), uint64_t(0));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString markerPath = directory.filePath(QStringLiteral("detached-marker.txt"));
+
+    janus::spi::SandboxLaunchSpec spec;
+    spec.executablePath = QCoreApplication::applicationFilePath().toStdString();
+    spec.arguments = {
+        "--suite",
+        "AiWorker",
+        "ocrCtcGreedyDecodeCollapsesRepeatsAndBlanks",
+        "-o",
+        (markerPath + QStringLiteral(",txt")).toStdString(),
+    };
+    spec.memoryLimitBytes = 512ULL * 1024ULL * 1024ULL;
+    spec.hideConsoleWindow = true;
+
+    const int64_t pid = sandbox->spawnManagedWorker(spec);
+    QVERIFY2(pid > 0, qPrintable(QStringLiteral("Expected live pid > 0, got %1").arg(pid)));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        QFileInfo::exists(markerPath) && QFileInfo(markerPath).size() > 0, 5000);
+
+#ifdef Q_OS_WIN
+    const QString sleepExe = QStandardPaths::findExecutable(QStringLiteral("ping.exe"));
+    const std::vector<std::string> sleepArgs = {"-n", "11", "127.0.0.1"};
+#else
+    const QString sleepExe = QStandardPaths::findExecutable(QStringLiteral("sleep"));
+    const std::vector<std::string> sleepArgs = {"10"};
+#endif
+    if (!sleepExe.isEmpty()) {
+        janus::spi::SandboxLaunchSpec liveSpec;
+        liveSpec.executablePath = sleepExe.toStdString();
+        liveSpec.arguments = sleepArgs;
+        liveSpec.hideConsoleWindow = true;
+        const int64_t livePid = sandbox->spawnManagedWorker(liveSpec);
+        QVERIFY(livePid > 0);
+        const uint64_t peakMem = sandbox->peakMemoryBytes(livePid);
+#if defined(Q_OS_LINUX) && !defined(JANUS_PLATFORM_HARMONY)
+        // Give /proc/<pid>/status a moment if needed; peakMem is >= 0 on all OSes.
+        Q_UNUSED(peakMem);
+#else
+        Q_UNUSED(peakMem);
+#endif
+        QVERIFY(sandbox->terminateWorker(livePid));
     }
 }
 

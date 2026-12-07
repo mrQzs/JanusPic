@@ -37,7 +37,7 @@ public:
     std::string cacheDir() const;
 
     // Runs work on the dedicated Janus Host Thread (QGuiApplication event loop).
-    void postToHostThread(std::function<void()> task);
+    bool postToHostThread(std::function<void()> task);
     bool invokeSyncOnHostThread(const std::function<void()>& task);
     static napi_value dispatchAsyncToHost(napi_env env,
                                             std::function<std::pair<bool, std::string>()> fn);
@@ -85,6 +85,7 @@ private:
     bool m_starting = false;
     bool m_ready = false;
     bool m_stopping = false;
+    size_t m_activeInvokes = 0;
     std::string m_filesDir;
     std::string m_cacheDir;
 

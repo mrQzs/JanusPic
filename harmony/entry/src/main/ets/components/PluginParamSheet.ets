@@ -31,14 +31,24 @@ export struct PluginParamSheet {
   private previewDirty: boolean = false;
   private previewInFlight: boolean = false;
   private previewRescheduled: boolean = false;
+  private disposed: boolean = false;
 
   onPreviewTool?: (toolId: string, params: Record<string, Object>, rev: number) => Promise<void>;
   onApplied: () => void = () => {};
   onClose: () => void = () => {};
 
   aboutToAppear(): void {
+    this.disposed = false;
     this.availableTools = JanusNativeBridge.listPluginTools();
     this.loadSchemaSync(this.toolId);
+  }
+
+  aboutToDisappear(): void {
+    this.disposed = true;
+    this.previewRescheduled = false;
+    if (this.previewApplied) {
+      void this.revertPreview();
+    }
   }
 
   private loadSchemaSync(id: string): void {
@@ -137,7 +147,11 @@ export struct PluginParamSheet {
         }
         this.previewApplied = true;
         this.previewDirty = false;
-      } while (this.previewRescheduled && this.livePreview);
+        if (this.disposed) {
+          await this.revertPreview();
+          break;
+        }
+      } while (this.previewRescheduled && this.livePreview && !this.disposed);
     } catch {
       // Ignore transient revision mismatches during rapid live-preview updates.
     } finally {

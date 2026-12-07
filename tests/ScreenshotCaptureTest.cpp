@@ -1,6 +1,8 @@
 #include "ScreenshotCapture.h"
+#include "janus/uikit/UiKitPlatformRegistry.h"
 
 #include <QApplication>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 #include <QWidget>
@@ -61,6 +63,7 @@ private slots:
     void publicSessionOwnerDestructionIsForwarded();
 #ifdef Q_OS_MACOS
     void nativeScreenCaptureSmokeDoesNotCrash();
+    void permissionDeniedEnvBlocksCapture();
 #endif
 };
 
@@ -244,6 +247,33 @@ void ScreenshotCaptureTest::nativeScreenCaptureSmokeDoesNotCrash() {
     QTRY_VERIFY_WITH_TIMEOUT(
         captured.count() + failed.count() + cancelled.count() >= 1, 3000);
     QVERIFY(!capture.isActive());
+}
+
+void ScreenshotCaptureTest::permissionDeniedEnvBlocksCapture() {
+    const bool hadEnv = qEnvironmentVariableIsSet("JANUS_TEST_SCREEN_CAPTURE_DENIED");
+    const QByteArray prevEnv = qgetenv("JANUS_TEST_SCREEN_CAPTURE_DENIED");
+    const auto restoreEnv = qScopeGuard([&] {
+        if (hadEnv) qputenv("JANUS_TEST_SCREEN_CAPTURE_DENIED", prevEnv);
+        else qunsetenv("JANUS_TEST_SCREEN_CAPTURE_DENIED");
+    });
+
+    qputenv("JANUS_TEST_SCREEN_CAPTURE_DENIED", "1");
+    UiKitPlatformRegistry::initializeDefaults();
+    auto backend = UiKitPlatformRegistry::screenCaptureBackend();
+    QVERIFY(backend);
+    QVERIFY(backend->requiresUserPermissionGrant());
+    QVERIFY(!backend->hasCapturePermission());
+    QVERIFY(backend->captureAllDisplays().empty());
+    QVERIFY(backend->captureDisplayOrPortal(true).empty());
+
+    QWidget owner;
+    ScreenshotCapture capture(&owner);
+    capture.setCaptureDelayForTest(0);
+    QSignalSpy failed(&capture, &ScreenshotCapture::failed);
+    QSignalSpy captured(&capture, &ScreenshotCapture::captured);
+    QVERIFY(capture.begin(ScreenshotMode::FullScreen));
+    QTRY_COMPARE(failed.count(), 1);
+    QCOMPARE(captured.count(), 0);
 }
 #endif
 

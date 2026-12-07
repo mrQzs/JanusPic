@@ -2599,6 +2599,23 @@ janus_configure_test_env(ImageAttributes OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE
 add_test(NAME CoreFacade COMMAND tCoreSuite --suite CoreFacade)
 janus_configure_test_env(CoreFacade OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
+# ---- tHarmonyNapiSuite (1 suite) ----
+add_executable(tHarmonyNapiSuite
+    HarmonyNapiHostTest.cpp
+    ${CMAKE_SOURCE_DIR}/harmony/entry/src/main/cpp/NapiCoreHost.cpp
+    ${CMAKE_SOURCE_DIR}/harmony/entry/src/main/cpp/NapiCanvasRenderer.cpp
+)
+janus_add_suite_dispatch(tHarmonyNapiSuite ENTRIES HarmonyNapiHost)
+target_include_directories(tHarmonyNapiSuite PRIVATE
+    ${CMAKE_SOURCE_DIR}/scripts/tests/harmony_stubs
+    ${CMAKE_SOURCE_DIR}/harmony/entry/src/main/cpp
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/plugin-sdk/include
+    ${CMAKE_SOURCE_DIR}/base/include)
+target_link_libraries(tHarmonyNapiSuite PRIVATE janus::janus-core janus::janus-plugin-sdk janus::janus-base Qt6::Core Qt6::Gui Qt6::Test)
+add_test(NAME HarmonyNapiHost COMMAND tHarmonyNapiSuite --suite HarmonyNapiHost)
+janus_configure_test_env(HarmonyNapiHost OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
+
 if(NOT JANUS_HEADLESS_CORE_ONLY)
 # ---- tUiKitSuite (4 suites) ----
 add_executable(tUiKitSuite
@@ -2652,8 +2669,13 @@ add_executable(tAiSuite
 )
 janus_add_suite_dispatch(tAiSuite ENTRIES AiWorker AiModelStore SuperResolution Inpainting AiWorkerClient AiPerfImageIo AiInpaintSessionProfile WorkerStartupProbe AiUpscalePostprocess)
 target_include_directories(tAiSuite PRIVATE ${CMAKE_SOURCE_DIR}/libs/ai/src ${CMAKE_SOURCE_DIR}/base/src ${CMAKE_SOURCE_DIR}/libs/ai/third_party/onnxruntime/include)
-set(_janus_ai_runtime_hint "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll")
-if(APPLE)
+set(_janus_ai_runtime_hint "")
+if(WIN32)
+    set(_janus_ort_win "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-win-x64-1.31.0/lib/onnxruntime.dll")
+    if(EXISTS "${_janus_ort_win}")
+        set(_janus_ai_runtime_hint "${_janus_ort_win}")
+    endif()
+elseif(APPLE)
     file(GLOB _janus_ort_apple "${CMAKE_SOURCE_DIR}/3rdparty/ai-assets/onnxruntime-osx-*/lib/libonnxruntime.dylib")
     if(_janus_ort_apple)
         list(GET _janus_ort_apple 0 _janus_ai_runtime_hint)

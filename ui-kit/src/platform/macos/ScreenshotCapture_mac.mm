@@ -317,13 +317,15 @@ public:
     }
 
     janus::spi::PixelBuffer captureDisplayOrPortal(bool interactivePortalPreferred) override {
-        if (!isCocoaPlatformActive()) {
-            return {};
-        }
         if (!hasCapturePermission()) {
-            if (interactivePortalPreferred && qEnvironmentVariableIntValue("JANUS_TEST_SCREEN_CAPTURE_DENIED") != 1) {
+            if (isCocoaPlatformActive()
+                && interactivePortalPreferred
+                && qEnvironmentVariableIntValue("JANUS_TEST_SCREEN_CAPTURE_DENIED") != 1) {
                 (void)CGRequestScreenCaptureAccess();
             }
+            return {};
+        }
+        if (!isCocoaPlatformActive()) {
             return {};
         }
         auto all = captureAllDisplays();
@@ -334,7 +336,7 @@ public:
     }
 
     std::vector<janus::spi::CapturedDisplayFrame> captureAllDisplays() override {
-        if (!isCocoaPlatformActive() || !hasCapturePermission()) {
+        if (!hasCapturePermission() || !isCocoaPlatformActive()) {
             return {};
         }
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000

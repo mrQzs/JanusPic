@@ -1,5 +1,6 @@
 #include "NapiCoreHost.h"
 #include "NapiAiBridge.h"
+#include "NapiCanvasRenderer.h"
 #include "NapiPluginBridge.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IImageSource.h"
@@ -84,6 +85,31 @@ void completePromiseOnJsThread(napi_env env, napi_value /*cb*/, void* /*ctx*/, v
     }
 }
 
+struct PendingPromiseGuard {
+    napi_deferred deferred = nullptr;
+    napi_threadsafe_function tsfn = nullptr;
+    std::atomic<bool> settled{false};
+
+    void complete(bool ok, std::string out) {
+        if (settled.exchange(true)) return;
+        if (!tsfn) return;
+        auto* payload = new PromiseResolveData{
+            deferred,
+            ok,
+            ok ? std::move(out) : std::string{},
+            ok ? std::string{} : std::move(out),
+        };
+        if (napi_call_threadsafe_function(tsfn, payload, napi_tsfn_blocking) != napi_ok) {
+            delete payload;
+        }
+        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
+    }
+
+    ~PendingPromiseGuard() {
+        complete(false, "Janus CoreHost is not initialized");
+    }
+};
+
 }  // namespace
 
 napi_value NapiCoreHost::dispatchAsyncToHost(napi_env env,
@@ -104,21 +130,18 @@ napi_value NapiCoreHost::dispatchAsyncToHost(napi_env env,
         return promise;
     }
 
-    auto& host = NapiCoreHost::instance();
-    if (!host.isInitialized()) {
-        auto* payload = new PromiseResolveData{deferred, false, {}, "Janus CoreHost is not initialized"};
-        napi_call_threadsafe_function(tsfn, payload, napi_tsfn_blocking);
-        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
-        return promise;
-    }
+    auto guard = std::make_shared<PendingPromiseGuard>();
+    guard->deferred = deferred;
+    guard->tsfn = tsfn;
 
-    host.postToHostThread([deferred, tsfn, task = std::move(fn)]() mutable {
+    auto& host = NapiCoreHost::instance();
+    const bool posted = host.postToHostThread([guard, task = std::move(fn)]() mutable {
         auto [ok, out] = task();
-        auto* payload = new PromiseResolveData{
-            deferred, ok, ok ? std::move(out) : std::string{}, ok ? std::string{} : std::move(out)};
-        napi_call_threadsafe_function(tsfn, payload, napi_tsfn_blocking);
-        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
+        guard->complete(ok, std::move(out));
     });
+    if (!posted) {
+        guard->complete(false, "Janus CoreHost is not initialized");
+    }
     return promise;
 }
 
@@ -174,6 +197,7 @@ bool NapiCoreHost::init(const std::string& filesDir, const std::string& cacheDir
     }
     m_starting = true;
     m_stopping = false;
+    m_activeInvokes = 0;
     m_filesDir = filesDir;
     m_cacheDir = cacheDir;
     NapiAiBridge::reset();
@@ -196,6 +220,7 @@ void NapiCoreHost::dispose() {
             return;
         }
         m_stopping = true;
+        m_cv.wait(lock, [this]() { return m_activeInvokes == 0; });
         if (m_app) {
             QCoreApplication* appPtr = m_app;
             QMetaObject::invokeMethod(appPtr, &QCoreApplication::quit, Qt::QueuedConnection);
@@ -288,7 +313,9 @@ void NapiCoreHost::hostThreadMain(const std::string& filesDir, const std::string
     }
 
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_stopping = true;
+        m_cv.wait(lock, [this]() { return m_activeInvokes == 0; });
         if (m_facade && m_eventSubId != 0) {
             m_facade->unsubscribeEvents(m_eventSubId);
             m_eventSubId = 0;
@@ -299,29 +326,43 @@ void NapiCoreHost::hostThreadMain(const std::string& filesDir, const std::string
         m_ready = false;
         m_starting = false;
     }
+    m_cv.notify_all();
     OH_LOG_Print(LOG_APP, LOG_INFO, kHiLogDomain, kHiLogTag, "Janus Host Thread stopped");
 }
 
-void NapiCoreHost::postToHostThread(std::function<void()> task) {
+bool NapiCoreHost::postToHostThread(std::function<void()> task) {
     QCoreApplication* appPtr = nullptr;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_ready || m_stopping || !m_app) return;
+        if (!m_ready || m_stopping || !m_app) return false;
         appPtr = m_app;
+        ++m_activeInvokes;
     }
-    QMetaObject::invokeMethod(appPtr, [fn = std::move(task)]() mutable { fn(); }, Qt::QueuedConnection);
+    const bool posted = QMetaObject::invokeMethod(
+        appPtr, [fn = std::move(task)]() mutable { fn(); }, Qt::QueuedConnection);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        --m_activeInvokes;
+    }
+    m_cv.notify_all();
+    return posted;
 }
 
 bool NapiCoreHost::invokeSyncOnHostThread(const std::function<void()>& task) {
     QCoreApplication* appPtr = nullptr;
     std::thread::id hostTid;
+    bool trackedInvoke = false;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_ready || m_stopping || !m_app) return false;
         appPtr = m_app;
         hostTid = m_hostThread.get_id();
+        if (std::this_thread::get_id() != hostTid) {
+            ++m_activeInvokes;
+            trackedInvoke = true;
+        }
     }
-    if (std::this_thread::get_id() == hostTid) {
+    if (!trackedInvoke) {
         task();
         return true;
     }
@@ -355,6 +396,11 @@ bool NapiCoreHost::invokeSyncOnHostThread(const std::function<void()>& task) {
             state->cv.notify_all();
         },
         Qt::QueuedConnection);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        --m_activeInvokes;
+    }
+    m_cv.notify_all();
     if (!posted) {
         return false;
     }
@@ -498,8 +544,11 @@ napi_value NapiCoreHost::napiOpenFile(napi_env env, napi_callback_info info) {
         if (!f) return {false, "CoreFacade unavailable"};
         const std::string resolved = resolveUriToPath(rawPath);
         if (!f->openImage(resolved)) {
+            NapiCanvasRenderer::instance().requestRepaint();
             return {false, "Failed to open image: " + resolved};
         }
+        f->navigateSeed(resolved);
+        NapiCanvasRenderer::instance().requestRepaint();
         return {true, stateToJson(f->state())};
     });
 }
@@ -509,6 +558,7 @@ napi_value NapiCoreHost::napiCloseDocument(napi_env env, napi_callback_info /*in
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
         f->closeDocument();
+        NapiCanvasRenderer::instance().requestRepaint();
         return {true, stateToJson(f->state())};
     });
 }
@@ -523,6 +573,9 @@ napi_value NapiCoreHost::napiSetCurrentPage(napi_env env, napi_callback_info inf
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
         const bool ok = f->setCurrentPage(page);
+        if (ok) {
+            NapiCanvasRenderer::instance().requestRepaint();
+        }
         return {ok, ok ? stateToJson(f->state()) : std::string("Invalid page index")};
     });
 }
@@ -545,7 +598,14 @@ napi_value NapiCoreHost::napiNavigateNext(napi_env env, napi_callback_info /*inf
     return dispatchAsyncToHost(env, []() -> std::pair<bool, std::string> {
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
-        f->navigateNext();
+        const std::string target = f->navigateNext();
+        if (!target.empty() && target != f->state().path) {
+            if (!f->openImage(target)) {
+                NapiCanvasRenderer::instance().requestRepaint();
+                return {false, "Failed to open image: " + target};
+            }
+            NapiCanvasRenderer::instance().requestRepaint();
+        }
         return {true, stateToJson(f->state())};
     });
 }
@@ -554,7 +614,14 @@ napi_value NapiCoreHost::napiNavigatePrevious(napi_env env, napi_callback_info /
     return dispatchAsyncToHost(env, []() -> std::pair<bool, std::string> {
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
-        f->navigatePrevious();
+        const std::string target = f->navigatePrevious();
+        if (!target.empty() && target != f->state().path) {
+            if (!f->openImage(target)) {
+                NapiCanvasRenderer::instance().requestRepaint();
+                return {false, "Failed to open image: " + target};
+            }
+            NapiCanvasRenderer::instance().requestRepaint();
+        }
         return {true, stateToJson(f->state())};
     });
 }
@@ -580,13 +647,13 @@ napi_value NapiCoreHost::napiSetDisplayProfile(napi_env env, napi_callback_info 
     if (argc >= 3) napi_get_value_bool(env, args[2], &iccEnabled);
     if (argc >= 4) napi_get_value_bool(env, args[3], &hdrToneMap);
 
-    instance().postToHostThread([screenId, token, iccEnabled, hdrToneMap]() {
+    const bool posted = instance().postToHostThread([screenId, token, iccEnabled, hdrToneMap]() {
         if (auto* f = instance().facade()) {
             f->setDisplayProfile(screenId, 0, token, iccEnabled, hdrToneMap);
         }
     });
     napi_value ok = nullptr;
-    napi_get_boolean(env, true, &ok);
+    napi_get_boolean(env, posted, &ok);
     return ok;
 }
 
@@ -595,6 +662,7 @@ napi_value NapiCoreHost::napiUndo(napi_env env, napi_callback_info /*info*/) {
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
         if (!f->undo()) return {false, "Nothing to undo"};
+        NapiCanvasRenderer::instance().requestRepaint();
         return {true, stateToJson(f->state())};
     });
 }
@@ -604,6 +672,7 @@ napi_value NapiCoreHost::napiRedo(napi_env env, napi_callback_info /*info*/) {
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
         if (!f->redo()) return {false, "Nothing to redo"};
+        NapiCanvasRenderer::instance().requestRepaint();
         return {true, stateToJson(f->state())};
     });
 }
@@ -617,6 +686,9 @@ napi_value NapiCoreHost::napiTriggerCommand(napi_env env, napi_callback_info inf
         auto* f = instance().facade();
         if (!f) return {false, "CoreFacade unavailable"};
         const bool ok = f->triggerCommand(cmdId);
+        if (ok) {
+            NapiCanvasRenderer::instance().requestRepaint();
+        }
         return {ok, ok ? stateToJson(f->state()) : std::string("Command failed: ") + cmdId};
     });
 }

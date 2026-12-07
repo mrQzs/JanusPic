@@ -4,6 +4,7 @@
 
 #include <QEvent>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -42,6 +43,7 @@ ArchiveTreePanel::ArchiveTreePanel(QWidget* parent) : QWidget(parent) {
     };
     connect(m_tree, &QTreeWidget::itemClicked, this, fire);
     connect(m_tree, &QTreeWidget::itemActivated, this, fire);
+    m_tree->installEventFilter(this);
 }
 
 void ArchiveTreePanel::clear() { m_tree->clear(); }
@@ -125,6 +127,21 @@ void ArchiveTreePanel::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
     if (e->type() == QEvent::FontChange || e->type() == QEvent::PaletteChange)
         rebuildIcons();
+}
+
+bool ArchiveTreePanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_tree && event->type() == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            if (QTreeWidgetItem* item = m_tree->currentItem()) {
+                emit navigate(item->data(0, kRelRole).toString());
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

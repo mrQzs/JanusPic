@@ -3,7 +3,9 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QEvent>
 #include <QFileSystemModel>
+#include <QKeyEvent>
 #include <QListWidget>
 #include <QPointer>
 #include <QStandardPaths>
@@ -205,6 +207,7 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     // BrowseModel::setDirectory 幂等(generation 防护),v1 可接受;去重留待历史栈引入时处理。
     connect(m_quick, &QListWidget::itemClicked, this, emitQuick);
     connect(m_quick, &QListWidget::itemActivated, this, emitQuick);
+    m_quick->installEventFilter(this);
     lay->addWidget(m_quick);
 
     // ---- 片8:收藏夹分区(收藏图片的去重父目录;空集整区隐藏) ----
@@ -223,6 +226,7 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     };
     connect(m_favDirs, &QListWidget::itemClicked, this, emitFav);
     connect(m_favDirs, &QListWidget::itemActivated, this, emitFav);
+    m_favDirs->installEventFilter(this);
     lay->addWidget(m_favDirs);
 
     // ---- 文件系统目录树 ----
@@ -239,6 +243,7 @@ FolderTreePanel::FolderTreePanel(QWidget* parent) : QWidget(parent) {
     };
     connect(m_tree, &QTreeView::clicked, this, emitTree);
     connect(m_tree, &QTreeView::activated, this, emitTree);
+    m_tree->installEventFilter(this);
     // 片5:驱动器行内嵌用量条(设计 .drive)。
     m_tree->setItemDelegate(new DriveUsageDelegate(m_model, m_tree));
     m_tree->setUniformRowHeights(false);   // 驱动器行加高
@@ -329,6 +334,30 @@ void FolderTreePanel::setCurrentDir(const QString& dir) {
         const QModelIndex idx = m_model->index(dir);
         if (idx.isValid()) { m_tree->setCurrentIndex(idx); m_tree->scrollTo(idx); }
     }
+}
+
+bool FolderTreePanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::KeyPress
+        && (watched == m_quick || watched == m_favDirs || watched == m_tree)) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            if (watched == m_quick || watched == m_favDirs) {
+                if (QListWidgetItem* item = static_cast<QListWidget*>(watched)->currentItem()) {
+                    emit navigate(item->data(Qt::UserRole).toString());
+                    return true;
+                }
+            } else if (watched == m_tree && m_model) {
+                const QModelIndex idx = m_tree->currentIndex();
+                if (idx.isValid()) {
+                    emit navigate(m_model->filePath(idx));
+                    return true;
+                }
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

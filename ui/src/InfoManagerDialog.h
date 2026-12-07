@@ -18,6 +18,8 @@ class QCheckBox;
 class QLabel;
 class QListWidget;
 class QStackedWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace janus::ui {
 
@@ -57,6 +59,9 @@ signals:
     void metadataPrivacyRequested(); // F30 属性页脚:隐私擦除与 EXIF 编辑
     void manageInHubRequested();    // S17 插件页「在插件中心管理…」:对话框随即关闭,由调用方在 exec 返回后打开插件中心
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     QWidget* buildPropertiesPage(const QString& filePath,
                                  const janus::core::ImageMetadata& meta,
@@ -67,9 +72,11 @@ private:
     void updateTitle(int page);
     void setExactHistogram(bool on);
     void stopExactHistogram();
+    void openHistoryItem(QTreeWidgetItem* item);
 
     QListWidget*    m_rail = nullptr;
     QStackedWidget* m_stack = nullptr;
+    QTreeWidget*    m_histTree = nullptr;
     QString         m_fileName;
     HistogramView*  m_histo = nullptr;
     QLabel*         m_sampledPill = nullptr;

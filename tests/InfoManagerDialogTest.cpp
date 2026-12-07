@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QtTest>
 #include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -135,6 +136,7 @@ private slots:
     }
     void history_doubleClickFileEmitsOpen();
     void history_doubleClickGroupHeaderNoOpen();
+    void history_returnOnHeaderOrEmptyDoesNotCloseDialog();
     void history_clearEmitsAndEmptiesTree();
     void plugins_statusWordsMatchHub();
     void plugins_flatListAndManageInHub();
@@ -245,6 +247,51 @@ void InfoManagerDialogTest::history_doubleClickGroupHeaderNoOpen() {
     QMetaObject::invokeMethod(tree, "itemDoubleClicked",
                               Q_ARG(QTreeWidgetItem*, header), Q_ARG(int, 0));
     QCOMPARE(spy.count(), 0);
+}
+
+void InfoManagerDialogTest::history_returnOnHeaderOrEmptyDoesNotCloseDialog() {
+    core::ImageMetadata meta;
+    ui::InfoManagerDialog dlg(QString(), meta, QImage(), oneRecent(QStringLiteral("D:/photos/a.jpg")),
+                              nullptr, ui::InfoManagerDialog::Page::History);
+    dlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+
+    auto* box = dlg.findChild<QDialogButtonBox*>();
+    QVERIFY(box);
+    QPushButton* closeBtn = box->button(QDialogButtonBox::Close);
+    QVERIFY(closeBtn);
+    QVERIFY(!closeBtn->autoDefault());
+    QVERIFY(!closeBtn->isDefault());
+
+    auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("histList"));
+    QVERIFY(tree && tree->topLevelItemCount() > 0);
+
+    QSignalSpy rejectedSpy(&dlg, &QDialog::rejected);
+    QSignalSpy openSpy(&dlg, &ui::InfoManagerDialog::openRequested);
+
+    tree->setFocus();
+    tree->setCurrentItem(nullptr);
+    QTest::keyClick(tree, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QCOMPARE(rejectedSpy.count(), 0);
+    QCOMPARE(openSpy.count(), 0);
+    QVERIFY(dlg.isVisible());
+
+    QTreeWidgetItem* header = tree->topLevelItem(0);
+    QVERIFY(header && header->data(0, Qt::UserRole).toString().isEmpty());
+    tree->setCurrentItem(header);
+    QTest::keyClick(tree, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QCOMPARE(rejectedSpy.count(), 0);
+    QCOMPARE(openSpy.count(), 0);
+    QVERIFY(dlg.isVisible());
+
+    QTreeWidgetItem* file = firstFileItem(tree);
+    QVERIFY(file);
+    tree->setCurrentItem(file);
+    QTest::keyClick(tree, Qt::Key_Return);
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(rejectedSpy.count(), 0);
 }
 
 void InfoManagerDialogTest::history_clearEmitsAndEmptiesTree() {

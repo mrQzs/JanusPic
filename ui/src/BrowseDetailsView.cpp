@@ -7,10 +7,12 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/uikit/IconRepository.h"
 #include <QAbstractItemView>
+#include <QEvent>
 #include <QIcon>
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLocale>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -199,6 +201,7 @@ BrowseDetailsView::BrowseDetailsView(QWidget* parent) : QWidget(parent) {
         const QString path = pathFromIndex(index);
         if (!path.isEmpty()) emit activated(path);
     });
+    m_tree->installEventFilter(this);
 
     // F27 片5:视频行缩略走进程级 Shell 队列(WIC loader 解不了视频);
     // 迟到回投经 m_thumbByPath 天然丢弃,帧入图标缓存(排序/搜索重建不
@@ -535,6 +538,22 @@ void BrowseDetailsView::hideEvent(QHideEvent* e) {
 void BrowseDetailsView::resizeEvent(QResizeEvent* e) {
     QWidget::resizeEvent(e);
     scheduleThumbRequests();   // 视口变大露出更多行
+}
+
+bool BrowseDetailsView::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_tree && event->type() == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            const QString path = pathFromIndex(m_tree->currentIndex());
+            if (!path.isEmpty()) {
+                emit activated(path);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

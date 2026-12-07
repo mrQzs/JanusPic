@@ -86,10 +86,15 @@ const DEFAULT_SNAPSHOT: DocumentSnapshot = {
 
 export class JanusNativeBridge {
   private static initialized: boolean = false;
+  private static eventsSubscribed: boolean = false;
+  private static eventListeners: Array<(topic: string, payload: string) => void> = [];
 
   static init(filesDir: string, cacheDir: string): boolean {
     if (!JanusNativeBridge.initialized) {
       JanusNativeBridge.initialized = janusNapi.initCore(filesDir, cacheDir);
+      if (JanusNativeBridge.initialized && JanusNativeBridge.eventListeners.length > 0 && !JanusNativeBridge.eventsSubscribed) {
+        JanusNativeBridge.subscribeNativeEvents();
+      }
     }
     return JanusNativeBridge.initialized;
   }
@@ -98,6 +103,32 @@ export class JanusNativeBridge {
     if (JanusNativeBridge.initialized) {
       janusNapi.dispose();
       JanusNativeBridge.initialized = false;
+      JanusNativeBridge.eventsSubscribed = false;
+    }
+  }
+
+  private static subscribeNativeEvents(): void {
+    JanusNativeBridge.eventsSubscribed = true;
+    janusNapi.subscribeEvents((topic: string, payload: string) => {
+      for (const listener of JanusNativeBridge.eventListeners) {
+        listener(topic, payload);
+      }
+    });
+  }
+
+  static addEventListener(listener: (topic: string, payload: string) => void): void {
+    if (JanusNativeBridge.eventListeners.indexOf(listener) < 0) {
+      JanusNativeBridge.eventListeners.push(listener);
+    }
+    if (JanusNativeBridge.initialized && !JanusNativeBridge.eventsSubscribed) {
+      JanusNativeBridge.subscribeNativeEvents();
+    }
+  }
+
+  static removeEventListener(listener: (topic: string, payload: string) => void): void {
+    const idx = JanusNativeBridge.eventListeners.indexOf(listener);
+    if (idx >= 0) {
+      JanusNativeBridge.eventListeners.splice(idx, 1);
     }
   }
 
@@ -168,9 +199,10 @@ export class JanusNativeBridge {
     panY: number,
     dpr: number,
     fitToWindow: boolean,
-    surfaceId: string = 'janusCanvas'
+    surfaceId: string = 'janusCanvas',
+    pageOffset: number = 0
   ): void {
-    janusNapi.viewportUpdateTransform(zoom, panX, panY, dpr, fitToWindow, surfaceId);
+    janusNapi.viewportUpdateTransform(zoom, panX, panY, dpr, fitToWindow, surfaceId, pageOffset);
   }
 
   static requestRender(surfaceId: string = 'janusCanvas'): void {

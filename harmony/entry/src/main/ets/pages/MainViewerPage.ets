@@ -30,9 +30,37 @@ struct MainViewerPage {
   @State private fitToWindow: boolean = true;
   @State private showParamSheet: boolean = false;
   @State private isFullScreenOverlay: boolean = false;
+  @State private renderBackend: string = 'CPU';
   private baseZoom: number = 1.0;
   private basePanX: number = 0.0;
   private basePanY: number = 0.0;
+  private readonly backendEventListener = (topic: string, payload: string): void => {
+    if (topic !== 'renderer.backend') {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(payload) as Record<string, string>;
+      if (parsed.surfaceId === 'janusCanvas' && parsed.backend) {
+        this.renderBackend = parsed.backend;
+      }
+    } catch {
+      this.renderBackend = JanusNativeBridge.getRenderBackend('janusCanvas');
+    }
+  };
+
+  aboutToAppear(): void {
+    this.renderBackend = JanusNativeBridge.getRenderBackend('janusCanvas');
+    JanusNativeBridge.addEventListener(this.backendEventListener);
+  }
+
+  aboutToDisappear(): void {
+    JanusNativeBridge.removeEventListener(this.backendEventListener);
+  }
+
+  onPageShow(): void {
+    this.renderBackend = JanusNativeBridge.getRenderBackend('janusCanvas');
+    JanusNativeBridge.requestRender('janusCanvas');
+  }
 
   private pushTransform(): void {
     JanusNativeBridge.viewportUpdateTransform(
@@ -49,6 +77,7 @@ struct MainViewerPage {
       this.panY = 0.0;
       this.fitToWindow = true;
       this.pushTransform();
+      this.renderBackend = JanusNativeBridge.getRenderBackend('janusCanvas');
     }
   }
 
@@ -201,7 +230,7 @@ struct MainViewerPage {
           Text(this.docState.colorBadgeText)
             .fontSize(11)
             .fontColor(ThemeManager.instance().statusMetal(this.themeMode).ink)
-          Text(JanusNativeBridge.getRenderBackend('janusCanvas'))
+          Text(this.renderBackend)
             .fontSize(11)
             .fontColor(ThemeManager.instance().statusMetal(this.themeMode).ink)
         }

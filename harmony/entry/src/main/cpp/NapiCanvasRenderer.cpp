@@ -4,6 +4,10 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImagePyramid.h"
+#include "janus/core/IImageSource.h"
+
+#include <QImage>
+#include <QString>
 
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -153,61 +157,6 @@ void fillIdentityMatrix(float m[16]) {
     m[15] = 1.0f;
 }
 
-void buildResidencyUbo(ResidencyTransformUbo& ubo,
-                       uint64_t surfaceW, uint64_t surfaceH,
-                       uint32_t docW, uint32_t docH,
-                       const ViewportTransform& vp) {
-    fillIdentityMatrix(ubo.mvp);
-    fillIdentityMatrix(ubo.logical);
-
-    const float sw = std::max(1.0f, static_cast<float>(surfaceW));
-    const float sh = std::max(1.0f, static_cast<float>(surfaceH));
-    const float dw = std::max(1.0f, static_cast<float>(docW));
-    const float dh = std::max(1.0f, static_cast<float>(docH));
-
-    double scale = vp.zoom;
-    if (vp.fitToWindow) {
-        scale = std::min(static_cast<double>(sw) / dw, static_cast<double>(sh) / dh) * vp.zoom;
-    }
-    scale = std::max(0.05, scale);
-    const float sx = static_cast<float>((dw * scale) / sw);
-    const float sy = static_cast<float>((dh * scale) / sh);
-    ubo.mvp[0] = sx;
-    ubo.mvp[5] = sy;
-    ubo.mvp[12] = static_cast<float>((vp.panX * 2.0) / sw);
-    ubo.mvp[13] = static_cast<float>((-vp.panY * 2.0) / sh);
-
-    ubo.stage[0] = 0.086f;
-    ubo.stage[1] = 0.086f;
-    ubo.stage[2] = 0.086f;
-    ubo.stage[3] = 1.0f;
-
-    ubo.checkerA[0] = 0.16f;
-    ubo.checkerA[1] = 0.16f;
-    ubo.checkerA[2] = 0.18f;
-    ubo.checkerA[3] = 1.0f;
-
-    ubo.checkerB[0] = 0.22f;
-    ubo.checkerB[1] = 0.22f;
-    ubo.checkerB[2] = 0.24f;
-    ubo.checkerB[3] = 1.0f;
-
-    ubo.options[0] = 1.0f;   // composite background
-    ubo.options[1] = 1.0f;   // checkerboard
-    ubo.options[2] = 16.0f;  // checker cell size
-    ubo.options[3] = 0.0f;   // straight alpha source
-
-    ubo.checkerOrigin[0] = 0.0f;
-    ubo.checkerOrigin[1] = 0.0f;
-    ubo.checkerOrigin[2] = 0.0f;
-    ubo.checkerOrigin[3] = 0.0f;
-
-    ubo.textureTransform[0] = 1.0f;
-    ubo.textureTransform[1] = 1.0f;
-    ubo.textureTransform[2] = 0.0f;
-    ubo.textureTransform[3] = 0.0f;
-}
-
 std::vector<std::pair<uint32_t, uint32_t>> collectPyramidLevels(
     janus::facade::CoreFacade* facade,
     const janus::facade::DocumentStateSnapshot& snap) {
@@ -347,7 +296,155 @@ FetchedFrame fetchVisibleFrame(janus::facade::CoreFacade* facade,
     return frame;
 }
 
+FetchedFrame sliceImageToFrame(const QImage& sourceImg, uint64_t revision) {
+    FetchedFrame frame;
+    if (sourceImg.isNull() || sourceImg.width() <= 0 || sourceImg.height() <= 0) {
+        return frame;
+    }
+    const QImage rgba = sourceImg.format() == QImage::Format_RGBA8888
+        ? sourceImg
+        : sourceImg.convertToFormat(QImage::Format_RGBA8888);
+    if (rgba.isNull()) return frame;
+
+    const uint32_t w = static_cast<uint32_t>(rgba.width());
+    const uint32_t h = static_cast<uint32_t>(rgba.height());
+    frame.docW = w;
+    frame.docH = h;
+    frame.levelW = w;
+    frame.levelH = h;
+    frame.level = 0;
+    frame.revision = revision;
+
+    const int32_t maxTx = static_cast<int32_t>((w + kTileSize - 1u) / kTileSize);
+    const int32_t maxTy = static_cast<int32_t>((h + kTileSize - 1u) / kTileSize);
+    for (int32_t ty = 0; ty < maxTy; ++ty) {
+        for (int32_t tx = 0; tx < maxTx; ++tx) {
+            const uint32_t x0 = static_cast<uint32_t>(tx) * kTileSize;
+            const uint32_t y0 = static_cast<uint32_t>(ty) * kTileSize;
+            const uint32_t tw = std::min(kTileSize, w - x0);
+            const uint32_t th = std::min(kTileSize, h - y0);
+            FetchedTile ft;
+            ft.tileX = tx;
+            ft.tileY = ty;
+            ft.tileSize = kTileSize;
+            ft.pixels.width = tw;
+            ft.pixels.height = th;
+            ft.pixels.strideBytes = tw * 4u;
+            ft.pixels.format = janus::spi::PixelFormat::Rgba8888;
+            ft.pixels.bytes.resize(static_cast<size_t>(ft.pixels.strideBytes) * th);
+            for (uint32_t row = 0; row < th; ++row) {
+                const uint8_t* src = rgba.constScanLine(static_cast<int>(y0 + row)) + static_cast<size_t>(x0) * 4u;
+                std::memcpy(ft.pixels.bytes.data() + static_cast<size_t>(row) * ft.pixels.strideBytes,
+                            src, ft.pixels.strideBytes);
+            }
+            frame.tiles.push_back(std::move(ft));
+        }
+    }
+    return frame;
+}
+
 }  // namespace
+
+void buildResidencyUbo(ResidencyTransformUbo& ubo,
+                       uint64_t surfaceW, uint64_t surfaceH,
+                       uint32_t docW, uint32_t docH,
+                       const ViewportTransform& vp) {
+    fillIdentityMatrix(ubo.mvp);
+    fillIdentityMatrix(ubo.logical);
+
+    const float sw = std::max(1.0f, static_cast<float>(surfaceW));
+    const float sh = std::max(1.0f, static_cast<float>(surfaceH));
+    const float dw = std::max(1.0f, static_cast<float>(docW));
+    const float dh = std::max(1.0f, static_cast<float>(docH));
+
+    double scale = vp.zoom;
+    if (vp.fitToWindow) {
+        scale = std::min(static_cast<double>(sw) / dw, static_cast<double>(sh) / dh) * vp.zoom;
+    }
+    scale = std::max(0.05, scale);
+    const float sx = static_cast<float>((dw * scale) / sw);
+    const float sy = static_cast<float>((dh * scale) / sh);
+    ubo.mvp[0] = sx;
+    ubo.mvp[5] = sy;
+    ubo.mvp[12] = static_cast<float>((vp.panX * 2.0) / sw);
+    ubo.mvp[13] = static_cast<float>((-vp.panY * 2.0) / sh);
+
+    // Map quad coordinates through mvp into logical surface pixel space [0, sw/dpr] x [0, sh/dpr]
+    // so the 16px checkerboard stays crisp at 16 logical pixels (matching residency.{vert,frag}).
+    const float dpr = static_cast<float>(vp.dpr > 0.0 ? vp.dpr : 1.0);
+    const float logicalW = sw / dpr;
+    const float logicalH = sh / dpr;
+    ubo.logical[0] = (logicalW * 0.5f) * ubo.mvp[0];
+    ubo.logical[5] = (-logicalH * 0.5f) * ubo.mvp[5];
+    ubo.logical[10] = 1.0f;
+    ubo.logical[12] = (logicalW * 0.5f) * (ubo.mvp[12] + 1.0f);
+    ubo.logical[13] = (logicalH * 0.5f) * (1.0f - ubo.mvp[13]);
+    ubo.logical[15] = 1.0f;
+
+    ubo.stage[0] = 0.086f;
+    ubo.stage[1] = 0.086f;
+    ubo.stage[2] = 0.086f;
+    ubo.stage[3] = 1.0f;
+
+    ubo.checkerA[0] = 0.16f;
+    ubo.checkerA[1] = 0.16f;
+    ubo.checkerA[2] = 0.18f;
+    ubo.checkerA[3] = 1.0f;
+
+    ubo.checkerB[0] = 0.22f;
+    ubo.checkerB[1] = 0.22f;
+    ubo.checkerB[2] = 0.24f;
+    ubo.checkerB[3] = 1.0f;
+
+    ubo.options[0] = 1.0f;   // composite background
+    ubo.options[1] = 1.0f;   // checkerboard
+    ubo.options[2] = 16.0f;  // checker cell size
+    ubo.options[3] = 0.0f;   // straight alpha source
+
+    ubo.checkerOrigin[0] = 0.0f;
+    ubo.checkerOrigin[1] = 0.0f;
+    ubo.checkerOrigin[2] = 0.0f;
+    ubo.checkerOrigin[3] = 0.0f;
+
+    ubo.textureTransform[0] = 1.0f;
+    ubo.textureTransform[1] = 1.0f;
+    ubo.textureTransform[2] = 0.0f;
+    ubo.textureTransform[3] = 0.0f;
+}
+
+FetchedFrame fetchVisibleFrameForSurface(janus::facade::CoreFacade* facade,
+                                         const std::string& surfaceId,
+                                         uint64_t surfaceW, uint64_t surfaceH,
+                                         const ViewportTransform& vp) {
+    if (!facade || vp.pageOffset < 0) return FetchedFrame{};
+
+    const int32_t effectiveOffset = vp.hasExplicitPageOffset
+        ? vp.pageOffset
+        : (vp.pageOffset != 0 ? vp.pageOffset : (surfaceId == "dualRightCanvas" ? 1 : 0));
+    if (effectiveOffset == 0) {
+        return fetchVisibleFrame(facade, surfaceW, surfaceH, vp);
+    }
+
+    const auto snap = facade->state();
+    const int32_t targetPage = snap.currentPage + effectiveOffset;
+    if (!snap.isOpen || targetPage < 0 || targetPage >= snap.pageCount || snap.path.empty()) {
+        return FetchedFrame{};
+    }
+    if (targetPage == snap.currentPage) {
+        return fetchVisibleFrame(facade, surfaceW, surfaceH, vp);
+    }
+    if (auto* ctx = facade->rawContext()) {
+        if (auto* reg = ctx->imageSources()) {
+            if (auto stream = reg->open(QString::fromStdString(snap.path))) {
+                const QImage pageImg = stream->readFrame(targetPage);
+                if (!pageImg.isNull()) {
+                    return sliceImageToFrame(pageImg, snap.stateRevision);
+                }
+            }
+        }
+    }
+    return FetchedFrame{};
+}
 
 struct NapiCanvasRenderer::Gles3SurfaceState {
     EGLDisplay display = EGL_NO_DISPLAY;
@@ -374,6 +471,7 @@ NapiCanvasRenderer::~NapiCanvasRenderer() {
             toJoin.push_back(ctx);
         }
         m_surfaces.clear();
+        m_pendingViewports.clear();
     }
     for (auto& ctx : toJoin) {
         {
@@ -397,10 +495,11 @@ void NapiCanvasRenderer::registerXComponent(OH_NativeXComponent* xcomponent) {
 
 void NapiCanvasRenderer::onSurfaceCreated(const std::string& surfaceId, OH_NativeWindow* window,
                                           uint64_t width, uint64_t height) {
-    onSurfaceDestroyed(surfaceId);
+    const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+    onSurfaceDestroyed(key);
 
     auto ctx = std::make_shared<SurfaceContext>();
-    ctx->id = surfaceId;
+    ctx->id = key;
     ctx->window = window;
     ctx->width = std::max<uint64_t>(1, width);
     ctx->height = std::max<uint64_t>(1, height);
@@ -409,13 +508,18 @@ void NapiCanvasRenderer::onSurfaceCreated(const std::string& surfaceId, OH_Nativ
 
     {
         std::lock_guard<std::mutex> lock(m_surfacesMutex);
-        m_surfaces[surfaceId] = ctx;
+        auto pendingIt = m_pendingViewports.find(key);
+        if (pendingIt != m_pendingViewports.end()) {
+            ctx->viewport = pendingIt->second;
+            m_pendingViewports.erase(pendingIt);
+        }
+        m_surfaces[key] = ctx;
     }
 
     ctx->renderThread = std::thread([this, ctx]() { renderLoop(ctx); });
     OH_LOG_Print(LOG_APP, LOG_INFO, kHiLogDomain, kHiLogTag,
                  "Surface created: %{public}s (%{public}llu x %{public}llu)",
-                 surfaceId.c_str(),
+                 key.c_str(),
                  static_cast<unsigned long long>(width),
                  static_cast<unsigned long long>(height));
 }
@@ -424,7 +528,8 @@ void NapiCanvasRenderer::onSurfaceChanged(const std::string& surfaceId, uint64_t
     std::shared_ptr<SurfaceContext> ctx;
     {
         std::lock_guard<std::mutex> lock(m_surfacesMutex);
-        auto it = m_surfaces.find(surfaceId);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
         if (it == m_surfaces.end()) return;
         ctx = it->second;
     }
@@ -441,10 +546,12 @@ void NapiCanvasRenderer::onSurfaceDestroyed(const std::string& surfaceId) {
     std::shared_ptr<SurfaceContext> ctx;
     {
         std::lock_guard<std::mutex> lock(m_surfacesMutex);
-        auto it = m_surfaces.find(surfaceId);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
         if (it == m_surfaces.end()) return;
         ctx = it->second;
         m_surfaces.erase(it);
+        m_pendingViewports.erase(key);
     }
     {
         std::lock_guard<std::mutex> lk(ctx->mutex);
@@ -462,7 +569,10 @@ void NapiCanvasRenderer::updateViewportTransform(const std::string& surfaceId, c
         std::lock_guard<std::mutex> lock(m_surfacesMutex);
         const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
         auto it = m_surfaces.find(key);
-        if (it == m_surfaces.end()) return;
+        if (it == m_surfaces.end()) {
+            m_pendingViewports[key] = tx;
+            return;
+        }
         ctx = it->second;
     }
     {
@@ -471,6 +581,66 @@ void NapiCanvasRenderer::updateViewportTransform(const std::string& surfaceId, c
         ctx->dirty = true;
     }
     ctx->cv.notify_one();
+}
+
+ViewportTransform NapiCanvasRenderer::viewportTransform(const std::string& surfaceId) const {
+    std::shared_ptr<SurfaceContext> ctx;
+    {
+        std::lock_guard<std::mutex> lock(m_surfacesMutex);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
+        if (it == m_surfaces.end()) {
+            auto pit = m_pendingViewports.find(key);
+            return pit != m_pendingViewports.end() ? pit->second : ViewportTransform{};
+        }
+        ctx = it->second;
+    }
+    std::lock_guard<std::mutex> lk(ctx->mutex);
+    return ctx->viewport;
+}
+
+std::pair<uint64_t, uint64_t> NapiCanvasRenderer::surfaceSize(const std::string& surfaceId) const {
+    std::shared_ptr<SurfaceContext> ctx;
+    {
+        std::lock_guard<std::mutex> lock(m_surfacesMutex);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
+        if (it == m_surfaces.end()) return {0, 0};
+        ctx = it->second;
+    }
+    std::lock_guard<std::mutex> lk(ctx->mutex);
+    return {ctx->width, ctx->height};
+}
+
+uint64_t NapiCanvasRenderer::repaintRequestCount(const std::string& surfaceId) const {
+    std::shared_ptr<SurfaceContext> ctx;
+    {
+        std::lock_guard<std::mutex> lock(m_surfacesMutex);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
+        if (it == m_surfaces.end()) return 0;
+        ctx = it->second;
+    }
+    std::lock_guard<std::mutex> lk(ctx->mutex);
+    return ctx->repaintRequestCount;
+}
+
+uint64_t NapiCanvasRenderer::renderCycleCount(const std::string& surfaceId) const {
+    std::shared_ptr<SurfaceContext> ctx;
+    {
+        std::lock_guard<std::mutex> lock(m_surfacesMutex);
+        const std::string key = surfaceId.empty() ? std::string("janusCanvas") : surfaceId;
+        auto it = m_surfaces.find(key);
+        if (it == m_surfaces.end()) return 0;
+        ctx = it->second;
+    }
+    std::lock_guard<std::mutex> lk(ctx->mutex);
+    return ctx->renderCycleCount;
+}
+
+void NapiCanvasRenderer::clearPendingViewports() {
+    std::lock_guard<std::mutex> lock(m_surfacesMutex);
+    m_pendingViewports.clear();
 }
 
 void NapiCanvasRenderer::requestRepaint(const std::string& surfaceId) {
@@ -488,6 +658,7 @@ void NapiCanvasRenderer::requestRepaint(const std::string& surfaceId) {
         {
             std::lock_guard<std::mutex> lk(ctx->mutex);
             ctx->dirty = true;
+            ++ctx->repaintRequestCount;
         }
         ctx->cv.notify_one();
     }
@@ -700,35 +871,14 @@ bool NapiCanvasRenderer::renderFrameGles3(SurfaceContext& ctx, const FetchedFram
     return true;
 }
 
-bool NapiCanvasRenderer::renderFrameCpu(SurfaceContext& ctx, const FetchedFrame& frame,
-                                        uint64_t surfaceW, uint64_t surfaceH,
-                                        const ViewportTransform& vp) {
-    if (!ctx.window) return false;
-    const int32_t w = static_cast<int32_t>(std::max<uint64_t>(1, surfaceW));
-    const int32_t h = static_cast<int32_t>(std::max<uint64_t>(1, surfaceH));
-
-    OH_NativeWindow_NativeWindowHandleOpt(ctx.window, SET_BUFFER_GEOMETRY, w, h);
-    OH_NativeWindow_NativeWindowHandleOpt(ctx.window, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
-    OH_NativeWindow_NativeWindowHandleOpt(
-        ctx.window, SET_USAGE,
-        NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA);
-
-    OHNativeWindowBuffer* buffer = nullptr;
-    int fenceFd = -1;
-    if (OH_NativeWindow_NativeWindowRequestBuffer(ctx.window, &buffer, &fenceFd) != 0 || !buffer) {
-        return false;
+void renderFrameToRgbaBuffer(uint8_t* dstBase, uint32_t dstStride,
+                             int32_t w, int32_t h,
+                             const FetchedFrame& frame,
+                             const ViewportTransform& vp) {
+    if (!dstBase || w <= 0 || h <= 0) return;
+    if (dstStride == 0) {
+        dstStride = static_cast<uint32_t>(w * 4);
     }
-
-    BufferHandle* handle = OH_NativeWindow_GetBufferHandleFromNative(buffer);
-    if (!handle || !handle->virAddr) {
-        OH_NativeWindow_NativeWindowAbortBuffer(ctx.window, buffer);
-        return false;
-    }
-
-    auto* dstBase = static_cast<uint8_t*>(handle->virAddr);
-    const uint32_t dstStride = handle->stride > 0
-        ? static_cast<uint32_t>(handle->stride)
-        : static_cast<uint32_t>(w * 4);
     for (int32_t y = 0; y < h; ++y) {
         uint8_t* row = dstBase + static_cast<size_t>(y) * dstStride;
         for (int32_t x = 0; x < w; ++x) {
@@ -792,6 +942,38 @@ bool NapiCanvasRenderer::renderFrameCpu(SurfaceContext& ctx, const FetchedFrame&
             }
         }
     }
+}
+
+bool NapiCanvasRenderer::renderFrameCpu(SurfaceContext& ctx, const FetchedFrame& frame,
+                                        uint64_t surfaceW, uint64_t surfaceH,
+                                        const ViewportTransform& vp) {
+    if (!ctx.window) return false;
+    const int32_t w = static_cast<int32_t>(std::max<uint64_t>(1, surfaceW));
+    const int32_t h = static_cast<int32_t>(std::max<uint64_t>(1, surfaceH));
+
+    OH_NativeWindow_NativeWindowHandleOpt(ctx.window, SET_BUFFER_GEOMETRY, w, h);
+    OH_NativeWindow_NativeWindowHandleOpt(ctx.window, SET_FORMAT, NATIVEBUFFER_PIXEL_FMT_RGBA_8888);
+    OH_NativeWindow_NativeWindowHandleOpt(
+        ctx.window, SET_USAGE,
+        NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA);
+
+    OHNativeWindowBuffer* buffer = nullptr;
+    int fenceFd = -1;
+    if (OH_NativeWindow_NativeWindowRequestBuffer(ctx.window, &buffer, &fenceFd) != 0 || !buffer) {
+        return false;
+    }
+
+    BufferHandle* handle = OH_NativeWindow_GetBufferHandleFromNative(buffer);
+    if (!handle || !handle->virAddr) {
+        OH_NativeWindow_NativeWindowAbortBuffer(ctx.window, buffer);
+        return false;
+    }
+
+    auto* dstBase = static_cast<uint8_t*>(handle->virAddr);
+    const uint32_t dstStride = handle->stride > 0
+        ? static_cast<uint32_t>(handle->stride)
+        : static_cast<uint32_t>(w * 4);
+    renderFrameToRgbaBuffer(dstBase, dstStride, w, h, frame, vp);
 
     Region dirtyRegion{nullptr, 0};
     return OH_NativeWindow_NativeWindowFlushBuffer(ctx.window, buffer, fenceFd, dirtyRegion) == 0;
@@ -814,7 +996,8 @@ void NapiCanvasRenderer::renderLoop(const std::shared_ptr<SurfaceContext>& ctx) 
 
         FetchedFrame frame;
         NapiCoreHost::instance().invokeSyncOnHostThread([&]() {
-            frame = fetchVisibleFrame(NapiCoreHost::instance().facade(), surfaceW, surfaceH, vp);
+            frame = fetchVisibleFrameForSurface(
+                NapiCoreHost::instance().facade(), ctx->id, surfaceW, surfaceH, vp);
         });
 
         const auto pref = static_cast<RenderBackendKind>(m_preferredBackend.load());
@@ -837,17 +1020,27 @@ void NapiCanvasRenderer::renderLoop(const std::shared_ptr<SurfaceContext>& ctx) 
                 usedBackend = RenderBackendKind::CpuBuffer;
             }
         }
+        bool notifyBackend = false;
         {
             std::lock_guard<std::mutex> lk(ctx->mutex);
+            notifyBackend = (ctx->activeBackend != usedBackend) || !ctx->backendNotified;
             ctx->activeBackend = usedBackend;
+            ctx->backendNotified = true;
+            ++ctx->renderCycleCount;
+        }
+        if (notifyBackend) {
+            const char* backendLabel = (usedBackend == RenderBackendKind::Gles3) ? "GLES3" : "CPU";
+            NapiCoreHost::instance().emitJsEvent(
+                "renderer.backend",
+                std::string("{\"surfaceId\":\"") + ctx->id + "\",\"backend\":\"" + backendLabel + "\"}");
         }
     }
     destroyGles3(*ctx);
 }
 
 napi_value NapiCanvasRenderer::napiViewportUpdateTransform(napi_env env, napi_callback_info info) {
-    size_t argc = 6;
-    napi_value args[6]{};
+    size_t argc = 7;
+    napi_value args[7]{};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     ViewportTransform tx;
     std::string surfaceId = "janusCanvas";
@@ -859,6 +1052,13 @@ napi_value NapiCanvasRenderer::napiViewportUpdateTransform(napi_env env, napi_ca
     if (argc >= 6) {
         const std::string s = napiGetStringUtf8(env, args[5]);
         if (!s.empty()) surfaceId = s;
+    }
+    if (argc >= 7) {
+        int32_t offset = 0;
+        if (napi_get_value_int32(env, args[6], &offset) == napi_ok) {
+            tx.pageOffset = offset;
+            tx.hasExplicitPageOffset = true;
+        }
     }
     instance().updateViewportTransform(surfaceId, tx);
     napi_value undef = nullptr;

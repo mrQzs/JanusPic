@@ -32,6 +32,7 @@ signals:
 
 protected:
     void changeEvent(QEvent* e) override;     // FontChange/Palette 重打图标
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void rebuildIcons();

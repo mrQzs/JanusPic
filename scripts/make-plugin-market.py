@@ -243,20 +243,31 @@ def verify_cms_detached(
         raise ValueError(f"Expected exactly 1 verified signer certificate, got {len(pem_blocks)}")
     leaf_pem = pem_blocks[0]
 
-    x509_proc = run_openssl(
+    subj_proc = run_openssl(
         openssl_bin,
-        ["x509", "-noout", "-subject", "-ext", "extendedKeyUsage"],
+        ["x509", "-noout", "-subject", "-nameopt", "sep_multiline,sname,utf8,esc_ctrl"],
         stdin_text=leaf_pem,
     )
-    if x509_proc.returncode != 0:
-        raise ValueError(f"Failed to inspect signer certificate: {x509_proc.stderr.strip()}")
-    cert_info = x509_proc.stdout
+    if subj_proc.returncode != 0:
+        raise ValueError(f"Failed to inspect signer subject: {subj_proc.stderr.strip()}")
     if expected_publisher:
-        cn_match = re.search(r"CN\s*=\s*([^\r\n,/]+)", cert_info)
-        cn = cn_match.group(1).strip() if cn_match else ""
-        if cn != expected_publisher:
-            raise ValueError(f"Publisher CN mismatch: expected {expected_publisher!r}, got {cn!r}")
-    if "Code Signing" not in cert_info and "1.3.6.1.5.5.7.3.3" not in cert_info:
+        cns = re.findall(r"^\s+CN=(.*)$", subj_proc.stdout, flags=re.MULTILINE)
+        if len(cns) != 1 or cns[0] != expected_publisher:
+            got_cn: Any = cns[0] if len(cns) == 1 else cns
+            raise ValueError(f"Publisher CN mismatch: expected {expected_publisher!r}, got {got_cn!r}")
+
+    eku_proc = run_openssl(
+        openssl_bin,
+        ["x509", "-noout", "-ext", "extendedKeyUsage"],
+        stdin_text=leaf_pem,
+    )
+    if eku_proc.returncode != 0:
+        raise ValueError(f"Failed to inspect signer EKU: {eku_proc.stderr.strip()}")
+    eku_info = eku_proc.stdout
+    if (
+        "X509v3 Extended Key Usage" not in eku_info
+        or ("Code Signing" not in eku_info and "1.3.6.1.5.5.7.3.3" not in eku_info)
+    ):
         raise ValueError("Signer certificate lacks required Code Signing EKU (1.3.6.1.5.5.7.3.3)")
 
 

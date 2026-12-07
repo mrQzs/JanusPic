@@ -54,15 +54,31 @@ public:
 class MacProcessSandbox final : public janus::spi::IProcessSandbox {
 public:
     int64_t spawnManagedWorker(const janus::spi::SandboxLaunchSpec& spec) override {
+        if (spec.executablePath.empty()) return -1;
         QProcess process;
         process.setProgram(QString::fromStdString(spec.executablePath));
         QStringList args;
         for (const auto& a : spec.arguments) args << QString::fromStdString(a);
         process.setArguments(args);
-        WorkerSandboxHandle handle;
-        handle.configureProcess(process, spec.memoryLimitBytes);
-        if (!process.startDetached()) return -1;
-        return process.processId();
+        const quint64 memoryLimitBytes = spec.memoryLimitBytes;
+        const bool allowUnconstrained =
+            qEnvironmentVariableIntValue("JANUS_AI_ALLOW_UNCONSTRAINED_WORKER") == 1;
+        if (!allowUnconstrained && memoryLimitBytes > 0) {
+            process.setChildProcessModifier([memoryLimitBytes]() {
+                struct rlimit rl{};
+                if (::getrlimit(RLIMIT_DATA, &rl) == 0) {
+                    rlim_t target = static_cast<rlim_t>(memoryLimitBytes);
+                    if (rl.rlim_max != RLIM_INFINITY && target > rl.rlim_max) {
+                        target = rl.rlim_max;
+                    }
+                    rl.rlim_cur = target;
+                    ::setrlimit(RLIMIT_DATA, &rl);
+                }
+            });
+        }
+        qint64 pid = 0;
+        if (!process.startDetached(&pid) || pid <= 0) return -1;
+        return pid;
     }
     bool terminateWorker(int64_t pid) override {
         if (pid <= 0) return false;

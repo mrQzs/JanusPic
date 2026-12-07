@@ -438,6 +438,7 @@ struct MainWindow::Impl {
     void refreshPlaybackBar();        // F18 片3:playbar 显隐+全量同步(animationChanged 驱动)
     void exportCurrentAnimFrame();    // F18 片3:导出当前帧(暂停取所见,SafeSaver)
     void setupFramelessWindow();      // 无边框 + DWM 阴影(Windows)
+    void installCsdEdgeFilters();     // 非 Windows CSD 8px 边缘缩放拦截
     bool isInTitleBar(const QPoint& globalLogical) const;   // NC 命中:是否标题栏可拖区
     void buildPaletteCommands();      // 实时遍历菜单栏 → 填充命令面板
     QList<PaletteCommand> paletteCommands();             // 面板与设置无结果说明共用的命令清单
@@ -810,6 +811,7 @@ struct MainWindow::Impl {
     quint64                                   m_pendingTabRestoreId = 0;
     int                                       m_pendingTabTargetPage = -1;
     bool                                      m_switchingTabs    = false;
+    QList<QPointer<QObject>>                  m_csdChildTargets;
 };
 
 }  // namespace janus::ui

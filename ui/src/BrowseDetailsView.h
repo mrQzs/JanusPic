@@ -50,6 +50,7 @@ protected:
     void showEvent(QShowEvent* e) override;      // 显示时才补发缩略请求
     void hideEvent(QHideEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;  // 视口变大:补可视区请求
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void rebuild();

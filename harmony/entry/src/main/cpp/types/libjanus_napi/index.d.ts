@@ -26,7 +26,8 @@ export const viewportUpdateTransform: (
   panY: number,
   dpr: number,
   fitToWindow: boolean,
-  surfaceId?: string
+  surfaceId?: string,
+  pageOffset?: number
 ) => void;
 export const requestRender: (surfaceId?: string) => void;
 export const setRenderBackend: (backend: 'auto' | 'vulkan' | 'gles3' | 'cpu') => void;

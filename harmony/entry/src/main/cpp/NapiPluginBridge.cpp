@@ -555,47 +555,22 @@ napi_value NapiPluginBridge::napiApplyTool(napi_env env, napi_callback_info info
     int64_t expectedRev = -1;
     if (argc >= 3) napi_get_value_int64(env, args[2], &expectedRev);
 
-    napi_deferred deferred = nullptr;
-    napi_value promise = nullptr;
-    napi_create_promise(env, &deferred, &promise);
-
-    struct ToolResult {
-        napi_deferred deferred = nullptr;
-        bool ok = false;
-        std::string payload;
-    };
-    napi_value workName = napiMakeString(env, "JanusApplyTool");
-    napi_threadsafe_function tsfn = nullptr;
-    napi_create_threadsafe_function(
-        env, nullptr, nullptr, workName, 0, 1, nullptr, nullptr, nullptr,
-        [](napi_env jenv, napi_value, void*, void* raw) {
-            std::unique_ptr<ToolResult> res(static_cast<ToolResult*>(raw));
-            if (res->ok) {
-                napiResolveDeferredString(jenv, res->deferred, res->payload);
-            } else {
-                napiRejectDeferredError(jenv, res->deferred, res->payload);
+    return NapiCoreHost::dispatchAsyncToHost(
+        env, [toolId, paramsJson, expectedRev]() -> std::pair<bool, std::string> {
+            auto* f = NapiCoreHost::instance().facade();
+            if (!f) {
+                return {false, "CoreFacade unavailable"};
             }
-        },
-        &tsfn);
-
-    NapiCoreHost::instance().postToHostThread([deferred, tsfn, toolId, paramsJson, expectedRev]() {
-        auto* f = NapiCoreHost::instance().facade();
-        bool ok = false;
-        std::string payload = "CoreFacade unavailable";
-        if (f) {
-            const uint64_t rev = expectedRev >= 0 ? static_cast<uint64_t>(expectedRev) : f->state().stateRevision;
-            ok = f->applyToolParameters(toolId, paramsJson, rev);
-            payload = ok ? NapiCoreHost::stateToJson(f->state())
-                         : std::string("Tool execution or schema validation failed for ") + toolId;
-            if (ok) {
-                NapiCanvasRenderer::instance().requestRepaint();
+            const uint64_t rev = expectedRev >= 0
+                ? static_cast<uint64_t>(expectedRev)
+                : f->state().stateRevision;
+            const bool ok = f->applyToolParameters(toolId, paramsJson, rev);
+            if (!ok) {
+                return {false, std::string("Tool execution or schema validation failed for ") + toolId};
             }
-        }
-        auto* out = new ToolResult{deferred, ok, std::move(payload)};
-        napi_call_threadsafe_function(tsfn, out, napi_tsfn_blocking);
-        napi_release_threadsafe_function(tsfn, napi_tsfn_release);
-    });
-    return promise;
+            NapiCanvasRenderer::instance().requestRepaint();
+            return {true, NapiCoreHost::stateToJson(f->state())};
+        });
 }
 
 napi_value NapiPluginBridge::napiExtractPalette(napi_env env, napi_callback_info info) {

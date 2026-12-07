@@ -47,6 +47,7 @@ public:
 class WinProcessSandbox final : public janus::spi::IProcessSandbox {
 public:
     int64_t spawnManagedWorker(const janus::spi::SandboxLaunchSpec& spec) override {
+        if (spec.executablePath.empty()) return -1;
         QProcess process;
         process.setProgram(QString::fromStdString(spec.executablePath));
         QStringList args;
@@ -57,8 +58,9 @@ public:
                 arguments->flags |= CREATE_NO_WINDOW;
             });
         }
-        if (!process.startDetached()) return -1;
-        return process.processId();
+        qint64 pid = 0;
+        if (!process.startDetached(&pid) || pid <= 0) return -1;
+        return pid;
     }
     bool terminateWorker(int64_t pid) override {
         if (pid <= 0) return false;

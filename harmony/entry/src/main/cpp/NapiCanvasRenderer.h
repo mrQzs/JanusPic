@@ -14,7 +14,12 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+namespace janus::facade {
+class CoreFacade;
+}  // namespace janus::facade
 
 namespace janus::harmony {
 
@@ -44,6 +49,8 @@ struct ViewportTransform {
     double panY = 0.0;
     double dpr = 1.0;
     bool fitToWindow = true;
+    int32_t pageOffset = 0;
+    bool hasExplicitPageOffset = false;
 };
 
 struct FetchedTile {
@@ -77,6 +84,11 @@ public:
     void onSurfaceDestroyed(const std::string& surfaceId);
 
     void updateViewportTransform(const std::string& surfaceId, const ViewportTransform& tx);
+    ViewportTransform viewportTransform(const std::string& surfaceId = {}) const;
+    std::pair<uint64_t, uint64_t> surfaceSize(const std::string& surfaceId = {}) const;
+    uint64_t repaintRequestCount(const std::string& surfaceId = {}) const;
+    uint64_t renderCycleCount(const std::string& surfaceId = {}) const;
+    void clearPendingViewports();
     void requestRepaint(const std::string& surfaceId = {});
     void setPreferredBackend(RenderBackendKind backend);
     std::string activeBackendName(const std::string& surfaceId = {}) const;
@@ -99,6 +111,9 @@ private:
         ViewportTransform viewport{};
         bool dirty = true;
         bool destroyed = false;
+        bool backendNotified = false;
+        uint64_t repaintRequestCount = 0;
+        uint64_t renderCycleCount = 0;
         RenderBackendKind activeBackend = RenderBackendKind::CpuBuffer;
         std::unique_ptr<Gles3SurfaceState> gles;
         std::thread renderThread;
@@ -116,8 +131,24 @@ private:
 
     mutable std::mutex m_surfacesMutex;
     std::unordered_map<std::string, std::shared_ptr<SurfaceContext>> m_surfaces;
+    std::unordered_map<std::string, ViewportTransform> m_pendingViewports;
     std::atomic<int> m_preferredBackend{static_cast<int>(RenderBackendKind::Auto)};
     std::atomic<bool> m_vulkanFallbackLogged{false};
 };
+
+void buildResidencyUbo(ResidencyTransformUbo& ubo,
+                       uint64_t surfaceW, uint64_t surfaceH,
+                       uint32_t docW, uint32_t docH,
+                       const ViewportTransform& vp);
+
+FetchedFrame fetchVisibleFrameForSurface(janus::facade::CoreFacade* facade,
+                                         const std::string& surfaceId,
+                                         uint64_t surfaceW, uint64_t surfaceH,
+                                         const ViewportTransform& vp);
+
+void renderFrameToRgbaBuffer(uint8_t* dstBase, uint32_t dstStride,
+                             int32_t width, int32_t height,
+                             const FetchedFrame& frame,
+                             const ViewportTransform& vp);
 
 }  // namespace janus::harmony

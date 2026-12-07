@@ -15,6 +15,7 @@
 #include <QGridLayout>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFormLayout>
@@ -22,6 +23,7 @@
 #include <QHeaderView>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -150,8 +152,11 @@ InfoManagerDialog::InfoManagerDialog(const QString& filePath,
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    if (QPushButton* close = buttons->button(QDialogButtonBox::Close))
+    if (QPushButton* close = buttons->button(QDialogButtonBox::Close)) {
+        close->setAutoDefault(false);
+        close->setDefault(false);
         close->setProperty("janusPrimary", true);   // B5-10:关闭是主按钮
+    }
     root->addWidget(buttons);
 
     connect(m_rail, &QListWidget::currentRowChanged, m_stack, &QStackedWidget::setCurrentIndex);
@@ -493,6 +498,7 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
 
     // 行:等宽文件名 + 小号路径两行,右侧等宽时间;日期组标题带条数,不显示表头和展开箭头。
     auto* tree = new QTreeWidget(page);
+    m_histTree = tree;
     tree->setObjectName(QStringLiteral("histList"));
     tree->setColumnCount(2);
     tree->setHeaderLabels({qtTrId("文件"), qtTrId("最近打开")});
@@ -592,18 +598,13 @@ QWidget* InfoManagerDialog::buildHistoryPage(const QList<janus::core::RecentEntr
 
     // 双击或回车（itemActivated）打开文件行；组标题无路径 -> 忽略。离屏下合成鼠标双击
     // 不达 item-view，故同时接 itemActivated 走键盘路径（见 ui-test-constraints）。
-    auto openItem = [this](QTreeWidgetItem* it) {
-        const QString p = it->data(0, Qt::UserRole).toString();
-        if (p.isEmpty()) return;
-        emit openRequested(p);
-        accept();
-    };
     connect(tree, &QTreeWidget::itemDoubleClicked, this,
-            [openItem](QTreeWidgetItem* it, int) { openItem(it); });
+            [this](QTreeWidgetItem* it, int) { openHistoryItem(it); });
     connect(tree, &QTreeWidget::itemActivated, this,
-            [openItem](QTreeWidgetItem* it, int) { openItem(it); });
-    connect(open, &QPushButton::clicked, this, [tree, openItem] {
-        if (QTreeWidgetItem* it = tree->currentItem()) openItem(it);
+            [this](QTreeWidgetItem* it, int) { openHistoryItem(it); });
+    tree->installEventFilter(this);
+    connect(open, &QPushButton::clicked, this, [this, tree] {
+        if (QTreeWidgetItem* it = tree->currentItem()) openHistoryItem(it);
     });
     connect(reveal, &QPushButton::clicked, this, [this, currentPath] {
         const QString p = currentPath();
@@ -719,6 +720,30 @@ QWidget* InfoManagerDialog::buildPluginsPage(janus::plugin::IPluginManager* plug
         accept();
     });
     return page;
+}
+
+void InfoManagerDialog::openHistoryItem(QTreeWidgetItem* item) {
+    if (!item) return;
+    const QString p = item->data(0, Qt::UserRole).toString();
+    if (p.isEmpty()) return;
+    emit openRequested(p);
+    accept();
+}
+
+bool InfoManagerDialog::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_histTree && event->type() == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            if (QTreeWidgetItem* item = m_histTree->currentItem();
+                item && !item->data(0, Qt::UserRole).toString().isEmpty()) {
+                openHistoryItem(item);
+                return true;
+            }
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

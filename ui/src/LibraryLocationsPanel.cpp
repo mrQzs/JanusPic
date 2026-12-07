@@ -2,7 +2,9 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -106,14 +108,8 @@ LibraryLocationsPanel::LibraryLocationsPanel(QWidget* parent) : QWidget(parent) 
             m_statusLabel->show();
         }
     });
-    connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-        if (!item) return;
-        if (item->data(kRoleOnline).toBool()) {
-            emit navigateRequested(item->data(kRolePath).toString());
-        } else {
-            emit relocateRootRequested(item->data(kRoleRootId).toLongLong());
-        }
-    });
+    connect(m_list, &QListWidget::itemActivated, this, &LibraryLocationsPanel::activateRootItem);
+    m_list->installEventFilter(this);
     connect(m_list, &QListWidget::currentItemChanged, this,
             [this](QListWidgetItem*, QListWidgetItem*) { updateActionVisibility(); });
     connect(m_list, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -277,6 +273,30 @@ void LibraryLocationsPanel::updateActionVisibility() {
             m_statusLabel->hide();
         }
     }
+}
+
+void LibraryLocationsPanel::activateRootItem(QListWidgetItem* item) {
+    if (!item) return;
+    if (item->data(kRoleOnline).toBool()) {
+        emit navigateRequested(item->data(kRolePath).toString());
+    } else {
+        emit relocateRootRequested(item->data(kRoleRootId).toLongLong());
+    }
+}
+
+bool LibraryLocationsPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == m_list && event->type() == QEvent::KeyPress) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers mods = keyEvent->modifiers() & ~Qt::KeypadModifier;
+        if (mods == Qt::NoModifier
+            && (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)) {
+            if (QListWidgetItem* item = m_list->currentItem()) {
+                activateRootItem(item);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 }  // namespace janus::ui

@@ -30,6 +30,9 @@ public:
 signals:
     void navigate(const QString& dir);
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     QListWidget*      m_quick = nullptr;
     QLabel*           m_favTitle = nullptr;   // 片8:「收藏夹」分区标题
