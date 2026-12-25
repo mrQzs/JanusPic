@@ -6,7 +6,7 @@ AppDir:
     id: com.janus.JanusPic
     name: JanusPic
     icon: com.janus.JanusPic
-    version: 2.0.0
+    version: 1.0.0
     exec: usr/bin/JanusPic
     exec_args: "$@"
 

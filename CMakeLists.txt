@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(JanusPic
-    VERSION      2.0.0
+    VERSION      1.0.0
     DESCRIPTION  "JanusPic Viewer — micro-kernel + plugin-based image viewer"
     LANGUAGES    C CXX
 )

@@ -1,14 +1,16 @@
-<p align="center"><img src="Logo/Logo.png" width="160" alt="JanusPic"></p>
+![双鉴展示板](Logo/展示板.png)
 
-# JanusPic | 双鉴
+# JanusPic | 双映
 
-> *"一体双鉴"——《旧唐书》云以铜为鉴可正衣冠，古亦借指熔铸之范；罗马门神雅努斯生有双面，一面澄如明镜以照万物，一面炽若洪炉以铸神工。*
->
+“一眸双映”——罗马门神雅努斯同时望向来路与去途；而在光影的世界里，“双映”一面如静水明镜，纯粹映照眼底的真实色彩；一面如炽热炉火，灵动辉映指尖的万千创造。
+
 > Janus, two-visag'd warden of the dawn; And Pic, the fleeting vision caught and held. Conjoin'd as one, doth JanusPic awake: A glass for eyes that look, a forge for hands that make.
 >
-> 雅努斯神，乃晨曦与门户之守；流光驻影，为凡目所撷之图。二者合一，是为双鉴同辉：予观者以明镜，予匠人以熔炉。
+> 雅努斯，守望破晓的双面神祇； 刹那之影，将流光定格于方寸。 当二者交融，JanusPic 悄然初醒： 予凝望之眼一面澄镜，予创造之手一座熔炉。
 
 一体两面的桌面图像软件 — 从极速纯粹看图到无限插件扩展的全场景图像工作台。
+
+
 
 ## 功能特性
 
