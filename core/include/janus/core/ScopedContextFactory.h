@@ -19,6 +19,10 @@ class JANUS_CORE_API ScopedContextFactory final
 public:
     std::unique_ptr<janus::plugin::IScopedPluginContext>
         create(janus::core::ICoreContext* parent, const QString& ownerId) override;
+    janus::plugin::ICommandRegistry*
+        hostCommands(janus::core::ICoreContext* parent) const noexcept override;
+    janus::plugin::IServiceLocator*
+        hostServices(janus::core::ICoreContext* parent) const noexcept override;
 };
 
 }  // namespace janus::core

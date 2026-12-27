@@ -161,7 +161,8 @@
 - **错误**:给 `tCompareWindow` 补了品牌对话框 / 图标库源和编译选项后,`tQtPaintProbeTest` 仍然断——它用 `get_target_property(... tCompareWindow SOURCES)` 抄源列表,却自己写 include 目录与链接。只 grep 了 `CompareWindow.cpp` 出现的位置,没看到间接引用。
 - **更优**:改一个测试目标的源列表时,再 `grep -n "<目标名>" tests/CMakeLists.txt`,找出 `get_target_property` / `foreach` 里引用它的目标,把编译定义、include、链接一起同步。
 
-### 32. 这里的 `cat -A` 不显示 ``
+### 32. 这里的 `cat -A` 不显示 `
+`
 - **错误**:用 `cat -A` 看到行尾只有 `$` 就判断文件是 LF,其实工作区是 CRLF(git 检出时转换);据此写的替换锚点没对上。
 - **更优**:判断换行一律用字节计数(`python -c "s=open(p,'rb').read(); print(s.count(b'
 '))"`);脚本替换前先确认锚点在文件里恰好出现一次,别手写猜测的空行。
@@ -380,3 +381,22 @@
 ### 78. Inno Setup `ValueType: none` 会忽略 `ValueName`，且 `finally` 抛错会掩盖 `catch` 的原始失败
 - **错误**:`packaging/JanusPic.iss` 为 `OpenWithProgids` 写了 `ValueType: none; ValueName: "{#ProgId}"`，Inno Setup 对 `none` 仅建键不建值，导致 `.jpg\OpenWithProgids` 从未写入 `JanusPic.Image`；同时 `test-installer-lifecycle.ps1` 的 `finally` 中 `Remove-DisposableDirectory` 未对 Inno 卸载子进程短暂占用 `uninstall-lifecycle.log` 做重试，抛出 `IOException` 直接覆盖了 `catch` 里的真实断言失败。
 - **更优**:Inno Setup 注册 `OpenWithProgids` 必须用 `ValueType: string; ValueName: "..."; ValueData: ""`；PowerShell 清理块对瞬态文件句柄锁做有限重试，并在已有 `$lifecycleFailure` 时降级为 `Write-Warning`，绝不掩盖主测试断言。
+
+## 2026-12-25 · P2 性能优化复核与测试编写
+
+### 79. 测试直接调用 `MainWindow` 的 `private slots:` 导致 C2248
+- **错误**:在 `MainWindowChromeTest.cpp` 中未先核对 `ui/include/janus/ui/MainWindow.h` 的访问控制段，直接调用了 `window.showCommandPalette(...)` 和 `window.onHudToggled(...)`（两者均为 `private slots:`），触发 `error C2248` 白跑一轮编译。
+- **避免**:凭实现文件里的成员函数签名直接假定其在公有头文件中为 `public`。
+- **更优**:在测试中调用窗口类槽函数前，先读公开头文件确认位于 `public`/`public slots` 还是 `private slots`；对 `private slots` 优先通过已挂载的公开 `QAction`（`setChecked` / `trigger`）驱动真实用户链路，确需带参直调时使用 `QMetaObject::invokeMethod`。
+
+## 2026-12-27 · P3-8 基准测试等待逻辑收口
+
+### 80. 在 CTest 单元测试里用 `< 5.0 ms` 墙钟上限断言事件唤醒，在 Debug 首跑下偶发超阈值
+- **错误**:`PerfBenchmarkWaitTest` 初版用新起 `std::thread` 忙等 2 ms 后投递事件并断言 `medianWakeupMs < 5.0`，在 `ci-vs-x64` Debug 刚编译完首跑时因 `QAdoptedThread` 首次构造、Debug CRT 堆校验与调度抖动测得 `5.926 ms` 失败。
+- **避免**:在常规 CTest 用例中写死毫秒级墙钟上限门禁（以及用固定睡眠替代线程间握手）。
+- **更优**:CTest 单元测试通过监听 `QAbstractEventDispatcher::aboutToBlock` 计数（`aboutToBlockCount == 1`）与原子握手确定性验证「真阻塞等待 + 单次事件即唤醒 + 无轮询空转」；真实延迟收益由进程隔离的 `scripts/run-perf.py` Release 基准做 A/B 量化。
+
+### 81. 跨平台 `QAbstractEventDispatcher`（Win32 / Glib / UNIX）的 `interrupt()` 清理与嵌套 `QEventLoop` 活锁
+- **错误**:①在 `QEventDispatcherWin32` 下调用 `dispatcher->interrupt()` 后仅做一次 `processEvents(AllEvents)`，因 `wasInterrupted` 早退未消费队列中的 `WM_QT_SENDPOSTEDEVENTS`（且 `aboutToBlock` 抛异常时在清理前直接 rethrow），导致下一次 `WaitForMoreEvents` 漏阻塞（`aboutToBlockCount == 0`）；②外层 `WaitForMoreEvents` 回调内若启动标准 `QEventLoop::exec()`，外层 `aboutToBlock` 守卫未被单次解除（且 `QEventDispatcherUNIX` 在 `qt_safe_poll` 唤醒后不发 `awake()`），会在 Glib/UNIX 下持续 `interrupt()` 内层事件循环造成活锁；③重入测试在进外层 `waitFor` 前先投递了队列事件，被首轮非阻塞排空直接吃掉而未真正覆盖外层 `aboutToBlock` 连接。
+- **避免**:假定各平台 `QAbstractEventDispatcher` 的 `awake`/`aboutToBlock`/`interrupt` 时序一致，或仅凭源码审阅跳过本机 WSL2（默认 Glib 与 `QT_NO_GLIB=1` UNIX 双路径）实跑。
+- **更优**:每次 `WaitForMoreEvents` 触发自身 `aboutToBlock` 检查后立即单次解除本轮守卫（`disarmedForCall = true`）防止误打断回调内的嵌套 `QEventLoop::exec()`；仅在仍处于阻塞窗口时响应超时 `interrupt()`，并在正常返回与异常重抛前完整排空 Win32 的 `WM_QT_SENDPOSTEDEVENTS` 与 `sendPostedEventsTimerId`；重入用例必须先通过原子握手确认外层已进入 `aboutToBlock` 再投递唤醒事件。

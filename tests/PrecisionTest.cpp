@@ -1,8 +1,11 @@
+#include "janus/core/ExrDisplay.h"
 #include "janus/core/Precision.h"
 
+#include <QFloat16>
 #include <QImage>
 #include <QtTest/QtTest>
 
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -294,6 +297,120 @@ private slots:
         QImage out(3, 1, QImage::Format_ARGB32);
         writeNormalizedRow(out, 0, rgba);
         QCOMPARE(memcmp(out.constScanLine(0), img.constScanLine(0), size_t(3) * 4), 0);
+    }
+
+    void imageHasNonOpaqueAlphaCoversFastAndFallbackPaths() {
+        QVERIFY(!imageHasNonOpaqueAlpha(QImage()));
+
+        // Opaque formats ignore unused high byte even when raw memory has 0x00.
+        QImage rgb32(5, 3, QImage::Format_RGB32);
+        memset(rgb32.bits(), 0x00, size_t(rgb32.sizeInBytes()));
+        QVERIFY(!imageHasNonOpaqueAlpha(rgb32));
+
+        // ARGB32 with odd width + external zero-filled stride padding must ignore padding bytes.
+        constexpr int w = 7, h = 3, stride = w * 4 + 8;
+        alignas(8) uchar paddedBuf[stride * h];
+        memset(paddedBuf, 0x00, sizeof(paddedBuf));
+        QImage argbPadded(paddedBuf, w, h, stride, QImage::Format_ARGB32);
+        for (int y = 0; y < h; ++y) {
+            auto* row = reinterpret_cast<QRgb*>(argbPadded.scanLine(y));
+            for (int x = 0; x < w; ++x)
+                row[x] = qRgba(12, 34, 56, 255);
+        }
+        QVERIFY(!imageHasNonOpaqueAlpha(argbPadded));
+
+        // Single translucent pixel at odd tail column (w - 1, h - 1).
+        reinterpret_cast<QRgb*>(argbPadded.scanLine(h - 1))[w - 1] = qRgba(12, 34, 56, 254);
+        QVERIFY(imageHasNonOpaqueAlpha(argbPadded));
+
+        // RGBA8888 even & odd tail detection.
+        QImage rgba8(5, 2, QImage::Format_RGBA8888);
+        rgba8.fill(QColor(10, 20, 30, 255));
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba8));
+        rgba8.setPixelColor(4, 1, QColor(10, 20, 30, 0));
+        QVERIFY(imageHasNonOpaqueAlpha(rgba8));
+
+        // 16-bit RGBA64 uses alpha8() semantics (0xFFFF and 0xFFFE round to 255; <=0xFEFF < 255).
+        QImage rgba64(3, 2, QImage::Format_RGBA64);
+        rgba64.fill(Qt::white);
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba64));
+        reinterpret_cast<QRgba64*>(rgba64.scanLine(1))[2] = qRgba64(100, 200, 300, 0xFFFE);
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba64));
+        reinterpret_cast<QRgba64*>(rgba64.scanLine(1))[2] = qRgba64(100, 200, 300, 0xFE00);
+        QVERIFY(imageHasNonOpaqueAlpha(rgba64));
+
+        // Alpha8 fast path.
+        QImage alpha8(5, 2, QImage::Format_Alpha8);
+        alpha8.fill(0xFF);
+        QVERIFY(!imageHasNonOpaqueAlpha(alpha8));
+        alpha8.scanLine(1)[4] = 0x7F;
+        QVERIFY(imageHasNonOpaqueAlpha(alpha8));
+
+        // Float HDR fast paths: NaN, +/-Inf, and >= 1.0f render as opaque 255 in ExrDisplay.
+        QImage rgba32f(3, 2, QImage::Format_RGBA32FPx4);
+        for (int y = 0; y < 2; ++y) {
+            auto* row = reinterpret_cast<float*>(rgba32f.scanLine(y));
+            for (int x = 0; x < 3; ++x) {
+                row[x * 4 + 0] = 0.5f;
+                row[x * 4 + 1] = 0.25f;
+                row[x * 4 + 2] = 0.75f;
+                row[x * 4 + 3] = 1.0f;
+            }
+        }
+        reinterpret_cast<float*>(rgba32f.scanLine(0))[0 * 4 + 3] =
+            std::numeric_limits<float>::quiet_NaN();
+        reinterpret_cast<float*>(rgba32f.scanLine(0))[1 * 4 + 3] =
+            std::numeric_limits<float>::infinity();
+        reinterpret_cast<float*>(rgba32f.scanLine(0))[2 * 4 + 3] =
+            -std::numeric_limits<float>::infinity();
+        reinterpret_cast<float*>(rgba32f.scanLine(1))[0 * 4 + 3] = 2.5f;
+        reinterpret_cast<float*>(rgba32f.scanLine(1))[1 * 4 + 3] =
+            std::numeric_limits<float>::max();
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba32f));
+
+        // Exact IEEE-754 254.5 / 255 rounding boundary must agree 1:1 with renderFloatPreview():
+        // 254.5f / 255.0f rounds up in binary32 to 0x3f7f8081 (255 opaque), while the adjacent
+        // lower ULP 0x3f7f8080 rounds to 254 (non-opaque).
+        const float boundaryOpaque = 254.5f / 255.0f;
+        const float boundaryNonOpaque = std::nextafter(boundaryOpaque, 0.0f);
+        reinterpret_cast<float*>(rgba32f.scanLine(1))[2 * 4 + 3] = boundaryOpaque;
+        QCOMPARE(imageHasNonOpaqueAlpha(rgba32f),
+                 imageHasNonOpaqueAlpha(renderFloatPreview(rgba32f)));
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba32f));
+
+        reinterpret_cast<float*>(rgba32f.scanLine(1))[2 * 4 + 3] = boundaryNonOpaque;
+        QCOMPARE(imageHasNonOpaqueAlpha(rgba32f),
+                 imageHasNonOpaqueAlpha(renderFloatPreview(rgba32f)));
+        QVERIFY(imageHasNonOpaqueAlpha(rgba32f));
+
+        // Extreme negative finite float clamps to alpha 0 without float overflow.
+        reinterpret_cast<float*>(rgba32f.scanLine(1))[2 * 4 + 3] =
+            -std::numeric_limits<float>::max();
+        QCOMPARE(imageHasNonOpaqueAlpha(rgba32f),
+                 imageHasNonOpaqueAlpha(renderFloatPreview(rgba32f)));
+        QVERIFY(imageHasNonOpaqueAlpha(rgba32f));
+
+        QImage rgba16f(2, 2, QImage::Format_RGBA16FPx4);
+        for (int y = 0; y < 2; ++y) {
+            auto* row = reinterpret_cast<qfloat16*>(rgba16f.scanLine(y));
+            for (int x = 0; x < 2; ++x) {
+                row[x * 4 + 0] = qfloat16(0.2f);
+                row[x * 4 + 1] = qfloat16(0.4f);
+                row[x * 4 + 2] = qfloat16(0.6f);
+                row[x * 4 + 3] = qfloat16(1.0f);
+            }
+        }
+        QVERIFY(!imageHasNonOpaqueAlpha(rgba16f));
+        reinterpret_cast<qfloat16*>(rgba16f.scanLine(1))[1 * 4 + 3] = qfloat16(0.75f);
+        QVERIFY(imageHasNonOpaqueAlpha(rgba16f));
+
+        // Fallback format (Indexed8 with alpha palette entry).
+        QImage indexed(3, 2, QImage::Format_Indexed8);
+        indexed.setColorTable({qRgba(255, 0, 0, 255), qRgba(0, 255, 0, 128)});
+        indexed.fill(0);
+        QVERIFY(!imageHasNonOpaqueAlpha(indexed));
+        indexed.setPixel(2, 1, 1);
+        QVERIFY(imageHasNonOpaqueAlpha(indexed));
     }
 };
 

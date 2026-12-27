@@ -4,7 +4,9 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QHash>
 #include <QImage>
+#include <QJsonObject>
 #include <QSet>
 #include <QString>
 #include <QUuid>
@@ -68,6 +70,7 @@ public:
     // 先按路径索引找,大小 / 修改时间对得上就直接用;对不上或没有索引再按指纹找
     // (文件被移动、改名时也能找回,并把索引改到新路径)。内容变了(指纹不同)返回空,
     // 由 hasStaleRecord() 判断「有旧记录但原图被改过」。
+    std::optional<EditRecord> lookup(const QString& path, int page, bool* staleOut = nullptr);
     std::optional<EditRecord> find(const QString& path, int page);
     // 路径索引里有记录、但原图指纹已经变了:原图在外部被改写。
     bool hasStaleRecord(const QString& path, int page);
@@ -95,8 +98,17 @@ private:
     QString readIndex(const QString& path, int page) const;
     void writeIndex(const QString& path, int page, const QString& key);
     std::optional<EditRecord> readRecord(const QString& key) const;
+    void ensureCacheSynced() const;
+    void invalidateCache() const;
 
     QString m_root;
+    mutable bool m_cacheValid = false;
+    mutable QDateTime m_cachedRootMtime;
+    mutable bool m_cachedIndexExists = false;
+    mutable qint64 m_cachedIndexSize = -1;
+    mutable QDateTime m_cachedIndexMtime;
+    mutable QJsonObject m_cachedIndex;
+    mutable QHash<QString, qint64> m_cachedDirSizes;
 };
 
 }  // namespace janus::core

@@ -3,6 +3,7 @@
 // 显式化为源内常量(默认 512MB)并留测试缝(静态可缩,直测拒绝路径)。
 
 #include "QtImageSource.h"
+#include "ImageSourceRegistry.h"
 
 #include <QtTest>
 #include <QCoreApplication>
@@ -10,7 +11,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QSaveFile>
 #include <QTemporaryDir>
+#include <QThread>
 
 using namespace janus;
 
@@ -193,6 +196,73 @@ private slots:
         const qint64 ms = t.elapsed();
         QVERIFY(stream != nullptr);
         QVERIFY2(ms < 80, qPrintable(QStringLiteral("open 耗时 %1ms:疑似仍全解").arg(ms)));
+    }
+
+    void registryPrimedOpenDecodesAndReleasesHandleForOverwriteAndFallback() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        core::ImageSourceRegistry reg;
+        reg.registerSource(std::make_shared<core::QtImageSource>());
+
+        // 1) PNG + JPEG through ImageSourceRegistry primed QFile reuse + repeat read + overwrite after read
+        const QString pngPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("primed.png"));
+        const QString jpgPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("primed.jpg"));
+        {
+            QImage img(320, 240, QImage::Format_RGB32);
+            img.fill(QColor(12, 140, 220));
+            QVERIFY(img.save(pngPath, "PNG"));
+            QVERIFY(img.save(jpgPath, "JPG"));
+        }
+        {
+            auto pngStream = reg.open(pngPath);
+            QVERIFY(pngStream != nullptr);
+            QCOMPARE(pngStream->size(), QSize(320, 240));
+            const QImage first = pngStream->readFrame(0);
+            QCOMPARE(first.size(), QSize(320, 240));
+            // Primed QFile handle must be closed after first read, allowing file deletion while stream lives.
+            QVERIFY2(QFile::remove(pngPath), "primed QFile handle leaked open after first readFrame");
+            // Subsequent read on deleted file returns null cleanly.
+            QVERIFY(pngStream->readFrame(0).isNull());
+        }
+        {
+            auto jpgStream = reg.open(jpgPath);
+            QVERIFY(jpgStream != nullptr);
+            QCOMPARE(jpgStream->readFrameScaled(0, QSize(160, 120)).size(), QSize(160, 120));
+            QCOMPARE(jpgStream->readFrame(0).size(), QSize(320, 240));
+        }
+
+        // 2) Cross-thread open -> readFrame must release the primed QFile handle immediately
+        //    so Windows QSaveFile::commit() atomic replace succeeds while stream stays alive.
+        {
+            auto crossStream = reg.open(jpgPath);
+            QVERIFY(crossStream != nullptr);
+            QImage crossDecoded;
+            std::unique_ptr<QThread> worker(QThread::create([&] {
+                crossDecoded = crossStream->readFrame(0);
+            }));
+            worker->start();
+            QVERIFY(worker->wait(5000));
+            QCOMPARE(crossDecoded.size(), QSize(320, 240));
+
+            QSaveFile atomicReplace(jpgPath);
+            QVERIFY(atomicReplace.open(QIODevice::WriteOnly));
+            QImage replacement(160, 120, QImage::Format_RGB32);
+            replacement.fill(QColor(220, 80, 30));
+            QVERIFY(replacement.save(&atomicReplace, "JPG"));
+            QVERIFY2(atomicReplace.commit(),
+                     "cross-thread readFrame leaked primed QFile handle and blocked QSaveFile::commit()");
+            QCOMPARE(crossStream->readFrame(0).size(), QSize(160, 120));
+        }
+
+        // 3) Negative path: corrupted bytes with .png extension returns nullptr cleanly without leaking handle
+        const QString badPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("corrupt.png"));
+        {
+            QFile bad(badPath);
+            QVERIFY(bad.open(QIODevice::WriteOnly));
+            bad.write("not-a-valid-png-header-at-all");
+        }
+        QVERIFY(reg.open(badPath) == nullptr);
+        QVERIFY2(QFile::remove(badPath), "failed openWithFile leaked file handle");
     }
 };
 

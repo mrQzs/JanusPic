@@ -1,14 +1,18 @@
 #include "janus/plugin/PluginManager.h"
+#include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IScopedContextFactory.h"
+#include "janus/plugin/ServiceLocator.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -240,13 +244,49 @@ struct PluginManager::Loaded {
     std::unique_ptr<QLibrary>     library;
     IPlugin*                      plugin = nullptr;
     void                        (*destroy)(IPlugin*) = nullptr;
-    // 审查 H2 片2:每插件作用域上下文句柄(注入工厂时非空)。须活过插件全生命
-    // 周期——插件在 initialize/activate 拿到其 context() 指针并在 Active 期长期
-    // 持有。unloadAll 先 destroy(plugin) 再于 m_loaded.clear() 析构本句柄,故插件
-    // 析构期仍可安全触碰 ctx(时序:句柄晚于其插件析构)。成功加载后不 rollback
-    // (正常注销由插件自身 shutdown 负责;rollback 仅失败恢复用)。
     std::unique_ptr<IScopedPluginContext> scoped;
+    bool                          lazyDeferred = false;
+    bool                          materializing = false;
+    LazyManifestSpec              lazySpec;
+    QStringList                   placeholderCommandIds;
 };
+
+namespace {
+bool parseLazyManifestJson(const QJsonObject& obj,
+                           QVector<std::tuple<QString, QByteArray, QString, QString>>& outCommands,
+                           QStringList& outServices) {
+    outCommands.clear();
+    outServices.clear();
+    if (!obj.contains(QStringLiteral("commands"))) return false;
+    const QJsonValue cmdsVal = obj.value(QStringLiteral("commands"));
+    if (!cmdsVal.isArray()) return false;
+    const QJsonArray arr = cmdsVal.toArray();
+    if (arr.isEmpty() || arr.size() > 64) return false;
+    QSet<QString> seenIds;
+    for (const QJsonValue& item : arr) {
+        if (!item.isObject()) return false;
+        const QJsonObject c = item.toObject();
+        const QString id = c.value(QStringLiteral("id")).toString().trimmed();
+        if (id.isEmpty() || id.size() > 160 || seenIds.contains(id)) return false;
+        seenIds.insert(id);
+        const QString title = c.value(QStringLiteral("title")).toString();
+        const QString anchor = c.value(QStringLiteral("anchor")).toString();
+        const QString shortcut = c.value(QStringLiteral("shortcut")).toString();
+        outCommands.push_back({id, title.toUtf8(), anchor, shortcut});
+    }
+    if (obj.contains(QStringLiteral("required_services"))) {
+        const QJsonValue svcsVal = obj.value(QStringLiteral("required_services"));
+        if (!svcsVal.isArray()) return false;
+        for (const QJsonValue& s : svcsVal.toArray()) {
+            if (!s.isString()) return false;
+            const QString sid = s.toString().trimmed();
+            if (sid.isEmpty()) return false;
+            outServices.push_back(sid);
+        }
+    }
+    return true;
+}
+}  // namespace
 
 PluginEntry* PluginManager::entryById(const QString& id) {
     for (PluginEntry& e : m_entries)
@@ -279,6 +319,23 @@ void PluginManager::scan(const QString& pluginsDir) {
     auto& log = janus::base::Logger::instance();
     m_entries.clear();
     m_verifiedRevalidators.clear();
+    m_lazySpecs.clear();
+
+    auto recordLazySpec = [this](const QString& id, const QJsonObject& obj) {
+        QVector<std::tuple<QString, QByteArray, QString, QString>> cmds;
+        QStringList svcs;
+        if (!parseLazyManifestJson(obj, cmds, svcs)) {
+            m_lazySpecs.remove(id);
+            return;
+        }
+        LazyManifestSpec spec;
+        spec.commands.reserve(cmds.size());
+        for (const auto& [cid, trId, anchor, shortcut] : cmds) {
+            spec.commands.push_back({cid, trId, anchor, shortcut});
+        }
+        spec.requiredServices = std::move(svcs);
+        m_lazySpecs.insert(id, std::move(spec));
+    };
 
     auto scanBundled = [&] {
         QDir root(pluginsDir);
@@ -377,6 +434,9 @@ void PluginManager::scan(const QString& pluginsDir) {
             if (entry.libraryPath.isEmpty()) {
                 log.warn(kLogCat, QStringLiteral("plugin library not found for %1").arg(entry.metadata.id));
             }
+            if (entry.state != PluginState::Error && entry.metadata.lazy) {
+                recordLazySpec(entry.metadata.id, doc.object());
+            }
             m_entries.append(std::move(entry));
         }
     };
@@ -421,6 +481,17 @@ void PluginManager::scan(const QString& pluginsDir) {
                     if (m_entries[i].metadata.id == id) m_entries.removeAt(i);
             }
             m_verifiedRevalidators.insert(id, candidate.revalidate);
+            m_lazySpecs.remove(id);
+            if (entry.metadata.lazy) {
+                QFile mf(entry.manifestPath);
+                if (mf.open(QIODevice::ReadOnly) && mf.size() > 0 && mf.size() <= kMaxManifestBytes) {
+                    const QByteArray vbytes = mf.read(kMaxManifestBytes + 1);
+                    if (vbytes.size() <= kMaxManifestBytes) {
+                        const auto vdoc = QJsonDocument::fromJson(vbytes);
+                        if (vdoc.isObject()) recordLazySpec(id, vdoc.object());
+                    }
+                }
+            }
         }
     }
 
@@ -442,6 +513,7 @@ void PluginManager::scan(const QString& pluginsDir) {
         }
         if (rec->revalidate) m_verifiedRevalidators.insert(rec->entryId, rec->revalidate);
         else m_verifiedRevalidators.remove(rec->entryId);
+        if (rec->lazyDeferred) m_lazySpecs.insert(rec->entryId, rec->lazySpec);
     }
 
 #ifndef JANUS_HOST_PLATFORM
@@ -451,90 +523,302 @@ void PluginManager::scan(const QString& pluginsDir) {
                           .arg(m_entries.size()).arg(pluginsDir, QStringLiteral(JANUS_HOST_PLATFORM)));
 }
 
-int PluginManager::loadAll() {
+bool PluginManager::isPluginMaterialized(const QString& id) const {
+    for (const auto& rec : m_loaded) {
+        if (rec->entryId == id) {
+            return rec->plugin != nullptr && !rec->lazyDeferred;
+        }
+    }
+    return false;
+}
+
+bool PluginManager::materializeEntry(PluginEntry& entry,
+                                     const std::function<bool(QString*)>& packageRevalidator,
+                                     Loaded& outRec) {
     auto& log = janus::base::Logger::instance();
-    // Idempotency guard: loadAll() is not reentrant. Without this, a second
-    // call would create/initialize/activate a fresh instance of every already
-    // loaded plugin and append a duplicate to m_loaded (double registration of
-    // UI/services/event subscriptions). Tear down any existing instances first
-    // so a repeat call reloads cleanly rather than stacking.
-    if (!m_loaded.empty()) unloadAll();
-
-    int loaded = 0;
-    QSet<QString> loadedIds;
-    const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
-    // ABI gate currently accepts the single manifest version we emit (1).
-
-    // 审查 H2/复核(高):失败清理必须异常隔离——插件 shutdown()/destroy() 是第三方
-    // 代码、作用域 rollback() 亦可能抛;任一穿透会跳过其余清理并中断后续插件加载
-    // (异常逃出 loadAll)。各步独立 try/catch 吞并(与 unloadAll 同构);destroy 用
-    // std::exchange 移交所有权,禁止对同一指针二次销毁。
-    // 诊断走 emergencyWarn(复审 Re-2:绕过可能抛的 Qt message handler,直写 stderr);
-    // destroy 用 std::exchange 移交所有权,禁止对同一指针二次销毁。
     auto safeShutdown = [](IPlugin* p, const QString& id) noexcept {
         if (!p) return;
         try { p->shutdown(); }
         catch (const std::exception& ex) { emergencyWarn("cleanup shutdown() threw", id, ex.what()); }
         catch (...) { emergencyWarn("cleanup shutdown() threw", id); }
     };
-    // 复审 Re-3 / 四轮 4-2:回滚返回完整性。null=**无作用域账本**——但插件此时可能已
-    // 经共享 m_ctx 直接注册(降级路径),无从确认已清理,故视为**不完整**(false)走
-    // 泄漏隔离,不得 destroy(否则残留注册指向已销毁插件→UAF)。生产 main.cpp 恒注入
-    // 工厂,此降级仅防误配。回滚自身抛出(逐项已隔离,理论上不至)亦 false。
     auto safeRollback = [](IScopedPluginContext* s) noexcept -> bool {
         if (!s) return false;
         try { return s->rollback(); } catch (...) { return false; }
     };
     auto safeDestroy = [](void (*destroy)(IPlugin*), IPlugin*& p, const QString& id) noexcept {
-        IPlugin* q = std::exchange(p, nullptr);   // 移交所有权:后续分支不再重试
+        IPlugin* q = std::exchange(p, nullptr);
         if (!q || !destroy) return;
         try { destroy(q); }
         catch (const std::exception& ex) { emergencyWarn("cleanup destroy() threw", id, ex.what()); }
         catch (...) { emergencyWarn("cleanup destroy() threw", id); }
     };
-    // 复审 Re-3 / 四轮 4-1:失败插件收尾。**先判回滚完整性,再决定是否触碰插件**——
-    // 回滚完整(无残留引用)才 shutdown(runShutdown 时)+ destroy + unload;不完整则
-    // 泄漏插件 + 作用域上下文 + 模块(残留注册可能引用 this / 插件存的 ctx / 代码段),
-    // 且**绝不 shutdown**(shutdown 会破坏插件内部状态,残留回调触碰即 UAF)。一方
-    // 可信真实注册表下恒完整,泄漏分支不可达。
     auto cleanupFailed = [&safeRollback, &safeShutdown, &safeDestroy](
         std::unique_ptr<IScopedPluginContext>& scoped, void (*destroy)(IPlugin*),
         IPlugin*& p, std::unique_ptr<QLibrary>& lib, const QString& id,
         bool runShutdown) noexcept {
-        // 复审五轮(高 4-1):先封闭新增注册,再回滚——防 shutdown() 经插件存下的
-        // ctx 注册新资源绕过回滚而残留→UAF。seal 不影响 rollback(其直接经真实
-        // 注册表注销),也不影响 shutdown 注销自身(unregister 家族不封闭)。
         if (scoped) scoped->seal();
         if (safeRollback(scoped.get())) {
-            if (runShutdown) safeShutdown(p, id);   // 仅回滚完整、无残留引用时
+            if (runShutdown) safeShutdown(p, id);
             safeDestroy(destroy, p, id);
-            // lib->unload() 在 PreventUnloadHint 下**不解映射**(仅减引用计数),故本
-            // 清理在 catch 内运行时,被捕获的插件自定义异常对象的析构代码(位于模块内)
-            // 在 catch 退出、异常对象销毁时仍有效(复审片3-2 #2)。
             if (lib) lib->unload();
         } else {
             emergencyWarn("incomplete rollback: leaking plugin+scoped+module to avoid UAF", id);
-            p = nullptr;             // 放弃插件所有权:不 destroy、不 shutdown
-            (void)scoped.release();  // 泄漏作用域上下文:插件持有的 ctx 指针须保持有效
-            (void)lib.release();     // 泄漏模块句柄:代码段不被卸载
+            p = nullptr;
+            (void)scoped.release();
+            (void)lib.release();
         }
     };
-    // 复审片3-2(高):失败分支的错误串构造不得抛出而跳过清理。原 `entry.error =
-    // QStringLiteral(...).arg(ex.what())` 在 catch 内、cleanupFailed 之前——若为
-    // bad_alloc(如回调复制 OOM),.arg 再次分配抛出会逃过兄弟 catch(...)、跳过 rollback
-    // 并外逃 loadAll。故:catch 内**先** cleanupFailed(关键安全动作),**再**经此
-    // noexcept 助手设错误串(内层 try + 静态回退不分配)+ 片段式 emergencyWarn(串在
-    // 其内 try 构造)。detail 传 const char*(ex.what()),不在调用前构造 QString。
     auto setErrorSafe = [](PluginEntry& e, const char* what, const char* detail) noexcept {
         try {
             QString msg = QString::fromUtf8(what);
             if (detail) msg += QStringLiteral(": ") + QString::fromUtf8(detail);
             e.error = msg;
         } catch (...) {
-            e.error = QStringLiteral("plugin lifecycle error");   // 静态,O(1) 不分配
+            e.error = QStringLiteral("plugin lifecycle error");
         }
         emergencyWarn(what, e.metadata.id, detail);
     };
+
+    if (packageRevalidator) {
+        PluginEntry checked = entry;
+        QString error;
+        if (!validVerifiedEntry(checked, &error)
+            || checked.manifestPath != entry.manifestPath || checked.libraryPath != entry.libraryPath
+            || !revalidateCandidate(packageRevalidator, &error)) {
+            entry.state = PluginState::Error;
+            entry.error = error.isEmpty() ? QStringLiteral("verified plugin paths changed after scan") : error;
+            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+            return false;
+        }
+    }
+
+    auto lib = std::make_unique<QLibrary>(entry.libraryPath);
+    lib->setLoadHints(QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
+    if (!lib->load()) {
+        entry.state = PluginState::Error;
+        entry.error = lib->errorString();
+        log.warn(kLogCat, QStringLiteral("load failed %1: %2")
+                              .arg(entry.metadata.id, entry.error));
+        return false;
+    }
+
+    auto abi = reinterpret_cast<const char*(*)()>(lib->resolve("janus_plugin_abi"));
+    auto create  = reinterpret_cast<IPlugin*(*)()>(lib->resolve("janus_plugin_create"));
+    auto destroy = reinterpret_cast<void(*)(IPlugin*)>(lib->resolve("janus_plugin_destroy"));
+    if (!abi || !create || !destroy) {
+        entry.state = PluginState::Error;
+        entry.error = QStringLiteral("missing janus_plugin_abi/create/destroy");
+        log.warn(kLogCat, QStringLiteral("entry points missing in %1").arg(entry.metadata.id));
+        lib->unload();
+        return false;
+    }
+    const char* binaryAbiRaw = nullptr;
+    try {
+        binaryAbiRaw = abi();
+    } catch (const std::exception& ex) {
+        entry.state = PluginState::Error;
+        lib->unload();
+        setErrorSafe(entry, "janus_plugin_abi() threw", ex.what());
+        return false;
+    } catch (...) {
+        entry.state = PluginState::Error;
+        lib->unload();
+        setErrorSafe(entry, "janus_plugin_abi() threw unknown exception", nullptr);
+        return false;
+    }
+    if (!binaryAbiRaw) {
+        entry.state = PluginState::Error;
+        entry.error = QStringLiteral("janus_plugin_abi returned null");
+        log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+        lib->unload();
+        return false;
+    }
+    const QString binaryAbi = QString::fromLatin1(binaryAbiRaw);
+    if (binaryAbi != entry.metadata.abi || !isCompatibleAbi(binaryAbi)) {
+        entry.state = PluginState::Error;
+        entry.error = QStringLiteral("plugin abi mismatch: manifest '%1', binary '%2'")
+                          .arg(entry.metadata.abi, binaryAbi);
+        log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+        lib->unload();
+        return false;
+    }
+
+    std::unique_ptr<IScopedPluginContext> scoped =
+        m_scopedFactory ? m_scopedFactory->create(m_ctx, entry.metadata.id) : nullptr;
+    janus::core::ICoreContext* const pluginCtx = scoped ? scoped->context() : m_ctx;
+
+    IPlugin* p = nullptr;
+    try {
+        p = create();
+    } catch (const std::exception& ex) {
+        entry.state = PluginState::Error;
+        lib->unload();
+        setErrorSafe(entry, "plugin create() threw", ex.what());
+        return false;
+    } catch (...) {
+        entry.state = PluginState::Error;
+        lib->unload();
+        setErrorSafe(entry, "plugin create() threw unknown exception", nullptr);
+        return false;
+    }
+    if (!p) {
+        entry.state = PluginState::Error;
+        entry.error = QStringLiteral("janus_plugin_create returned null");
+        lib->unload();
+        return false;
+    }
+
+    bool initOk = false;
+    try {
+        initOk = p->initialize(pluginCtx);
+    } catch (const std::exception& ex) {
+        entry.state = PluginState::Error;
+        cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
+        setErrorSafe(entry, "plugin initialize() threw", ex.what());
+        return false;
+    } catch (...) {
+        entry.state = PluginState::Error;
+        cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
+        setErrorSafe(entry, "plugin initialize() threw unknown exception", nullptr);
+        return false;
+    }
+    if (!initOk) {
+        entry.state = PluginState::Error;
+        cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
+        setErrorSafe(entry, "plugin initialize() failed", nullptr);
+        return false;
+    }
+
+    try {
+        p->activate();
+    } catch (const std::exception& ex) {
+        entry.state = PluginState::Error;
+        cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
+        setErrorSafe(entry, "plugin activate() threw", ex.what());
+        return false;
+    } catch (...) {
+        entry.state = PluginState::Error;
+        cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
+        setErrorSafe(entry, "plugin activate() threw unknown exception", nullptr);
+        return false;
+    }
+
+    outRec.entryId = entry.metadata.id;
+    outRec.runningEntry = entry;
+    outRec.runningEntry.state = PluginState::Active;
+    outRec.revalidate = packageRevalidator;
+    outRec.library = std::move(lib);
+    outRec.plugin = p;
+    outRec.destroy = destroy;
+    outRec.scoped = std::move(scoped);
+    outRec.lazyDeferred = false;
+    entry.state = PluginState::Active;
+    entry.error.clear();
+    return true;
+}
+
+void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
+    ICommandRegistry* hostCmds = m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+    Loaded* target = nullptr;
+    for (const auto& rec : m_loaded) {
+        if (rec->entryId == pluginId) {
+            target = rec.get();
+            break;
+        }
+    }
+    if (!target) return;
+    if (!target->lazyDeferred) {
+        if (target->plugin && !target->materializing && hostCmds)
+            hostCmds->trigger(commandId);
+        return;
+    }
+    if (target->materializing) return;
+    target->materializing = true;
+
+    const QStringList placeholders = std::exchange(target->placeholderCommandIds, {});
+    if (hostCmds) {
+        for (const QString& cid : placeholders)
+            hostCmds->unregisterCommand(cid);
+    }
+    target->lazyDeferred = false;
+
+    PluginEntry working = target->runningEntry;
+    const auto revalidator = target->revalidate;
+    Loaded materialized;
+    if (!materializeEntry(working, revalidator, materialized)) {
+        if (PluginEntry* e = entryById(pluginId)) {
+            e->state = PluginState::Error;
+            e->error = working.error;
+        }
+        for (auto it = m_loaded.begin(); it != m_loaded.end(); ++it) {
+            if ((*it)->entryId == pluginId) {
+                (*it)->materializing = false;
+                m_loaded.erase(it);
+                break;
+            }
+        }
+        return;
+    }
+
+    target = nullptr;
+    for (const auto& rec : m_loaded) {
+        if (rec->entryId == pluginId) {
+            target = rec.get();
+            break;
+        }
+    }
+    if (!target) {
+        if (materialized.scoped) materialized.scoped->seal();
+        if (materialized.plugin) {
+            try { materialized.plugin->deactivate(); } catch (...) {}
+            try { materialized.plugin->shutdown(); } catch (...) {}
+            if (materialized.destroy) {
+                try { materialized.destroy(materialized.plugin); } catch (...) {}
+            }
+        }
+        if (materialized.scoped) {
+            try { (void)materialized.scoped->rollback(); } catch (...) {}
+        }
+        return;
+    }
+
+    target->runningEntry = std::move(materialized.runningEntry);
+    target->library = std::move(materialized.library);
+    target->plugin = materialized.plugin;
+    target->destroy = materialized.destroy;
+    target->scoped = std::move(materialized.scoped);
+    target->materializing = false;
+    if (PluginEntry* e = entryById(pluginId)) {
+        e->state = PluginState::Active;
+        e->error.clear();
+    }
+    janus::base::Logger::instance().info(
+        kLogCat, QStringLiteral("loaded %1 (%2) [lazy]")
+                     .arg(target->runningEntry.metadata.id,
+                          target->runningEntry.metadata.version));
+    if (hostCmds) hostCmds->trigger(commandId);
+}
+
+int PluginManager::loadAll() {
+    auto& log = janus::base::Logger::instance();
+    if (!m_loaded.empty()) unloadAll();
+
+    int loaded = 0;
+    QSet<QString> loadedIds;
+    const QVector<int> loadOrder = resolveDependencyOrder(m_entries);
+
+    QSet<QString> dependedOnIds;
+    for (const PluginEntry& e : std::as_const(m_entries)) {
+        if (!e.enabled || e.state == PluginState::Error) continue;
+        for (const QString& depId : e.metadata.depends_on)
+            dependedOnIds.insert(depId);
+    }
+
+    ICommandRegistry* const hostCmds =
+        m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+    IServiceLocator* const hostSvcs =
+        m_scopedFactory ? m_scopedFactory->hostServices(m_ctx) : nullptr;
 
     for (const int entryIndex : loadOrder) {
         auto& entry = m_entries[entryIndex];
@@ -557,13 +841,12 @@ int PluginManager::loadAll() {
         }
         if (!dependenciesReady) continue;
 
-        if (entry.libraryPath.isEmpty()) {
+        if (entry.libraryPath.isEmpty() || !QFileInfo(entry.libraryPath).isFile()) {
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("library missing");
             continue;
         }
         if (entry.metadata.load_mode != QStringLiteral("in-process")) {
-            // Sub-process plugins are not in scope for the MVP skeleton.
             entry.state = PluginState::Error;
             entry.error = QStringLiteral("load_mode '%1' not supported yet")
                               .arg(entry.metadata.load_mode);
@@ -578,157 +861,90 @@ int PluginManager::loadAll() {
         }
 
         const auto packageRevalidator = m_verifiedRevalidators.value(entry.metadata.id);
-        if (packageRevalidator) {
-            PluginEntry checked = entry;
-            QString error;
-            if (!validVerifiedEntry(checked, &error)
-                || checked.manifestPath != entry.manifestPath || checked.libraryPath != entry.libraryPath
-                || !revalidateCandidate(packageRevalidator, &error)) {
+        const auto lazyIt = m_lazySpecs.constFind(entry.metadata.id);
+        if (entry.metadata.lazy && hostCmds && lazyIt != m_lazySpecs.constEnd()
+            && !lazyIt->commands.isEmpty() && !dependedOnIds.contains(entry.metadata.id)) {
+            if (packageRevalidator) {
+                PluginEntry checked = entry;
+                QString error;
+                if (!validVerifiedEntry(checked, &error)
+                    || checked.manifestPath != entry.manifestPath
+                    || checked.libraryPath != entry.libraryPath
+                    || !revalidateCandidate(packageRevalidator, &error)) {
+                    entry.state = PluginState::Error;
+                    entry.error = error.isEmpty()
+                        ? QStringLiteral("verified plugin paths changed after scan") : error;
+                    log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+                    continue;
+                }
+            }
+            QString missingSvc;
+            for (const QString& svcId : lazyIt->requiredServices) {
+                if (!hostSvcs || !hostSvcs->hasServiceId(svcId)) {
+                    missingSvc = svcId;
+                    break;
+                }
+            }
+            if (!missingSvc.isEmpty()) {
                 entry.state = PluginState::Error;
-                entry.error = error.isEmpty() ? QStringLiteral("verified plugin paths changed after scan") : error;
+                entry.error = QStringLiteral("missing required service '%1'").arg(missingSvc);
                 log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
                 continue;
             }
-        }
 
-        auto lib = std::make_unique<QLibrary>(entry.libraryPath);
-        lib->setLoadHints(QLibrary::PreventUnloadHint | QLibrary::ResolveAllSymbolsHint);
-        if (!lib->load()) {
-            entry.state = PluginState::Error;
-            entry.error = lib->errorString();
-            log.warn(kLogCat, QStringLiteral("load failed %1: %2")
-                                  .arg(entry.metadata.id, entry.error));
-            continue;
-        }
+            QStringList registeredPlaceholders;
+            QString collisionId;
+            for (const LazyCommandSpec& cmdSpec : lazyIt->commands) {
+                Command placeholder;
+                placeholder.id = cmdSpec.id;
+                placeholder.title = cmdSpec.titleTrId.isEmpty()
+                    ? cmdSpec.id
+                    : qtTrId(cmdSpec.titleTrId.constData());
+                placeholder.anchor = cmdSpec.anchor;
+                placeholder.shortcut = cmdSpec.shortcut;
+                const QString pluginId = entry.metadata.id;
+                const QString targetCmdId = cmdSpec.id;
+                placeholder.trigger = [this, pluginId, targetCmdId]() {
+                    triggerLazyCommand(pluginId, targetCmdId);
+                };
+                if (!hostCmds->registerCommand(std::move(placeholder))) {
+                    collisionId = cmdSpec.id;
+                    break;
+                }
+                registeredPlaceholders.push_back(cmdSpec.id);
+            }
+            if (!collisionId.isEmpty()) {
+                for (auto it = registeredPlaceholders.crbegin(); it != registeredPlaceholders.crend(); ++it)
+                    hostCmds->unregisterCommand(*it);
+                entry.state = PluginState::Error;
+                entry.error = QStringLiteral("command id collision '%1'").arg(collisionId);
+                log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
+                continue;
+            }
 
-        auto abi = reinterpret_cast<const char*(*)()>(lib->resolve("janus_plugin_abi"));
-        auto create  = reinterpret_cast<IPlugin*(*)()>(lib->resolve("janus_plugin_create"));
-        auto destroy = reinterpret_cast<void(*)(IPlugin*)>(lib->resolve("janus_plugin_destroy"));
-        if (!abi || !create || !destroy) {
-            entry.state = PluginState::Error;
-            entry.error = QStringLiteral("missing janus_plugin_abi/create/destroy");
-            log.warn(kLogCat, QStringLiteral("entry points missing in %1").arg(entry.metadata.id));
-            lib->unload();
-            continue;
-        }
-        const char* binaryAbiRaw = nullptr;
-        try {
-            binaryAbiRaw = abi();
-        } catch (const std::exception& ex) {
-            entry.state = PluginState::Error;
-            lib->unload();
-            setErrorSafe(entry, "janus_plugin_abi() threw", ex.what());
-            continue;
-        } catch (...) {
-            entry.state = PluginState::Error;
-            lib->unload();
-            setErrorSafe(entry, "janus_plugin_abi() threw unknown exception", nullptr);
-            continue;
-        }
-        if (!binaryAbiRaw) {
-            entry.state = PluginState::Error;
-            entry.error = QStringLiteral("janus_plugin_abi returned null");
-            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
-            lib->unload();
-            continue;
-        }
-        const QString binaryAbi = QString::fromLatin1(binaryAbiRaw);
-        if (binaryAbi != entry.metadata.abi || !isCompatibleAbi(binaryAbi)) {
-            entry.state = PluginState::Error;
-            entry.error = QStringLiteral("plugin abi mismatch: manifest '%1', binary '%2'")
-                              .arg(entry.metadata.abi, binaryAbi);
-            log.warn(kLogCat, QStringLiteral("skip %1: %2").arg(entry.metadata.id, entry.error));
-            lib->unload();
-            continue;
-        }
-        // 审查 H2 片2:每插件作用域上下文。注入工厂时用它替代共享 m_ctx——记录
-        // 本插件经 commands/services/eventBus 的成功注册项,失败可只撤本插件项
-        // (id 冲突不误删他插件命令)。未注入(nullptr)则降级直用 m_ctx:下方
-        // 异常边界仍生效,但失败时无 owner 回滚。
-        std::unique_ptr<IScopedPluginContext> scoped =
-            m_scopedFactory ? m_scopedFactory->create(m_ctx, entry.metadata.id) : nullptr;
-        janus::core::ICoreContext* const pluginCtx = scoped ? scoped->context() : m_ctx;
+            auto rec = std::make_unique<Loaded>();
+            rec->entryId = entry.metadata.id;
+            rec->runningEntry = entry;
+            rec->runningEntry.state = PluginState::Active;
+            rec->revalidate = packageRevalidator;
+            rec->lazyDeferred = true;
+            rec->lazySpec = *lazyIt;
+            rec->placeholderCommandIds = std::move(registeredPlaceholders);
+            m_loaded.push_back(std::move(rec));
 
-        // create():插件构造,异常隔离(第三方 ctor 抛出不得穿透 loadAll)。此阶段
-        // 插件尚无 ctx、未注册任何项,失败无需 rollback、无 p 可销毁(复核 L4:
-        // create 抛异常单独文案,不再误标为 initialize)。
-        IPlugin* p = nullptr;
-        try {
-            p = create();
-        } catch (const std::exception& ex) {
-            entry.state = PluginState::Error;
-            lib->unload();
-            setErrorSafe(entry, "plugin create() threw", ex.what());
-            continue;
-        } catch (...) {
-            entry.state = PluginState::Error;
-            lib->unload();
-            setErrorSafe(entry, "plugin create() threw unknown exception", nullptr);
-            continue;
-        }
-        if (!p) {
-            entry.state = PluginState::Error;
-            entry.error = QStringLiteral("janus_plugin_create returned null");
-            lib->unload();
-            continue;
-        }
-
-        // initialize():插件经作用域上下文注册命令/服务/订阅。返回 false 或抛异常
-        // 均为失败——回滚本插件已注册项、销毁 p、置 Error、继续下一个。清理各步经
-        // safe*(异常隔离),顺序 rollback→destroy→unload。
-        bool initOk = false;
-        try {
-            initOk = p->initialize(pluginCtx);
-        } catch (const std::exception& ex) {
-            entry.state = PluginState::Error;
-            cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            setErrorSafe(entry, "plugin initialize() threw", ex.what());
-            continue;
-        } catch (...) {
-            entry.state = PluginState::Error;
-            cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            setErrorSafe(entry, "plugin initialize() threw unknown exception", nullptr);
-            continue;
-        }
-        if (!initOk) {
-            entry.state = PluginState::Error;
-            cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/false);
-            setErrorSafe(entry, "plugin initialize() failed", nullptr);
-            continue;
-        }
-
-        // Drive the lifecycle past Initialized into Active before tracking the
-        // plugin, so an activate() failure can be cleaned up symmetrically
-        // without leaving a half-activated record in m_loaded. 清理顺序 shutdown
-        // (让插件自清)→ rollback(兜底 init/activate 期经作用域上下文的注册残留)
-        // → destroy;各步经 safe* 独立隔离,任一抛出不影响其余(复核 H2 路径 B:
-        // shutdown 抛异常不再跳过 rollback/destroy)。
-        try {
-            p->activate();
-        } catch (const std::exception& ex) {
-            entry.state = PluginState::Error;
-            cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
-            setErrorSafe(entry, "plugin activate() threw", ex.what());
-            continue;
-        } catch (...) {
-            entry.state = PluginState::Error;
-            cleanupFailed(scoped, destroy, p, lib, entry.metadata.id, /*runShutdown=*/true);
-            setErrorSafe(entry, "plugin activate() threw unknown exception", nullptr);
+            entry.state = PluginState::Active;
+            entry.error.clear();
+            loadedIds.insert(entry.metadata.id);
+            log.info(kLogCat, QStringLiteral("deferred %1 (%2)")
+                                  .arg(entry.metadata.id, entry.metadata.version));
+            ++loaded;
             continue;
         }
 
         auto rec = std::make_unique<Loaded>();
-        rec->entryId = entry.metadata.id;
-        rec->runningEntry = entry;
-        rec->runningEntry.state = PluginState::Active;
-        rec->revalidate = packageRevalidator;
-        rec->library = std::move(lib);
-        rec->plugin  = p;
-        rec->destroy = destroy;
-        rec->scoped  = std::move(scoped);   // 成功:作用域上下文随插件存活至 unloadAll
+        if (!materializeEntry(entry, packageRevalidator, *rec))
+            continue;
         m_loaded.push_back(std::move(rec));
-
-        entry.state = PluginState::Active;
         loadedIds.insert(entry.metadata.id);
         log.info(kLogCat, QStringLiteral("loaded %1 (%2)")
                               .arg(entry.metadata.id, entry.metadata.version));
@@ -747,9 +963,21 @@ void PluginManager::unloadAll() {
     //
     // 每个第三方生命周期调用仍独立隔离；任一抛出不能阻断其它插件收尾，也不能
     // 逃出 ~PluginManager()（否则 std::terminate）。
+    ICommandRegistry* const hostCmds =
+        m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
         const QString id = rec->entryId;
+        if (rec->lazyDeferred) {
+            if (hostCmds) {
+                for (auto cidIt = rec->placeholderCommandIds.crbegin();
+                     cidIt != rec->placeholderCommandIds.crend(); ++cidIt) {
+                    try { hostCmds->unregisterCommand(*cidIt); } catch (...) {}
+                }
+            }
+            rec->placeholderCommandIds.clear();
+            rec->lazyDeferred = false;
+        }
         if (rec->plugin) {
             // 复审五轮 4-1:teardown 前封闭新增注册——deactivate()/shutdown() 经存下的
             // 作用域上下文注册新资源会在插件 destroy 后残留悬空(unregister 家族不封闭,

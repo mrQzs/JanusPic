@@ -910,6 +910,40 @@ private slots:
         v.findChild<QPushButton*>(QStringLiteral("stateRetryBtn"))->click();
         QCOMPARE(retrySpy.count(), 1);
     }
+
+    void lazyThemeAndRecentLoaderStayDeferredUntilShown() {
+        StateView v(m_ctx);
+        // Startup image-open path: zero ThumbnailLoader, zero SVG icon tinting, zero 4.5 KB QSS until shown.
+        QVERIFY(!v.findChild<ThumbnailLoader*>());
+        QVERIFY(v.styleSheet().isEmpty());
+        auto* openBtn = v.findChild<QPushButton*>(QStringLiteral("stateOpenBtn"));
+        QVERIFY(openBtn);
+        QVERIFY(openBtn->icon().isNull());
+
+        // Early setters before showWelcome() must be remembered without forcing theme/loader setup.
+        v.setDailyModePromptVisible(true);
+        v.setRecentFiles({QStringLiteral("C:/pics/lazy.png")});
+        QVERIFY(!v.findChild<ThumbnailLoader*>());
+        QVERIFY(v.styleSheet().isEmpty());
+
+        // Showing Missing (showMessagePage) applies theme QSS once without building Welcome chips
+        // or losing dirty recent-chip state for a subsequent showWelcome().
+        v.showMissing(QStringLiteral("C:/pics/gone.png"));
+        QVERIFY(!v.styleSheet().isEmpty());
+        QVERIFY(!openBtn->icon().isNull());
+        QVERIFY(!v.findChild<ThumbnailLoader*>());
+        QCOMPARE(v.recentChipCountForTest(), 0);
+
+        // Showing Error also keeps recent ThumbnailLoader unbuilt.
+        v.showError(QStringLiteral("broken.png"), QStringLiteral("损坏"));
+        QVERIFY(!v.findChild<ThumbnailLoader*>());
+        QVERIFY(v.errorTextForTest().contains(QStringLiteral("损坏")));
+
+        // Showing Welcome then materializes both the recent-chips ThumbnailLoader and dirty chips.
+        v.showWelcome();
+        QVERIFY(v.findChild<ThumbnailLoader*>());
+        QCOMPARE(v.recentChipCountForTest(), 1);
+    }
 };
 
 #include "SuiteRunner.h"

@@ -9,9 +9,22 @@
   "category": "edit",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
   "third_party": [],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": []
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.palette.extract",
+      "title": "调色板提取…",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+P"
+    }
+  ]
 }

@@ -1,11 +1,87 @@
 #include "CorePlatformBackend.h"
+#include "CodecFileAdapters.h"
 #include "WicImageSource.h"
 
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QSize>
 #include <QString>
+#include <QStringView>
 
 #include <cstring>
+#include <memory>
+
+#if defined(JANUS_HAS_LIBRAW) && JANUS_HAS_LIBRAW
+namespace janus::core::detail {
+
+struct RawStreamHolder::Impl {
+    QString path;
+    QByteArray buffer;
+};
+
+RawStreamHolder::RawStreamHolder(const QString& filePath)
+    : m_impl(std::make_unique<Impl>(Impl{filePath, {}})) {}
+
+RawStreamHolder::~RawStreamHolder() = default;
+
+int RawStreamHolder::open(LibRaw& processor) {
+    if (m_impl->path.isEmpty()) {
+        m_impl->buffer.clear();
+        return LIBRAW_IO_ERROR;
+    }
+    QString resolvedPath = m_impl->path;
+    const qsizetype colonIdx = resolvedPath.indexOf(QLatin1Char(':'));
+    if (colonIdx >= 2) {
+        const QStringView prefixView = QStringView{resolvedPath}.left(colonIdx);
+        if (!prefixView.contains(QLatin1Char('/')) && !prefixView.contains(QLatin1Char('\\'))) {
+            const QStringList bases = QDir::searchPaths(prefixView.toString());
+            if (!bases.isEmpty()) {
+                QString rel = resolvedPath.mid(colonIdx + 1);
+                while (rel.startsWith(QLatin1Char('/')) || rel.startsWith(QLatin1Char('\\'))) {
+                    rel.remove(0, 1);
+                }
+                QString matched;
+                for (const QString& base : bases) {
+                    const QString candidate = QDir(base).filePath(rel);
+                    if (QFileInfo::exists(candidate)) {
+                        matched = candidate;
+                        break;
+                    }
+                }
+                if (matched.isEmpty()) {
+                    m_impl->buffer.clear();
+                    return LIBRAW_IO_ERROR;
+                }
+                resolvedPath = matched;
+            }
+        }
+    }
+    if (!resolvedPath.startsWith(QLatin1Char(':'))) {
+        m_impl->buffer.clear();
+        const QString nativePath = QDir::toNativeSeparators(resolvedPath);
+        return processor.open_file(reinterpret_cast<const wchar_t*>(nativePath.utf16()));
+    }
+    if (m_impl->buffer.isEmpty()) {
+        QFile f(resolvedPath);
+        constexpr qint64 kMaxResourceRawBytes = 512LL * 1024 * 1024;
+        if (!f.open(QIODevice::ReadOnly) || f.size() <= 0 || f.size() > kMaxResourceRawBytes) {
+            return LIBRAW_IO_ERROR;
+        }
+        m_impl->buffer = f.read(kMaxResourceRawBytes + 1);
+        if (m_impl->buffer.isEmpty() || m_impl->buffer.size() > kMaxResourceRawBytes) {
+            m_impl->buffer.clear();
+            return LIBRAW_IO_ERROR;
+        }
+    }
+    return processor.open_buffer(m_impl->buffer.constData(),
+                                 static_cast<size_t>(m_impl->buffer.size()));
+}
+
+}  // namespace janus::core::detail
+#endif
 
 namespace janus::core::platform {
 namespace {

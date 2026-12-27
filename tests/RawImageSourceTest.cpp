@@ -1,15 +1,29 @@
+#include "TestDng.h"
+
 #include "janus/core/CoreContext.h"
 #include "janus/core/IImageSource.h"
+#include "janus/core/RawDevelop.h"
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 
 #include <QtTest>
+#include <QByteArray>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QResource>
 #include <QScopeGuard>
+#include <QStringList>
 #include <QTemporaryDir>
+
+#if defined(_MSC_VER)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace janus;
 
@@ -24,16 +38,61 @@ QString makeCorruptRaw(const QDir& dir, const QString& name) {
     return path;
 }
 
+// Minimal uncompressed Qt RCC v1 binary archive mounting a single "/sample.dng" file.
+QByteArray makeSingleSampleDngRcc(const QByteArray& payload) {
+    auto appendBe32 = [](QByteArray& out, quint32 v) {
+        const char b[4] = {
+            static_cast<char>((v >> 24) & 0xFFu),
+            static_cast<char>((v >> 16) & 0xFFu),
+            static_cast<char>((v >> 8) & 0xFFu),
+            static_cast<char>(v & 0xFFu),
+        };
+        out.append(b, 4);
+    };
+    const quint32 payloadLen = static_cast<quint32>(payload.size());
+    const quint32 dataOffset = 20u;
+    const quint32 namesOffset = dataOffset + 4u + payloadLen;
+    const quint32 treeOffset = namesOffset + 26u;
+
+    QByteArray rcc;
+    rcc.reserve(static_cast<qsizetype>(treeOffset + 28u));
+    rcc.append("qres", 4);
+    appendBe32(rcc, 1u);
+    appendBe32(rcc, treeOffset);
+    appendBe32(rcc, dataOffset);
+    appendBe32(rcc, namesOffset);
+
+    appendBe32(rcc, payloadLen);
+    rcc.append(payload);
+
+    static constexpr unsigned char kSampleDngNameEntry[26] = {
+        0x00, 0x0A, 0x07, 0x2B, 0x7B, 0xC7,
+        0x00, 's', 0x00, 'a', 0x00, 'm', 0x00, 'p', 0x00, 'l',
+        0x00, 'e', 0x00, '.', 0x00, 'd', 0x00, 'n', 0x00, 'g'
+    };
+    rcc.append(reinterpret_cast<const char*>(kSampleDngNameEntry), 26);
+
+    static constexpr unsigned char kSingleFileTree[28] = {
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00
+    };
+    rcc.append(reinterpret_cast<const char*>(kSingleFileTree), 28);
+    return rcc;
+}
+
 }  // namespace
 
 class RawImageSourceTest : public QObject {
     Q_OBJECT
 private slots:
+    void delayLoadsAndDecodesUnicodeSyntheticDng();
     void registersRawSource();
     void advertisesCommonRawExtensions();
     void rejectsCorruptRawWithoutFallback();
     void rejectsCorruptRawWithTiffMagicWithoutFallback();
     void fullDecodeModeRejectsCorruptToo();   // A6:完整解码模式回退链
+    void rejectsEmptyMissingZeroByteAndResourcePaths();
+    void decodesQtResourceAndSearchPathVirtualDng();
     void realRawPreviewOpensViaRegistry();    // 5DS CR2 回归(JANUS_REAL_RAW_DIR 门控)
 };
 
@@ -160,6 +219,194 @@ void RawImageSourceTest::realRawPreviewOpensViaRegistry() {
         const QImage frame = stream->readFrame(0);
         QVERIFY2(!frame.isNull() && frame.width() > 0 && frame.height() > 0,
                  qPrintable(name + QStringLiteral(" 首帧为空")));
+    }
+}
+
+void RawImageSourceTest::delayLoadsAndDecodesUnicodeSyntheticDng() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawDelayLoadUnicode"));
+    cfg.set(QStringLiteral("perf/rawFullDecode"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    QVERIFY(ctx.imageSources()->supportedExtensions().contains(QStringLiteral("dng")));
+
+    const QString pngPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("probe.png"));
+    QImage pngImg(8, 8, QImage::Format_RGBA8888);
+    pngImg.fill(Qt::green);
+    QVERIFY(pngImg.save(pngPath, "PNG"));
+    auto pngStream = ctx.imageSources()->open(pngPath);
+    QVERIFY(pngStream != nullptr);
+    QCOMPARE(pngStream->size(), QSize(8, 8));
+
+#if defined(_MSC_VER)
+    const auto loadedLibRawModule = []() -> HMODULE {
+        for (const wchar_t* dll : {L"raw_r.dll", L"raw.dll", L"libraw_r.dll", L"libraw.dll"}) {
+            if (HMODULE h = ::GetModuleHandleW(dll)) return h;
+        }
+        return nullptr;
+    };
+    QVERIFY2(loadedLibRawModule() == nullptr,
+             "LibRaw DLL must remain unloaded during registration and non-RAW opens");
+#endif
+
+    QDir unicodeDir(tmp.path());
+    const QString subDirName = QString::fromUtf8("\xE6\xB5\x8B\xE8\xAF\x95_RAW_\xE6\xA0\xB7\xE5\xBC\xA0");
+    QVERIFY(unicodeDir.mkpath(subDirName));
+    const QString dngPath = QDir(unicodeDir.filePath(subDirName))
+                                .absoluteFilePath(QString::fromUtf8("\xE5\x90\x88\xE6\x88\x90_linear.dng"));
+
+    QImage src(32, 24, QImage::Format_RGBA64);
+    src.fill(QColor::fromRgba64(0x2000, 0x2000, 0x2000));
+    for (int y = 0; y < 24; ++y) {
+        for (int x = 16; x < 32; ++x) {
+            src.setPixelColor(x, y, QColor::fromRgba64(0xA000, 0x9000, 0x8000));
+        }
+    }
+    QVERIFY(test::writeLinearDng(dngPath, src));
+
+    auto dngStream = ctx.imageSources()->open(dngPath);
+    QVERIFY(dngStream != nullptr);
+    const QImage frame = dngStream->readFrame(0);
+    QCOMPARE(frame.size(), QSize(32, 24));
+    QCOMPARE(frame.format(), QImage::Format_RGBA64);
+    QVERIFY(frame.pixelColor(24, 12).green() > frame.pixelColor(8, 12).green());
+
+#if defined(_MSC_VER)
+    QVERIFY2(loadedLibRawModule() != nullptr,
+             "LibRaw DLL should be delay-loaded upon first RAW open");
+#endif
+
+    const QImage developed = core::decodeRaw(dngPath, {}, false);
+    QCOMPARE(developed.size(), QSize(32, 24));
+    QCOMPARE(developed.format(), QImage::Format_RGBA64);
+}
+
+void RawImageSourceTest::rejectsEmptyMissingZeroByteAndResourcePaths() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    const QString zeroByteDng = QDir(tmp.path()).absoluteFilePath(QStringLiteral("empty.dng"));
+    {
+        QFile f(zeroByteDng);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+    }
+    const QString missingDng = QDir(tmp.path()).absoluteFilePath(
+        QString::fromUtf8("missing_\xE4\xB8\x8D\xE5\xAD\x98\xE5\x9C\xA8.dng"));
+    const QString missingResDng = QStringLiteral(":/janus_test_nonexistent/fixture.dng");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawBoundaryInputs"));
+    cfg.set(QStringLiteral("perf/rawFullDecode"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    static QtMessageHandler prevWarnHandler = nullptr;
+    static QStringList emptyOpenWarnings;
+    emptyOpenWarnings.clear();
+    prevWarnHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext& logCtx, const QString& msg) {
+        if (type >= QtWarningMsg && msg.contains(QLatin1String("No file name specified"))) {
+            emptyOpenWarnings.append(msg);
+        }
+        if (prevWarnHandler) prevWarnHandler(type, logCtx, msg);
+    });
+    const auto restoreWarnHandler = qScopeGuard([] {
+        qInstallMessageHandler(prevWarnHandler);
+        prevWarnHandler = nullptr;
+    });
+
+    QVERIFY(!ctx.imageSources()->open(QString()));
+    QVERIFY(!ctx.imageSources()->open(missingDng));
+    QVERIFY(!ctx.imageSources()->open(zeroByteDng));
+    QVERIFY(!ctx.imageSources()->open(missingResDng));
+
+    QVERIFY(core::decodeRaw(QString(), {}, false).isNull());
+    QVERIFY(core::decodeRaw(missingDng, {}, false).isNull());
+    QVERIFY(core::decodeRaw(zeroByteDng, {}, false).isNull());
+    QVERIFY(core::decodeRaw(missingResDng, {}, false).isNull());
+    QVERIFY2(emptyOpenWarnings.isEmpty(), qPrintable(emptyOpenWarnings.join(QLatin1Char('\n'))));
+}
+
+void RawImageSourceTest::decodesQtResourceAndSearchPathVirtualDng() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    const QString diskDngPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("sample.dng"));
+    QImage src(32, 24, QImage::Format_RGBA64);
+    src.fill(QColor::fromRgba64(0x1800, 0x1800, 0x1800));
+    for (int y = 0; y < 24; ++y) {
+        for (int x = 16; x < 32; ++x) {
+            src.setPixelColor(x, y, QColor::fromRgba64(0xB000, 0x9800, 0x7800));
+        }
+    }
+    QVERIFY(test::writeLinearDng(diskDngPath, src));
+
+    QFile diskFile(diskDngPath);
+    QVERIFY(diskFile.open(QIODevice::ReadOnly));
+    const QByteArray validDngBytes = diskFile.readAll();
+    QVERIFY(!validDngBytes.isEmpty());
+
+    const QByteArray validRcc = makeSingleSampleDngRcc(validDngBytes);
+    const QByteArray emptyRcc = makeSingleSampleDngRcc(QByteArray());
+    const QByteArray corruptRcc = makeSingleSampleDngRcc(QByteArrayLiteral("not a valid dng payload"));
+
+    const QString okRoot = QStringLiteral("/janus_raw_res_ok");
+    const QString emptyRoot = QStringLiteral("/janus_raw_res_empty");
+    const QString corruptRoot = QStringLiteral("/janus_raw_res_corrupt");
+
+    QVERIFY(QResource::registerResource(reinterpret_cast<const uchar*>(validRcc.constData()), okRoot));
+    const auto unregOk = qScopeGuard([&] {
+        QResource::unregisterResource(reinterpret_cast<const uchar*>(validRcc.constData()), okRoot);
+    });
+    QVERIFY(QResource::registerResource(reinterpret_cast<const uchar*>(emptyRcc.constData()), emptyRoot));
+    const auto unregEmpty = qScopeGuard([&] {
+        QResource::unregisterResource(reinterpret_cast<const uchar*>(emptyRcc.constData()), emptyRoot);
+    });
+    QVERIFY(QResource::registerResource(reinterpret_cast<const uchar*>(corruptRcc.constData()), corruptRoot));
+    const auto unregCorrupt = qScopeGuard([&] {
+        QResource::unregisterResource(reinterpret_cast<const uchar*>(corruptRcc.constData()), corruptRoot);
+    });
+
+    QDir::setSearchPaths(QStringLiteral("janusrawdir"), {tmp.path()});
+    QDir::setSearchPaths(QStringLiteral("janusrawres"), {QStringLiteral(":/janus_raw_res_ok")});
+    const auto clearSearchPaths = qScopeGuard([] {
+        QDir::setSearchPaths(QStringLiteral("janusrawdir"), {});
+        QDir::setSearchPaths(QStringLiteral("janusrawres"), {});
+    });
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawResourceAndSearchPath"));
+    cfg.set(QStringLiteral("perf/rawFullDecode"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    const QStringList positiveVirtualPaths = {
+        QStringLiteral(":/janus_raw_res_ok/sample.dng"),
+        QStringLiteral("janusrawdir:sample.dng"),
+        QStringLiteral("janusrawdir:/sample.dng"),
+        QStringLiteral("janusrawres:sample.dng"),
+    };
+    for (const QString& vpath : positiveVirtualPaths) {
+        auto stream = ctx.imageSources()->open(vpath);
+        QVERIFY2(stream != nullptr, qPrintable(vpath));
+        const QImage frame = stream->readFrame(0);
+        QCOMPARE(frame.size(), QSize(32, 24));
+        QCOMPARE(frame.format(), QImage::Format_RGBA64);
+        QVERIFY(frame.pixelColor(24, 12).green() > frame.pixelColor(8, 12).green());
+
+        const QImage developed = core::decodeRaw(vpath, {}, false);
+        QCOMPARE(developed.size(), QSize(32, 24));
+        QCOMPARE(developed.format(), QImage::Format_RGBA64);
+    }
+
+    const QStringList negativeVirtualPaths = {
+        QStringLiteral(":/janus_raw_res_empty/sample.dng"),
+        QStringLiteral(":/janus_raw_res_corrupt/sample.dng"),
+        QStringLiteral("janusrawdir:nonexistent.dng"),
+        QStringLiteral("janusrawres:nonexistent.dng"),
+    };
+    for (const QString& badPath : negativeVirtualPaths) {
+        QVERIFY2(!ctx.imageSources()->open(badPath), qPrintable(badPath));
+        QVERIFY2(core::decodeRaw(badPath, {}, false).isNull(), qPrintable(badPath));
     }
 }
 

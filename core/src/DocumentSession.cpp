@@ -134,7 +134,9 @@ void DocumentSession::cancelDecodes(bool includePrefetch, const QString& keepKey
 
 DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
                                                       int page, bool forceFull,
-                                                      const std::atomic_bool* cancel, QSize knownFullSize) const {
+                                                      const std::atomic_bool* cancel,
+                                                      QSize knownFullSize,
+                                                      janus::base::HeavyWorkLane lane) const {
     DecodeResult r;
     janus::base::PerfScope trace("document.decode");
     trace.outcome("failed");
@@ -147,7 +149,7 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     // 注:size()/frameCount() 声明 noexcept——插件从中抛异常在其函数内即 terminate
     // (C++ noexcept 语义),本边界无法也不应捕获;属元数据访问器契约(复审 P3-1)。
     try {
-    janus::base::CancelableHeavyWorkPermit permit(cancel);
+    janus::base::CancelableHeavyWorkPermit permit(cancel, lane);
     if (!permit.acquired() || cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     auto stream = [&] {
         janus::base::PerfScope stage("document.open_source");
@@ -186,6 +188,7 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
                     if (!preview.isNull() && !cancelled(cancel)) {
                         r.image = std::move(preview); r.pyramid = std::move(working);
                         r.fullSize = full; r.downscaled = r.image.size() != full;
+                        r.hasNonOpaqueAlpha = imageHasNonOpaqueAlpha(r.image);
                         trace.outcome("ok");
                         return r;
                     }
@@ -229,6 +232,8 @@ DocumentSession::DecodeResult DocumentSession::decode(const QString& path,
     if (r.fullSize.isEmpty()) r.fullSize = img.size();
     if (cancelled(cancel)) { trace.outcome("cancelled"); return r; }
     r.image = normalizeImage(std::move(img), m_precisionPipeline);
+    if (!r.image.isNull() && !cancelled(cancel))
+        r.hasNonOpaqueAlpha = imageHasNonOpaqueAlpha(r.image);
     if (!forceFull && !r.downscaled && !r.image.isNull() && qint64(r.image.width()) * r.image.height() >= 16LL * 1024 * 1024)
         r.pyramid = makeMemoryPyramid(r.image); // Shares the already charged full frame.
     r.memoryPyramid = bool(r.pyramid);
@@ -335,7 +340,10 @@ void DocumentSession::startDecode(const InFlight& request) {
     const auto perf = request.perf;
     const auto cacheToken = request.cacheToken;
     janus::base::perfInstant("document.submitted", perf);
-    auto executeDecode = [this, p, page, forceFull, cancel, knownFullSize, cacheToken](
+    const auto lane = cls == DecodeClass::Current
+        ? janus::base::HeavyWorkLane::Foreground
+        : janus::base::HeavyWorkLane::Background;
+    auto executeDecode = [this, p, page, forceFull, cancel, knownFullSize, cacheToken, lane](
                              bool& cancelledBefore,
                              bool& cancelledAfter) -> DecodeResult {
         if (cancelled(cancel.get())) {
@@ -348,7 +356,7 @@ void DocumentSession::startDecode(const InFlight& request) {
         // R1/T4.3:stamp 双取——解码前后各取一次,期间文件被改写则结果
         // 整体丢弃(旧字节配新戳会让后台复核误判新鲜,Codex 设计门中级项)。
         const FileStamp before = statStamp(p);
-        DecodeResult r = decode(p, page, forceFull, cancel.get(), knownFullSize);
+        DecodeResult r = decode(p, page, forceFull, cancel.get(), knownFullSize, lane);
         r.cacheToken = cacheToken;
         r.forcedFull = forceFull;
         const FileStamp after = statStamp(p);
@@ -537,6 +545,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
         FrameEntry entry{img, r.mtimeMs, r.fileSize, r.fullSize, r.downscaled,
                          r.pageCount, r.pyramid, r.retainedBytes};
         entry.memoryPyramid = r.memoryPyramid;
+        entry.hasNonOpaqueAlpha = r.hasNonOpaqueAlpha;
         // A storage commit may have replaced this entry while a full decode or
         // prefetch was in flight. It must not resurrect that released owner.
         m_cache.compareExchange(frameKey(path, page), r.cacheToken, entry);
@@ -595,6 +604,7 @@ void DocumentSession::onFrameReady(const QString& path, int page, int generation
     resetPixelStorage();
     m_currentMemoryPyramid = r.memoryPyramid;
     m_currentRetainedBytes = r.retainedBytes;
+    m_currentHasNonOpaqueAlpha = r.hasNonOpaqueAlpha;
     m_currentImage = img;
     m_currentFullSize = r.fullSize;
     m_currentPyramid = r.pyramid;
@@ -804,7 +814,8 @@ QImage DocumentSession::decodeCurrentFullSync() {
     // 字节配新戳,后台复核误判新鲜)。T8.1:取当前已提交页。
     const QString key = frameKey(m_currentPath, m_currentPage);
     const FileStamp before = statStamp(m_currentPath);
-    const DecodeResult r = decode(m_currentPath, m_currentPage, /*forceFull=*/true, nullptr, m_currentFullSize);
+    const DecodeResult r = decode(m_currentPath, m_currentPage, /*forceFull=*/true, nullptr,
+                                  m_currentFullSize, janus::base::HeavyWorkLane::Foreground);
     const FileStamp after = statStamp(m_currentPath);
     if (r.image.isNull() || !(before == after)) return {};
     // 覆盖缓存;超单帧预算被拒收时**移除旧降采样条目**(防后续命中旧帧
@@ -812,11 +823,13 @@ QImage DocumentSession::decodeCurrentFullSync() {
     FrameEntry entry{r.image, after.mtimeMs, after.size, r.fullSize, false,
                      r.pageCount, r.pyramid, r.retainedBytes};
     entry.memoryPyramid = r.memoryPyramid;
+    entry.hasNonOpaqueAlpha = r.hasNonOpaqueAlpha;
     m_cache.put(key, entry);
     if (m_cache.entry(key).downscaled) m_cache.remove(key);
     resetPixelStorage();
     m_currentMemoryPyramid = r.memoryPyramid;
     m_currentRetainedBytes = r.retainedBytes;
+    m_currentHasNonOpaqueAlpha = r.hasNonOpaqueAlpha;
     m_currentImage = r.image;
     m_currentFullSize = r.fullSize;
     m_currentPyramid = r.pyramid;
@@ -865,6 +878,7 @@ void DocumentSession::resetPixelStorage() {
     m_backingPreview = {};
     m_currentMemoryPyramid = false;
     m_currentRetainedBytes = 0;
+    m_currentHasNonOpaqueAlpha.reset();
 }
 
 void DocumentSession::adoptPixelStorage(const FrameEntry& entry) {
@@ -872,6 +886,7 @@ void DocumentSession::adoptPixelStorage(const FrameEntry& entry) {
     m_backingPreview = entry.preview;
     m_currentMemoryPyramid = entry.memoryPyramid;
     m_currentRetainedBytes = entry.retainedBytes;
+    m_currentHasNonOpaqueAlpha = entry.hasNonOpaqueAlpha;
 }
 
 std::shared_ptr<const DocumentStorageIdentity> DocumentSession::storageIdentity() const {

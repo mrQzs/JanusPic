@@ -136,11 +136,35 @@ struct PixelResidencyController::Impl {
             auto request = editor->prepareBacking(id, document->stateRevision());
             if (request.isValid()) requests.append(std::move(request));
         }
-        if (large(docImage)) out.source = docImage;
-        else if (large(snapshot.image)) out.source = snapshot.image;
-        else for (const auto& request : requests) {
-            const auto image = request.snapshot().image;
-            if (large(image)) { out.source = image; break; }
+        if (options.activeResidentBudgetBytes > 0) {
+            if (!sameOwner(docImage, snapshot.image) && large(docImage)) {
+                out.source = docImage;
+            } else {
+                for (const auto& request : requests) {
+                    const auto image = request.snapshot().image;
+                    if (!sameOwner(image, snapshot.image) && large(image)) {
+                        out.source = image;
+                        break;
+                    }
+                }
+            }
+            if (out.source.isNull()) {
+                const qint64 historyBytes = std::max<qint64>(0, editor->storageStats().historyCpuBytes);
+                const qint64 activeBytes = std::max<qint64>(0, snapshot.image.sizeInBytes());
+                const bool exceedsActiveBudget = activeBytes > options.activeResidentBudgetBytes
+                    || historyBytes > options.activeResidentBudgetBytes - activeBytes;
+                if (exceedsActiveBudget) {
+                    if (large(docImage)) out.source = docImage;
+                    else if (large(snapshot.image)) out.source = snapshot.image;
+                }
+            }
+        } else {
+            if (large(docImage)) out.source = docImage;
+            else if (large(snapshot.image)) out.source = snapshot.image;
+            else for (const auto& request : requests) {
+                const auto image = request.snapshot().image;
+                if (large(image)) { out.source = image; break; }
+            }
         }
         if (out.source.isNull()) return {};
         out.version = snapshot.version;
@@ -286,6 +310,7 @@ PixelResidencyController::PixelResidencyController(EditorSession* editor, IDocum
     d->storage = dynamic_cast<IDocumentPixelStorage*>(document);
     d->view = view; d->eligible = std::move(eligible); d->options = std::move(options);
     d->options.minimumSourceBytes = std::max<qint64>(1, d->options.minimumSourceBytes);
+    d->options.activeResidentBudgetBytes = std::max<qint64>(0, d->options.activeResidentBudgetBytes);
     d->options.idleDelayMs = std::max(0, d->options.idleDelayMs);
     d->options.presentationTimeoutMs = std::max(1, d->options.presentationTimeoutMs);
     d->idle.setSingleShot(true); d->deadline.setSingleShot(true);
@@ -314,6 +339,12 @@ PixelResidencyController::~PixelResidencyController() { cancel(); }
 void PixelResidencyController::setEnabled(bool enabled) {
     d->enabled = enabled;
     if (enabled) request(); else cancel();
+}
+void PixelResidencyController::setActiveResidentBudgetBytes(qint64 bytes) {
+    const qint64 clamped = std::max<qint64>(0, bytes);
+    if (d->options.activeResidentBudgetBytes == clamped) return;
+    d->options.activeResidentBudgetBytes = clamped;
+    if (d->enabled) request();
 }
 void PixelResidencyController::request() {
     if (!d->canRun()) { cancel(); return; }

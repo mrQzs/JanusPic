@@ -30,4 +30,14 @@ ScopedContextFactory::create(janus::core::ICoreContext* parent, const QString& o
     return std::make_unique<ScopedContextHandle>(parent, ownerId);
 }
 
+janus::plugin::ICommandRegistry*
+ScopedContextFactory::hostCommands(janus::core::ICoreContext* parent) const noexcept {
+    return parent ? parent->commands() : nullptr;
+}
+
+janus::plugin::IServiceLocator*
+ScopedContextFactory::hostServices(janus::core::ICoreContext* parent) const noexcept {
+    return parent ? parent->services() : nullptr;
+}
+
 }  // namespace janus::core

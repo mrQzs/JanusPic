@@ -581,12 +581,35 @@ MainWindow::EnsureFullResult MainWindow::ensureFullOrientedCurrentImage() {
 }
 
 
-void MainWindow::Impl::configurePixelResidency(qint64 minimumSourceBytes, int idleDelayMs) {
+qint64 MainWindow::Impl::defaultActiveResidentBudgetBytes() const {
+    if (!m_ctx || !m_ctx->config()) return 256LL * 1024 * 1024;
+    const qint64 mb = std::max<qint64>(0, m_ctx->config()->get(QStringLiteral("memory/cacheBudgetMB"), 256).toLongLong());
+    const qint64 mp = std::max<qint64>(0, m_ctx->config()->get(QStringLiteral("memory/maxFrameMP"), 32).toLongLong());
+    const qint64 cacheBytes = mb > std::numeric_limits<qint64>::max() / (1024LL * 1024)
+        ? std::numeric_limits<qint64>::max() : mb * 1024LL * 1024;
+    const qint64 frameBytes = mp > std::numeric_limits<qint64>::max() / janus::core::kFrameBudgetBytesPerMegapixel
+        ? std::numeric_limits<qint64>::max() : mp * janus::core::kFrameBudgetBytesPerMegapixel;
+    return std::min(cacheBytes, frameBytes);
+}
+
+
+void MainWindow::Impl::configurePixelResidency(qint64 minimumSourceBytes, int idleDelayMs,
+                                               qint64 activeResidentBudgetBytes) {
     delete std::exchange(m_pixelResidency, nullptr);
     if (!m_editorSession || !m_view || !m_ctx || !m_ctx->document()) return;
     PixelResidencyController::Options options;
     options.minimumSourceBytes = minimumSourceBytes;
     options.idleDelayMs = idleDelayMs;
+    if (activeResidentBudgetBytes >= 0) {
+        m_pixelResidencyUsesConfigBudget = false;
+        options.activeResidentBudgetBytes = activeResidentBudgetBytes;
+    } else if (minimumSourceBytes >= 64LL * 1024 * 1024) {
+        m_pixelResidencyUsesConfigBudget = true;
+        options.activeResidentBudgetBytes = defaultActiveResidentBudgetBytes();
+    } else {
+        m_pixelResidencyUsesConfigBudget = false;
+        options.activeResidentBudgetBytes = 0;
+    }
     m_pixelResidency = new PixelResidencyController(m_editorSession.get(), m_ctx->document(),
         m_view, [this] { return pixelResidencyEligible(); }, options, q);
     connect(m_pixelResidency, &PixelResidencyController::storageChanged, q, [this] {

@@ -991,7 +991,7 @@ void MainWindow::Impl::switchUsageMode(UsageMode mode) {
     const UsageMode previous = m_usageMode;
     const QString prevCustom = m_customModeId;
     setUsageMode(mode);
-    if ((mode == previous && prevCustom.isEmpty()) || !m_modeToast) return;
+    if ((mode == previous && prevCustom.isEmpty()) || !ensureModeToast()) return;
     // 设计稿还有一句「当前图片和编辑已保留」:画布上图片本来就在,不写(规则 6)。
     m_modeBeforeSwitch = previous;
     m_customModeBeforeSwitch = prevCustom;
@@ -1004,7 +1004,7 @@ void MainWindow::Impl::switchUsageMode(UsageMode mode) {
     // B2-10 任务进行中:说清楚任务没被打断,顶部任务卡给出进度与「查看任务」。
     m_modeToast->popup(qtTrId("已切换到「%1」· %2在后台继续，未被中断").arg(modeTitle, task),
                        qtTrId("撤销"));
-    if (m_taskCard) m_taskCard->popup(6000);
+    if (auto* card = ensureTaskCard()) card->popup(6000);
 }
 
 
@@ -1040,7 +1040,7 @@ void MainWindow::Impl::switchCustomUsageMode(const QString& id) {
     const QString prevCustom = m_customModeId;
     const QString modeTitle = custom->name;
     setCustomUsageMode(id);
-    if (m_customModeId != id || m_customModeId == prevCustom || !m_modeToast) return;
+    if (m_customModeId != id || m_customModeId == prevCustom || !ensureModeToast()) return;
     m_modeBeforeSwitch = previous;
     m_customModeBeforeSwitch = prevCustom;
     const QString task = m_backgroundTask.value(QStringLiteral("title")).toString();
@@ -1050,7 +1050,7 @@ void MainWindow::Impl::switchCustomUsageMode(const QString& id) {
     }
     m_modeToast->popup(qtTrId("已切换到「%1」· %2在后台继续，未被中断").arg(modeTitle, task),
                        qtTrId("撤销"));
-    if (m_taskCard) m_taskCard->popup(6000);
+    if (auto* card = ensureTaskCard()) card->popup(6000);
 }
 
 

@@ -19,6 +19,9 @@ namespace janus::core { class ICoreContext; }   // opaque,沿用 SDK 既有约�
 
 namespace janus::plugin {
 
+class ICommandRegistry;
+class IServiceLocator;
+
 // 每插件作用域上下文句柄。宿主内部创建、宿主内部消费——插件从不构造/继承它。
 class JANUS_PLUGIN_API IScopedPluginContext {
 public:
@@ -50,6 +53,15 @@ public:
     // 分配,经虚析构在 core.dll 释放(alloc/free 同模块,无跨堆错配)。
     virtual std::unique_ptr<IScopedPluginContext>
         create(janus::core::ICoreContext* parent, const QString& ownerId) = 0;
+
+    virtual ICommandRegistry* hostCommands(janus::core::ICoreContext* parent) const noexcept {
+        (void)parent;
+        return nullptr;
+    }
+    virtual IServiceLocator* hostServices(janus::core::ICoreContext* parent) const noexcept {
+        (void)parent;
+        return nullptr;
+    }
 };
 
 }  // namespace janus::plugin

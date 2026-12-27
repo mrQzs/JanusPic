@@ -336,11 +336,15 @@ private:
 }  // namespace
 
 bool HeifImageSource::canHandle(const QByteArray& magic, const QString& filePath) const {
-    // F19:薄壳——认领口径在纯函数(双分支恒测),此处只注入真实能力。
-    const bool hasAv1 = heifHasAv1Decoder();
     const QString ext = QFileInfo(filePath).suffix().toLower();
-    if (heifAcceptsExtension(ext, hasAv1)) return true;
-    return heifAcceptsMagic(magic, hasAv1);
+    if (heifAcceptsExtension(ext, false)) return true;
+    const bool maybeAvifExt = (ext == QLatin1String("avif"));
+    const bool maybeFtypMagic = magic.size() >= 12
+        && std::memcmp(magic.constData() + 4, "ftyp", 4) == 0;
+    if (!maybeAvifExt && !maybeFtypMagic) return false;
+    const bool hasAv1 = heifHasAv1Decoder();
+    if (maybeAvifExt && heifAcceptsExtension(ext, hasAv1)) return true;
+    return maybeFtypMagic && heifAcceptsMagic(magic, hasAv1);
 }
 
 std::unique_ptr<IImageStream> HeifImageSource::open(const QString& filePath) {

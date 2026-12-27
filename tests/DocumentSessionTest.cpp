@@ -242,6 +242,7 @@ private slots:
     void adobeRgbPngEndToEnd();                    // E2E:真文件真 registry 全链
     void decodeIsolatesThrowingStream();           // 审查 H4 片3:解码异常边界
     void decodeIsolatesOpenThrowAndNonStd();       // 复审片3:open 抛/非 std 抛
+    void precomputesAndCachesCurrentHasNonOpaqueAlpha();
 };
 
 namespace {
@@ -1543,6 +1544,63 @@ void DocumentSessionTest::decodeIsolatesOpenThrowAndNonStd() {
         QTRY_VERIFY_WITH_TIMEOUT(s.statsForTest().decodeFinished >= 1, 5000);
         QVERIFY(s.currentImage().isNull());
     }
+}
+
+void DocumentSessionTest::precomputesAndCachesCurrentHasNonOpaqueAlpha() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QDir dir(tmp.path());
+
+    const QString opaquePath = dir.absoluteFilePath(QStringLiteral("opaque.png"));
+    {
+        QImage opaque(16, 12, QImage::Format_ARGB32);
+        opaque.fill(QColor(40, 80, 120, 255));
+        QVERIFY(opaque.save(opaquePath, "PNG"));
+    }
+    const QString alphaPath = dir.absoluteFilePath(QStringLiteral("translucent.png"));
+    {
+        QImage translucent(16, 12, QImage::Format_ARGB32);
+        translucent.fill(QColor(40, 80, 120, 255));
+        translucent.setPixelColor(15, 11, QColor(40, 80, 120, 128));
+        QVERIFY(translucent.save(alphaPath, "PNG"));
+    }
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("DocumentSessionPrecomputedAlpha"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    auto* doc = ctx.document();
+    QVERIFY(doc != nullptr);
+    QVERIFY(!doc->currentHasNonOpaqueAlpha().has_value());
+
+    // Async worker decode of opaque PNG -> cached verdict false.
+    QVERIFY(doc->open(opaquePath));
+    QTRY_VERIFY_WITH_TIMEOUT(!doc->currentImage().isNull(), 5000);
+    QCOMPARE(doc->currentHasNonOpaqueAlpha(), std::optional<bool>(false));
+
+    // Async worker decode of translucent PNG -> cached verdict true.
+    QVERIFY(doc->open(alphaPath));
+    QTRY_VERIFY_WITH_TIMEOUT(
+        doc->currentHasNonOpaqueAlpha() == std::optional<bool>(true), 5000);
+    QVERIFY(!doc->currentImage().isNull());
+
+    // Re-open opaquePath hits FrameCache synchronously with precomputed verdict preserved.
+    QVERIFY(doc->open(opaquePath));
+    QVERIFY(!doc->currentImage().isNull());
+    QCOMPARE(doc->currentHasNonOpaqueAlpha(), std::optional<bool>(false));
+
+    // Close resets verdict to nullopt.
+    doc->close();
+    QVERIFY(!doc->currentHasNonOpaqueAlpha().has_value());
+
+    // Failed decode (negative path) leaves verdict at nullopt.
+    SlowStubRegistry badReg(1);
+    plugin::EventBus bus;
+    core::DocumentSession badSession(&badReg, &bus, nullptr);
+    QVERIFY(badSession.open(QStringLiteral("stub://bad.png")));
+    QTRY_VERIFY_WITH_TIMEOUT(badSession.statsForTest().decodeFinished >= 1, 5000);
+    QVERIFY(badSession.currentImage().isNull());
+    QVERIFY(!badSession.currentHasNonOpaqueAlpha().has_value());
 }
 
 #include "DocumentSessionTest.moc"

@@ -9,9 +9,48 @@
   "category": "edit",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
   "third_party": [],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": []
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.mosaic.pixel",
+      "title": "马赛克：像素块（框选）",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+M"
+    },
+    {
+      "id": "com.janus.mosaic.blur",
+      "title": "马赛克：高斯模糊（框选）",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.mosaic.black",
+      "title": "马赛克：黑块（框选）",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.mosaic.workbench",
+      "title": "马赛克工作台...",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.mosaic.undo",
+      "title": "撤销编辑",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+Shift+Z"
+    },
+    {
+      "id": "com.janus.mosaic.redo",
+      "title": "重做编辑",
+      "anchor": "main_menu/plugins"
+    }
+  ]
 }

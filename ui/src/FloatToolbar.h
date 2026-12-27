@@ -34,7 +34,7 @@ public:
         QColor accentSoft;  // 按下底(AccentCyanSoft,设计 .ft-btn:active background)
     };
 
-    explicit FloatToolbar(QWidget* parent);
+    explicit FloatToolbar(QWidget* parent, bool deferInitialTint = false);
     ~FloatToolbar() override;            // 气泡挂画布(非本条子),须随条清理
 
     void    retint(const Theme& t);      // 主题变化时由宿主调用
@@ -76,7 +76,9 @@ private:
     void showTipFor(QToolButton* b);     // HUD 气泡:右弹,条在画布右半区时左弹
     void hideTip();
     void finishDrag(QPoint pos);         // 拖拽收尾(正常 release 与丢失捕获共用)
-    void relayoutMetrics();              // 按字高派生按钮/图标/边距
+    void ensureTinted();
+    void applyThemeNow();
+    void relayoutMetrics(bool skipRetint = false);              // 按字高派生按钮/图标/边距
     void applyShadow();                  // 投影随拖拽态:静止 shadow-3 / 拖拽升影
     int  edgeMargin() const;             // 画布内钳制留边
     QPoint clampedTo(const QRect& area, QPoint p) const;
@@ -98,6 +100,8 @@ private:
     bool    m_gripHover    = false;      // 把手 hover(点阵亮色+抓手光标)
     QPoint  m_dragOffset;
     int     m_gripH = 14;                // relayoutMetrics 派生
+    bool    m_deferWhileHidden = false;
+    bool    m_tintDirty = false;
 };
 
 }  // namespace janus::ui

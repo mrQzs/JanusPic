@@ -91,7 +91,7 @@ private:
     QFont m_keyFont;
 };
 
-FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
+FloatToolbar::FloatToolbar(QWidget* parent, bool deferInitialTint) : QWidget(parent) {
     setObjectName(QStringLiteral("floatToolbar"));
     setMouseTracking(true);   // 片1:把手 hover 反馈需无按键 move
     // 设计 shadow-3:悬浮工具条投影(blur/offset 按字高派生,适配 DPI);
@@ -156,7 +156,9 @@ FloatToolbar::FloatToolbar(QWidget* parent) : QWidget(parent) {
         });
     }
 
-    relayoutMetrics();
+    m_deferWhileHidden = deferInitialTint;
+    m_tintDirty = deferInitialTint;
+    relayoutMetrics(deferInitialTint);
 }
 
 FloatToolbar::~FloatToolbar() {
@@ -192,7 +194,7 @@ void FloatToolbar::addSeparator(QVBoxLayout* col) {
     col->addWidget(s);
 }
 
-void FloatToolbar::relayoutMetrics() {
+void FloatToolbar::relayoutMetrics(bool skipRetint) {
     // 设计稿 38px 钮 @13px 基准字 ≈ 2.3×字高;图标 19 ≈ 钮一半。
     const int btn  = std::max(30, int(std::lround(fontMetrics().height() * 2.3)));
     const int icon = int(std::lround(btn * 0.5));
@@ -207,7 +209,7 @@ void FloatToolbar::relayoutMetrics() {
     }
     for (QWidget* s : m_seps) s->setFixedWidth(std::max(16, int(std::lround(btn * 0.63))));
     applyShadow();     // 投影参数字高派生(FontChange 亦经此重算)
-    retint(m_theme);   // 重渲图标 + 按钮样式(圆角随钮径)
+    if (!skipRetint) retint(m_theme);   // 重渲图标 + 按钮样式(圆角随钮径)
     adjustSize();
 }
 
@@ -220,8 +222,24 @@ void FloatToolbar::applyShadow() {
     m_shadow->setOffset(0, h * 0.25 * k);
 }
 
+void FloatToolbar::ensureTinted() {
+    m_deferWhileHidden = false;
+    if (!m_tintDirty) return;
+    m_tintDirty = false;
+    applyThemeNow();
+}
+
 void FloatToolbar::retint(const Theme& t) {
     m_theme = t;
+    if (m_deferWhileHidden && isHidden()) {
+        m_tintDirty = true;
+        return;
+    }
+    m_tintDirty = false;
+    applyThemeNow();
+}
+
+void FloatToolbar::applyThemeNow() {
     const int btn = m_buttons.isEmpty() ? 30 : m_buttons.first()->width();
     const int icon = int(std::lround(btn * 0.5));
     // 设计 .ft-btn 三态:hover=surface-hover 底,active=accent-soft 底(图标转 accent)。
@@ -270,6 +288,7 @@ QPoint FloatToolbar::clampedTo(const QRect& area, QPoint p) const {
 }
 
 void FloatToolbar::relayout() {
+    ensureTinted();
     QWidget* p = parentWidget();
     if (!p) return;
     adjustSize();
@@ -499,20 +518,23 @@ void FloatToolbar::resizeEvent(QResizeEvent* e) {
 
 void FloatToolbar::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange) { relayoutMetrics(); relayout(); }
+    if (e->type() == QEvent::FontChange) {
+        const bool defer = m_deferWhileHidden && isHidden();
+        if (defer) m_tintDirty = true;
+        relayoutMetrics(defer);
+        if (!defer) relayout();
+    }
 }
 
 bool FloatToolbar::event(QEvent* e) {
-    // 确认轮修正(Codex 中):拖拽期被夺捕获(弹窗抢占等,未必伴随失活)时
-    // 释放可能永不送达——失去捕获即收尾;正常 release 已复位 m_dragging,
-    // 随后的 UngrabMouse 经守卫自然空过,不会二次提交。
+    if (e->type() == QEvent::Show) ensureTinted();
     if (e->type() == QEvent::UngrabMouse && m_dragging)
         finishDrag(mapFromGlobal(QCursor::pos()));
-    // DevicePixelRatioChange 不经 changeEvent 派发,须在 event() 拦截(F16/P58):
-    // 跨屏/热插拔更高 DPI 屏时 retint 重渲图标令 IconRepository 按新最高屏 DPR
-    // 供给保持锐利;尺寸系字高派生跨 DPR 稳定,故只重着色无需重排。
     const bool handled = QWidget::event(e);
-    if (e->type() == QEvent::DevicePixelRatioChange) retint(m_theme);
+    if (e->type() == QEvent::DevicePixelRatioChange) {
+        if (m_deferWhileHidden && isHidden()) m_tintDirty = true;
+        else retint(m_theme);
+    }
     return handled;
 }
 

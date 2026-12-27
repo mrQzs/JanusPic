@@ -5,6 +5,7 @@
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QMouseEvent>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QThread>
 #include <QtTest>
@@ -201,6 +202,153 @@ private slots:
                 QVERIFY(view.currentSourceImage().isNull());
             }
         }
+    }
+    void lazyAerialPreviewDefersAtFitAndMaterializesOnOverflow() {
+        ImageView view;
+        view.resize(400, 300);
+        view.show();
+
+        auto* overlay = view.findChild<janus::ui::AerialOverlay*>();
+        QVERIFY(overlay != nullptr);
+
+        QImage src(1600, 1200, QImage::Format_RGB32);
+        src.fill(Qt::darkBlue);
+        view.setImage(src, /*fullResolution=*/true, /*knownHasAlpha=*/false);
+
+        // At Fit-to-Window, aerial overlay is hidden and thumbnail scaling is deferred.
+        QVERIFY(!overlay->isVisible());
+        QVERIFY(!overlay->hasPreview());
+
+        // When aerial overlay is disabled, zooming past fit still skips thumbnail generation.
+        view.setOverlayEnabled(false);
+        view.actualSize();
+        QVERIFY(!overlay->isVisible());
+        QVERIFY(!overlay->hasPreview());
+
+        // Enabling aerial overlay while overflowing materializes the preview lazily.
+        view.setOverlayEnabled(true);
+        QVERIFY(overlay->hasPreview());
+        QVERIFY(overlay->isVisible());
+        QCOMPARE(overlay->imageSize(), QSize(1600, 1200));
+
+        // Rotating while zoomed updates the preview dimensions immediately.
+        view.rotateRight();
+        QCOMPARE(overlay->imageSize(), QSize(1200, 1600));
+        QVERIFY(overlay->hasPreview());
+
+        // Clearing the image clears the aerial preview and hides the overlay.
+        view.clearImage();
+        QVERIFY(!overlay->hasPreview());
+        QVERIFY(!overlay->isVisible());
+    }
+    void largeDirectSetImageAndFloatChannelPreviewTrackExactAlpha() {
+        ImageView view;
+        view.setCheckerboardEnabled(true);
+
+        // >= 16 MP direct setImage without knownHasAlpha must not lose a single
+        // subtle translucent pixel (alpha = 248) to 1024px SmoothTransformation averaging.
+        QImage largeArgb(4096, 4096, QImage::Format_ARGB32);
+        largeArgb.fill(QColor(30, 60, 90, 255));
+        view.setImage(largeArgb);
+        QVERIFY(view.hasPyramid());
+        QVERIFY(!view.checkerboardActiveForTest());
+
+        largeArgb.setPixelColor(2049, 2049, QColor(30, 60, 90, 248));
+        view.setImage(largeArgb);
+        QVERIFY(view.hasPyramid());
+        QVERIFY(view.checkerboardActiveForTest());
+
+        // Float HDR channel isolation renders opaque grayscale when channel != Rgb.
+        QImage hdr(16, 16, QImage::Format_RGBA32FPx4);
+        for (int y = 0; y < hdr.height(); ++y) {
+            auto* row = reinterpret_cast<float*>(hdr.scanLine(y));
+            for (int x = 0; x < hdr.width(); ++x) {
+                row[x * 4 + 0] = 0.4f;
+                row[x * 4 + 1] = 0.3f;
+                row[x * 4 + 2] = 0.2f;
+                row[x * 4 + 3] = 1.0f;
+            }
+        }
+        reinterpret_cast<float*>(hdr.scanLine(8))[8 * 4 + 3] = 0.5f;
+        view.setImage(hdr, /*fullResolution=*/true, /*knownHasAlpha=*/true);
+        QVERIFY(view.checkerboardActiveForTest());
+
+        janus::core::FloatPreviewOptions alphaChan;
+        alphaChan.channel = janus::core::PreviewChannel::Alpha;
+        view.setFloatPreviewOptions(alphaChan);
+        QVERIFY(!view.checkerboardActiveForTest());
+
+        janus::core::FloatPreviewOptions rgbChan;
+        rgbChan.channel = janus::core::PreviewChannel::Rgb;
+        view.setFloatPreviewOptions(rgbChan);
+        QVERIFY(view.checkerboardActiveForTest());
+
+        // Null-proxy setPyramidImage({}, provider, knownHasAlpha) must honor precomputed
+        // knownHasAlpha instead of short-circuiting to false on proxy.isNull().
+        auto opaquePyr = std::make_shared<Provider>();
+        opaquePyr->sizes = {{512, 512}, {128, 128}};
+        opaquePyr->source = QImage(512, 512, QImage::Format_ARGB32);
+        opaquePyr->source.fill(QColor(20, 40, 80, 255));
+        view.setPyramidImage(QImage{}, opaquePyr, /*knownHasAlpha=*/false);
+        QVERIFY(view.hasPyramid());
+        QVERIFY(!view.checkerboardActiveForTest());
+
+        auto alphaPyr = std::make_shared<Provider>();
+        alphaPyr->sizes = {{512, 512}, {128, 128}};
+        alphaPyr->source = QImage(512, 512, QImage::Format_ARGB32);
+        alphaPyr->source.fill(QColor(20, 40, 80, 120));
+        view.setPyramidImage(QImage{}, alphaPyr, /*knownHasAlpha=*/true);
+        QVERIFY(view.hasPyramid());
+        QVERIFY(view.checkerboardActiveForTest());
+    }
+    void partialScrollRepaintsOverlaysCleanlyAcrossDiagonalPanSteps() {
+        auto provider = std::make_shared<Provider>();
+        provider->sizes = {{1024, 1024}, {256, 256}};
+        provider->source = QImage(1024, 1024, QImage::Format_RGB32);
+        for (int y = 0; y < 1024; ++y) {
+            auto* row = reinterpret_cast<QRgb*>(provider->source.scanLine(y));
+            for (int x = 0; x < 1024; ++x)
+                row[x] = qRgb((x * 5) & 255, (y * 7) & 255, ((x + y) * 3) & 255);
+        }
+        const QImage overview = provider->source.scaled(
+            256, 256, Qt::KeepAspectRatio, Qt::FastTransformation);
+
+        ImageView view;
+        view.resize(421, 319);
+        view.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+        view.setOverlayEnabled(true);
+        view.setMagnifierEnabled(true);
+        view.setPyramidImage(overview, provider, /*knownHasAlpha=*/false);
+        view.actualSize();
+
+        auto* renderer = view.findChild<PyramidRenderer*>(QStringLiteral("imagePyramidRenderer"));
+        QVERIFY(renderer != nullptr);
+        QTRY_VERIFY(renderer->visibleTilesTotal() > 0
+                    && renderer->visibleTilesReady() == renderer->visibleTilesTotal());
+
+        auto* hsb = view.horizontalScrollBar();
+        auto* vsb = view.verticalScrollBar();
+        QVERIFY(hsb->maximum() > 20 && vsb->maximum() > 20);
+        hsb->setValue(10);
+        vsb->setValue(10);
+        QTRY_VERIFY(renderer->visibleTilesReady() == renderer->visibleTilesTotal());
+        view.viewport()->repaint();
+
+        // Step 1px diagonally several times so viewport()->scroll(dx, dy) shifts overlays.
+        for (int i = 0; i < 6; ++i) {
+            hsb->setValue(hsb->value() + 1);
+            vsb->setValue(vsb->value() + 1);
+            QCoreApplication::processEvents();
+        }
+        QTRY_VERIFY(renderer->visibleTilesReady() == renderer->visibleTilesTotal());
+
+        const QImage afterPartialScroll = view.viewport()->grab().toImage();
+        view.viewport()->update();
+        view.viewport()->repaint();
+        const QImage afterFullRepaint = view.viewport()->grab().toImage();
+        QCOMPARE(afterPartialScroll, afterFullRepaint);
     }
 };
 #include "SuiteRunner.h"

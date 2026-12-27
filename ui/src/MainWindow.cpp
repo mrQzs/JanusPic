@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "MainWindowImpl.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/uikit/IHostUiService.h"
 #include "janus/uikit/ICanvasViewportService.h"
 #include "janus/ui/WindowGeometryPolicy.h"
@@ -267,7 +268,9 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     }
     setCentralWidget(d->m_view);   // 中央始终是 ImageView（测试/插件据此 qobject_cast）
     setStatusBar(d->m_statusBar = new JanusStatusBar(this));   // 定制状态栏（对齐设计稿）
-    d->setupFramelessWindow();     // 无边框 + DWM 阴影(标题栏由 nativeEvent 抹除,自绘窗口控制接管)
+#if !defined(Q_OS_WIN)
+    d->setupFramelessWindow();     // 非 Windows 需在子控件前落 FramelessWindowHint 与边缘过滤
+#endif
     d->buildFindBar();             // P04 文件名搜索栏：顶部可隐藏工具条，默认隐藏
     connect(d->m_view, &ImageView::zoomChanged, this, &MainWindow::onZoomChanged);
     // F18 HUD 片2:播放体装/卸 → HUD 动画行重算;并重挂 playStateChanged
@@ -342,25 +345,13 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         d->showPickCard(true);
     });
 
-    // P06 HUD：半透明文字悬浮层，位于图像左上角
-    d->m_hudLabel = new QLabel(d->m_view->viewport());
-    d->m_hudLabel->setObjectName(QStringLiteral("hudLabel"));
-    d->m_hudLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    d->m_hudLabel->setWordWrap(false);
-    d->m_hudLabel->setTextFormat(Qt::RichText);   // P06 键值行
-    // B3-01:画布浮层深底(overlay.canvas,不随主题)、10 圆角、12/14 内距,离左上 16。
-    d->m_hudLabel->setStyleSheet(QStringLiteral(
-        "QLabel#hudLabel { color:#F2F2F4; background:rgba(18,20,23,204);"
-        " padding:12px 14px; border-radius:10px; }"));
-    d->m_hudLabel->move(16, 16);
-    d->m_hudLabel->hide();
-    d->m_hudLabel->raise();
+    // P06 HUD (m_hudLabel) 懒构造于 ensureHudLabel()：默认关闭时不建富文本浮层。
 
     // 状态栏「相机 · 日期」常驻组(设计主界面稿,exifSummary 同源)。
     if (d->m_statusBar) d->m_statusBar->setCameraInfo(QString());
 
     // 全屏悬浮控制条(对齐设计稿 .fs-bar):挂画布视口,仅全屏时显示。
-    d->m_fsBar = new FullScreenBar(d->m_view->viewport());
+    d->m_fsBar = new FullScreenBar(d->m_view->viewport(), /*deferInitialTint=*/true);
     d->m_fsBar->hide();
     connect(d->m_fsBar, &FullScreenBar::prevRequested,   this, &MainWindow::onNavPrev);
     connect(d->m_fsBar, &FullScreenBar::nextRequested,   this, &MainWindow::onNavNext);
@@ -376,120 +367,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     // 自动收起 / 唤回时,手势结果浮层的底部让位跟着变。
     connect(d->m_fsBar, &FullScreenBar::shownChanged, this, [this] { d->updateGestureOverlayInset(); });
     d->retintFullScreenBar();
-
-    // B2-10:模式切换后画布底部「已切换到…  撤销」;撤销静默切回,不再提示。
-    d->m_modeToast = new CanvasToast(d->m_view->viewport());
-    connect(d->m_modeToast, &CanvasToast::actionTriggered, this, [this] {
-        if (!d->m_customModeBeforeSwitch.isEmpty())
-            d->setCustomUsageMode(d->m_customModeBeforeSwitch);
-        else
-            d->setUsageMode(d->m_modeBeforeSwitch);
-    });
-    // 后台任务在跑时一并弹出的任务卡;「查看任务」= 再触发任务自己的命令(把它的窗口提到前面)。
-    d->m_taskCard = new TaskCard(d->m_view->viewport());
-    connect(d->m_taskCard, &TaskCard::viewRequested, this, [this] {
-        const QString id = d->m_backgroundTask.value(QStringLiteral("commandId")).toString();
-        if (auto* commands = d->m_ctx ? d->m_ctx->commands() : nullptr; commands && !id.isEmpty())
-            commands->trigger(id);
-    });
-    // B4-08 截图反馈。objectName 保持 canvasToast(样式表按 #canvasToast 上色,改名会掉样式);
-    // 建在模式提示之后,按名字找 canvasToast 的地方仍先拿到模式提示。
-    // B7-T4:重开时「上次的 N 步编辑仍可调整」;超大图的「恢复」在这里接。
-    d->m_editRecordToast = new CanvasToast(d->m_view->viewport());
-    d->m_editRecordToast->setTopAnchored(true);
-    connect(d->m_editRecordToast, &CanvasToast::actionTriggered, this, [this] {
-        if (!d->m_editToastRestores) {
-            d->showEditHistoryPanel(true);
-            return;
-        }
-        auto* doc = d->m_ctx ? d->m_ctx->document() : nullptr;
-        if (!doc || !d->m_editHistory) return;
-        const auto full = ensureFullCurrentImage();
-        if (!full.fullAvailable) return;
-        janus::core::EditRecordStore store(d->m_editHistory->renderContext().storeRoot);
-        if (const auto record = store.find(doc->currentPath(), doc->currentPage())) d->restoreEditRecord(*record, true);
-    });
-    d->m_captureToast = new CanvasToast(d->m_view->viewport());
-    d->m_captureToast->setProperty("captureToast", true);
-    connect(d->m_captureToast, &CanvasToast::actionTriggered, this, [this] {
-        // 打开截图:走正常的切换流程(有未保存编辑会再问一次)。
-        if (QFileInfo(d->m_keptCapturePath).isFile()) d->openPath(d->m_keptCapturePath);
-    });
-    connect(d->m_captureToast, &CanvasToast::secondaryTriggered, this, [this] {
-        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(d->m_keptCapturePath));
-        d->notify(qtTrId("已复制路径"));
-    });
-    // B6-09 一键命令反馈:画布顶部居中;「撤销」走编辑历史,「重新框选」重跑命令。
-    d->m_editToast = new CanvasToast(d->m_view->viewport());
-    d->m_editToast->setProperty("editToast", true);
-    d->m_editToast->setTopAnchored(true);
-    connect(d->m_editToast, &CanvasToast::actionTriggered, this, [this] {
-        if (!d->m_editToastCommand.isEmpty()) {
-            if (QAction* command = d->m_commandActions.value(d->m_editToastCommand)) command->trigger();
-        } else if (d->m_undoAct && d->m_undoAct->isEnabled()) {
-            d->m_undoAct->trigger();
-        }
-    });
-    // B3-12:编辑中的源文件被移走时,画布顶部常驻提示,直到另存 / 放弃 / 换图。
-    d->m_sourceBanner = new CanvasBanner(d->m_view->viewport());
-    connect(d->m_sourceBanner, &CanvasBanner::secondaryTriggered, this, &MainWindow::onCopyImage);
-    connect(d->m_sourceBanner, &CanvasBanner::primaryTriggered, this, &MainWindow::onSafeSaveAs);
-    // B3-07:多页文档的画布页码胶囊;两个箭头走与 Ctrl+PgUp / PgDn 相同的动作。
-    d->m_pagePill = new PagePill(d->m_view->viewport());
-    connect(d->m_pagePill, &PagePill::prevRequested, this,
-            [this] { if (d->m_prevPageAct && d->m_prevPageAct->isEnabled()) d->m_prevPageAct->trigger(); });
-    connect(d->m_pagePill, &PagePill::nextRequested, this,
-            [this] { if (d->m_nextPageAct && d->m_nextPageAct->isEnabled()) d->m_nextPageAct->trigger(); });
-    // B8-04:压缩包停在封面时的书册信息卡。
-    d->m_bookInfo = new BookInfoCard(d->m_view->viewport());
-    connect(d->m_bookInfo, &BookInfoCard::readRequested, this, [this] { onDualPage(); });
-    connect(d->m_bookInfo, &BookInfoCard::continueRequested, this, [this](int page) {
-        d->m_dualPageStart = page;
-        onDualPage();
-    });
-    // B8-05:单张长图的缩放胶囊(画布顶部居中;左上角留给信息浮层 / 画中画)与键位提示。
-    {
-        auto* modes = new QFrame(d->m_view->viewport());
-        modes->setObjectName(QStringLiteral("longImageModes"));
-        modes->setAccessibleName(qtTrId("缩放"));
-        auto* row = new QHBoxLayout(modes);
-        row->setContentsMargins(2, 2, 2, 2);
-        row->setSpacing(2);
-        const auto modeButton = [&](const QString& name, const QString& text, auto apply) {
-            auto* b = new QPushButton(text, modes);
-            b->setObjectName(name);
-            b->setCheckable(true);
-            b->setFocusPolicy(Qt::NoFocus);
-            b->setCursor(Qt::PointingHandCursor);
-            connect(b, &QPushButton::clicked, this, [this, apply] {
-                if (d->m_view) apply();
-                d->refreshLongImageUi();
-            });
-            row->addWidget(b);
-            return b;
-        };
-        d->m_longFitWidth = modeButton(QStringLiteral("longFitWidth"), qtTrId("适应宽度"),
-                                    [this] { d->m_view->fitToWidth(); });
-        d->m_longFitWindow = modeButton(QStringLiteral("longFitWindow"), qtTrId("适应窗口"), [this] {
-            d->m_view->fitToWindow();
-            const QSize size = d->m_view->imageSize();
-            d->showLongImageHint(qtTrId("整张 %1 px 高").arg(size.height()) + QStringLiteral(" · <b>%1</b> %2")
-                                  .arg(qtTrId("双击"), qtTrId("回到适应宽度")));
-        });
-        d->m_longActual = modeButton(QStringLiteral("longActual"), qtTrId("实际大小"), [this] { d->m_view->actualSize(); });
-        modes->hide();
-        d->m_longModes = modes;
-        d->m_longHint = new QLabel(d->m_view->viewport());
-        d->m_longHint->setObjectName(QStringLiteral("longImageHint"));
-        d->m_longHint->setTextFormat(Qt::RichText);
-        d->m_longHint->setAttribute(Qt::WA_TransparentForMouseEvents);
-        d->m_longHint->hide();
-        d->m_longHintTimer = new QTimer(this);
-        d->m_longHintTimer->setSingleShot(true);
-        d->m_longHintTimer->setInterval(4000);
-        connect(d->m_longHintTimer, &QTimer::timeout, d->m_longHint, &QWidget::hide);
-        connect(d->m_view, &ImageView::viewMoved, this, [this] { d->refreshLongImageUi(); });
-    }
+    // 首枚 #canvasToast (m_modeToast) 保持构造期就位，兼容 MainWindowUsageModeTest 预取与顺序契约；
+    // 其余瞬态提示卡与低频浮层均按需经 ensure*() 懒构造。
+    d->ensureModeToast();
+    connect(d->m_view, &ImageView::viewMoved, this, [this] { d->refreshLongImageUi(); });
     // B3-T2/R30: 专业格式浮条(PSD/PSB 合成预览限制标识; EXR 通道选择 + EV 曝光调节)。
     {
         auto* bar = new QFrame(d->m_view->viewport());
@@ -545,11 +426,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         bar->hide();
         d->m_proFormatBar = bar;
     }
-    d->retintCanvasToast();
 
     // 窗口悬浮工具栏(设计稿 .float-tools):竖向可拖拽,默认贴画布左缘。
     // 与全屏 fs-bar 互斥;有图且非全屏才显示(refreshFloatToolbar 集中判定)。
-    d->m_floatBar = new FloatToolbar(d->m_view->viewport());
+    d->m_floatBar = new FloatToolbar(d->m_view->viewport(), /*deferInitialTint=*/true);
     d->m_floatBar->hide();
     connect(d->m_floatBar, &FloatToolbar::fitRequested,    this,
             [this] { if (d->m_view) d->m_view->fitToWindow(); });
@@ -586,7 +466,7 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     // 片F6b:前后对比悬浮控制条(挂画布视口;对比激活时贴下缘居中显示)。
     // 变更发信号→转调 ImageView setter;ImageView::compareChanged→refreshCompareBar 回写同步。
-    d->m_compareBar = new CompareBar(d->m_view->viewport());
+    d->m_compareBar = new CompareBar(d->m_view->viewport(), /*deferInitialStyle=*/true);
     d->m_compareBar->hide();
     connect(d->m_compareBar, &CompareBar::styleChanged, this, [this](int i) {
         if (d->m_view) d->m_view->setCompareStyle(i == 0 ? ImageView::CompareStyle::Split
@@ -605,70 +485,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(d->m_view, &ImageView::compareChanged, this, [this] { d->refreshCompareBar(); });
     d->retintCompareBar();
 
-    // F18 片3:动图 playbar(设计 动图播放.dc #playbar)。三角接线仿
-    // CompareBar:bar 发请求 → 此处转调统一控制器 → 控制器信号回来
-    // syncFrom(适配器随播放体销毁,一律现取 animPlayback() 不缓存)。
-    d->m_playbackBar = new PlaybackBar(d->m_view->viewport());
-    d->retintFullScreenBar();   // B3-06:播放条随全屏条一起取浮层强调色
+    // F18 片3:动图 playbar (m_playbackBar) 懒构造于 ensurePlaybackBar()，仅当
+    // ImageView 实际暴露 animPlayback() 时实例化；快捷键 QAction 仍立即挂载。
     const auto animCtrl = [this]() -> AnimPlaybackController* {
         return d->m_view ? d->m_view->animPlayback() : nullptr;
     };
-    connect(d->m_playbackBar, &PlaybackBar::playToggleRequested, this,
-            [animCtrl]() { if (auto* c = animCtrl()) c->togglePlay(); });
-    connect(d->m_playbackBar, &PlaybackBar::seekRequested, this,
-            [this, animCtrl](int f) {
-        // 联审修正:scrub 拖拽逐像素发请求,同步 jumpToFrame 会在 GUI 线程
-        // 连续解码——33ms 节流合并,窗口内只应用最新目标帧。
-        d->m_pendingSeekFrame = f;
-        d->m_pendingSeekCtrl = animCtrl();   // 终轮中2:尾巴绑发起时的控制器
-        if (d->m_seekThrottle.isValid()
-            && d->m_seekThrottle.elapsed() < 33) {
-            if (!d->m_seekFlushQueued) {
-                d->m_seekFlushQueued = true;
-                QTimer::singleShot(33, this, [this, animCtrl]() {
-                    d->m_seekFlushQueued = false;
-                    d->m_seekThrottle.restart();
-                    AnimPlaybackController* c = animCtrl();
-                    // 33ms 内换图/换控制器 → 旧尾请求作废,不落错目标。
-                    if (c && c == d->m_pendingSeekCtrl.data())
-                        c->seek(d->m_pendingSeekFrame);
-                });
-            }
-            return;
-        }
-        d->m_seekThrottle.restart();
-        if (auto* c = animCtrl()) c->seek(f);
-    });
-    connect(d->m_playbackBar, &PlaybackBar::scrubPressed, this,
-            [animCtrl]() { if (auto* c = animCtrl()) c->pause(); });
-    connect(d->m_playbackBar, &PlaybackBar::stepRequested, this,
-            [this, animCtrl](int dir) {
-                d->m_pendingSeekCtrl = nullptr;   // 显式跳转作废节流尾巴
-                if (auto* c = animCtrl())
-                    dir > 0 ? c->stepForward() : c->stepBackward();
-            });
-    connect(d->m_playbackBar, &PlaybackBar::firstFrameRequested, this,
-            [this, animCtrl]() {
-                d->m_pendingSeekCtrl = nullptr;
-                if (auto* c = animCtrl()) { c->pause(); c->seek(0); }
-            });
-    connect(d->m_playbackBar, &PlaybackBar::lastFrameRequested, this,
-            [this, animCtrl]() {
-                d->m_pendingSeekCtrl = nullptr;
-                if (auto* c = animCtrl()) {
-                    c->pause();
-                    if (c->frameCount() > 0) c->seek(c->frameCount() - 1);
-                }
-            });
-    connect(d->m_playbackBar, &PlaybackBar::speedPercentRequested, this,
-            [animCtrl](int p) { if (auto* c = animCtrl()) c->setSpeedPercent(p); });
-    connect(d->m_playbackBar, &PlaybackBar::loopToggleRequested, this,
-            [this, animCtrl](bool on) {
-                if (auto* c = animCtrl()) c->setLoopEnabled(on);
-                d->updateHud();   // HUD 循环字段同步(setLoop 不发状态信号)
-            });
-    connect(d->m_playbackBar, &PlaybackBar::exportFrameRequested, this,
-            [this]() { d->exportCurrentAnimFrame(); });
     connect(d->m_view, &ImageView::animationChanged, this,
             [this] { d->refreshPlaybackBar(); });
     // F18 片4:动图键位(设计 空格=播放暂停,,/.=逐帧)。仅动画在场启用;
@@ -737,6 +558,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
         if (doc && doc->currentIsDownscaled() && d->m_view && !d->m_view->hasPyramid() && d->m_view->zoom() > 1.0)
             doc->requestFullResolution();
     });
+    d->m_zoomUiTimer = new QTimer(this);
+    d->m_zoomUiTimer->setSingleShot(true);
+    d->m_zoomUiTimer->setInterval(16);
+    connect(d->m_zoomUiTimer, &QTimer::timeout, this, [this]() {
+        d->refreshZoomReadouts();
+    });
     connect(d->m_stateView, &StateView::openRequested,       this, &MainWindow::onActionOpen);
     connect(d->m_stateView, &StateView::openFolderRequested, this, &MainWindow::onActionOpenFolder);
     connect(d->m_stateView, &StateView::recentActivated,     this, [this](const QString& p){ d->openPath(p); });
@@ -789,6 +616,12 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
 
     // 底部缩略图条
     d->m_thumbModel = new ThumbnailModel(d->m_ctx ? d->m_ctx->imageSources() : nullptr, this);
+    d->m_thumbModel->setDispatchGate([this] {
+        const bool docBusy = d->m_editorSession &&
+            (d->m_editorSession->state() == janus::core::EditorSession::State::Loading ||
+             d->m_editorSession->pagePending());
+        return !docBusy && janus::base::availableHeavyWorkPermits() > 0;
+    });
     d->m_thumbView  = new QListView(this);
     d->m_thumbView->setModel(d->m_thumbModel);
     d->m_thumbView->setViewMode(QListView::IconMode);
@@ -806,6 +639,11 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     connect(d->m_thumbView, &QListView::clicked, this, [this](const QModelIndex& idx) {
         if (idx.isValid()) d->openPath(d->m_thumbModel->pathAt(idx.row()));
     });
+    if (auto* hbar = d->m_thumbView->horizontalScrollBar()) {
+        connect(hbar, &QScrollBar::valueChanged, this, [this](int) {
+            if (!d->m_syncingThumbnails) d->trimThumbnailsToViewport();
+        });
+    }
     // P03 完成：Ctrl+滚轮调节缩略图大小（步长 16px，范围同 setThumbnailSize）
     d->m_thumbView->setContextMenuPolicy(Qt::NoContextMenu);
     d->m_thumbView->installEventFilter(this);
@@ -1014,9 +852,17 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
             d->m_ctx->config()->set(QString::fromLatin1(kThumbSizeKey), d->thumbnailSize());
     });
 
+    // 翻页/浏览状态防抖刷盘：避免每次 kDocumentOpened 在 GUI 线程连续两次同步写 INI。
+    d->m_configSyncTimer = new QTimer(this);
+    d->m_configSyncTimer->setSingleShot(true);
+    d->m_configSyncTimer->setInterval(1500);
+    connect(d->m_configSyncTimer, &QTimer::timeout, this, [this]() {
+        d->flushConfigSync();
+    });
+
     d->buildMenus();
     d->buildTabBar();
-    d->rebuildRecentMenu();
+    d->m_recentMenuDirty = true;
     d->wireBusSubscriptions();
     d->wireCommandRegistry();
     // Apply persisted thumbnail size (P03) after menus are built
@@ -1234,6 +1080,7 @@ MainWindow::~MainWindow() {
     // 片2:先断坞→本窗的信号与事件过滤。子控件在 ~QObject 阶段按任意顺序
     // 删除,坞拆除中仍会发 visibilityChanged/事件,而此时 QMainWindow 布局
     // 已亡,refreshDockToggle 里的 dockWidgetArea() 会踩悬垂布局崩溃。
+    d->flushConfigSync();
     if (d->m_thumbDock) {
         d->m_thumbDock->disconnect(this);
         d->m_thumbDock->removeEventFilter(this);
@@ -1628,8 +1475,9 @@ void MainWindow::Impl::setupFramelessWindow() {
         installCsdEdgeFilters();
     }
 #endif
-    const WId wid = q->winId();
+    const WId wid = q->internalWinId() ? q->internalWinId() : q->winId();
     if (!wid) return;
+    m_framelessChromeWinId = wid;
     chrome->applyFramelessChrome(
         platform::makeNativeWindowHandle(wid),
         chromeThemeMode() == janus::plugin::ThemeMode::Dark);
@@ -1812,7 +1660,9 @@ void MainWindow::Impl::restoreWindowSession() {
 void MainWindow::showEvent(QShowEvent* e) {
     QMainWindow::showEvent(e);
     if (const auto chrome = UiShellRegistry::windowChromeBridge();
-        chrome && chrome->usesCustomFramelessChrome() && chrome->usesNativeTrafficLights()) {
+        chrome && chrome->usesCustomFramelessChrome()
+        && (chrome->usesNativeTrafficLights()
+            || d->m_framelessChromeWinId != internalWinId())) {
         d->setupFramelessWindow();
     }
     if (QWindow* wh = windowHandle(); wh && d->m_watchedWindow != wh) {
@@ -1974,6 +1824,7 @@ void MainWindow::Impl::saveWindowSession() {
     } else {
         cfg->remove(QString::fromLatin1(kOpenTabsKey));
     }
+    if (m_configSyncTimer) m_configSyncTimer->stop();
     cfg->sync();
 }
 

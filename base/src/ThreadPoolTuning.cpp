@@ -87,6 +87,13 @@ int heavyWorkLimit() noexcept {
     return qBound(1, usable, 2);
 }
 
+int availableHeavyWorkPermits() noexcept {
+    auto& budget = heavyBudget();
+    const std::lock_guard lock(budget.mutex);
+    budget.queue.removeCancelled();
+    return budget.queue.empty() ? budget.queue.available() : 0;
+}
+
 int nestedWorkerLimit() noexcept {
     const int ideal = QThread::idealThreadCount();
     const int usable = ideal > 1 ? ideal - 1 : 1;

@@ -107,13 +107,10 @@ std::optional<EditRecord> EditHistory::documentOpened(const QString& path, int p
     m_record.modified = info.lastModified();
     std::optional<EditRecord> found;
     if (m_persistable) {
-        found = m_store->find(path, page);
+        found = m_store->lookup(path, page, &m_stale);
         m_hasStored = found.has_value();
         if (found && !found->isEmpty()) m_record = *found;
-        else {
-            found.reset();
-            m_stale = m_store->hasStaleRecord(path, page);
-        }
+        else found.reset();
     }
     emit changed();
     return found;

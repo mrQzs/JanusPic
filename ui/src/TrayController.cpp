@@ -95,13 +95,18 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     quit->setProperty("trayIcon", QStringLiteral("power"));
     connect(quit, &QAction::triggered, this, &TrayController::quitRequested);
     connect(m_menu, &QMenu::aboutToShow, this, &TrayController::refreshMenuChrome);
-    refreshMenuChrome();
     m_tray->setContextMenu(m_menu);
     // 首次驻留通知点开 → 托盘设置(系统通知带不了按钮,点通知本身就是「托盘设置」)。
     connect(m_tray, &QSystemTrayIcon::messageClicked, this,
             &TrayController::settingsRequested);
 
-    // ---- 左键 flyout(信号原样转发;面板动作前已自 dismiss) ----
+    connect(m_tray, &QSystemTrayIcon::activated, this,
+            [this](QSystemTrayIcon::ActivationReason r) { onActivated(r); });
+}
+
+TrayFlyoutPanel* TrayController::ensureFlyout() {
+    if (m_flyout) return m_flyout;
+    // 左键 flyout 按需懒建，不在主程序启动热路径提前构建顶层弹窗与 SVG/QSS。
     m_flyout = new TrayFlyoutPanel();
     connect(m_flyout, &TrayFlyoutPanel::openImageRequested, this,
             &TrayController::openImageRequested);
@@ -119,9 +124,7 @@ TrayController::TrayController(janus::base::IConfigStore* config,
             &TrayController::settingsRequested);
     connect(m_flyout, &TrayFlyoutPanel::quitRequested, this,
             &TrayController::quitRequested);
-
-    connect(m_tray, &QSystemTrayIcon::activated, this,
-            [this](QSystemTrayIcon::ActivationReason r) { onActivated(r); });
+    return m_flyout;
 }
 
 TrayController::~TrayController() {
@@ -133,7 +136,7 @@ bool TrayController::isAvailable() const { return m_probe(); }
 
 void TrayController::setShortcutProvider(ShortcutProvider provider) {
     m_shortcuts = std::move(provider);
-    refreshMenuChrome();
+    if (m_menu && m_menu->isVisible()) refreshMenuChrome();
 }
 
 void TrayController::refreshMenuChrome() {
@@ -183,23 +186,23 @@ void TrayController::showFirstResidencyBalloonOnce() {
 void TrayController::onActivated(int reason) {
     switch (reason) {
     case QSystemTrayIcon::Trigger:
-        if (m_flyout->isVisible()) {          // offscreen/未自关:显式收
+        if (m_flyout && m_flyout->isVisible()) {          // offscreen/未自关:显式收
             m_flyout->dismiss();
             return;
         }
-        if (m_flyout->consumeTrayToggleLatch())   // 点托盘刚把它关了:toggle-off
+        if (m_flyout && m_flyout->consumeTrayToggleLatch())   // 点托盘刚把它关了:toggle-off
             return;
         popupFlyout();
         return;
     case QSystemTrayIcon::DoubleClick:
-        m_flyout->dismiss();
+        if (m_flyout) m_flyout->dismiss();
         emit openMainRequested();
         return;
     case QSystemTrayIcon::Context:
         // 复核修正(片3低1):右键也会先把 flyout 点隐并置 latch(hideEvent
         // 分不出键别)——消费丢弃,否则 2s 内下一次左键被误吞。菜单本身由
         // QSystemTrayIcon 原生接管。
-        m_flyout->consumeTrayToggleLatch();
+        if (m_flyout) m_flyout->consumeTrayToggleLatch();
         return;
     default:
         return;
@@ -208,7 +211,8 @@ void TrayController::onActivated(int reason) {
 
 void TrayController::popupFlyout() {
     if (waylandTrayFallbackNeeded(m_tray)) { emit openMainRequested(); return; }
-    m_flyout->setStatusLine(statusText());
+    TrayFlyoutPanel* flyout = ensureFlyout();
+    flyout->setStatusLine(statusText());
 
     QVector<TrayFlyoutPanel::RecentItem> items;
     if (m_recents) {
@@ -220,7 +224,7 @@ void TrayController::popupFlyout() {
             if (items.size() >= 3) break;
         }
     }
-    m_flyout->setRecents(items);
+    flyout->setRecents(items);
 
     // 剪贴板 formats 轻探(hasImage 只查格式列表,零像素读取,设计 T4);
     // 设置关则连探测都不做。
@@ -230,9 +234,9 @@ void TrayController::popupFlyout() {
         const QMimeData* mime = QGuiApplication::clipboard()->mimeData();
         clipImage = mime && mime->hasImage();
     }
-    m_flyout->setClipboardAvailable(clipImage);
+    flyout->setClipboardAvailable(clipImage);
 
-    m_flyout->popupAt(m_tray->geometry());
+    flyout->popupAt(m_tray->geometry());
 }
 
 void TrayController::rebuildRecentMenu() {

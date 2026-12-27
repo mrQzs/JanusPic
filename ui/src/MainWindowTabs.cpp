@@ -203,6 +203,16 @@ using namespace janus::ui::mw_detail;
 
 
 void MainWindow::Impl::buildTabBar() {
+    for (int n = 1; n <= 9; ++n) {
+        auto* sc = new QShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_0 + n)), q);
+        connect(sc, &QShortcut::activated, q, [this, n] { switchToTabNumber(n); });
+    }
+    syncTabBarUi();
+}
+
+
+void MainWindow::Impl::ensureTabBar() {
+    if (m_tabToolbar) return;
     m_tabToolbar = new QToolBar(qtTrId("标签页"), q);
     m_tabToolbar->setObjectName(QStringLiteral("viewerTabToolbar"));
     m_tabToolbar->setMovable(false);
@@ -236,13 +246,7 @@ void MainWindow::Impl::buildTabBar() {
         notify(qtTrId("已复制路径"));
     });
 
-    for (int n = 1; n <= 9; ++n) {
-        auto* sc = new QShortcut(QKeySequence(Qt::ALT | static_cast<Qt::Key>(Qt::Key_0 + n)), q);
-        connect(sc, &QShortcut::activated, q, [this, n] { switchToTabNumber(n); });
-    }
-
-    retintQuickBar();
-    syncTabBarUi();
+    m_tabBar->retintIcons(q->palette().color(QPalette::WindowText), q->devicePixelRatioF());
 }
 
 
@@ -250,6 +254,7 @@ void MainWindow::Impl::syncTabBarUi() {
     if (!m_tabModel) return;
     const int count = m_tabModel->count();
     const int active = m_tabModel->activeIndex();
+    if (count > 1) ensureTabBar();
     if (m_tabBar) {
         QStringList titles;
         QStringList tooltips;
@@ -415,7 +420,10 @@ void MainWindow::Impl::restoreActiveTabState() {
             refreshUndoActions();
             q->setWindowTitle(QStringLiteral("JanusPic[*]"));
             setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
-            if (m_stateView) m_stateView->showWelcome();
+            if (m_stateView) {
+                if (m_recentMenuDirty) rebuildRecentMenu();
+                m_stateView->showWelcome();
+            }
         }
         syncTabBarUi();
         return;

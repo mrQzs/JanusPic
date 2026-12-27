@@ -6,9 +6,7 @@ namespace janus::ui {
 
 BrandLogo::BrandLogo(Variant variant, int side, QWidget* parent)
     : QWidget(parent),
-      m_variant(variant),
-      m_source(variant == Variant::Metal ? QStringLiteral(":/janus/brand/logo-metal.png")
-                                         : QStringLiteral(":/janus/brand/logo.png")) {
+      m_variant(variant) {
     setAccessibleName(QStringLiteral("JanusPic"));
     // 无 Q_OBJECT 的 QWidget 子类会被全局 QSS 当普通 QWidget 铺底(WA_StyledBackground),
     // 在品牌面板渐变上露出方块;透明底让 Logo 直接落在所在底色上。
@@ -16,7 +14,21 @@ BrandLogo::BrandLogo(Variant variant, int side, QWidget* parent)
     setFixedSize(side, side);
 }
 
+void BrandLogo::ensureSource() const {
+    if (m_sourceLoaded) return;
+    m_sourceLoaded = true;
+    m_source = QPixmap(m_variant == Variant::Metal
+                           ? QStringLiteral(":/janus/brand/logo-metal.png")
+                           : QStringLiteral(":/janus/brand/logo.png"));
+}
+
+bool BrandLogo::hasSource() const {
+    ensureSource();
+    return !m_source.isNull();
+}
+
 void BrandLogo::paintEvent(QPaintEvent*) {
+    ensureSource();
     if (m_source.isNull()) return;
     const qreal dpr = devicePixelRatioF();
     const QSize px = (QSizeF(size()) * dpr).toSize();

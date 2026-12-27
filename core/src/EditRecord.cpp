@@ -141,8 +141,52 @@ QString EditRecordStore::recordDir(const QString& key) const {
     return m_root + QLatin1Char('/') + key;
 }
 
+void EditRecordStore::invalidateCache() const {
+    m_cacheValid = false;
+    m_cachedIndex = {};
+    m_cachedDirSizes.clear();
+}
+
+void EditRecordStore::ensureCacheSynced() const {
+    if (m_root.isEmpty()) {
+        invalidateCache();
+        return;
+    }
+    const QFileInfo rootInfo(m_root);
+    if (!rootInfo.exists() || !rootInfo.isDir()) {
+        invalidateCache();
+        return;
+    }
+    const QFileInfo idxInfo(m_root + QStringLiteral("/index.json"));
+    const bool idxExists = idxInfo.exists();
+    const qint64 idxSize = idxExists ? idxInfo.size() : -1;
+    const QDateTime idxMtime = idxExists ? idxInfo.lastModified() : QDateTime{};
+    const QDateTime rootMtime = rootInfo.lastModified();
+    if (m_cacheValid
+        && m_cachedRootMtime == rootMtime
+        && m_cachedIndexExists == idxExists
+        && m_cachedIndexSize == idxSize
+        && m_cachedIndexMtime == idxMtime) {
+        return;
+    }
+    m_cachedIndex = idxExists ? readJsonObject(idxInfo.absoluteFilePath()) : QJsonObject{};
+    m_cachedDirSizes.clear();
+    for (const QFileInfo& d : QDir(m_root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString dirKey = d.fileName();
+        const auto r = readRecord(dirKey);
+        m_cachedDirSizes.insert(dirKey, r ? r->size : -1);
+    }
+    m_cachedRootMtime = rootMtime;
+    m_cachedIndexExists = idxExists;
+    m_cachedIndexSize = idxSize;
+    m_cachedIndexMtime = idxMtime;
+    m_cacheValid = true;
+}
+
 QString EditRecordStore::readIndex(const QString& path, int page) const {
-    return readJsonObject(m_root + QStringLiteral("/index.json")).value(indexKey(path, page)).toString();
+    ensureCacheSynced();
+    if (!m_cacheValid || m_cachedIndex.isEmpty()) return {};
+    return m_cachedIndex.value(indexKey(path, page)).toString();
 }
 
 void EditRecordStore::writeIndex(const QString& path, int page, const QString& key) {
@@ -151,6 +195,7 @@ void EditRecordStore::writeIndex(const QString& path, int page, const QString& k
     if (key.isEmpty()) index.remove(indexKey(path, page));
     else index.insert(indexKey(path, page), key);
     writeAtomically(m_root + QStringLiteral("/index.json"), QJsonDocument(index).toJson(QJsonDocument::Compact));
+    invalidateCache();
 }
 
 std::optional<EditRecord> EditRecordStore::readRecord(const QString& key) const {
@@ -160,18 +205,59 @@ std::optional<EditRecord> EditRecordStore::readRecord(const QString& key) const 
     return r;
 }
 
-std::optional<EditRecord> EditRecordStore::find(const QString& path, int page) {
+std::optional<EditRecord> EditRecordStore::lookup(const QString& path, int page, bool* staleOut) {
+    if (staleOut) *staleOut = false;
+    ensureCacheSynced();
+    if (m_cachedDirSizes.isEmpty()) return std::nullopt;
+
     const QFileInfo info(path);
     if (!info.isFile()) return std::nullopt;
-    if (const QString key = readIndex(path, page); !key.isEmpty()) {
-        if (auto r = readRecord(key); r && r->size == info.size() && r->modified == info.lastModified())
-            return r;   // 路径、大小、修改时间都对得上:不用再读文件算指纹
+
+    QByteArray fingerprint;
+    bool fingerprintComputed = false;
+    auto ensureFingerprint = [&]() -> const QByteArray& {
+        if (!fingerprintComputed) {
+            fingerprint = fileFingerprint(path);
+            fingerprintComputed = true;
+        }
+        return fingerprint;
+    };
+
+    if (!m_cachedIndex.isEmpty()) {
+        if (const QString key = m_cachedIndex.value(indexKey(path, page)).toString(); !key.isEmpty()) {
+            if (auto r = readRecord(key)) {
+                if (r->size == info.size() && r->modified == info.lastModified()) {
+                    return r;   // 路径、大小、修改时间都对得上:不用再读文件算指纹
+                }
+                const QByteArray& fp = ensureFingerprint();
+                if (!fp.isEmpty() && r->fingerprint == fp) {
+                    r->path = info.absoluteFilePath();
+                    r->size = info.size();
+                    r->modified = info.lastModified();
+                    save(*r);
+                    return r;
+                }
+                if (staleOut) *staleOut = true;
+            }
+        }
     }
-    const QByteArray fingerprint = fileFingerprint(path);
-    if (fingerprint.isEmpty()) return std::nullopt;
-    const QString key = keyFor(fingerprint, page);
+
+    const QString pageSuffix = QStringLiteral("-p") + QString::number(page);
+    bool hasSizeCandidate = false;
+    for (auto it = m_cachedDirSizes.cbegin(); it != m_cachedDirSizes.cend(); ++it) {
+        if (it.key().endsWith(pageSuffix) && (it.value() < 0 || it.value() == info.size())) {
+            hasSizeCandidate = true;
+            break;
+        }
+    }
+    if (!hasSizeCandidate) return std::nullopt;
+
+    const QByteArray& fp = ensureFingerprint();
+    if (fp.isEmpty()) return std::nullopt;
+    const QString key = keyFor(fp, page);
     auto r = readRecord(key);
-    if (!r || r->fingerprint != fingerprint) return std::nullopt;
+    if (!r || r->fingerprint != fp) return std::nullopt;
+    if (staleOut) *staleOut = false;
     if (r->path != info.absoluteFilePath() || r->modified != info.lastModified()) {
         // 文件被移动 / 改名,或只是修改时间变了(复制、同步盘):内容没变,改到新位置。
         r->path = info.absoluteFilePath();
@@ -182,11 +268,14 @@ std::optional<EditRecord> EditRecordStore::find(const QString& path, int page) {
     return r;
 }
 
+std::optional<EditRecord> EditRecordStore::find(const QString& path, int page) {
+    return lookup(path, page, nullptr);
+}
+
 bool EditRecordStore::hasStaleRecord(const QString& path, int page) {
-    const QString key = readIndex(path, page);
-    if (key.isEmpty()) return false;
-    const auto r = readRecord(key);
-    return r && r->fingerprint != fileFingerprint(path);
+    bool stale = false;
+    lookup(path, page, &stale);
+    return stale;
 }
 
 bool EditRecordStore::save(const EditRecord& record, const QHash<QString, QImage>& newBlobs,
@@ -220,7 +309,9 @@ QImage EditRecordStore::loadBlob(const EditRecord& record, const QString& blobNa
 bool EditRecordStore::remove(const QString& path, int page) {
     const QString key = readIndex(path, page);
     writeIndex(path, page, QString());
-    return key.isEmpty() || QDir(recordDir(key)).removeRecursively();
+    const bool ok = key.isEmpty() || QDir(recordDir(key)).removeRecursively();
+    invalidateCache();
+    return ok;
 }
 
 QString EditRecordStore::resolveRoot(const QString& configuredDir) {
@@ -237,7 +328,9 @@ qint64 EditRecordStore::totalBytes() const {
 }
 
 bool EditRecordStore::clearAll() {
-    return m_root.isEmpty() || !QDir(m_root).exists() || QDir(m_root).removeRecursively();
+    const bool ok = m_root.isEmpty() || !QDir(m_root).exists() || QDir(m_root).removeRecursively();
+    invalidateCache();
+    return ok;
 }
 
 int EditRecordStore::prune(qint64 maxBytes) {
@@ -260,6 +353,7 @@ int EditRecordStore::prune(qint64 maxBytes) {
             ++removed;
         }
     }
+    if (removed > 0) invalidateCache();
     return removed;
 }
 

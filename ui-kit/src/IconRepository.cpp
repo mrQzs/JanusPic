@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSvgRenderer>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
@@ -307,6 +308,43 @@ int superSampleFactor(qreal targetDpr) {
     return std::clamp(static_cast<int>(std::ceil(d)), 2, 4);
 }
 
+struct PixmapCacheKey {
+    QString id;
+    QRgb rgba = 0;
+    int logicalPx = 0;
+    int scale = 0;
+    bool operator==(const PixmapCacheKey& o) const noexcept {
+        return logicalPx == o.logicalPx && scale == o.scale
+            && rgba == o.rgba && id == o.id;
+    }
+};
+
+size_t qHash(const PixmapCacheKey& k, size_t seed = 0) noexcept {
+    return qHashMulti(seed, k.id, k.rgba, k.logicalPx, k.scale);
+}
+
+struct GuiIconCache {
+    static constexpr int kMaxPixmaps = 384;
+    QHash<PixmapCacheKey, QPixmap> pixmaps;
+    QHash<QString, QImage> winMasters;
+    bool cleanupRegistered = false;
+};
+
+GuiIconCache* guiIconCacheIfMainThread() {
+    auto* app = QCoreApplication::instance();
+    if (!app || QThread::currentThread() != app->thread()) return nullptr;
+    static GuiIconCache s_cache;
+    if (!s_cache.cleanupRegistered) {
+        s_cache.cleanupRegistered = true;
+        qAddPostRoutine([] {
+            s_cache.pixmaps.clear();
+            s_cache.winMasters.clear();
+            s_cache.cleanupRegistered = false;
+        });
+    }
+    return &s_cache;
+}
+
 }  // namespace
 
 namespace IconRepository {
@@ -315,10 +353,14 @@ bool has(const QString& id) { return glyphs().contains(id); }
 
 QPixmap pixmap(const QString& id, const QColor& color, int logicalPx, qreal targetDpr) {
     if (logicalPx <= 0 || !glyphs().contains(id)) return QPixmap();
-    // color 属性是 currentColor 的取值来源:favorite-on 等实心图标用
-    // fill="currentColor",缺它则着色不可靠(Codex 审核中级项)。
-    // SVG Tiny 不认 rgba,注色只取不透明 rgb;alpha 渲染后整体乘回(见下),
-    // 否则 rgba(0,0,0,.60) 会被画成实心纯黑(Codex 复核中级项)。
+    const int scale = superSampleFactor(targetDpr);
+    const PixmapCacheKey cacheKey{id, color.rgba(), logicalPx, scale};
+    GuiIconCache* cache = guiIconCacheIfMainThread();
+    if (cache) {
+        const auto it = cache->pixmaps.constFind(cacheKey);
+        if (it != cache->pixmaps.cend()) return it.value();
+    }
+
     QColor solid = color;
     solid.setAlpha(255);
     const QString svg =
@@ -329,25 +371,27 @@ QPixmap pixmap(const QString& id, const QColor& color, int logicalPx, qreal targ
     QSvgRenderer renderer(svg.toUtf8());
     if (!renderer.isValid()) return QPixmap();
 
-    // F16/P58:超采样因子随目标 DPR 自适应(ss=clamp(ceil(dpr),2,4)),
-    // >200% 屏也精确锐利;逻辑尺寸恒为 logicalPx。
-    const int scale = superSampleFactor(targetDpr);
     QPixmap pm(logicalPx * scale, logicalPx * scale);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
     renderer.render(&p);
-    if (color.alpha() < 255) {   // 半透明传色:整幅乘 alpha,保住 AA 边缘
+    if (color.alpha() < 255) {
         p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
         p.fillRect(pm.rect(), QColor(0, 0, 0, color.alpha()));
     }
     p.end();
     pm.setDevicePixelRatio(scale);
+    if (cache) {
+        if (cache->pixmaps.size() >= GuiIconCache::kMaxPixmaps)
+            cache->pixmaps.clear();
+        cache->pixmaps.insert(cacheKey, pm);
+    }
     return pm;
 }
 
 QPixmap pixmap(const QString& id, const QColor& color, int logicalPx) {
-    return pixmap(id, color, logicalPx, 0.0);   // 自动取最高屏 DPR
+    return pixmap(id, color, logicalPx, 0.0);
 }
 
 QIcon icon(const QString& id, const QColor& color, int logicalPx, qreal targetDpr) {
@@ -360,13 +404,25 @@ QIcon icon(const QString& id, const QColor& color, int logicalPx) {
 }
 
 QPixmap windowControl(const QString& id, int logicalPx, bool lit) {
-    const QImage master(QStringLiteral(":/janus/window/win-%1.png").arg(id));
-    if (master.isNull() || logicalPx <= 0) return QPixmap();
+    if (logicalPx <= 0) return QPixmap();
+    QImage master;
+    if (GuiIconCache* cache = guiIconCacheIfMainThread()) {
+        const auto it = cache->winMasters.constFind(id);
+        if (it != cache->winMasters.cend()) {
+            master = it.value();
+        } else {
+            master = QImage(QStringLiteral(":/janus/window/win-%1.png").arg(id));
+            if (!master.isNull()) cache->winMasters.insert(id, master);
+        }
+    } else {
+        master = QImage(QStringLiteral(":/janus/window/win-%1.png").arg(id));
+    }
+    if (master.isNull()) return QPixmap();
     const qreal dpr = maxScreenDpr();
     const int px = std::max(1, qRound(logicalPx * dpr));
     QImage img = master.scaled(px, px, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
                      .convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    if (lit) {   // 只提亮圆钮本身(SourceAtop 不碰透明外围)
+    if (lit) {
         QPainter p(&img);
         p.setCompositionMode(QPainter::CompositionMode_SourceAtop);
         p.fillRect(img.rect(), QColor(255, 255, 255, 56));

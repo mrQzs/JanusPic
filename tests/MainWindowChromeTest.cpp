@@ -12,15 +12,19 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/IDirectoryNavigator.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/core/ScopedContextFactory.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/ServiceLocator.h"
 
 #include <QtTest>
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QColor>
+#include <QDir>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
@@ -39,6 +43,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QWheelEvent>
 #include <QWidget>
 
 using namespace janus;
@@ -104,6 +109,9 @@ private slots:
     void menuBarChromeFollowsMetalBar();
     void titleAndStatusBarsWearOppositeBrandMetals();
     void quickBarMenuButtonsStayFlatWithChevronRoom();
+    void lazyOverlaysAndBatchedCommandFlushPreserveOrderAndToastPriority();
+    void lazyPluginPreservesCustomAndUnboundShortcutsAcrossMaterialization();
+    void wheelZoomLeadingEdgeAndBurstCoalesceStatusAndHud();
 #if defined(Q_OS_LINUX) && !defined(JANUS_PLATFORM_HARMONY)
     void linuxCsdBorderResizeReachesThumbViewportAndStateScrollBar();
 #endif
@@ -1259,6 +1267,277 @@ void MainWindowChromeTest::linuxCsdBorderResizeReachesThumbViewportAndStateScrol
     QVERIFY(windowAsObj->eventFilter(visibleStateSb, &sbPress));
 }
 #endif
+
+void MainWindowChromeTest::lazyOverlaysAndBatchedCommandFlushPreserveOrderAndToastPriority() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeLazyP1"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    // Primary mode toast stays pre-wired (hidden) for existing findChild("canvasToast")
+    // consumers, while secondary toasts, low-frequency overlays, and single-tab strip stay lazy.
+    auto* modeToast = window.findChild<QWidget*>(QStringLiteral("canvasToast"));
+    QVERIFY(modeToast && !modeToast->isVisible());
+    QVERIFY(!modeToast->property("editToast").toBool());
+    QVERIFY(!modeToast->property("captureToast").toBool());
+    QCOMPARE(window.findChildren<QWidget*>(QStringLiteral("canvasToast")).size(), 1);
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("hudLabel")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("taskCard")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("canvasBanner")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("playbackBar")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("pagePill")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("bookInfoCard")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("longImageModes")));
+    QVERIFY(!window.findChild<QWidget*>(QStringLiteral("viewerTabToolbar")));
+
+    // Negative path: clearing edit feedback when never shown must not construct secondary toast.
+    window.showEditFeedback(QStringLiteral("clear"), QString(), QString(), QString());
+    QCOMPARE(window.findChildren<QWidget*>(QStringLiteral("canvasToast")).size(), 1);
+
+    // Positive path: triggering edit feedback constructs editToast after m_modeToast
+    // so findChild("canvasToast") still resolves to m_modeToast first.
+    window.showEditFeedback(QStringLiteral("done"), QStringLiteral("裁剪"), QString(), QString());
+    auto* firstToast = window.findChild<QWidget*>(QStringLiteral("canvasToast"));
+    QCOMPARE(firstToast, modeToast);
+    QCOMPARE(window.findChildren<QWidget*>(QStringLiteral("canvasToast")).size(), 2);
+
+    // Silent tray startup followed by leaveResidencyAndShow() applies deferred frameless chrome cleanly.
+    window.setStartupIntent(ui::MainWindow::StartupIntent::TrayStart);
+    window.setTrayAvailabilityProbe([] { return true; });
+    window.startInTrayResidency();
+    QVERIFY(!window.isVisible());
+    window.leaveResidencyAndShow();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(window.isVisible());
+
+    // Same-turn register -> unregister -> re-register batching must coalesce cleanly in FIFO order.
+    int triggered = 0;
+    plugin::Command cmd;
+    cmd.id = QStringLiteral("com.janus.watermark.dialog");
+    cmd.title = QStringLiteral("批量注册水印(&W)...");
+    cmd.anchor = QStringLiteral("main_menu/plugins");
+    cmd.trigger = [&triggered]() { ++triggered; };
+
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+    QVERIFY(ctx.commands()->unregisterCommand(cmd.id));
+    QVERIFY(ctx.commands()->registerCommand(cmd));
+    QCoreApplication::processEvents();
+
+    QMenu* plugins = findMenuByTitle(window.menuBar(), QStringLiteral("插件"));
+    QVERIFY(plugins);
+    auto* decorate = plugins->findChild<QMenu*>(QStringLiteral("pluginGroupDecorate"),
+                                                Qt::FindDirectChildrenOnly);
+    QVERIFY(decorate);
+    QAction* found = nullptr;
+    int matches = 0;
+    for (QAction* a : decorate->actions()) {
+        if (a->text() == cmd.title) {
+            found = a;
+            ++matches;
+        }
+    }
+    QCOMPARE(matches, 1);
+    QVERIFY(found);
+    found->trigger();
+    QCOMPARE(triggered, 1);
+}
+
+void MainWindowChromeTest::lazyPluginPreservesCustomAndUnboundShortcutsAcrossMaterialization() {
+    const QString pluginsDir =
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("plugins"));
+    if (!QFileInfo::exists(QDir(pluginsDir).filePath(QStringLiteral("com.janus.magnifier/plugin.json"))))
+        QSKIP("Bundled plugins directory not deployed alongside test binary");
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("ChromeLazyKeybindingOverride"));
+    cfg.remove(QStringLiteral("keybindings/overrides/com.janus.magnifier.toggle"));
+    cfg.remove(QStringLiteral("keybindings/overrides/com.janus.collage.create"));
+    cfg.sync();
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+
+    core::ScopedContextFactory scopedFactory;
+    plugin::PluginManager pluginMgr(&ctx, &cfg);
+    pluginMgr.setScopedContextFactory(&scopedFactory);
+    pluginMgr.scan(pluginsDir);
+    for (const plugin::PluginEntry& e : pluginMgr.entries()) {
+        const bool keep = (e.metadata.id == QStringLiteral("com.janus.magnifier")
+                           || e.metadata.id == QStringLiteral("com.janus.collage"));
+        pluginMgr.setPluginEnabled(e.metadata.id, keep);
+    }
+    QCOMPARE(pluginMgr.loadAll(), 2);
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.collage")));
+    QCoreApplication::processEvents();
+
+    auto findPluginAction = [&window](const QKeySequence& expectedSeq) -> QAction* {
+        for (QAction* act : window.actions()) {
+            if (act && act->shortcut() == expectedSeq) return act;
+        }
+        return nullptr;
+    };
+
+    QAction* magAct = findPluginAction(QKeySequence::fromString(QStringLiteral("M")));
+    QAction* colAct = findPluginAction(QKeySequence::fromString(QStringLiteral("Ctrl+Alt+J")));
+    QVERIFY(magAct != nullptr);
+    QVERIFY(colAct != nullptr);
+
+    // 1. Rebind com.janus.magnifier.toggle to Ctrl+Shift+M BEFORE the lazy plugin is materialized.
+    cfg.set(QStringLiteral("keybindings/overrides/com.janus.magnifier.toggle"),
+            QStringLiteral("Ctrl+Shift+M"));
+    ctx.eventBus()->publish(
+        QStringLiteral("keybindings.changed"),
+        {{QStringLiteral("id"), QStringLiteral("com.janus.magnifier.toggle")},
+         {QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+M")}});
+    QCoreApplication::processEvents();
+    QCOMPARE(magAct->shortcut(), QKeySequence::fromString(QStringLiteral("Ctrl+Shift+M")));
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+
+    // 2. Explicitly unbind com.janus.collage.create ("") BEFORE materialization.
+    cfg.set(QStringLiteral("keybindings/overrides/com.janus.collage.create"), QString());
+    ctx.eventBus()->publish(
+        QStringLiteral("keybindings.changed"),
+        {{QStringLiteral("id"), QStringLiteral("com.janus.collage.create")},
+         {QStringLiteral("shortcut"), QString()}});
+    QCoreApplication::processEvents();
+    QVERIFY(colAct->shortcut().isEmpty());
+
+    // 3. Triggering magAct materializes com.janus.magnifier, reuses QAction* in-place,
+    //    and preserves Ctrl+Shift+M instead of resetting to C++ default "M".
+    magAct->trigger();
+    QVERIFY(pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+    QCoreApplication::processEvents();
+    QVERIFY(window.actions().contains(magAct));
+    QCOMPARE(magAct->shortcut(), QKeySequence::fromString(QStringLiteral("Ctrl+Shift+M")));
+
+    // 4. Unload + reload in the same session keeps persisted overrides & unbound state,
+    //    resets cleanly when overrides are removed, and handles Command Palette queries
+    //    concurrently before lazy materialization.
+    pluginMgr.unloadAll();
+    QCoreApplication::processEvents();
+    QCOMPARE(pluginMgr.loadAll(), 2);
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.collage")));
+    QCoreApplication::processEvents();
+    QVERIFY(findPluginAction(QKeySequence::fromString(QStringLiteral("Ctrl+Shift+M"))) != nullptr);
+    for (QAction* act : window.actions()) {
+        if (act && act->text().contains(QStringLiteral("拼接")))
+            QVERIFY(act->shortcut().isEmpty());
+    }
+
+    // Remove persisted override for magnifier and reload -> resets back to default "M".
+    cfg.remove(QStringLiteral("keybindings/overrides/com.janus.magnifier.toggle"));
+    QCOMPARE(pluginMgr.loadAll(), 2);
+    QCoreApplication::processEvents();
+    QAction* magReloaded = findPluginAction(QKeySequence::fromString(QStringLiteral("M")));
+    QVERIFY(magReloaded != nullptr);
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "showCommandPalette", Qt::DirectConnection,
+                                      Q_ARG(QString, QStringLiteral("放大镜"))));
+    if (auto* pal = window.findChild<QWidget*>(QStringLiteral("commandPalette")))
+        pal->hide();
+    QVERIFY(!pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+    magReloaded->trigger();
+    QVERIFY(pluginMgr.isPluginMaterialized(QStringLiteral("com.janus.magnifier")));
+    QCoreApplication::processEvents();
+    QCOMPARE(magReloaded->shortcut(), QKeySequence::fromString(QStringLiteral("M")));
+
+    pluginMgr.unloadAll();
+    QCoreApplication::processEvents();
+}
+
+void MainWindowChromeTest::wheelZoomLeadingEdgeAndBurstCoalesceStatusAndHud() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    QImage img(240, 180, QImage::Format_RGB32);
+    img.fill(QColor(40, 110, 190));
+    const QString path = QDir(tmp.path()).absoluteFilePath(QStringLiteral("zoom.png"));
+    QVERIFY(img.save(path, "PNG"));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("ChromeWheelBurst"));
+    cfg.remove(QStringLiteral("ui/general/wheelNavigates"));
+    cfg.sync();
+
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(900, 650);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QVERIFY(ctx.navigator()->setCurrent(path));
+    QVERIFY(ctx.document()->open(path));
+    QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
+
+    auto* sbZoom = window.statusBar()->findChild<QLabel*>(QStringLiteral("sbZoom"));
+    QVERIFY(sbZoom != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(sbZoom->text().endsWith(QLatin1Char('%')), 5000);
+
+    const auto parsePct = [](const QString& s) -> int {
+        static const QRegularExpression re(QStringLiteral("(\\d+)%"));
+        const auto m = re.match(s);
+        return m.hasMatch() ? m.captured(1).toInt() : -1;
+    };
+    const auto statusTailPct = [&]() -> int {
+        static const QRegularExpression tailRe(QStringLiteral("(\\d+)%\\s*$"));
+        const auto m = tailRe.match(window.statusBar()->currentMessage());
+        return m.hasMatch() ? m.captured(1).toInt() : -1;
+    };
+
+    const int initialPct = parsePct(sbZoom->text());
+    QVERIFY(initialPct > 0);
+    QCOMPARE(statusTailPct(), initialPct);
+
+    // Enable HUD via its public checkable QAction (Ctrl+H / Ctrl+I -> toggled -> onHudToggled).
+    QAction* hudAct = nullptr;
+    for (QAction* a : window.actions()) {
+        if (a && a->isCheckable()
+            && (a->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_H)
+                || a->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_I))) {
+            hudAct = a;
+            break;
+        }
+    }
+    QVERIFY(hudAct != nullptr);
+    hudAct->setChecked(true);
+    auto* hud = window.findChild<QLabel*>(QStringLiteral("hudLabel"));
+    QVERIFY(hud != nullptr);
+    QVERIFY(hud->isVisible());
+    QVERIFY(hud->text().contains(QStringLiteral("%1%").arg(initialPct)));
+
+    auto* view = qobject_cast<QAbstractScrollArea*>(window.centralWidget());
+    QVERIFY(view != nullptr);
+    QWidget* vp = view->viewport();
+    const auto sendNotch = [&](int dy) {
+        const QPointF pos = QRectF(vp->rect()).center();
+        QWheelEvent we(pos, vp->mapToGlobal(pos.toPoint()), QPoint(),
+                       QPoint(0, dy), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(vp, &we);
+    };
+
+    // Wait >16ms after open so the leading-edge throttle window is fresh.
+    QTest::qWait(25);
+
+    // 1. Leading wheel notch updates statusBar message, sbZoom, AND hudLabel synchronously (0 ms lag).
+    sendNotch(+120);
+    const int afterLeadingPct = parsePct(sbZoom->text());
+    QVERIFY2(afterLeadingPct > initialPct,
+             "Leading zoom event must update statusbar zoom readout synchronously without timer lag");
+    QCOMPARE(statusTailPct(), afterLeadingPct);
+    QVERIFY(hud->text().contains(QStringLiteral("%1%").arg(afterLeadingPct)));
+
+    // 2. Rapid burst of 5 additional wheel notches within the same <16ms window coalesces into
+    //    the trailing timer rather than rebuilding statusbar/HUD on every intermediate notch,
+    //    then converges cleanly to the final zoom percentage once the 16ms timer fires.
+    for (int i = 0; i < 5; ++i)
+        sendNotch(+120);
+    QTRY_VERIFY_WITH_TIMEOUT(parsePct(sbZoom->text()) > afterLeadingPct, 1000);
+    const int settledPct = parsePct(sbZoom->text());
+    QCOMPARE(statusTailPct(), settledPct);
+    QTRY_VERIFY_WITH_TIMEOUT(hud->text().contains(QStringLiteral("%1%").arg(settledPct)), 1000);
+}
 
 #include "SuiteRunner.h"
 JANUS_TEST_MAIN(MainWindowChrome, MainWindowChromeTest)

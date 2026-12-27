@@ -53,7 +53,7 @@ public:
     // 可见即收),DoubleClick=打开主窗。测试直调。
     Q_INVOKABLE void onActivated(int reason);
 
-    TrayFlyoutPanel* flyoutForTest() { return m_flyout; }
+    TrayFlyoutPanel* flyoutForTest() { return ensureFlyout(); }
     QMenu*           contextMenuForTest() { return m_menu; }
     QSystemTrayIcon* trayIconForTest() { return m_tray; }
 
@@ -69,6 +69,7 @@ signals:
     void quitRequested();
 
 private:
+    TrayFlyoutPanel* ensureFlyout();
     void popupFlyout();      // 现装配数据 + popupAt(tray geometry)
     void rebuildRecentMenu();
     void refreshMenuChrome();   // 右键菜单弹出前:图标按主题着色、截图项带上当前快捷键

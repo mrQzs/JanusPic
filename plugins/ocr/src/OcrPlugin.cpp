@@ -30,7 +30,7 @@ public:
         meta.abi = QStringLiteral("janus-plugin-2.3");
         meta.category = QStringLiteral("tool");
         meta.tier = 7;
-        meta.lazy = false;
+        meta.lazy = true;
         meta.load_mode = QStringLiteral("in-process");
         meta.third_party = {QStringLiteral("Windows.Media.Ocr"),
                             QStringLiteral("PaddleOCR PP-OCRv4 ONNX")};

@@ -6,6 +6,7 @@
 #include "janus/core/FrameCache.h"
 #include "janus/core/IDocumentPixelStorage.h"
 #include "janus/base/PerfTrace.h"
+#include "janus/base/ThreadPoolTuning.h"
 
 #include <QDeadlineTimer>
 #include <QHash>
@@ -67,6 +68,7 @@ public:
     qint64  cacheUsedBytes() const override { return m_cache.usedBytes(); }
     qint64  cacheBudgetBytes() const override { return m_cache.budgetBytes(); }
     quint64 stateRevision() const override { return m_stateRevision; }
+    std::optional<bool> currentHasNonOpaqueAlpha() const override { return m_currentHasNonOpaqueAlpha; }
     DocumentPixelState pixelStorageState() const override;
     DocumentBackingRequest prepareExactBacking() const override;
     bool attachExactBacking(const DocumentBackingResult& result) override;
@@ -112,8 +114,9 @@ private:
     quint64 m_contentId = 1, m_storageEpoch = 1;
     std::shared_ptr<const ExactImageBacking> m_currentBacking;
     QImage m_backingPreview;
-    bool m_currentMemoryPyramid = false;
-    qint64 m_currentRetainedBytes = 0;
+    bool                         m_currentMemoryPyramid = false;
+    qint64                       m_currentRetainedBytes = 0;
+    std::optional<bool>          m_currentHasNonOpaqueAlpha;
     void publishState(const char* topic, QVariantMap payload);
     quint64 m_stateRevision = 1; // GUI thread; distinct from decode/cache generations
     janus::base::PerfContext m_perfContext;
@@ -150,6 +153,7 @@ private:
         std::shared_ptr<const IImagePyramid> pyramid;
         qint64 retainedBytes = 0;
         bool memoryPyramid = false;
+        std::optional<bool> hasNonOpaqueAlpha;
         FrameCache::Token cacheToken;
     };
 
@@ -175,7 +179,8 @@ private:
     // 兜底被翻页动作杀掉(实现门中1)。GUI 线程调用。
     void   scheduleStampVerify(const QString& path, qint64 mtimeMs, qint64 fileSize);
     DecodeResult decode(const QString& path, int page, bool forceFull,
-                        const std::atomic_bool* cancel = nullptr, QSize knownFullSize = {}) const;
+                        const std::atomic_bool* cancel = nullptr, QSize knownFullSize = {},
+                        janus::base::HeavyWorkLane lane = janus::base::HeavyWorkLane::Background) const;
 
     IImageSourceRegistry*        m_registry = nullptr;
     janus::plugin::IEventBus*    m_bus      = nullptr;

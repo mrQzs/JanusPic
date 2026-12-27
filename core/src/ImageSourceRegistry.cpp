@@ -1,4 +1,5 @@
 #include "ImageSourceRegistry.h"
+#include "QtImageSource.h"
 
 #include <QByteArray>
 #include <QFile>
@@ -38,9 +39,15 @@ void ImageSourceRegistry::registerSource(std::shared_ptr<IImageSource> src) {
 }
 
 std::unique_ptr<IImageStream> ImageSourceRegistry::open(const QString& filePath) {
+    if (filePath.isEmpty()) return nullptr;
     QByteArray header;
-    if (QFile f(filePath); f.open(QIODevice::ReadOnly)) {
-        header = f.read(64);
+    std::unique_ptr<QFile> openFile;
+    {
+        auto f = std::make_unique<QFile>(filePath);
+        if (f->open(QIODevice::ReadOnly)) {
+            header = f->read(64);
+            if (f->seek(0)) openFile = std::move(f);
+        }
     }
 
     std::vector<std::shared_ptr<IImageSource>> snapshot;
@@ -54,11 +61,20 @@ std::unique_ptr<IImageStream> ImageSourceRegistry::open(const QString& filePath)
     for (const auto& src : snapshot) {
         try {
             if (src->canHandle(header, filePath)) {
-                if (auto stream = src->open(filePath)) return stream;
+                if (auto* qtSrc = dynamic_cast<QtImageSource*>(src.get())) {
+                    if (auto stream = openFile ? qtSrc->openWithFile(filePath, openFile)
+                                               : qtSrc->open(filePath))
+                        return stream;
+                } else {
+                    openFile.reset();
+                    if (auto stream = src->open(filePath)) return stream;
+                }
             }
         } catch (const std::exception& ex) {
+            openFile.reset();
             warnSourceThrew(filePath, ex.what());
         } catch (...) {
+            openFile.reset();
             warnSourceThrew(filePath, nullptr);
         }
     }

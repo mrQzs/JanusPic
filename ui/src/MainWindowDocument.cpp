@@ -384,8 +384,8 @@ void MainWindow::onDirectoryChanged() {
         // B3-10 警告:常驻到问题解决(另存 / 放弃编辑 / 换图,见 updateStatus)。
         const QString warning = qtTrId("源文件已被移除，未保存的编辑仍保留；请另存副本。");
         if (d->m_statusBar) d->m_statusBar->setWarning(warning);
-        if (d->m_sourceBanner)
-            d->m_sourceBanner->present(warning, QDir::toNativeSeparators(d->m_editorSession->path()));
+        if (auto* banner = d->ensureSourceBanner())
+            banner->present(warning, QDir::toNativeSeparators(d->m_editorSession->path()));
         return;
     }
     const bool stillThere = nav->refresh();
@@ -776,13 +776,65 @@ DocumentActionStateBinder MainWindow::Impl::documentActionBinder() const {
     };
 }
 
+MainWindow::Impl::CachedDocMeta MainWindow::Impl::resolveDocumentMeta(const QString& path) {
+    CachedDocMeta out;
+    if (path.isEmpty()) return out;
+    const QFileInfo info(path);
+    const qint64 size = info.exists() ? info.size() : -1;
+    const qint64 mtimeMs = info.exists() ? info.lastModified().toMSecsSinceEpoch() : -1;
+    if (size >= 0) {
+        const auto it = m_metaCache.constFind(path);
+        if (it != m_metaCache.constEnd() && it->size == size && it->mtimeMs == mtimeMs) {
+            return *it;
+        }
+    }
+    out.size = size;
+    out.mtimeMs = mtimeMs;
+    out.meta = janus::core::readImageMetadata(path);
+    out.losslessMetadata = janus::core::isLosslessMetadataFormat(path);
+    if (size >= 0) {
+        if (!m_metaCache.contains(path)) {
+            constexpr int kMaxMetaCacheEntries = 128;
+            while (m_metaCacheOrder.size() >= kMaxMetaCacheEntries) {
+                m_metaCache.remove(m_metaCacheOrder.takeFirst());
+            }
+            m_metaCacheOrder.append(path);
+        }
+        m_metaCache.insert(path, out);
+    }
+    return out;
+}
+
+void MainWindow::Impl::scheduleConfigSync() {
+    if (m_configSyncTimer) {
+        m_configSyncTimer->start();
+    } else if (m_ctx && m_ctx->config()) {
+        m_ctx->config()->sync();
+    }
+}
+
+void MainWindow::Impl::flushConfigSync() {
+    const bool wasActive = m_configSyncTimer && m_configSyncTimer->isActive();
+    if (m_configSyncTimer) m_configSyncTimer->stop();
+    if (wasActive && m_ctx && m_ctx->config()) {
+        m_ctx->config()->sync();
+    }
+    if (m_recentMenuDirty && m_stateView
+        && m_stateView->currentKindForTest() == StateView::Kind::Welcome) {
+        rebuildRecentMenu();
+    }
+}
+
 DocumentActionSnapshot MainWindow::Impl::currentDocumentActionSnapshot(
-    bool hasPage, bool inArchive, const QString& path) const {
+    bool hasPage, bool inArchive, const QString& path,
+    std::optional<bool> knownLossless) const {
     DocumentActionSnapshot snap;
     snap.hasDocument = !path.isEmpty() || hasPage;
     snap.hasPage = hasPage;
     snap.inArchive = inArchive;
-    snap.losslessMetadata = hasPage && !inArchive && janus::core::isLosslessMetadataFormat(path);
+    snap.losslessMetadata = hasPage && !inArchive
+        && (knownLossless.has_value() ? *knownLossless
+                                      : janus::core::isLosslessMetadataFormat(path));
     snap.revealInFlight = m_revealInExplorerInFlight;
     snap.lockScreenInFlight = m_lockScreenInFlight;
     return snap;
@@ -856,13 +908,14 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 d->m_view->setFloatPreviewOptions({}, false);
             }
             const auto presentDecoded = [this, doc] {
+                const auto alphaHint = doc->currentHasNonOpaqueAlpha();
                 if (auto* tiled = doc->currentIsDownscaled() ? dynamic_cast<IPyramidDocumentSession*>(doc) : nullptr) {
                     if (const auto pyramid = tiled->currentPyramid()) {
-                        d->m_view->setPyramidImage(doc->currentImage(), pyramid);
+                        d->m_view->setPyramidImage(doc->currentImage(), pyramid, alphaHint);
                         return;
                     }
                 }
-                d->m_view->setImage(doc->currentImage(), !doc->currentIsDownscaled());
+                d->m_view->setImage(doc->currentImage(), !doc->currentIsDownscaled(), alphaHint);
             };
 
             const bool restoringActiveTab =
@@ -916,7 +969,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
                 if (animated) {
                     auto* movie = new QMovie(path);
                     if (movie->isValid())
-                        d->m_view->setMovie(movie);
+                        d->m_view->setMovie(movie, doc->currentHasNonOpaqueAlpha());
                     else {
                         delete movie;
                         presentDecoded();
@@ -1000,10 +1053,10 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // T9.2 复核修正(中2):scanCompleted 时文档尚无有效帧而未排水的
         // pending 多图动作,在首图 opened 落定后排(画布已是新图)。
         d->drainPendingScanActions();
-        // 原子持久化：path 与 zoom/rotation/flip 一起写，避免崩溃时两者错位。
+        // 原子持久化：path 与 zoom/rotation/flip 一起写入内存配置，落盘交防抖定时器或关窗刷盘。
         if (d->m_ctx && d->m_ctx->config()) {
             d->saveCurrentViewState();
-            d->m_ctx->config()->sync();
+            d->scheduleConfigSync();
         }
         // F21:archive 模式当前 path 是临时抽取文件。以 navigator 是否 archive 上下文
         // 判定(下用于最近文件/破坏性动作护栏/标题)。
@@ -1011,16 +1064,19 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             d->m_ctx && d->m_ctx->navigator() && d->m_ctx->navigator()->isArchiveContext();
         if (d->m_recent) {
             // 最近文件记**压缩包路径**(m_lastOpenPath)而非临时页——否则记的临时
-            // 路径下次会话即失效(片3复审高)。
-            d->m_recent->add(inArchive ? d->m_lastOpenPath : path);
-            d->rebuildRecentMenu();
+            // 路径下次会话即失效(片3复审高)。菜单与欢迎屏药丸按需惰性刷新，不在翻页热路径拆建控件。
+            d->m_recent->add(inArchive ? d->m_lastOpenPath : path, /*syncNow=*/false);
+            d->m_recentMenuDirty = true;
+            d->scheduleConfigSync();
         }
         d->m_zoom = d->m_view->zoom();
-        d->m_currentMeta = readImageMetadata(path);   // 打开时解析一次，状态栏/属性对话框复用
+        const auto resolvedMeta = d->resolveDocumentMeta(path);
+        d->m_currentMeta = resolvedMeta.meta;   // 打开时解析/命中缓存，状态栏/属性对话框复用
         // F21:archive 模式下当前图是**临时抽取副本**——删除/改名/移动/覆盖式保存
         // 作用于副本语义错误(设计 §6.4),禁用;复制到文件夹(导出包外)/另存为
         // (新文件)/复制文件/设壁纸仍允许。inArchive 已于上文最近文件处求得。
-        d->applyDocumentActionState(d->currentDocumentActionSnapshot(true, inArchive, path));
+        d->applyDocumentActionState(
+            d->currentDocumentActionSnapshot(true, inArchive, path, resolvedMeta.losslessMetadata));
         d->updateStatus();
         d->updateHud();
         d->syncThumbnails();
@@ -1051,6 +1107,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             nav && !nav->isScanning())
             d->prefetchNeighbors();
     } else if (topic == QString::fromUtf8(topics::kDocumentLoading)) {
+        if (d->m_thumbModel) d->m_thumbModel->deferDispatch(100);
         const QString path = payload.value(QStringLiteral("path")).toString();
         // F18 片3c:世代失效点——新加载意图使在途 APNG 候选作废并取消。
         d->invalidateApngCandidate();
@@ -1063,9 +1120,12 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
             d->refreshUndoActions();
             statusBar()->showMessage(qtTrId("正在加载第 %1 页…")
                 .arg(payload.value(QStringLiteral("page")).toInt() + 1));
-            if (d->m_pagePill && d->m_ctx && d->m_ctx->document())   // 胶囊先写目标页(弱色)
-                d->m_pagePill->setPage(payload.value(QStringLiteral("page")).toInt() + 1,
-                                    d->m_ctx->document()->pageCount(), true);
+            if (d->m_ctx && d->m_ctx->document()) {   // 胶囊先写目标页(弱色)
+                if (auto* pill = d->ensurePagePill()) {
+                    pill->setPage(payload.value(QStringLiteral("page")).toInt() + 1,
+                                  d->m_ctx->document()->pageCount(), true);
+                }
+            }
             return;
         }
         // 切换/加载新文档时立即作废旧元数据并禁用属性入口，避免在加载完成前
@@ -1123,6 +1183,7 @@ void MainWindow::onDocumentEvent(QString topic, QVariantMap payload) {
         // 目录)。计数在 seed close() 时递增,每个 closed 消费一次。
         if (d->m_stateView) {
             if (!seedClosed) {
+                if (d->m_recentMenuDirty) d->rebuildRecentMenu();
                 d->m_stateView->showWelcome();
             } else if (d->m_stateView->currentKindForTest() == StateView::Kind::Welcome) {
                 // Earlier opened/loading events may have been superseded before

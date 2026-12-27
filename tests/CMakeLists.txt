@@ -149,6 +149,7 @@ janus_add_test_plugin(tPluginRollbackInitThrow fixtures/plugins/RollbackInitThro
 # 复核(L5/H2 路径 B):排在失败插件之后的插件(证延续加载)+ activate/shutdown 双抛。
 janus_add_test_plugin(tPluginAfterRegister fixtures/plugins/AfterRegisterPlugin.cpp)
 janus_add_test_plugin(tPluginActivateShutdownThrow fixtures/plugins/ActivateShutdownThrowPlugin.cpp)
+janus_add_test_plugin(tPluginLazyCommand fixtures/plugins/LazyCommandPlugin.cpp)
 
 set(_plugin_fixture_root "$<TARGET_FILE_DIR:tPluginSdkSuite>/plugin-manager-fixtures")
 add_custom_target(tPluginManagerFixtures ALL
@@ -171,6 +172,7 @@ add_custom_target(tPluginManagerFixtures ALL
         "${_plugin_fixture_root}/activate-throw-root/com.janus.test-peer"
         "${_plugin_fixture_root}/activate-throw-root/com.janus.test-activate-throw"
         "${_plugin_fixture_root}/activate-throw-root/com.janus.test-zafter"
+        "${_plugin_fixture_root}/lazy-root/com.janus.test-lazy"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:tPluginCompatible>"
         "${_plugin_fixture_root}/compatible-root/com.janus.test-compatible/$<TARGET_FILE_NAME:tPluginCompatible>"
@@ -275,6 +277,12 @@ add_custom_target(tPluginManagerFixtures ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/after-register-plugin.json.in"
         "${_plugin_fixture_root}/activate-throw-root/com.janus.test-zafter/plugin.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:tPluginLazyCommand>"
+        "${_plugin_fixture_root}/lazy-root/com.janus.test-lazy/$<TARGET_FILE_NAME:tPluginLazyCommand>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/plugins/lazy-command-plugin.json.in"
+        "${_plugin_fixture_root}/lazy-root/com.janus.test-lazy/plugin.json"
     VERBATIM)
 add_dependencies(tPluginManagerFixtures
     tPluginCompatible
@@ -287,7 +295,8 @@ add_dependencies(tPluginManagerFixtures
     tPluginRollbackInitFalse
     tPluginRollbackInitThrow
     tPluginAfterRegister
-    tPluginActivateShutdownThrow)
+    tPluginActivateShutdownThrow
+    tPluginLazyCommand)
 
 if(NOT JANUS_HEADLESS_CORE_ONLY)
 set(_janus_compare_window_sources
@@ -2484,7 +2493,7 @@ janus_configure_test_env(PluginMarketplacePosix OFFSCREEN STDERR_LOGGING TIMEOUT
 add_test(NAME ParamSchema COMMAND tPluginSdkSuite --suite ParamSchema)
 janus_configure_test_env(ParamSchema OFFSCREEN LABELS CoreEngine)
 
-# ---- tCoreSuite (33 suites) ----
+# ---- tCoreSuite (34 suites) ----
 add_executable(tCoreSuite
     DirectoryNavigatorTest.cpp
     RecentFilesTest.cpp
@@ -2519,9 +2528,11 @@ add_executable(tCoreSuite
     ImageAttributesTest.cpp
     ImgKernelTest.cpp
     CoreFacadeTest.cpp
+    PerfBenchmarkWaitTest.cpp
+    PerfBenchmarkWait.h
     TestDng.h
 )
-janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel CoreFacade)
+janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel CoreFacade PerfBenchmarkWait)
 target_include_directories(tCoreSuite PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/libs/imgkernel/src)
 target_compile_definitions(tCoreSuite PRIVATE JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(tCoreSuite PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test Qt6::Gui janus::imgkernel)
@@ -2598,6 +2609,8 @@ add_test(NAME ImageAttributes COMMAND tCoreSuite --suite ImageAttributes)
 janus_configure_test_env(ImageAttributes OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 add_test(NAME CoreFacade COMMAND tCoreSuite --suite CoreFacade)
 janus_configure_test_env(CoreFacade OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
+add_test(NAME PerfBenchmarkWait COMMAND tCoreSuite --suite PerfBenchmarkWait)
+janus_configure_test_env(PerfBenchmarkWait OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
 # ---- tHarmonyNapiSuite (1 suite) ----
 add_executable(tHarmonyNapiSuite
@@ -2862,7 +2875,7 @@ target_link_libraries(tPerfTrace PRIVATE janus::perf janus-perf-core Qt6::Core Q
 add_test(NAME PerfTrace COMMAND tPerfTrace)
 janus_configure_test_env(PerfTrace OFFSCREEN LABELS CoreEngine)
 
-add_executable(tPerfBenchmark PerfBenchmarkTest.cpp BenchUtil.h ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.h ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.cpp ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.h ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h)
+add_executable(tPerfBenchmark PerfBenchmarkTest.cpp BenchUtil.h PerfBenchmarkWait.h ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src/ColorAdjustEngine.h ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/convert/src/ConvertEngine.h ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.cpp ${CMAKE_SOURCE_DIR}/plugins/filters/src/Lut3D.h ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.cpp ${CMAKE_SOURCE_DIR}/plugins/mosaic/src/MosaicEngine.h)
 target_include_directories(tPerfBenchmark PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/plugins/color-adjust/src ${CMAKE_SOURCE_DIR}/plugins/convert/src ${CMAKE_SOURCE_DIR}/plugins/filters/src ${CMAKE_SOURCE_DIR}/plugins/mosaic/src)
 target_link_libraries(tPerfBenchmark PRIVATE janus::janus-core janus::janus-base janus::imgkernel Qt6::Gui Qt6::Test)
 if(WIN32)

@@ -85,8 +85,8 @@ void collectContent(ExifContent* content, void* userData) {
 
 // 用 ExifLoader 从内存分块喂入：避免 exif_data_new_from_file 的 fopen 对
 // Windows Unicode 路径的限制，并在拿到足够数据后提前停止（不整块读大图）。
-ExifData* loadExif(const QString& filePath) {
-    return detail::loadExifFromFile(filePath);
+ExifData* loadExif(const QString& filePath, bool* authoritativeEmptyOut = nullptr) {
+    return detail::loadExifFromFile(filePath, authoritativeEmptyOut);
 }
 
 }  // namespace
@@ -96,8 +96,9 @@ ImageMetadata readImageMetadata(const QString& filePath) {
     ImageMetadata meta;
 #if JANUS_HAS_LIBEXIF
     if (filePath.isEmpty()) return meta;
-    ExifData* data = loadExif(filePath);
-    if (!data) return readContainerImageMetadata(filePath);
+    bool authoritativeEmpty = false;
+    ExifData* data = loadExif(filePath, &authoritativeEmpty);
+    if (!data) return authoritativeEmpty ? meta : readContainerImageMetadata(filePath);
 
     // 先收集全部条目：exif_loader_get_data 可能返回一个非空 ExifData，但因数据
     // 截断/非法 TIFF 头而没有任何有效条目。据实际条目判定 hasExif，避免把残缺

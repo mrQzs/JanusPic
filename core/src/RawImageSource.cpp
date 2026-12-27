@@ -117,10 +117,10 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     if (!canHandle({}, filePath)) return nullptr;
     janus::base::HeavyWorkPermit permit;
 
+    detail::RawStreamHolder stream(filePath);
     auto rawPtr = std::make_unique<LibRaw>();
     LibRaw& raw = *rawPtr;
-    detail::QFileRawDatastream stream(filePath);
-    if (raw.open_datastream(&stream) != LIBRAW_SUCCESS) return nullptr;
+    if (stream.open(raw) != LIBRAW_SUCCESS) return nullptr;
 
     // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
     // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
@@ -155,8 +155,7 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
             }
         }
         raw.recycle();   // 冲洗残留清理后重开走预览路径
-        detail::QFileRawDatastream thumbStream(filePath);
-        if (raw.open_datastream(&thumbStream) != LIBRAW_SUCCESS)
+        if (stream.open(raw) != LIBRAW_SUCCESS)
             return nullptr;
         if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;
 

@@ -94,6 +94,8 @@ protected:
     void resizeEvent(QResizeEvent* e) override; // dropzone 宽随视口钳制
 
 private:
+    void     ensureRecentThumbs();
+    void     ensureThemeApplied();
     QWidget* buildWelcomePage();
     QWidget* buildLoadingPage();
     QWidget* buildErrorPage();
@@ -115,6 +117,8 @@ private:
     Kind            m_kind  = Kind::None;
     QStackedWidget* m_stack = nullptr;
     bool            m_applyingTheme = false;
+    bool            m_themeApplied = false;
+    bool            m_recentChipsDirty = false;
 
     BrandLogo*   m_logo      = nullptr;   // welcome
     QWidget*     m_welcome   = nullptr;

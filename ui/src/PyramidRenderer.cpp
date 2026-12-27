@@ -215,8 +215,11 @@ void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scal
     m_visibleReady = m_visibleTotal = 0;
     if (selection == ViewportSelection::Empty) return;
     const QSize full = sourceSize();
+    const bool hasClip = p->hasClipping();
+    const QRectF clipRect = hasClip ? p->clipBoundingRect() : QRectF();
     if (selection == ViewportSelection::Overview) {
-        p->drawImage(QRectF(QPointF(), full), m_overview, QRectF(m_overview.rect()));
+        if (!hasClip || QRectF(QPointF(), full).intersects(clipRect))
+            p->drawImage(QRectF(QPointF(), full), m_overview, QRectF(m_overview.rect()));
         pump(); return;
     }
     m_visibleTotal = int(m_visible.size());
@@ -231,13 +234,17 @@ void PyramidRenderer::paint(QPainter* p, const QRectF& visibleSource, qreal scal
     for (const Key key : std::as_const(m_visible)) {
         const QRect core = coreRect(key);
         const QRectF target(core.x() / rx, core.y() / ry, core.width() / rx, core.height() / ry);
-        p->save();
-        p->setClipRect(target, Qt::IntersectClip);
         auto it = m_cache.find(key);
-        if (it == m_cache.end()) complete = false;
-        if (it != m_cache.end()) {
+        if (it == m_cache.end()) {
+            complete = false;
+        } else {
             ++m_visibleReady;
             it->used = ++m_tick;
+        }
+        if (hasClip && !target.intersects(clipRect)) continue;
+        p->save();
+        p->setClipRect(target, Qt::IntersectClip);
+        if (it != m_cache.end()) {
             const QRect r = it->region;
             p->drawImage(QRectF(r.x() / rx, r.y() / ry, r.width() / rx, r.height() / ry),
                          it->display, QRectF(it->display.rect()));

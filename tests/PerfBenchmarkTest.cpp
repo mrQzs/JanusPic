@@ -1,5 +1,6 @@
 // Process-isolated benchmark; see scripts/run-perf.py. No default CTest timing gate.
 #include "BenchUtil.h"
+#include "PerfBenchmarkWait.h"
 #include "DocumentSession.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/base/ThreadPoolTuning.h"
@@ -342,15 +343,16 @@ public:
         require(!image.isNull(), QStringLiteral("Decoder returned an empty frame: ") + file);
         return image;
     }
-    void waitFor(const std::function<bool()>& ready, const char* failure) {
-        QElapsedTimer timer; timer.start();
-        while (!ready() && timer.elapsed() < 120000) {
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 2);
-            QThread::msleep(1);
-        }
-        require(ready(), QString::fromLatin1(failure));
+    void waitFor(const std::function<bool()>& ready, const char* failure,
+                 const std::function<bool()>& canBlockForEvents = [] { return true; }) {
+        require(perf_wait::waitFor(ready, canBlockForEvents, 120000), QString::fromLatin1(failure));
     }
-    void drain() { waitFor([this] { return diagnostics()->idleForDiagnostics(); }, "Timed out draining document work"); }
+    void drain() {
+        auto* d = diagnostics();
+        waitFor([d] { return d->idleForDiagnostics(); }, "Timed out draining document work",
+                [d] { return d->queuedDecodesForTest() > 0 || d->submittedDecodesForTest() > 0
+                          || d->verifyInFlightForTest() > 0; });
+    }
     void ready(const QString& file) {
         waitFor([&] { return doc->currentPath() == file && !doc->currentImage().isNull(); }, "Timed out waiting for requested frame");
     }

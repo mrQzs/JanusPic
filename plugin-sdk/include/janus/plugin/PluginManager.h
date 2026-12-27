@@ -91,9 +91,28 @@ public:
     // authenticated candidates. Installing a package never hot-loads a DLL.
     void setVerifiedPluginProvider(std::function<QList<VerifiedPluginCandidate>()> provider);
 
+    // Returns true iff the plugin's shared library has actually been loaded and
+    // instantiated in this session (false while a lazy plugin is still backed
+    // only by static manifest command placeholders).
+    bool isPluginMaterialized(const QString& id) const;
+
 private:
+    struct LazyCommandSpec {
+        QString    id;
+        QByteArray titleTrId;
+        QString    anchor;
+        QString    shortcut;
+    };
+    struct LazyManifestSpec {
+        QVector<LazyCommandSpec> commands;
+        QStringList              requiredServices;
+    };
     struct Loaded;
     PluginEntry* entryById(const QString& id);
+    bool materializeEntry(PluginEntry& entry,
+                          const std::function<bool(QString*)>& packageRevalidator,
+                          Loaded& outRec);
+    void triggerLazyCommand(QString pluginId, QString commandId);
     janus::core::ICoreContext*                  m_ctx;
     janus::base::IConfigStore*                  m_config;
     IScopedContextFactory*                      m_scopedFactory = nullptr;
@@ -101,6 +120,7 @@ private:
     QSet<QString>                               m_trustedPluginIds;
     std::function<QList<VerifiedPluginCandidate>()> m_verifiedProvider;
     QHash<QString, std::function<bool(QString*)>> m_verifiedRevalidators;
+    QHash<QString, LazyManifestSpec>            m_lazySpecs;
     QList<PluginEntry>                          m_entries;
     std::vector<std::unique_ptr<Loaded>>        m_loaded;
 };

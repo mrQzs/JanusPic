@@ -27,7 +27,7 @@ public:
         m.license   = QStringLiteral("Apache-2.0");
         m.abi       = QStringLiteral("janus-plugin-2.3");
         m.category  = QStringLiteral("edit");
-        m.lazy      = false;
+        m.lazy      = true;
         m.load_mode = QStringLiteral("in-process");
         m.ui_anchors = {QStringLiteral("main_menu/plugins")};
         return m;

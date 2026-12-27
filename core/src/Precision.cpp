@@ -1,7 +1,12 @@
 #include "janus/core/Precision.h"
 
+#include <QFloat16>
 #include <QRgb>
 #include <QRgba64>
+#include <QSysInfo>
+
+#include <cmath>
+#include <cstring>
 
 namespace janus::core {
 
@@ -139,6 +144,102 @@ void writeCodeValueRow(QImage& image, int y, const int* rgba) {
                        qRound(clampCode(rgba[x * 4 + 1]) / 257.0),
                        qRound(clampCode(rgba[x * 4 + 2]) / 257.0),
                        qRound(clampCode(rgba[x * 4 + 3]) / 257.0));
+    }
+}
+
+bool imageHasNonOpaqueAlpha(const QImage& image) {
+    if (image.isNull() || !image.hasAlphaChannel()) return false;
+    const int w = image.width();
+    const int h = image.height();
+    if (w <= 0 || h <= 0) return false;
+
+    switch (image.format()) {
+    case QImage::Format_ARGB32:
+    case QImage::Format_ARGB32_Premultiplied: {
+        for (int y = 0; y < h; ++y) {
+            const auto* line = reinterpret_cast<const quint32*>(image.constScanLine(y));
+            int x = 0;
+            for (; x + 1 < w; x += 2) {
+                quint64 pair = 0;
+                std::memcpy(&pair, line + x, sizeof(pair));
+                if ((pair & 0xFF000000FF000000ULL) != 0xFF000000FF000000ULL)
+                    return true;
+            }
+            if (x < w && (line[x] >> 24) != 0xFFu) return true;
+        }
+        return false;
+    }
+    case QImage::Format_RGBA8888:
+    case QImage::Format_RGBA8888_Premultiplied: {
+        for (int y = 0; y < h; ++y) {
+            const uchar* line = image.constScanLine(y);
+            int x = 0;
+            if constexpr (QSysInfo::ByteOrder == QSysInfo::LittleEndian) {
+                const auto* px = reinterpret_cast<const quint32*>(line);
+                for (; x + 1 < w; x += 2) {
+                    quint64 pair = 0;
+                    std::memcpy(&pair, px + x, sizeof(pair));
+                    if ((pair & 0xFF000000FF000000ULL) != 0xFF000000FF000000ULL)
+                        return true;
+                }
+            }
+            for (; x < w; ++x) {
+                if (line[x * 4 + 3] != 0xFFu) return true;
+            }
+        }
+        return false;
+    }
+    case QImage::Format_RGBA64:
+    case QImage::Format_RGBA64_Premultiplied: {
+        for (int y = 0; y < h; ++y) {
+            const auto* line = reinterpret_cast<const QRgba64*>(image.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                if (line[x].alpha8() != 0xFFu) return true;
+            }
+        }
+        return false;
+    }
+    case QImage::Format_RGBA16FPx4:
+    case QImage::Format_RGBA16FPx4_Premultiplied: {
+        for (int y = 0; y < h; ++y) {
+            const auto* line = reinterpret_cast<const qfloat16*>(image.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const float a = float(line[qsizetype(x) * 4 + 3]);
+                if (std::isfinite(a) && (a <= 0.0f || (a < 1.0f && a * 255.0f < 254.5f)))
+                    return true;
+            }
+        }
+        return false;
+    }
+    case QImage::Format_RGBA32FPx4:
+    case QImage::Format_RGBA32FPx4_Premultiplied: {
+        for (int y = 0; y < h; ++y) {
+            const auto* line = reinterpret_cast<const float*>(image.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const float a = line[qsizetype(x) * 4 + 3];
+                if (std::isfinite(a) && (a <= 0.0f || (a < 1.0f && a * 255.0f < 254.5f)))
+                    return true;
+            }
+        }
+        return false;
+    }
+    case QImage::Format_Alpha8: {
+        for (int y = 0; y < h; ++y) {
+            const uchar* line = image.constScanLine(y);
+            for (int x = 0; x < w; ++x) {
+                if (line[x] != 0xFFu) return true;
+            }
+        }
+        return false;
+    }
+    default: {
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                if (image.pixelColor(x, y).alpha() != 255) return true;
+            }
+        }
+        return false;
+    }
     }
 }
 

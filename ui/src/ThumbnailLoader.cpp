@@ -6,14 +6,18 @@
 #include "janus/core/IImageSource.h"
 #include "janus/core/SystemThumbnailer.h"
 
+#include <QDeadlineTimer>
 #include <QDebug>
 #include <QHash>
 #include <QImage>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QStringList>
 #include <QThreadPool>
+#include <QTimer>
 
+#include <algorithm>
 #include <atomic>
 #include <exception>
 #include <mutex>
@@ -31,6 +35,19 @@ struct Counters {
     const quint64 session;
     std::atomic<qint64> queued{0}, active{0}, pending{0}, workingBytes{0}, pendingBytes{0};
     std::atomic<qint64> delivering{0}, guiBytes{0};
+    std::atomic<int> poolInFlight{0};
+};
+
+struct PoolFlightLease {
+    explicit PoolFlightLease(std::shared_ptr<Counters> c) : counters(std::move(c)) {
+        counters->poolInFlight.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~PoolFlightLease() {
+        counters->poolInFlight.fetch_sub(1, std::memory_order_relaxed);
+    }
+    PoolFlightLease(const PoolFlightLease&) = delete;
+    PoolFlightLease& operator=(const PoolFlightLease&) = delete;
+    std::shared_ptr<Counters> counters;
 };
 
 struct Request {
@@ -50,7 +67,8 @@ struct Request {
     }
     void cancel() {
         cancelled.store(true, std::memory_order_release);
-        base::wakeHeavyWorkWaiters();
+        if (dispatched) base::wakeHeavyWorkWaiters();
+        else dequeue();
         // The event captures the request, not a QImage. An invalidation can
         // release a posted image even while the GUI has not processed its event.
         discard();
@@ -125,6 +143,7 @@ struct Request {
     const quint64 generation;
     const base::PerfContext trace;
     std::atomic_bool cancelled{false}, queued{true};
+    bool dispatched = false;
     std::mutex mutex;
     QImage result;
     bool pending = false, ownsSlot = false, running = false;
@@ -209,9 +228,19 @@ QImage decode(core::IImageSourceRegistry* registry, const std::shared_ptr<Reques
 } // namespace
 
 struct ThumbnailLoader::State {
+    static constexpr int kGatePollMs = 25;
+    static constexpr int kStarvationCapMs = 1000;
+
     State(ThumbnailLoader* owner, core::IImageSourceRegistry* registry)
-        : owner(owner), registry(registry) {
+        : owner(owner), registry(registry), pendingTimer(owner) {
         pool.setMaxThreadCount(base::heavyWorkLimit());
+        pendingTimer.setSingleShot(true);
+        QObject::connect(&pendingTimer, &QTimer::timeout, owner, [this] {
+            pumpPendingDispatch();
+        });
+    }
+    bool hasDispatchControl() const {
+        return static_cast<bool>(dispatchGate) || !deferDeadline.hasExpired();
     }
     void report() {
         perf::counter(owner, "perfInFlight", "ui.thumbnail.inflight_paths", requests.size());
@@ -225,14 +254,127 @@ struct ThumbnailLoader::State {
         owner->setProperty("perfGuiDeliveryImages", state.guiDeliveryImages);
         owner->setProperty("perfGuiDeliveryBytes", state.guiDeliveryBytes);
     }
+    void submitToPool(const std::shared_ptr<Request>& request) {
+        request->dispatched = true;
+        auto lease = std::make_shared<PoolFlightLease>(counters);
+        base::perfInstant("ui.thumbnail.submit", request->trace, qint64(request->generation));
+        pool.start([owner = this->owner, registry = this->registry, request,
+                    lease = std::move(lease)]() mutable {
+            const auto& counters = request->counters;
+            counters->add(counters->active, 1, "ui.thumbnail.active_tasks", request->trace);
+            request->dequeue();
+            {
+                const auto active = qScopeGuard([&] {
+                    counters->add(counters->active, -1, "ui.thumbnail.active_tasks", request->trace);
+                });
+                base::perfInstant("ui.thumbnail.worker_start", request->trace);
+                base::PerfScope work("ui.thumbnail.work", request->trace);
+                QImage thumb;
+                try { thumb = decode(registry, request); }
+                catch (const std::exception& error) {
+                    qWarning() << "Thumbnail decode threw for" << request->path << ':' << error.what();
+                } catch (...) {
+                    qWarning() << "Thumbnail decode threw an unknown exception for" << request->path;
+                }
+                if (request->cancelled.load(std::memory_order_acquire)) {
+                    work.outcome("cancelled");
+                    thumb = {};
+                    request->finishCancelled();
+                } else {
+                    if (thumb.isNull()) work.outcome("failed");
+                    if (!request->complete(std::move(thumb))) work.outcome("cancelled");
+                }
+            }
+            lease.reset();
+            base::perfInstant("ui.thumbnail.posted", request->trace);
+            QMetaObject::invokeMethod(owner, [owner, request] { owner->m_state->deliver(request); },
+                                      Qt::QueuedConnection);
+        });
+    }
+    void prunePendingFront() {
+        while (!pendingOrder.isEmpty()) {
+            const auto it = requests.constFind(pendingOrder.first());
+            if (it == requests.cend() || it.value()->dispatched ||
+                it.value()->cancelled.load(std::memory_order_acquire)) {
+                pendingOrder.removeFirst();
+                continue;
+            }
+            break;
+        }
+    }
+    void pumpPendingDispatch() {
+        if (stopping) {
+            pendingTimer.stop();
+            pendingOrder.clear();
+            return;
+        }
+        prunePendingFront();
+        if (pendingOrder.isEmpty()) {
+            pendingTimer.stop();
+            starvationArmed = false;
+            return;
+        }
+        const qint64 remainingDefer = deferDeadline.remainingTime();
+        if (remainingDefer > 0) {
+            if (!pendingTimer.isActive() || pendingTimer.remainingTime() > remainingDefer)
+                pendingTimer.start(int(remainingDefer));
+            return;
+        }
+        const bool gateBlocked = dispatchGate && !dispatchGate();
+        if (gateBlocked) {
+            if (!starvationArmed) {
+                starvationArmed = true;
+                gateStarvationDeadline = QDeadlineTimer(kStarvationCapMs);
+            }
+            if (!gateStarvationDeadline.hasExpired()) {
+                if (!pendingTimer.isActive()) pendingTimer.start(kGatePollMs);
+                return;
+            }
+        }
+        const int poolCap = std::max(1, base::heavyWorkLimit());
+        const int inFlight = counters->poolInFlight.load(std::memory_order_relaxed);
+        const int freePoolSlots = std::max(0, poolCap - inFlight);
+        if (freePoolSlots <= 0) return;
+
+        int budget = freePoolSlots;
+        if (dispatchGate) {
+            const int freePermits = gateBlocked ? 1 : std::max(1, base::availableHeavyWorkPermits());
+            budget = std::min(freePoolSlots, freePermits);
+        }
+        int dispatchedNow = 0;
+        while (dispatchedNow < budget && !pendingOrder.isEmpty()) {
+            const QString path = pendingOrder.takeFirst();
+            const auto it = requests.constFind(path);
+            if (it == requests.cend() || it.value()->dispatched ||
+                it.value()->cancelled.load(std::memory_order_acquire))
+                continue;
+            submitToPool(it.value());
+            ++dispatchedNow;
+        }
+        if (dispatchedNow > 0) starvationArmed = false;
+        prunePendingFront();
+        if (pendingOrder.isEmpty()) {
+            pendingTimer.stop();
+        } else if (counters->poolInFlight.load(std::memory_order_relaxed) == 0 &&
+                   !pendingTimer.isActive()) {
+            pendingTimer.start(kGatePollMs);
+        }
+    }
     void invalidate() {
         ++generation;
+        pendingTimer.stop();
+        pendingOrder.clear();
+        starvationArmed = false;
         // Mark every token before freeing any delivery credit. Otherwise a
         // waiting old task could take a just-released credit while we are still
         // walking the request map and begin another avoidable file read.
-        for (const auto& request : requests)
+        bool wakePoolWaiters = false;
+        for (const auto& request : requests) {
             request->cancelled.store(true, std::memory_order_release);
-        if (!requests.isEmpty()) base::wakeHeavyWorkWaiters();
+            if (request->dispatched) wakePoolWaiters = true;
+            else request->dequeue();
+        }
+        if (wakePoolWaiters) base::wakeHeavyWorkWaiters();
         for (const auto& request : requests) request->discard();
         pool.clear();
         requests.clear();
@@ -257,28 +399,31 @@ struct ThumbnailLoader::State {
             base::perfInstant("ui.thumbnail.stale_delivery", request->trace);
             report();
             notifyDrained();
+            if (!stopping && !pendingOrder.isEmpty()) pumpPendingDispatch();
             return;
         }
-        const auto counters = request->counters;
+        const auto reqCounters = request->counters;
         const QPointer<ThumbnailLoader> liveOwner(owner);
         qint64 deliveryBytes = 0;
-        counters->add(counters->delivering, 1, "ui.thumbnail.gui_delivery_images", request->trace);
+        reqCounters->add(reqCounters->delivering, 1, "ui.thumbnail.gui_delivery_images", request->trace);
         // Declared before image so its backing is released before the counters
         // reach zero. Receivers may synchronously close or delete the loader.
-        const auto delivered = qScopeGuard([&, counters, liveOwner] {
-            counters->add(counters->guiBytes, -deliveryBytes,
-                          "ui.thumbnail.gui_delivery_image_bytes", request->trace);
-            counters->add(counters->delivering, -1,
-                          "ui.thumbnail.gui_delivery_images", request->trace);
+        const auto delivered = qScopeGuard([&, reqCounters, liveOwner] {
+            reqCounters->add(reqCounters->guiBytes, -deliveryBytes,
+                             "ui.thumbnail.gui_delivery_image_bytes", request->trace);
+            reqCounters->add(reqCounters->delivering, -1,
+                             "ui.thumbnail.gui_delivery_images", request->trace);
             if (liveOwner) {
                 liveOwner->m_state->report();
                 liveOwner->m_state->notifyDrained();
+                if (!liveOwner->m_state->stopping && !liveOwner->m_state->pendingOrder.isEmpty())
+                    liveOwner->m_state->pumpPendingDispatch();
             }
         });
         QImage image = request->take();
         deliveryBytes = image.sizeInBytes();
-        counters->add(counters->guiBytes, deliveryBytes,
-                      "ui.thumbnail.gui_delivery_image_bytes", request->trace);
+        reqCounters->add(reqCounters->guiBytes, deliveryBytes,
+                         "ui.thumbnail.gui_delivery_image_bytes", request->trace);
         requests.remove(request->path);
         report();
         // Emit last: a receiver may invalidate or destroy the loader.
@@ -289,6 +434,12 @@ struct ThumbnailLoader::State {
     ThumbnailLoader* owner;
     core::IImageSourceRegistry* registry;
     QThreadPool pool;
+    QTimer pendingTimer;
+    std::function<bool()> dispatchGate;
+    QDeadlineTimer deferDeadline{0};
+    QDeadlineTimer gateStarvationDeadline{0};
+    QStringList pendingOrder;
+    bool starvationArmed = false;
     std::shared_ptr<Counters> counters = std::make_shared<Counters>();
     QHash<QString, std::shared_ptr<Request>> requests;
     quint64 generation = 0;
@@ -307,6 +458,25 @@ ThumbnailLoader::~ThumbnailLoader() {
     m_state->pool.waitForDone();
 }
 
+void ThumbnailLoader::setDispatchGate(std::function<bool()> canDispatch) {
+    m_state->dispatchGate = std::move(canDispatch);
+    if (!m_state->stopping && !m_state->pendingOrder.isEmpty())
+        m_state->pumpPendingDispatch();
+}
+
+void ThumbnailLoader::deferDispatch(int settleMs) {
+    if (m_state->stopping) return;
+    if (settleMs <= 0) {
+        m_state->deferDeadline = QDeadlineTimer(0);
+        if (!m_state->pendingOrder.isEmpty()) m_state->pumpPendingDispatch();
+        return;
+    }
+    m_state->deferDeadline = QDeadlineTimer(settleMs);
+    m_state->starvationArmed = true;
+    m_state->gateStarvationDeadline = QDeadlineTimer(std::max(settleMs + 900, State::kStarvationCapMs));
+    m_state->pendingTimer.start(settleMs);
+}
+
 void ThumbnailLoader::clearPending() {
     base::perfInstant("ui.thumbnail.cancel_generation", perf::context(this),
                       qint64(m_state->generation));
@@ -316,18 +486,29 @@ void ThumbnailLoader::clearPending() {
 void ThumbnailLoader::retainRequests(const QSet<QString>& wanted) {
     // Mark all obsolete requests before releasing any image/credit, so another
     // obsolete waiter cannot start I/O using a credit freed by this operation.
-    bool cancelledAny = false;
+    bool wakePoolWaiters = false;
     for (const auto& request : m_state->requests)
         if (!wanted.contains(request->path)) {
             request->cancelled.store(true, std::memory_order_release);
-            cancelledAny = true;
+            if (request->dispatched) wakePoolWaiters = true;
         }
-    if (cancelledAny) base::wakeHeavyWorkWaiters();
+    if (wakePoolWaiters) base::wakeHeavyWorkWaiters();
     for (auto it = m_state->requests.begin(); it != m_state->requests.end();) {
         if (wanted.contains(it.key())) { ++it; continue; }
         base::perfInstant("ui.thumbnail.cancel_not_visible", it.value()->trace);
+        if (!it.value()->dispatched) it.value()->dequeue();
         it.value()->discard();
         it = m_state->requests.erase(it);
+    }
+    if (!m_state->pendingOrder.isEmpty()) {
+        m_state->pendingOrder.erase(
+            std::remove_if(m_state->pendingOrder.begin(), m_state->pendingOrder.end(),
+                           [&](const QString& p) { return !wanted.contains(p); }),
+            m_state->pendingOrder.end());
+        if (m_state->pendingOrder.isEmpty()) {
+            m_state->pendingTimer.stop();
+            m_state->starvationArmed = false;
+        }
     }
     // Queued lambdas retain only small request metadata; cancelled ones check
     // their token before quota acquisition or opening a file. Clearing the pool
@@ -365,43 +546,19 @@ void ThumbnailLoader::request(const QString& path, int edgePx) {
     if (old != m_state->requests.cend()) {
         if (old.value()->edge == edgePx) return;
         old.value()->cancel();
+        m_state->pendingOrder.removeAll(path);
     }
     const auto trace = base::perfNewContext(perf::context(this));
     auto request = std::make_shared<Request>(m_state->counters, path, edgePx,
                                               m_state->generation, trace);
     m_state->requests.insert(path, request);
     m_state->report();
-    base::perfInstant("ui.thumbnail.submit", trace, qint64(m_state->generation));
-    m_state->pool.start([this, registry = m_state->registry, request] {
-        const auto& counters = request->counters;
-        counters->add(counters->active, 1, "ui.thumbnail.active_tasks", request->trace);
-        request->dequeue();
-        {
-            const auto active = qScopeGuard([&] {
-                counters->add(counters->active, -1, "ui.thumbnail.active_tasks", request->trace);
-            });
-            base::perfInstant("ui.thumbnail.worker_start", request->trace);
-            base::PerfScope work("ui.thumbnail.work", request->trace);
-            QImage thumb;
-            try { thumb = decode(registry, request); }
-            catch (const std::exception& error) {
-                qWarning() << "Thumbnail decode threw for" << request->path << ':' << error.what();
-            } catch (...) {
-                qWarning() << "Thumbnail decode threw an unknown exception for" << request->path;
-            }
-            if (request->cancelled.load(std::memory_order_acquire)) {
-                work.outcome("cancelled");
-                thumb = {};
-                request->finishCancelled();
-            } else {
-                if (thumb.isNull()) work.outcome("failed");
-                if (!request->complete(std::move(thumb))) work.outcome("cancelled");
-            }
-        }
-        base::perfInstant("ui.thumbnail.posted", request->trace);
-        QMetaObject::invokeMethod(this, [this, request] { m_state->deliver(request); },
-                                  Qt::QueuedConnection);
-    });
+    if (!m_state->hasDispatchControl() && m_state->pendingOrder.isEmpty()) {
+        m_state->submitToPool(request);
+        return;
+    }
+    m_state->pendingOrder.append(path);
+    m_state->pumpPendingDispatch();
 }
 
 } // namespace janus::ui

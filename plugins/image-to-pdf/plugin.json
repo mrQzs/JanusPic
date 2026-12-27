@@ -9,9 +9,19 @@
   "category": "tool",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
   "third_party": [],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": []
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [],
+  "commands": [
+    {
+      "id": "com.janus.image-to-pdf.export",
+      "title": "图片转 PDF(&P)...",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+D"
+    }
+  ]
 }

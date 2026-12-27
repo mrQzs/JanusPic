@@ -64,6 +64,7 @@ private slots:
     void setMovieAnimatesFrames();
     // F18 HUD 片1:QMovie 通道统一控制适配器。
     void animPlaybackAdaptsMovieChannel();
+    void setMoviePreservesFirstFrameDurationAndHandlesInvalidMovie();
 };
 
 void ImageViewAnimationTest::animPlaybackAdaptsMovieChannel() {
@@ -215,6 +216,40 @@ void ImageViewAnimationTest::setMovieAnimatesFrames() {
     // Wait up to 2 seconds for at least 2 frame changes (2 frames at 50cs each = 1s)
     QTRY_VERIFY_WITH_TIMEOUT(framesReceived >= 2, 2000);
     probe.stop();
+}
+
+void ImageViewAnimationTest::setMoviePreservesFirstFrameDurationAndHandlesInvalidMovie() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString path = writeAnimGif(QDir(tmp.path()));
+    QVERIFY(!path.isEmpty());
+
+    ImageView view;
+    auto* movie = new QMovie(path);
+    QVERIFY(movie->isValid());
+    view.setMovie(movie, /*knownFirstFrameAlpha=*/false);
+
+    // Frame 0 (white, 500ms delay) must remain active immediately after start() + event flush,
+    // rather than jumping straight to frame 1 (black) at t = 0 ms.
+    QCoreApplication::processEvents();
+    QVERIFY(view.animPlayback() != nullptr);
+    QCOMPARE(view.animPlayback()->frameIndex(), 0);
+    const QImage firstShown = view.displayedImageForTest();
+    QCOMPARE(firstShown.size(), QSize(1, 1));
+    QCOMPARE(firstShown.pixelColor(0, 0), QColor(Qt::white));
+
+    // After frame 0's 500ms duration elapses, playback advances to frame 1 (black).
+    QTRY_COMPARE_WITH_TIMEOUT(view.animPlayback()->frameIndex(), 1, 3000);
+    QCOMPARE(view.displayedImageForTest().pixelColor(0, 0), QColor(Qt::black));
+
+    // Negative path: invalid QMovie pointer is deleted safely and clears the view.
+    auto* invalidMovie = new QMovie(QDir(tmp.path()).absoluteFilePath(QStringLiteral("missing.gif")));
+    QPointer<QMovie> invalidGuard(invalidMovie);
+    QVERIFY(!invalidMovie->isValid());
+    view.setMovie(invalidMovie);
+    QVERIFY(invalidGuard.isNull());
+    QCOMPARE(view.imageSize(), QSize(0, 0));
+    QVERIFY(view.animPlayback() == nullptr);
 }
 
 #include "SuiteRunner.h"

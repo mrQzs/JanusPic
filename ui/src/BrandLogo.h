@@ -16,14 +16,17 @@ public:
     BrandLogo(Variant variant, int side, QWidget* parent = nullptr);
 
     Variant variant() const { return m_variant; }
-    bool hasSource() const { return !m_source.isNull(); }
+    bool hasSource() const;
 
 protected:
     void paintEvent(QPaintEvent*) override;
 
 private:
+    void ensureSource() const;
+
     Variant m_variant;
-    QPixmap m_source;
+    mutable QPixmap m_source;
+    mutable bool m_sourceLoaded = false;
     QPixmap m_cache;
     QSize   m_cacheSize;
     qreal   m_cacheDpr = 0.0;

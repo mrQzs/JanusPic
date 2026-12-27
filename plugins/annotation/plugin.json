@@ -9,9 +9,60 @@
   "category": "edit",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
   "third_party": [],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": []
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.annotation.rect",
+      "title": "标注：矩形（框选）",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+1"
+    },
+    {
+      "id": "com.janus.annotation.ellipse",
+      "title": "标注：椭圆（框选）",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+2"
+    },
+    {
+      "id": "com.janus.annotation.arrow",
+      "title": "标注：箭头（框选）",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+3"
+    },
+    {
+      "id": "com.janus.annotation.line",
+      "title": "标注：直线（框选）",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.annotation.text",
+      "title": "标注：文字（框选定位）",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.annotation.workbench",
+      "title": "标注工作台...",
+      "anchor": "main_menu/plugins"
+    },
+    {
+      "id": "com.janus.annotation.undo",
+      "title": "撤销编辑",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+Shift+Z"
+    },
+    {
+      "id": "com.janus.annotation.redo",
+      "title": "重做编辑",
+      "anchor": "main_menu/plugins"
+    }
+  ]
 }

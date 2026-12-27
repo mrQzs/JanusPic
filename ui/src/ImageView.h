@@ -22,6 +22,7 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 class QColor;
 class QGraphicsScene;
@@ -88,7 +89,8 @@ public:
     // 不接管所有权；nullptr 时回退恒深兜底色。运行时切主题经 changeEvent 自动重读。
     void setThemeService(janus::plugin::IThemeService* theme);
 
-    void setImage(const QImage& img, bool fullResolution = true);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
+    void setImage(const QImage& img, bool fullResolution = true,
+                  std::optional<bool> knownHasAlpha = std::nullopt);   // 替换当前图，按默认模式（大于视口->适应，否则 1:1）
     void setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options,
                                 bool rerender = true);
     janus::core::FloatPreviewOptions floatPreviewOptions() const noexcept { return m_floatPreview; }
@@ -98,10 +100,11 @@ public:
     janus::core::DisplayColorSettings displayColorSettings() const noexcept { return m_displayColorSettings; }
     void setPerfContextForDiagnostics(base::PerfContext context);
     void setPyramidImage(const QImage& proxy,
-                         std::shared_ptr<const janus::core::IImagePyramid> provider);
+                         std::shared_ptr<const janus::core::IImagePyramid> provider,
+                         std::optional<bool> knownHasAlpha = std::nullopt);
     bool hasPyramid() const noexcept { return bool(m_pyramid); }
     bool magnifierPinned() const;     // B3-03 状态栏「· 已固定」
-    void setMovie(QMovie* movie);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
+    void setMovie(QMovie* movie, std::optional<bool> knownFirstFrameAlpha = std::nullopt);       // 接管动画 GIF/WebP，nullptr 等同 clearImage()
     // F18 片3b:接管 APNG 帧序列(FrameSequencePlayer 驱动),invalid 等同
     // clearImage()。与 setImage/setMovie 互斥(任一入口停并析构旧播放体)。
     void setFrameSequence(janus::core::ApngResult seq);
@@ -326,7 +329,8 @@ private:
     bool canUseRhiCanvas() const;
     void installPyramidImage(const QImage& proxy,
                              std::shared_ptr<const janus::core::IImagePyramid> provider,
-                             bool fullResolution);
+                             bool fullResolution,
+                             std::optional<bool> knownHasAlpha = std::nullopt);
     void syncRhiCanvas();
     void installRhiSource();
     void clearRhiSource();
@@ -428,7 +432,8 @@ private:
     // 帧实测定谳(展示缓冲格式不可反推——WIC/TIFF 把不透明源正规化为
     // ARGB32);动画换帧传 keepAlphaVerdict=true 沿用首帧判定,免逐帧扫描。
     void updateSourceAndDisplayBase(const QImage& img,
-                                    bool keepAlphaVerdict = false);
+                                    bool keepAlphaVerdict = false,
+                                    std::optional<bool> knownHasAlpha = std::nullopt);
     QImage orientedCopy(const QImage& base) const;         // 按当前朝向变换任意基准帧
     void applyDisplayColorUpdate();
     void attachViewportOverlayTracker();
@@ -487,6 +492,7 @@ private:
     QHash<QString, ViewMemState> m_viewMemory;        // P13d key(路径)→状态
     QStringList          m_viewMemoryLru;             // 访问序：头旧尾新
     bool                 m_overlayEnabled  = true;
+    bool                 m_overlayThumbDirty = false;
     Mode                 m_mode            = Mode::Fit;
     qreal                m_scale           = 1.0;
     qreal                m_nativeRotateAccum = 0.0;

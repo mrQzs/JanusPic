@@ -60,7 +60,62 @@ struct GpuTile {
     PyramidRenderer::VisibleTile metadata;
     quint64 used = 0;
     qint64 cost = 0;
+    float alphaMode = 1.0f;
 };
+
+bool isZeroCopyCpuTileFormat(QImage::Format fmt) noexcept
+{
+    switch (fmt) {
+    case QImage::Format_RGBA8888:
+    case QImage::Format_RGBA8888_Premultiplied:
+    case QImage::Format_RGBX8888:
+#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
+    case QImage::Format_ARGB32:
+    case QImage::Format_ARGB32_Premultiplied:
+    case QImage::Format_RGB32:
+#endif
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isBgraStorageFormat(QImage::Format fmt) noexcept
+{
+#if Q_BYTE_ORDER == Q_LITTLE_ENDIAN
+    return fmt == QImage::Format_ARGB32
+        || fmt == QImage::Format_ARGB32_Premultiplied
+        || fmt == QImage::Format_RGB32;
+#else
+    Q_UNUSED(fmt);
+    return false;
+#endif
+}
+
+float shaderAlphaModeForFormat(QImage::Format fmt) noexcept
+{
+    if (fmt == QImage::Format_RGB32 || fmt == QImage::Format_RGBX8888)
+        return 2.0f;
+    if (fmt == QImage::Format_ARGB32_Premultiplied
+        || fmt == QImage::Format_RGBA8888_Premultiplied)
+        return 1.0f;
+    return 0.0f;
+}
+
+QImage::Format rgbaEquivalentFormatFor(QImage::Format fmt) noexcept
+{
+    if (fmt == QImage::Format_RGB32 || fmt == QImage::Format_RGBX8888)
+        return QImage::Format_RGBX8888;
+    if (fmt == QImage::Format_ARGB32_Premultiplied
+        || fmt == QImage::Format_RGBA8888_Premultiplied)
+        return QImage::Format_RGBA8888_Premultiplied;
+    return QImage::Format_RGBA8888;
+}
+
+QImage convertBgraToRgbaEquivalent(const QImage &img)
+{
+    return img.convertToFormat(rgbaEquivalentFormatFor(img.format()));
+}
 
 QRhiWidget::Api toQtApi(Widget::Backend backend)
 {
@@ -109,6 +164,7 @@ struct ReadbackRequest {
     quint64 id = 0;
     quint64 generation = 0;
     QSize size;
+    QImage::Format format = QImage::Format_RGBA8888;
     QColorSpace colorSpace;
     int dotsPerMeterX = 0;
     int dotsPerMeterY = 0;
@@ -263,8 +319,9 @@ public:
         // Reject before conversion/allocation. Oversized source remains an
         // implicitly shared CPU fallback, never a newly allocated RGBA copy.
         const bool supported = tile.isNull() || supportsSourceSize(tile.size());
-        m_cpuTile = tile.isNull() ? QImage() : supported
-            ? tile.convertToFormat(QImage::Format_RGBA8888) : tile;
+        m_cpuTile = tile.isNull() ? QImage() : !supported ? tile
+            : isZeroCopyCpuTileFormat(tile.format()) ? tile
+            : tile.convertToFormat(QImage::Format_RGBA8888);
         // Rebuild texture and bindings during the next render, where the QRhi
         // is guaranteed to be current. The existing frame can finish safely.
         m_textureDirty = true;
@@ -408,6 +465,7 @@ public:
         request->id = ++m_nextRequestId;
         request->generation = m_generation;
         request->size = m_cpuTile.size();
+        request->format = m_cpuTile.isNull() ? QImage::Format_RGBA8888 : m_cpuTile.format();
         request->colorSpace = m_cpuTile.colorSpace();
         request->dotsPerMeterX = m_cpuTile.dotsPerMeterX();
         request->dotsPerMeterY = m_cpuTile.dotsPerMeterY();
@@ -586,7 +644,20 @@ protected:
             m_verticesPending = false;
         }
         if (m_uploadPending) {
-            updates->uploadTexture(m_texture.get(), m_cpuTile);
+            if (m_texture->format() == QRhiTexture::RGBA8 && isBgraStorageFormat(m_cpuTile.format())) {
+                const QImage fallbackUpload = convertBgraToRgbaEquivalent(m_cpuTile);
+                if (fallbackUpload.isNull()) {
+                    setState(ResidencyState::CpuFallback);
+                    cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
+                    cb->endPass();
+                    failRequests(QStringLiteral("The image could not be converted to the texture format."));
+                    reportFailure(QStringLiteral("The image could not be converted to the texture format."));
+                    return;
+                }
+                updates->uploadTexture(m_texture.get(), fallbackUpload);
+            } else {
+                updates->uploadTexture(m_texture.get(), m_cpuTile);
+            }
             m_uploadPending = false;
             m_gpuGeneration = m_generation;
             setState(ResidencyState::TextureResident);
@@ -608,7 +679,8 @@ protected:
             logical.translate(width() / 2.0f, height() / 2.0f);
             logical.scale(m_cpuTile.width() * scale / 2, -m_cpuTile.height() * scale / 2);
         }
-        uploadQuadUniforms(m_uniforms.get(), updates, logical, QRectF(0, 0, 1, 1), false);
+        uploadQuadUniforms(m_uniforms.get(), updates, logical, QRectF(0, 0, 1, 1),
+                           shaderAlphaModeForFormat(m_cpuTile.format()));
         submitReadbacks(updates);
 
         cb->beginPass(renderTarget(), clearColor(), {1.0f, 0}, updates);
@@ -708,7 +780,12 @@ private:
         if (cost > m_pyramidBudget - m_pyramidBytes)
             return {};
         auto entry = std::make_shared<GpuTile>();
-        entry->texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, image.size()));
+        const bool directBgra = isBgraStorageFormat(image.format())
+            && rhi()->isTextureFormatSupported(QRhiTexture::BGRA8);
+        const bool directRgba = !directBgra && !isBgraStorageFormat(image.format())
+            && isZeroCopyCpuTileFormat(image.format());
+        const QRhiTexture::Format texFormat = directBgra ? QRhiTexture::BGRA8 : QRhiTexture::RGBA8;
+        entry->texture.reset(rhi()->newTexture(texFormat, image.size()));
         if (!entry->texture->create())
             return {};
         entry->uniforms.reset(rhi()->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, kUniformBytes));
@@ -727,12 +804,16 @@ private:
         entry->metadata = metadata;
         entry->cost = cost;
         entry->used = ++m_pyramidTick;
-        // The temporary conversion is bounded by this frame's upload budget;
-        // no display QImage is retained in the GPU cache after submission.
-        const QImage upload = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-        if (upload.isNull())
-            return {};
-        updates->uploadTexture(entry->texture.get(), upload);
+        if (directBgra || directRgba) {
+            entry->alphaMode = shaderAlphaModeForFormat(image.format());
+            updates->uploadTexture(entry->texture.get(), image);
+        } else {
+            const QImage upload = image.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+            if (upload.isNull())
+                return {};
+            entry->alphaMode = 1.0f;
+            updates->uploadTexture(entry->texture.get(), upload);
+        }
         m_pyramidBytes += cost;
         m_pyramidLastUploadBytes += cost - kUniformBytes;
         ++m_pyramidTotalUploads;
@@ -741,7 +822,7 @@ private:
 
     void uploadQuadUniforms(QRhiBuffer *buf, QRhiResourceUpdateBatch *updates,
                             const QMatrix4x4 &logical, const QRectF &uvSubrect,
-                            bool premultiplied)
+                            float alphaMode)
     {
         QMatrix4x4 projection;
         projection.ortho(0, float(width()), float(height()), 0, -1, 1);
@@ -761,7 +842,7 @@ private:
         uniforms[44] = m_canvasBackground ? 1.0f : 0.0f;
         uniforms[45] = m_checkerEnabled ? 1.0f : 0.0f;
         uniforms[46] = float(m_checkerSide);
-        uniforms[47] = premultiplied ? 1.0f : 0.0f;
+        uniforms[47] = alphaMode;
         uniforms[48] = float(m_checkerOrigin.x());
         uniforms[49] = float(m_checkerOrigin.y());
         uniforms[52] = float(uvSubrect.width());
@@ -791,7 +872,7 @@ private:
             float(metadata.coreRect.y() - metadata.sampleRect.y()) / metadata.sampleRect.height(),
             float(metadata.coreRect.width()) / metadata.sampleRect.width(),
             float(metadata.coreRect.height()) / metadata.sampleRect.height());
-        uploadQuadUniforms(tile.uniforms.get(), updates, logical, uvSubrect, true);
+        uploadQuadUniforms(tile.uniforms.get(), updates, logical, uvSubrect, tile.alphaMode);
     }
 
     void renderPyramid(QRhiCommandBuffer *cb)
@@ -1023,14 +1104,20 @@ private:
                     return;
                 }
                 Result result = failure(QStringLiteral("The texture readback was incomplete."));
-                if (raw->format == QRhiTexture::RGBA8 && raw->pixelSize == request->size
+                if ((raw->format == QRhiTexture::RGBA8 || raw->format == QRhiTexture::BGRA8)
+                    && raw->pixelSize == request->size
                     && raw->data.size() >= request->bytes) {
+                    const QImage::Format rawViewFormat = (raw->format == QRhiTexture::BGRA8)
+                        ? (isBgraStorageFormat(request->format) ? request->format : QImage::Format_ARGB32)
+                        : rgbaEquivalentFormatFor(request->format);
                     // Source texels are top-down. Framebuffer Y-up correction
                     // does not apply to an uploaded source texture.
                     QImage view(reinterpret_cast<const uchar *>(raw->data.constData()),
                                 request->size.width(), request->size.height(),
-                                qsizetype(request->size.width()) * 4, QImage::Format_RGBA8888);
+                                qsizetype(request->size.width()) * 4, rawViewFormat);
                     QImage image = view.copy();
+                    if (!image.isNull() && image.format() != request->format)
+                        image = image.convertToFormat(request->format);
                     if (!image.isNull()) {
                         image.setColorSpace(request->colorSpace);
                         image.setDotsPerMeterX(request->dotsPerMeterX);
@@ -1105,8 +1192,16 @@ private:
             setState(ResidencyState::CpuFallback);
             return false;
         }
+        const bool wantBgra = isBgraStorageFormat(m_cpuTile.format())
+            && rhi()->isTextureFormatSupported(QRhiTexture::BGRA8, QRhiTexture::UsedAsTransferSource);
+        const QRhiTexture::Format desiredFormat = wantBgra ? QRhiTexture::BGRA8 : QRhiTexture::RGBA8;
+        if (m_texture && m_texture->format() != desiredFormat) {
+            m_pipeline.reset();
+            m_bindings.reset();
+            m_texture.reset();
+        }
         if (!m_texture) {
-            m_texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, m_cpuTile.size(), 1,
+            m_texture.reset(rhi()->newTexture(desiredFormat, m_cpuTile.size(), 1,
                                               QRhiTexture::UsedAsTransferSource));
             if (!m_texture->create()) {
                 m_texture.reset();

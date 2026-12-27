@@ -41,6 +41,10 @@ public:
         unregisterService(interfaceKey<Iface>());
     }
 
+    bool hasServiceId(const QString& ifaceId) const {
+        return !ifaceId.isEmpty() && getServiceVoid(ifaceId) != nullptr;
+    }
+
 protected:
     virtual void  registerServiceVoid(const QString& iface, void* svc) = 0;
     virtual void* getServiceVoid(const QString& iface) const = 0;

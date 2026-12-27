@@ -798,6 +798,145 @@ QByteArray extractTiffExif(const QByteArray& fileBytes, ContainerKind kind, bool
     return {};
 }
 
+// Seek-walk JPEG/PNG/WebP container headers directly on QFile without reading
+// compressed image payloads (IDAT / entropy scan / VP8 bitstream) into RAM.
+bool extractTiffExifFromFile(const QString& filePath,
+                             ContainerKind& kindOut,
+                             QByteArray& tiffOut,
+                             bool* xmpHasGpsOut = nullptr,
+                             bool enforceRewriteLimit = false) {
+    kindOut = ContainerKind::Unknown;
+    tiffOut.clear();
+    if (xmpHasGpsOut) *xmpHasGpsOut = false;
+
+    QFile f(filePath);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) return false;
+    const qint64 fileSize = f.size();
+    if (fileSize <= 0 || (enforceRewriteLimit && fileSize > kMaxMetadataRewriteBytes)) return false;
+
+    const QByteArray hdr = f.read(16);
+    kindOut = detectContainer(hdr);
+    if (kindOut == ContainerKind::Unknown) return false;
+
+    constexpr quint32 kMaxMetadataChunkBytes = 16U * 1024U * 1024U;
+    constexpr int     kMaxContainerChunks    = 65536;
+    auto failContainer = [&]() -> bool {
+        tiffOut.clear();
+        if (xmpHasGpsOut) *xmpHasGpsOut = false;
+        return false;
+    };
+
+    if (kindOut == ContainerKind::Jpeg) {
+        if (fileSize < 4 || !f.seek(2)) return failContainer();
+        for (int segIdx = 0; segIdx < kMaxContainerChunks && f.pos() < fileSize; ++segIdx) {
+            char b = 0;
+            if (!f.getChar(&b) || static_cast<unsigned char>(b) != 0xFFU) return failContainer();
+            unsigned char marker = 0xFFU;
+            int fillGuard = 0;
+            while (marker == 0xFFU && fillGuard < 4096 && f.getChar(&b)) {
+                marker = static_cast<unsigned char>(b);
+                ++fillGuard;
+            }
+            if (marker == 0xFFU) return failContainer();
+            if (marker == 0xD9U) return true;
+            if (marker == 0xDAU) return f.pos() < fileSize ? true : failContainer();
+            if (marker == 0x01U || (marker >= 0xD0U && marker <= 0xD7U)) continue;
+
+            const QByteArray lenBuf = f.read(2);
+            if (lenBuf.size() != 2) return failContainer();
+            const quint16 segLen = readU16(reinterpret_cast<const unsigned char*>(lenBuf.constData()), false);
+            if (segLen < 2) return failContainer();
+            const qint64 payloadBytes = qint64(segLen) - 2;
+            if (f.pos() + payloadBytes > fileSize) return failContainer();
+
+            if (marker == 0xE1U && payloadBytes > 0 && (tiffOut.isEmpty() || xmpHasGpsOut != nullptr)) {
+                const QByteArray payload = f.read(payloadBytes);
+                if (payload.size() != payloadBytes) return failContainer();
+                if (tiffOut.isEmpty() && hasExifPrefix(payload)) {
+                    tiffOut = payload.mid(6);
+                } else if (xmpHasGpsOut && hasXmpPrefix(payload) && xmpContainsGps(payload)) {
+                    *xmpHasGpsOut = true;
+                }
+            } else if (!f.seek(f.pos() + payloadBytes)) {
+                return failContainer();
+            }
+        }
+        return failContainer();
+    }
+
+    if (kindOut == ContainerKind::Png) {
+        if (fileSize < 20 || !f.seek(8)) return failContainer();
+        bool sawIhdr = false;
+        bool sawIend = false;
+        for (int chunkIdx = 0; chunkIdx < kMaxContainerChunks && f.pos() < fileSize; ++chunkIdx) {
+            const qint64 chunkPos = f.pos();
+            if (fileSize - chunkPos < 12) return failContainer();
+            const QByteArray ch = f.read(8);
+            if (ch.size() != 8) return failContainer();
+            const quint32 len = readU32(reinterpret_cast<const unsigned char*>(ch.constData()), false);
+            const char* type = ch.constData() + 4;
+            if (quint64(chunkPos) + 12ULL + quint64(len) > quint64(fileSize)) return failContainer();
+
+            if (std::memcmp(type, "IHDR", 4) == 0) sawIhdr = true;
+            if (std::memcmp(type, "IEND", 4) == 0) sawIend = true;
+
+            const bool wantExif = tiffOut.isEmpty() && std::memcmp(type, "eXIf", 4) == 0;
+            const bool wantXmp  = (xmpHasGpsOut != nullptr) && std::memcmp(type, "iTXt", 4) == 0;
+            if ((wantExif || wantXmp) && len > 0) {
+                if (len > kMaxMetadataChunkBytes) return failContainer();
+                const QByteArray data = f.read(qint64(len));
+                if (data.size() != qint64(len)) return failContainer();
+                if (wantExif) {
+                    tiffOut = hasExifPrefix(data) ? data.mid(6) : data;
+                } else if (wantXmp && data.startsWith("XML:com.adobe.xmp") && xmpContainsGps(data)) {
+                    *xmpHasGpsOut = true;
+                }
+            }
+            if (!f.seek(chunkPos + 12 + qint64(len))) return failContainer();
+            if (sawIend) break;
+        }
+        return (sawIhdr && sawIend) ? true : failContainer();
+    }
+
+    if (kindOut == ContainerKind::WebP) {
+        if (fileSize < 12) return failContainer();
+        const quint32 declaredRiff = readU32(reinterpret_cast<const unsigned char*>(hdr.constData() + 4), true);
+        if (quint64(declaredRiff) + 8ULL > quint64(fileSize)) return failContainer();
+        const qint64 end = qint64(declaredRiff) + 8;
+        if (!f.seek(12)) return failContainer();
+        int chunkCount = 0;
+        while (f.pos() < end && chunkCount < kMaxContainerChunks) {
+            const qint64 chunkPos = f.pos();
+            if (end - chunkPos < 8) return failContainer();
+            const QByteArray ch = f.read(8);
+            if (ch.size() != 8) return failContainer();
+            const char* fourCc = ch.constData();
+            const quint32 len = readU32(reinterpret_cast<const unsigned char*>(ch.constData() + 4), true);
+            if (quint64(chunkPos) + 8ULL + quint64(len) > quint64(end)) return failContainer();
+
+            const bool wantExif = tiffOut.isEmpty() && std::memcmp(fourCc, "EXIF", 4) == 0;
+            const bool wantXmp  = (xmpHasGpsOut != nullptr) && std::memcmp(fourCc, "XMP ", 4) == 0;
+            if ((wantExif || wantXmp) && len > 0) {
+                if (len > kMaxMetadataChunkBytes) return failContainer();
+                const QByteArray data = f.read(qint64(len));
+                if (data.size() != qint64(len)) return failContainer();
+                if (wantExif) {
+                    tiffOut = hasExifPrefix(data) ? data.mid(6) : data;
+                } else if (wantXmp && xmpContainsGps(data)) {
+                    *xmpHasGpsOut = true;
+                }
+            }
+            const qint64 padded = qint64(len) + (qint64(len) & 1LL);
+            const qint64 nextPos = chunkPos + 8 + std::min<qint64>(padded, end - (chunkPos + 8));
+            if (!f.seek(nextPos)) return failContainer();
+            ++chunkCount;
+        }
+        return (chunkCount > 0 && f.pos() == end) ? true : failContainer();
+    }
+
+    return failContainer();
+}
+
 QString formatRational(const TiffEntry& e, bool asFraction = false, const QString& suffix = {}) {
     if (e.type != kTiffRational || e.count < 1 || e.raw.size() < 8) return {};
     const auto* p = reinterpret_cast<const unsigned char*>(e.raw.constData());
@@ -899,15 +1038,13 @@ bool isValidExifDateTime(const QString& text) {
 
 ExifEditableFields readEditableExif(const QString& filePath) {
     ExifEditableFields out;
-    QByteArray fileBytes;
-    QString err;
-    if (!readFileBounded(filePath, fileBytes, err)) return out;
-    const ContainerKind kind = detectContainer(fileBytes);
-    if (kind == ContainerKind::Unknown) return out;
-    out.supported = true;
-
+    ContainerKind kind = ContainerKind::Unknown;
+    QByteArray tiff;
     bool xmpGps = false;
-    const QByteArray tiff = extractTiffExif(fileBytes, kind, &xmpGps);
+    if (!extractTiffExifFromFile(filePath, kind, tiff, &xmpGps, /*enforceRewriteLimit=*/true)) {
+        return out;
+    }
+    out.supported = true;
     out.hasGps = xmpGps;
     if (tiff.isEmpty()) return out;
 
@@ -936,14 +1073,12 @@ ExifEditableFields readEditableExif(const QString& filePath) {
 
 ImageMetadata readContainerImageMetadata(const QString& filePath) {
     ImageMetadata meta;
-    QByteArray fileBytes;
-    QString err;
-    if (!readFileBounded(filePath, fileBytes, err)) return meta;
-    const ContainerKind kind = detectContainer(fileBytes);
-    if (kind == ContainerKind::Unknown) return meta;
-
-    const QByteArray tiff = extractTiffExif(fileBytes, kind);
-    if (tiff.isEmpty()) return meta;
+    ContainerKind kind = ContainerKind::Unknown;
+    QByteArray tiff;
+    if (!extractTiffExifFromFile(filePath, kind, tiff, nullptr, /*enforceRewriteLimit=*/false)
+        || tiff.isEmpty()) {
+        return meta;
+    }
 
     const ParsedExif parsed = parseExifTiff(tiff);
     if (!parsed.valid) return meta;

@@ -31,8 +31,10 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
+#include <vector>
 
 class QAbstractButton;
 class QAction;
@@ -304,7 +306,9 @@ struct MainWindow::Impl {
     bool moveEditorHistory(bool redo);
     JANUS_UI_API void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     JANUS_UI_API void configurePixelResidency(qint64 minimumSourceBytes = 64LL * 1024 * 1024,
-                                              int idleDelayMs = 600);
+                                              int idleDelayMs = 600,
+                                              qint64 activeResidentBudgetBytes = -1);
+    qint64 defaultActiveResidentBudgetBytes() const;
     bool pixelResidencyEligible() const;
     JANUS_UI_API void updatePixelResidency();
     // F18 片3c:APNG 异步解码单槽状态机(设计 §3.1)。世代失效点
@@ -338,9 +342,19 @@ struct MainWindow::Impl {
     void drainPendingScanActions();
     void prefetchNeighbors();                    // T9.2:邻居预读(opened/完成事件两挂点)
     void refreshBeforeAfterAction();             // 片F5:前后对比可用/勾选态联动(并入 refreshUndoActions)
+    struct CachedDocMeta {
+        qint64 size = -1;
+        qint64 mtimeMs = -1;
+        janus::core::ImageMetadata meta;
+        bool losslessMetadata = false;
+    };
+    CachedDocMeta resolveDocumentMeta(const QString& path);
+    void scheduleConfigSync();
+    void flushConfigSync();
     DocumentActionStateBinder documentActionBinder() const;
-    DocumentActionSnapshot currentDocumentActionSnapshot(bool hasPage, bool inArchive,
-                                                         const QString& path) const;
+    DocumentActionSnapshot currentDocumentActionSnapshot(
+        bool hasPage, bool inArchive, const QString& path,
+        std::optional<bool> knownLossless = std::nullopt) const;
     void applyDocumentActionState(const DocumentActionSnapshot& snap);
     void buildMenus();
     void setupMenuBarChrome();
@@ -351,6 +365,7 @@ struct MainWindow::Impl {
     void populateViewMenu();
     void populateHelpMenu();
     void buildTabBar();                   // F45: compact multi-tab strip below quickBar
+    void ensureTabBar();                  // F45: lazy QToolBar + ViewerTabBar on count > 1
     void syncTabBarUi();                  // F45: sync titles/tooltips/visibility/actions
     void captureActiveTabState(bool stashEditor);
     void restoreActiveTabState();
@@ -450,6 +465,19 @@ struct MainWindow::Impl {
     void wireBusSubscriptions();
     void onTaskProgress(const QVariantMap& payload);   // B2-10:后台任务进度 → 任务卡 / 状态栏
     void wireCommandRegistry();
+    void flushPendingCommands();
+    QLabel* ensureHudLabel();
+    PlaybackBar* ensurePlaybackBar();
+    CanvasToast* ensureModeToast();
+    TaskCard* ensureTaskCard();
+    CanvasToast* ensureEditRecordToast();
+    CanvasToast* ensureCaptureToast();
+    CanvasToast* ensureEditToast();
+    CanvasBanner* ensureSourceBanner();
+    PagePill* ensurePagePill();
+    BookInfoCard* ensureBookInfo();
+    void ensureLongImageUi();
+    void trimThumbnailsToViewport();
     // B2:放映指定列表(onSlideshow 与 slideshow.requested 事件共用;
     // 已在放映时关旧开新,尊重新请求的列表)。
     void startSlideshow(const QStringList& paths, int startIndex);
@@ -479,6 +507,7 @@ struct MainWindow::Impl {
     bool guardTransferDir(const QString& dirPath, const QFileInfo& srcInfo,
                           const QString& opTitle);   // 目录存在/非源目录守卫
     void updateStatus();
+    void refreshZoomReadouts();
     void rebuildRecentMenu();
     void openInfoManager(int initialPage);   // 信息与管理对话框：0=属性 1=历史 2=插件
     void applyMemoryBudgetFromConfig();
@@ -664,6 +693,9 @@ struct MainWindow::Impl {
     bool m_editorSourceChanging = false; // presentation reentrancy guard, not image state
     PixelResidencyController* m_pixelResidency = nullptr;
     bool m_pixelResidencyRetryQueued = false;
+    bool m_pixelResidencyUsesConfigBudget = true;
+    bool m_syncingThumbnails = false;
+    WId m_framelessChromeWinId = 0;
     bool m_editPromptActive = false;
     bool m_saveInProgress = false;
     bool m_updateExitApproved = false;
@@ -680,6 +712,8 @@ struct MainWindow::Impl {
     QTimer*                                   m_loadingDelayTimer = nullptr;   // R1/T3.1:150ms 延迟加载指示
     QString                                   m_pendingLoadingPath;            // 定时器触发时要展示的文件
     QTimer*                                   m_zoomSharpenTimer = nullptr;    // R1/T2.5:放大回清晰防抖
+    QTimer*                                   m_zoomUiTimer = nullptr;
+    QElapsedTimer                             m_zoomUiThrottle;
     FullScreenBar*                            m_fsBar         = nullptr;   // 全屏悬浮控制条(仅全屏可见)
     bool                                      m_dockBeforeFs  = false;     // 进全屏前缩略图坞可见性(退出还原)
     bool                                      m_findBeforeFs  = false;     // 进全屏前查找栏开着(退出还原)
@@ -759,11 +793,31 @@ struct MainWindow::Impl {
     QHash<QMenu*, QAction*>                   m_anchorSlots;   // 插件命令插在该动作之前(无则追加到末尾)
     QMenu*                                    m_themeMenu = nullptr;   // 视图 ▸ 主题(绿白 / 红黑 / 跟随系统)
     QHash<QString, QAction*>                  m_commandActions;   // P08：命令 id → 菜单动作（重绑快捷键用）
+    struct PendingCommandEvent {
+        bool registerCmd = true;
+        QString id;
+        QString title;
+        QString anchor;
+        QString shortcut;
+    };
+    std::mutex                                m_pendingCommandsMutex;
+    std::vector<PendingCommandEvent>          m_pendingCommands;
+    bool                                      m_commandFlushQueued = false;
     QString                                   m_lastPastedPath;          // pasteImageData 最近落盘的临时图
     QString                                   m_clipboardFollowUp;       // B11-03:待那张图打开后执行的动作
     QString                                   m_clipboardFollowUpPath;
     std::unique_ptr<janus::core::RecentFiles> m_recent;
+    QTimer*                                   m_configSyncTimer = nullptr;
+    bool                                      m_recentMenuDirty = false;
+    QHash<QString, CachedDocMeta>             m_metaCache;
+    QStringList                               m_metaCacheOrder;
     qreal                                     m_zoom       = 1.0;
+    bool                                      m_pendingZoomStatus = false;
+    bool                                      m_pendingZoomHud = false;
+    int                                       m_lastHudZoomPct = -1;
+    QString                                   m_statusLinePrefix;
+    QString                                   m_statusLinePath;
+    quint64                                   m_statusLineRevision = 0;
     janus::core::ImageMetadata                m_currentMeta;   // 打开时解析一次，状态栏复用
 
     // Page identity and pending state belong to EditorSession.

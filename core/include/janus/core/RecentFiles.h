@@ -26,7 +26,7 @@ public:
                          int maxItems = 5,
                          QString key = QStringLiteral("recentFiles"));
 
-    void               add(const QString& path);   // 规范化 -> 置顶 -> 去重(忽略大小写) -> 截断 -> 记录时间 -> 持久化
+    void               add(const QString& path, bool syncNow = true);   // 规范化 -> 置顶 -> 去重(忽略大小写) -> 截断 -> 记录时间 -> 持久化
     QStringList        items() const;               // 由近到远（仅路径）
     QList<RecentEntry> entries() const;             // 由近到远（路径 + 最近打开时间，供按时间分组）
     void               clear();

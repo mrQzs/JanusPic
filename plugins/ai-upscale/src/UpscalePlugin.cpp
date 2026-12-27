@@ -31,7 +31,7 @@ public:
         value.abi = QStringLiteral("janus-plugin-2.3");
         value.category = QStringLiteral("edit");
         value.tier = 7;
-        value.lazy = false;
+        value.lazy = true;
         value.load_mode = QStringLiteral("in-process");
         value.ui_anchors = {QStringLiteral("main_menu/plugins")};
         value.third_party = {QStringLiteral("ONNX Runtime (optional)"),

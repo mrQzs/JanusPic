@@ -29,7 +29,7 @@ public:
         metadata.abi = QStringLiteral("janus-plugin-2.3");
         metadata.category = QStringLiteral("tool");
         metadata.tier = 1;
-        metadata.lazy = false;
+        metadata.lazy = true;
         metadata.load_mode = QStringLiteral("in-process");
         metadata.third_party = {QStringLiteral("quirc (ISC)"),
                                 QStringLiteral("QR-Code-generator (MIT)")};

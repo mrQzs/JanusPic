@@ -518,6 +518,38 @@ private slots:
         QTest::qWait(retryWindowMs());
         QCOMPARE(reg.openCount.load(), 2 * ui::ThumbnailModel::kMaxThumbRetries);
     }
+
+    void retainPathWindowCancelsScrolledPastRowsAndAllowsReRequest() {
+        FlakyRegistry reg(0);
+        ui::ThumbnailModel model(&reg);
+        QStringList paths;
+        for (int i = 0; i < 10; ++i)
+            paths << QStringLiteral("strip-%1.png").arg(i);
+        model.setPaths(paths);
+        model.deferDispatch(150);
+
+        for (int i = 0; i < 10; ++i)
+            (void)model.data(model.index(i), Qt::DecorationRole);
+        QVERIFY(model.busy());
+        QCOMPARE(reg.openCount.load(), 0);
+
+        // Negative boundary inputs are safe no-ops.
+        model.retainPathWindow(-1, 2);
+        model.retainPathWindow(5, -1);
+
+        // Trimming to rows [8..9] cancels scrolled-past rows [0..7] before worker submission.
+        model.retainPathWindow(9, 1);
+        model.deferDispatch(0);
+        QTRY_VERIFY(!model.busy());
+        QCOMPARE(reg.openCount.load(), 2);
+        QVERIFY(!model.data(model.index(8), Qt::DecorationRole).value<QPixmap>().isNull());
+        QVERIFY(!model.data(model.index(9), Qt::DecorationRole).value<QPixmap>().isNull());
+
+        // Scrolling back to row 0 must re-request cleanly because m_requested was pruned.
+        (void)model.data(model.index(0), Qt::DecorationRole);
+        QTRY_VERIFY(!model.data(model.index(0), Qt::DecorationRole).value<QPixmap>().isNull());
+        QCOMPARE(reg.openCount.load(), 3);
+    }
 };
 
 #include "SuiteRunner.h"

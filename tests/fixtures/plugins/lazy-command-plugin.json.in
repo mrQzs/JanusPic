@@ -1,0 +1,22 @@
+{
+  "manifest_version": 1,
+  "id": "com.janus.test-lazy",
+  "name": "Lazy Command Test Plugin",
+  "version": "1.0.0",
+  "abi": "janus-plugin-2.3",
+  "load_mode": "in-process",
+  "lazy": true,
+  "commands": [
+    {
+      "id": "lazy.one",
+      "title": "Lazy One",
+      "anchor": "main_menu/tools",
+      "shortcut": "Ctrl+Alt+1"
+    },
+    {
+      "id": "lazy.two",
+      "title": "Lazy Two",
+      "anchor": "main_menu/tools"
+    }
+  ]
+}

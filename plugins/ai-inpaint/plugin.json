@@ -9,9 +9,30 @@
   "category": "edit",
   "tier": 7,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
-  "third_party": ["ONNX Runtime (optional)", "LaMa (optional)", "miniz"],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": ["current-image-read", "model-download", "model-storage", "child-process"]
+  "third_party": [
+    "ONNX Runtime (optional)",
+    "LaMa (optional)",
+    "miniz"
+  ],
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [
+    "current-image-read",
+    "model-download",
+    "model-storage",
+    "child-process"
+  ],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.ai-inpaint.dialog",
+      "title": "AI 消除…",
+      "anchor": "main_menu/plugins"
+    }
+  ]
 }

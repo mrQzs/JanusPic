@@ -139,6 +139,8 @@ function(janus_add_plugin target)
     janus_apply_lto(${target})   # T10.3:Release IPO/LTO(开关见顶层)
 
     if(P_MANIFEST)
+        set_property(TARGET ${target} APPEND PROPERTY
+            LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${P_MANIFEST}")
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${CMAKE_CURRENT_SOURCE_DIR}/${P_MANIFEST}"

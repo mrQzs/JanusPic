@@ -1,5 +1,7 @@
 #include "SlideshowMusicController.h"
 
+#include <functional>
+
 #ifdef JANUS_ENABLE_MULTIMEDIA
 #include <QAudioBuffer>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -11,7 +13,57 @@
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
+#endif
 
+namespace janus::ui {
+namespace {
+// Dynamic SIGNAL/SLOT relay avoids referencing QMediaPlayer::staticMetaObject
+// and QAudioBufferOutput::staticMetaObject data symbols, allowing MSVC
+// /DELAYLOAD:Qt6Multimedia.dll on janus-ui.
+class MusicSignalRelay final : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+#ifdef JANUS_ENABLE_MULTIMEDIA
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    std::function<void(const QAudioBuffer&)> onBuffer;
+#endif
+    std::function<void()> onStatus;
+    std::function<void()> onError;
+    std::function<void()> onState;
+
+    void clearCallbacks() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        onBuffer = nullptr;
+#endif
+        onStatus = nullptr;
+        onError = nullptr;
+        onState = nullptr;
+    }
+
+public slots:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    void handleBuffer(const QAudioBuffer& buffer) {
+        if (onBuffer) onBuffer(buffer);
+    }
+#endif
+    // Zero-arg slots avoid embedding QMediaPlayer Q_ENUM meta-types (which pull
+    // in QMediaPlayer::staticMetaObject data imports and block /DELAYLOAD).
+    void handleStatus() {
+        if (onStatus) onStatus();
+    }
+    void handleError() {
+        if (onError) onError();
+    }
+    void handleState() {
+        if (onState) onState();
+    }
+#endif
+};
+} // namespace
+} // namespace janus::ui
+
+#ifdef JANUS_ENABLE_MULTIMEDIA
 namespace janus::ui {
 namespace {
 class QtMusicBackend final : public SlideshowMusicBackend {
@@ -39,20 +91,23 @@ public:
         auto* player = new QMediaPlayer(this);
         player->setObjectName(QStringLiteral("slideshowMusicPlayer"));
         m_player = player;
+        auto* relay = new MusicSignalRelay(player);
+        m_relay = relay;
         player->setAudioOutput(m_output);
         player->setLoops(QMediaPlayer::Once);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
         m_hadAudioFrames = false;
         auto* decoded = new QAudioBufferOutput(player);
         player->setAudioBufferOutput(decoded);
-        connect(decoded, &QAudioBufferOutput::audioBufferReceived, this,
-                [this, player, generation](const QAudioBuffer& buffer) {
+        relay->onBuffer = [this, player, generation](const QAudioBuffer& buffer) {
             if (m_player == player && m_generation == generation && buffer.isValid()
                 && buffer.frameCount() > 0) {
                 m_hadAudioFrames = true;
                 emit audioDecoded(generation, buffer.frameCount(), buffer.startTime());
             }
-        });
+        };
+        connect(decoded, SIGNAL(audioBufferReceived(QAudioBuffer)),
+                relay, SLOT(handleBuffer(QAudioBuffer)));
 #endif
         auto* loadingTimeout = new QTimer(player);
         loadingTimeout->setSingleShot(true);
@@ -61,9 +116,9 @@ public:
             if (m_player == player && m_generation == generation)
                 emit eventOccurred(generation, Event::Failed);
         });
-        connect(player, &QMediaPlayer::mediaStatusChanged, this,
-                [this, player, generation, loadingTimeout](QMediaPlayer::MediaStatus status) {
+        relay->onStatus = [this, player, generation, loadingTimeout]() {
             if (m_player != player || m_generation != generation) return;
+            const QMediaPlayer::MediaStatus status = player->mediaStatus();
             if (status == QMediaPlayer::LoadedMedia) {
                 loadingTimeout->stop();
                 emit eventOccurred(generation, player->hasAudio() ? Event::Ready : Event::Failed);
@@ -77,20 +132,29 @@ public:
                 loadingTimeout->stop();
                 emit eventOccurred(generation, Event::Failed);
             }
-        });
-        connect(player, &QMediaPlayer::errorOccurred, this,
-                [this, player, generation, loadingTimeout](QMediaPlayer::Error error, const QString&) {
-            if (m_player == player && m_generation == generation && error != QMediaPlayer::NoError) {
+        };
+        connect(player, SIGNAL(mediaStatusChanged(QMediaPlayer::MediaStatus)),
+                relay, SLOT(handleStatus()));
+
+        relay->onError = [this, player, generation, loadingTimeout]() {
+            if (m_player == player && m_generation == generation
+                && player->error() != QMediaPlayer::NoError) {
                 loadingTimeout->stop();
                 emit eventOccurred(generation, Event::Failed);
             }
-        });
-        connect(player, &QMediaPlayer::playbackStateChanged, this,
-                [this, player, generation](QMediaPlayer::PlaybackState state) {
+        };
+        connect(player, SIGNAL(errorOccurred(QMediaPlayer::Error,QString)),
+                relay, SLOT(handleError()));
+
+        relay->onState = [this, player, generation]() {
             if (m_player != player || m_generation != generation) return;
+            const QMediaPlayer::PlaybackState state = player->playbackState();
             if (state == QMediaPlayer::PlayingState) emit eventOccurred(generation, Event::Playing);
             else if (state == QMediaPlayer::PausedState) emit eventOccurred(generation, Event::Paused);
-        });
+        };
+        connect(player, SIGNAL(playbackStateChanged(QMediaPlayer::PlaybackState)),
+                relay, SLOT(handleState()));
+
         loadingTimeout->start();
         player->setSource(QUrl::fromLocalFile(path));
     }
@@ -106,12 +170,20 @@ public:
         if (!m_player) return;
         auto* previous = m_player.data();
         m_player.clear();
+        if (auto* relay = m_relay.data()) {
+            m_relay.clear();
+            relay->clearCallbacks();
+            previous->disconnect(relay);
+        }
         // Remove it from child discovery before deferred deletion. Signals
         // already queued still carry the old generation and fail both checks.
         previous->setObjectName(QStringLiteral("retiredSlideshowMusicPlayer"));
         previous->disconnect(this);
         const auto children = previous->findChildren<QObject*>();
-        for (auto* child : children) child->disconnect(this);
+        for (auto* child : children) {
+            child->disconnect(this);
+            child->disconnect();
+        }
         previous->stop();
         previous->setAudioOutput(nullptr);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
@@ -130,6 +202,7 @@ public:
 
 private:
     QPointer<QMediaPlayer> m_player;
+    QPointer<MusicSignalRelay> m_relay;
     QAudioOutput* m_output = nullptr;
     quint64 m_generation = 0;
     int m_volume = 35;
@@ -174,3 +247,5 @@ SlideshowMusicController::SlideshowMusicController(QObject* parent)
     : SlideshowMusicController(createQtSlideshowMusicBackend(), parent) {}
 
 } // namespace janus::ui
+
+#include "SlideshowMusicQtBackend.moc"

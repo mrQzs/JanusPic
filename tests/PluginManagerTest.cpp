@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -164,6 +165,11 @@ private slots:
     void rejectsAmbiguousVerifiedSelection();
     void rejectsIncompatibleVerifiedMetadata_data();
     void rejectsIncompatibleVerifiedMetadata();
+    void lazyPluginDefersLoadUntilCommandTriggered();
+    void lazyPluginUnloadsPlaceholdersWithoutLoadingDll();
+    void lazyPluginRejectsMissingRequiredServiceAndCommandCollision();
+    void lazyPluginRollsBackOnMaterializationFailure();
+    void lazyPluginSurvivesInPlaceNonCopyingCommandRegistryTrigger();
 };
 
 void PluginManagerTest::initTestCase() {
@@ -787,6 +793,305 @@ void PluginManagerTest::rejectsIncompatibleVerifiedMetadata() {
     manager.scan(empty.path());
     QVERIFY(manager.entries().isEmpty());
     QCOMPARE(manager.loadAll(), 0);
+}
+
+void PluginManagerTest::lazyPluginDefersLoadUntilCommandTriggered() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerLazyHappy"));
+    cfg.remove(QStringLiteral("lazy/trace"));
+    cfg.remove(QStringLiteral("lazy/fail_init"));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    const QString root = QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lazy-root"));
+    manager.scan(root);
+    QCOMPARE(manager.entries().size(), 1);
+    QCOMPARE(manager.loadAll(), 1);
+
+    const QString pluginId = QStringLiteral("com.janus.test-lazy");
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
+    QVERIFY(!manager.isPluginMaterialized(pluginId));
+    QVERIFY(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList().isEmpty());
+
+    const plugin::Command* placeholder = nullptr;
+    const QList<plugin::Command> allCmds = ctx.commands()->all();
+    bool sawTwo = false;
+    for (const plugin::Command& cmd : allCmds) {
+        if (cmd.id == QStringLiteral("lazy.one")) placeholder = &cmd;
+        if (cmd.id == QStringLiteral("lazy.two")) sawTwo = true;
+    }
+    QVERIFY(placeholder != nullptr);
+    QCOMPARE(placeholder->title, QStringLiteral("Lazy One"));
+    QCOMPARE(placeholder->anchor, QStringLiteral("main_menu/tools"));
+    QCOMPARE(placeholder->shortcut, QStringLiteral("Ctrl+Alt+1"));
+    QVERIFY(sawTwo);
+
+    // Rescanning while deferred must preserve Active state without loading the DLL.
+    manager.scan(root);
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
+    QVERIFY(!manager.isPluginMaterialized(pluginId));
+
+    // First command execution materializes the DLL, drives initialize() + activate(),
+    // and forwards execution to the real command handler.
+    QVERIFY(ctx.commands()->trigger(QStringLiteral("lazy.one")));
+    QVERIFY(manager.isPluginMaterialized(pluginId));
+    QCOMPARE(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
+                          QStringLiteral("run:one")}));
+
+    // Subsequent commands execute directly without re-initializing.
+    QVERIFY(ctx.commands()->trigger(QStringLiteral("lazy.two")));
+    QCOMPARE(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
+                          QStringLiteral("run:one"), QStringLiteral("run:two")}));
+
+    manager.unloadAll();
+    QVERIFY(!manager.isPluginMaterialized(pluginId));
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Unloaded);
+    QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.one")));
+    QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.two")));
+    QCOMPARE(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
+                          QStringLiteral("run:one"), QStringLiteral("run:two"),
+                          QStringLiteral("deactivate"), QStringLiteral("shutdown")}));
+}
+
+void PluginManagerTest::lazyPluginUnloadsPlaceholdersWithoutLoadingDll() {
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("PluginManagerLazyUnload"));
+    cfg.remove(QStringLiteral("lazy/trace"));
+    cfg.remove(QStringLiteral("lazy/fail_init"));
+    cfg.sync();
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&ctx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lazy-root")));
+    QCOMPARE(manager.loadAll(), 1);
+
+    const QString pluginId = QStringLiteral("com.janus.test-lazy");
+    QVERIFY(!manager.isPluginMaterialized(pluginId));
+    QVERIFY(commandIds(ctx).contains(QStringLiteral("lazy.one")));
+    QVERIFY(commandIds(ctx).contains(QStringLiteral("lazy.two")));
+
+    manager.unloadAll();
+    QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Unloaded);
+    QVERIFY(!manager.isPluginMaterialized(pluginId));
+    QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.one")));
+    QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.two")));
+    QVERIFY(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList().isEmpty());
+}
+
+void PluginManagerTest::lazyPluginRejectsMissingRequiredServiceAndCommandCollision() {
+    const QDir srcDir(QDir(fixtureRoot()).absoluteFilePath(
+        QStringLiteral("lazy-root/com.janus.test-lazy")));
+
+    // 1. Missing required_services fails at loadAll() with no placeholders left behind.
+    {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString dst = QDir(temp.path()).absoluteFilePath(QStringLiteral("com.janus.test-lazy"));
+        QVERIFY(QDir().mkpath(dst));
+        for (const QFileInfo& fi : srcDir.entryInfoList(QDir::Files))
+            QVERIFY(QFile::copy(fi.absoluteFilePath(), QDir(dst).filePath(fi.fileName())));
+
+        QFile mf(QDir(dst).filePath(QStringLiteral("plugin.json")));
+        QVERIFY(mf.open(QIODevice::ReadOnly));
+        QJsonObject obj = QJsonDocument::fromJson(mf.readAll()).object();
+        mf.close();
+        obj[QStringLiteral("required_services")] =
+            QJsonArray{QStringLiteral("com.janus.nonexistent.service")};
+        QVERIFY(mf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        mf.write(QJsonDocument(obj).toJson());
+        mf.close();
+
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("PluginManagerLazyMissingService"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        core::ScopedContextFactory factory;
+        plugin::PluginManager manager(&ctx, &cfg);
+        manager.setScopedContextFactory(&factory);
+        manager.scan(temp.path());
+        QCOMPARE(manager.loadAll(), 0);
+        const plugin::PluginEntry entry = onlyEntry(manager);
+        QCOMPARE(entry.state, plugin::PluginState::Error);
+        QVERIFY2(entry.error.contains(QStringLiteral("missing required service")),
+                 qPrintable(entry.error));
+        QVERIFY(commandIds(ctx).isEmpty());
+    }
+
+    // 2. Command collision rolls back previously registered lazy placeholders.
+    {
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("PluginManagerLazyCollision"));
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        core::ScopedContextFactory factory;
+
+        bool existingRan = false;
+        plugin::Command existing;
+        existing.id = QStringLiteral("lazy.two");
+        existing.title = QStringLiteral("Preexisting Host Command");
+        existing.trigger = [&existingRan] { existingRan = true; };
+        ctx.commands()->registerCommand(std::move(existing));
+
+        plugin::PluginManager manager(&ctx, &cfg);
+        manager.setScopedContextFactory(&factory);
+        manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lazy-root")));
+        QCOMPARE(manager.loadAll(), 0);
+        const plugin::PluginEntry entry = onlyEntry(manager);
+        QCOMPARE(entry.state, plugin::PluginState::Error);
+        QVERIFY2(entry.error.contains(QStringLiteral("command id collision")),
+                 qPrintable(entry.error));
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.one")));
+        QVERIFY(commandIds(ctx).contains(QStringLiteral("lazy.two")));
+        QVERIFY(ctx.commands()->trigger(QStringLiteral("lazy.two")));
+        QVERIFY(existingRan);
+    }
+}
+
+void PluginManagerTest::lazyPluginRollsBackOnMaterializationFailure() {
+    // 1. initialize() returns false when lazy command is clicked -> rolls back partial
+    //    registrations and removes all lazy placeholders, marking entry Error.
+    {
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("PluginManagerLazyInitFail"));
+        cfg.remove(QStringLiteral("lazy/trace"));
+        cfg.set(QStringLiteral("lazy/fail_init"), true);
+        cfg.sync();
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        core::ScopedContextFactory factory;
+
+        plugin::PluginManager manager(&ctx, &cfg);
+        manager.setScopedContextFactory(&factory);
+        manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lazy-root")));
+        QCOMPARE(manager.loadAll(), 1);
+        QCOMPARE(onlyEntry(manager).state, plugin::PluginState::Active);
+
+        // Trigger dispatches to the placeholder (which returns void -> trigger() == true),
+        // rolls back partial registrations, unregisters all placeholders, and marks Error.
+        QVERIFY(ctx.commands()->trigger(QStringLiteral("lazy.one")));
+        const plugin::PluginEntry entry = onlyEntry(manager);
+        QCOMPARE(entry.state, plugin::PluginState::Error);
+        QVERIFY2(entry.error.contains(QStringLiteral("initialize() failed")),
+                 qPrintable(entry.error));
+        QVERIFY(!manager.isPluginMaterialized(QStringLiteral("com.janus.test-lazy")));
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.partial")));
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.one")));
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.two")));
+        QVERIFY(!ctx.commands()->trigger(QStringLiteral("lazy.one")));
+    }
+
+    // 2. Deleted/unreadable library file when lazy command is clicked -> fails cleanly.
+    {
+        const QDir srcDir(QDir(fixtureRoot()).absoluteFilePath(
+            QStringLiteral("lazy-root/com.janus.test-lazy")));
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        const QString dst = QDir(temp.path()).absoluteFilePath(QStringLiteral("com.janus.test-lazy"));
+        QVERIFY(QDir().mkpath(dst));
+        QString copiedLibPath;
+        for (const QFileInfo& fi : srcDir.entryInfoList(QDir::Files)) {
+            const QString target = QDir(dst).filePath(fi.fileName());
+            QVERIFY(QFile::copy(fi.absoluteFilePath(), target));
+            if (fi.fileName() != QStringLiteral("plugin.json"))
+                copiedLibPath = target;
+        }
+        QVERIFY(!copiedLibPath.isEmpty());
+
+        base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                              QStringLiteral("PluginManagerLazyMissingLib"));
+        cfg.set(QStringLiteral("lazy/fail_init"), false);
+        cfg.sync();
+        core::CoreContext ctx(&base::Logger::instance(), &cfg);
+        core::ScopedContextFactory factory;
+
+        plugin::PluginManager manager(&ctx, &cfg);
+        manager.setScopedContextFactory(&factory);
+        manager.scan(temp.path());
+        QCOMPARE(manager.loadAll(), 1);
+        QVERIFY(QFile::remove(copiedLibPath));
+
+        QVERIFY(ctx.commands()->trigger(QStringLiteral("lazy.one")));
+        const plugin::PluginEntry entry = onlyEntry(manager);
+        QCOMPARE(entry.state, plugin::PluginState::Error);
+        QVERIFY(!entry.error.isEmpty());
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.one")));
+        QVERIFY(!commandIds(ctx).contains(QStringLiteral("lazy.two")));
+        QVERIFY(!ctx.commands()->trigger(QStringLiteral("lazy.one")));
+    }
+}
+
+void PluginManagerTest::lazyPluginSurvivesInPlaceNonCopyingCommandRegistryTrigger() {
+    class DirectInvokeCommandRegistry final : public plugin::ICommandRegistry {
+    public:
+        bool registerCommand(plugin::Command cmd) override {
+            if (cmd.id.isEmpty() || m_cmds.contains(cmd.id)) return false;
+            m_cmds.insert(cmd.id, std::move(cmd));
+            return true;
+        }
+        bool unregisterCommand(const QString& id) override {
+            return m_cmds.remove(id);
+        }
+        bool trigger(const QString& id) override {
+            auto it = m_cmds.find(id);
+            if (it == m_cmds.end() || !it->trigger) return false;
+            // Intentionally invoke in-place without copying std::function first:
+            // unregisterCommand(id) inside triggerLazyCommand destroys this map entry.
+            it->trigger();
+            return true;
+        }
+        QList<plugin::Command> all() const override { return m_cmds.values(); }
+        void onCommandRegistered(ChangeHandler) override {}
+        void onCommandUnregistered(RemovalHandler) override {}
+    private:
+        QHash<QString, plugin::Command> m_cmds;
+    };
+
+    class DirectCmdCoreContext final : public core::ICoreContext {
+    public:
+        DirectCmdCoreContext(core::ICoreContext& base, plugin::ICommandRegistry& cmds)
+            : m_base(base), m_cmds(cmds) {}
+        core::IDocumentSession* document() const noexcept override { return m_base.document(); }
+        core::IImageSourceRegistry* imageSources() const noexcept override { return m_base.imageSources(); }
+        plugin::IServiceLocator* services() const noexcept override { return m_base.services(); }
+        plugin::IEventBus* eventBus() const noexcept override { return m_base.eventBus(); }
+        plugin::ICommandRegistry* commands() const noexcept override { return &m_cmds; }
+        base::ILogger* logger() const noexcept override { return m_base.logger(); }
+        base::IConfigStore* config() const noexcept override { return m_base.config(); }
+        core::IDirectoryNavigator* navigator() const noexcept override { return m_base.navigator(); }
+    private:
+        core::ICoreContext& m_base;
+        plugin::ICommandRegistry& m_cmds;
+    };
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"),
+                          QStringLiteral("PluginManagerLazyDirectInvoke"));
+    cfg.remove(QStringLiteral("lazy/trace"));
+    cfg.set(QStringLiteral("lazy/fail_init"), false);
+    cfg.sync();
+
+    core::CoreContext baseCtx(&base::Logger::instance(), &cfg);
+    DirectInvokeCommandRegistry directCmds;
+    DirectCmdCoreContext directCtx(baseCtx, directCmds);
+    core::ScopedContextFactory factory;
+
+    plugin::PluginManager manager(&directCtx, &cfg);
+    manager.setScopedContextFactory(&factory);
+    manager.scan(QDir(fixtureRoot()).absoluteFilePath(QStringLiteral("lazy-root")));
+    QCOMPARE(manager.loadAll(), 1);
+    QVERIFY(!manager.isPluginMaterialized(QStringLiteral("com.janus.test-lazy")));
+
+    // Triggering through DirectInvokeCommandRegistry destroys the placeholder lambda
+    // mid-call inside unregisterCommand(); value-owned IDs in triggerLazyCommand keep
+    // materialization and command forwarding safe.
+    QVERIFY(directCmds.trigger(QStringLiteral("lazy.one")));
+    QVERIFY(manager.isPluginMaterialized(QStringLiteral("com.janus.test-lazy")));
+    QCOMPARE(cfg.get(QStringLiteral("lazy/trace"), QStringList{}).toStringList(),
+             (QStringList{QStringLiteral("init"), QStringLiteral("activate"),
+                          QStringLiteral("run:one")}));
+    manager.unloadAll();
 }
 
 #include "SuiteRunner.h"

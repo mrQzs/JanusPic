@@ -18,6 +18,11 @@ class JANUS_UI_API PixelResidencyController final : public QObject {
 public:
     struct Options {
         qint64 minimumSourceBytes = 64LL * 1024 * 1024;
+        // When > 0, keep the active displayed source/MemoryPyramid resident in
+        // RAM while (historyCpuBytes + currentSourceBytes) fits within this
+        // budget; non-current undo/redo states >= minimumSourceBytes still
+        // spill to ExactImageBacking first. 0 preserves unconditional spill.
+        qint64 activeResidentBudgetBytes = 0;
         int idleDelayMs = 600;
         int presentationTimeoutMs = 5000;
         core::ExactImageBacking::CreateOptions backing;
@@ -27,6 +32,7 @@ public:
                              Options options, QObject* parent = nullptr);
     ~PixelResidencyController() override;
     void setEnabled(bool enabled);
+    void setActiveResidentBudgetBytes(qint64 bytes);
     void request();
     void cancel();
     bool busy() const;

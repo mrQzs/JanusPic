@@ -319,6 +319,11 @@ target_compile_definitions(janus-ui PRIVATE JANUS_UI_BUILD)
 if(JANUS_ENABLE_MULTIMEDIA)
     target_compile_definitions(janus-ui PRIVATE JANUS_ENABLE_MULTIMEDIA=1)
     target_link_libraries(janus-ui PRIVATE Qt6::Multimedia)
+    if(MSVC)
+        target_link_libraries(janus-ui PRIVATE delayimp)
+        target_link_options(janus-ui PRIVATE
+            "/DELAYLOAD:Qt6Multimedia$<$<CONFIG:Debug>:d>.dll")
+    endif()
 endif()
 
 if(JANUS_ENABLE_QRHI_WIDGET)

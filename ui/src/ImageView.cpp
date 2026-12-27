@@ -502,6 +502,7 @@ bool ImageView::tryReplaceSourceWithExactBacking(const core::ExactImageBackingPr
     clearRhiSource();
     if (!guard || m_animInstallGen != expectedSourceToken) return false;
     m_source = {}; m_displayBase = {};
+    m_overlayThumbDirty = false;
     m_item->setPixmap({});
     m_pendingPick = {-1, -1}; m_pendingHover = {-1, -1};
     m_pyramid = provider;
@@ -731,11 +732,10 @@ void ImageView::setDisplayImage(const QImage& shown) {
     if (display.isNull()) m_itemHasAlpha = false;
 
     if (!display.isNull()) {
-        QImage thumb = overlayThumb(display);
-        if (useRhi) thumb = orientedCopy(thumb);
-        if (m_overlay) m_overlay->setImageData(thumb, m_displaySize);
-    } else if (m_overlay) {
-        m_overlay->setImageData(QImage(), QSize());
+        m_overlayThumbDirty = true;
+    } else {
+        m_overlayThumbDirty = false;
+        if (m_overlay) m_overlay->setImageData(QImage(), QSize());
     }
     // 片G1:换帧/朝向变化后刷新放大面板采样源(仅激活时,内部按有无图显隐)。
     if (m_magnifier && m_magnifierEnabled) {
@@ -758,46 +758,26 @@ QImage ImageView::displayedImageForTest() const {
     return m_item ? m_item->pixmap().toImage() : QImage();
 }
 
-namespace {
-// 复核修正(中5/确认轮):帧是否「真含透明像素」。WIC/TIFF 等生产路径把
-// 不透明源正规化为 ARGB32,hasAlphaChannel() 只反映存储格式——按格式判定
-// 会给每张不透明图垫一层被盖住的棋盘格(纯浪费,GPU 视口 FullViewportUpdate
-// 放大成本)。确认轮修正:改扫**展示基准帧**(已是 8-bit,深色 RGBX64/
-// RGBA64 免再造 ARGB 临时件,峰值内存不再翻番);无上限——透明图首见即
-// 定谳,不透明图付一次全扫,量级 ≤ 同点已付的 convertToFormat/fromImage,
-// 且仅换源时发生(旋转/翻转/重绘不重算)。
-bool imageActuallyHasAlpha(const QImage& img) {
-    if (img.isNull() || !img.hasAlphaChannel()) return false;
-    const QImage probe =
-        (img.format() == QImage::Format_ARGB32
-         || img.format() == QImage::Format_ARGB32_Premultiplied)
-            ? img
-            : img.convertToFormat(QImage::Format_ARGB32);
-    for (int y = 0; y < probe.height(); ++y) {
-        const auto* line =
-            reinterpret_cast<const quint32*>(probe.constScanLine(y));
-        for (int x = 0; x < probe.width(); ++x)
-            if ((line[x] >> 24) != 0xFFu) return true;
-    }
-    return false;
-}
-}  // namespace
-
 void ImageView::updateSourceAndDisplayBase(const QImage& img,
-                                           bool keepAlphaVerdict) {
+                                           bool keepAlphaVerdict,
+                                           std::optional<bool> knownHasAlpha) {
     m_source = img;
     // B3-T1/B3-T2: Single-pass display pipeline — controlled HDR->SDR tone map
     // and per-monitor ICC conversion run solely on m_displayBase; m_source stays
     // untouched so pickers, editors, and SafeSaver never see double conversion.
     m_displayBase = janus::core::convertImageForDisplay(
         img, m_displayProfile, m_displayColorSettings, m_floatPreview);
-    // 中5:Alpha 语义按帧实测(orientation 变换不改 Alpha,无需重算)。
-    // 确认轮修正:动画路径 keepAlphaVerdict 沿用既有判定;二轮修正:源格式
-    // 快门前置——RGBX64/Grayscale16 等无 Alpha 深色源降 8 后变 ARGB32,若只
-    // 看展示帧格式会误付一次全图扫描;源无 Alpha 通道即定谳 false,零扫描。
-    if (!keepAlphaVerdict)
-        m_itemHasAlpha =
-            img.hasAlphaChannel() && imageActuallyHasAlpha(m_displayBase);
+    if (!keepAlphaVerdict) {
+        if (!img.hasAlphaChannel()
+            || (janus::core::isFloatImageFormat(img.format())
+                && m_floatPreview.channel != janus::core::PreviewChannel::Rgb)) {
+            m_itemHasAlpha = false;
+        } else if (knownHasAlpha.has_value()) {
+            m_itemHasAlpha = *knownHasAlpha;
+        } else {
+            m_itemHasAlpha = janus::core::imageHasNonOpaqueAlpha(m_displayBase);
+        }
+    }
 }
 
 void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& options,
@@ -808,7 +788,12 @@ void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& o
     if (!m_source.isNull() && janus::core::isFloatImageFormat(m_source.format())) {
         m_displayBase = janus::core::convertImageForDisplay(
             m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
+        m_itemHasAlpha = m_source.hasAlphaChannel()
+            && m_floatPreview.channel == janus::core::PreviewChannel::Rgb
+            && janus::core::imageHasNonOpaqueAlpha(m_displayBase);
         setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+        syncRhiCanvas();
+        if (m_checkerboard) viewport()->update();
         if (!m_compare.beforeSource().isNull()) rebuildCompareBefore();
     }
 }
@@ -851,14 +836,18 @@ void ImageView::setDisplayColorSettings(const janus::core::DisplayColorSettings&
     applyDisplayColorUpdate();
 }
 
-void ImageView::setImage(const QImage& img, bool fullResolution) {
+void ImageView::setImage(const QImage& img, bool fullResolution,
+                         std::optional<bool> knownHasAlpha) {
     base::PerfScope scope("ui.image_view.install_image", m_perfContext, img.sizeInBytes());
     if (!img.isNull() && !janus::core::inspectHdrImage(img).isHdr()
         && qint64(img.width()) * img.height() >= 16ll * 1024 * 1024) {
         auto provider = janus::core::makeMemoryPyramid(img);
         if (provider) {
             const QImage preview = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            installPyramidImage(preview, provider, fullResolution);
+            const std::optional<bool> alphaHint = knownHasAlpha.has_value()
+                ? knownHasAlpha
+                : std::optional<bool>(img.hasAlphaChannel() && janus::core::imageHasNonOpaqueAlpha(img));
+            installPyramidImage(preview, provider, fullResolution, alphaHint);
             // stopMovie/stopFrameSequence synchronously notify the host. A
             // reentrant replacement may have superseded this installation.
             if (m_pyramid == provider)
@@ -880,7 +869,7 @@ void ImageView::setImage(const QImage& img, bool fullResolution) {
     // submitted frame for the new operation before reporting it as painted.
     m_rhiSourceKey = 0;
     m_rhiPresented = false;
-    updateSourceAndDisplayBase(img);
+    updateSourceAndDisplayBase(img, false, knownHasAlpha);
     m_rotation = 0;
     m_flipH    = false;
     m_flipV    = false;
@@ -895,14 +884,16 @@ void ImageView::setImage(const QImage& img, bool fullResolution) {
 }
 
 void ImageView::setPyramidImage(const QImage& proxy,
-                               std::shared_ptr<const janus::core::IImagePyramid> provider) {
-    installPyramidImage(proxy, std::move(provider), true);
+                               std::shared_ptr<const janus::core::IImagePyramid> provider,
+                               std::optional<bool> knownHasAlpha) {
+    installPyramidImage(proxy, std::move(provider), true, knownHasAlpha);
 }
 
 void ImageView::installPyramidImage(const QImage& proxy,
                                    std::shared_ptr<const janus::core::IImagePyramid> provider,
-                                   bool fullResolution) {
-    if (!provider) { setImage(proxy, fullResolution); return; }
+                                   bool fullResolution,
+                                   std::optional<bool> knownHasAlpha) {
+    if (!provider) { setImage(proxy, fullResolution, knownHasAlpha); return; }
     const auto levels = provider->levelSizes();
     if (levels.isEmpty() || levels.first().isEmpty()) { clearImage(); return; }
     cancelCropSelection();
@@ -914,6 +905,7 @@ void ImageView::installPyramidImage(const QImage& proxy,
     if (generation != m_animInstallGen) return;
     clearPyramid();
     m_source = {}; m_displayBase = {};
+    m_overlayThumbDirty = false;
     m_rotation = 0; m_flipH = false; m_flipV = false;
     m_pyramid = std::move(provider);
     clearRhiSource();
@@ -922,7 +914,16 @@ void ImageView::installPyramidImage(const QImage& proxy,
     m_pyramidPreview = m_renderer->overview();
     if (m_renderer->sourceSize().isEmpty()) { clearImage(); return; }
     m_item->setPixmap(QPixmap());
-    m_itemHasAlpha = proxy.hasAlphaChannel();
+    if (proxy.isNull()) {
+        m_itemHasAlpha = knownHasAlpha.has_value()
+            ? *knownHasAlpha
+            : (m_pyramidPreview.hasAlphaChannel()
+               && janus::core::imageHasNonOpaqueAlpha(m_pyramidPreview));
+    } else {
+        m_itemHasAlpha = proxy.hasAlphaChannel()
+            && (knownHasAlpha.has_value() ? *knownHasAlpha
+                                          : janus::core::imageHasNonOpaqueAlpha(m_pyramidPreview));
+    }
     if (m_placeholder) m_placeholder->hide();
     refreshPyramidGeometry();
     if (!m_compare.beforeSource().isNull()) rebuildCompareBefore();
@@ -1079,7 +1080,7 @@ void ImageView::applyViewPolicy(const PriorView& prior, const QSize& displaySize
         actualSize();
 }
 
-void ImageView::setMovie(QMovie* movie) {
+void ImageView::setMovie(QMovie* movie, std::optional<bool> knownFirstFrameAlpha) {
     cancelCropSelection();   // 圈选中切动画：取消会话
     PriorView prior = capturePriorView();   // P13：须在替换 pixmap 前捕获
     if (!prior.valid) prior = m_transientPrior;   // 加载过渡清屏时的暂存前态
@@ -1091,7 +1092,7 @@ void ImageView::setMovie(QMovie* movie) {
     stopMovie();
     stopFrameSequence();
     if (gen != m_animInstallGen) { delete movie; return; }
-    if (!movie) { clearImage(); return; }
+    if (!movie || !movie->isValid()) { delete movie; clearImage(); return; }
 
     m_movie = movie;
     m_movie->setParent(this);
@@ -1110,12 +1111,26 @@ void ImageView::setMovie(QMovie* movie) {
 
     if (m_placeholder) m_placeholder->hide();
 
-    // Each decoded frame: update m_source and re-apply orientation transform
-    // 确认轮修正(二轮):单调 OR + 已测帧缓存——QMovie 帧懒供且循环回卷会
-    // 重发同帧号,全不透明 ARGB 动画曾跨循环无限重扫;每个帧号只实测一次,
-    // 首循环测毕即整体定谳,后续循环全走沿用路径(零扫描)。
     m_movieAlphaTested.clear();
-    m_itemHasAlpha = false;   // 换播放体:上一图/上一动画的判定不得残留
+    m_itemHasAlpha = false;
+
+    // Start QMovie before connecting frameChanged (same pattern as setFrameSequence):
+    // QMovie::start() synchronously loads frame 0 and arms nextImageTimer for frame 0's
+    // true delay without jumping to frame 1 or triple-installing the pixmap.
+    m_movie->start();
+    const QImage first = m_movie->currentImage();
+    if (!first.isNull()) {
+        const int initialFrame = std::max(0, m_movie->currentFrameNumber());
+        m_movieAlphaTested.insert(initialFrame);
+        updateSourceAndDisplayBase(
+            first,
+            /*keepAlphaVerdict=*/false,
+            initialFrame == 0 ? knownFirstFrameAlpha : std::nullopt);
+        setDisplayImage(m_displayBase);
+        applyViewPolicy(prior, first.size());
+        updateOverlay();
+    }
+
     connect(m_movie, &QMovie::frameChanged, this, [this](int n) {
         const QImage frame = m_movie->currentImage();
         if (frame.isNull()) return;
@@ -1125,26 +1140,8 @@ void ImageView::setMovie(QMovie* movie) {
         emit animationFrameChanged(frame);
         applyOrientation();
     });
-    // 复核修正(中8):适配器在画布连接**之后**建——同一信号按连接序派
-    // 发,帧号观察者读 currentSourceImage() 时新帧已上画布(与 APNG 通道
-    // 顺序一致)。
     m_animCtrl = new QMovieAdapter(m_movie);
-
-    // Prime the first frame so the view is non-empty before start()
-    // (jumpToFrame 已经由上方 frameChanged 实测过帧 0 → 此处沿用,不双扫)。
-    m_movie->jumpToFrame(0);
-    const QImage first = m_movie->currentImage();
-    if (!first.isNull()) {
-        const bool fresh = !m_itemHasAlpha && !m_movieAlphaTested.contains(0);
-        if (fresh) m_movieAlphaTested.insert(0);
-        updateSourceAndDisplayBase(first, /*keepAlphaVerdict=*/!fresh);
-        setDisplayImage(m_displayBase);
-        applyViewPolicy(prior, first.size());
-        updateOverlay();
-    }
-
-    m_movie->start();
-    emit animationChanged();   // F18 HUD 片1:播放体装载收敛点
+    emit animationChanged();
 }
 
 // F18 片3b:APNG 帧序列接管——结构对齐 setMovie(前态捕获/互斥停旧/朝向
@@ -1999,6 +1996,7 @@ void ImageView::clearImage() {
     if (m_placeholder) m_placeholder->hide();
     m_source      = QImage();
     m_displayBase = QImage();
+    m_overlayThumbDirty = false;
     m_rotation = 0;
     m_flipH    = false;
     m_flipV    = false;
@@ -2117,10 +2115,13 @@ qreal ImageView::verticalPosition() const {
 
 QImage ImageView::overlayThumb(const QImage& shown) const {
     if (shown.isNull()) return {};
-    // 长图:右侧一条竖向鸟瞰(设计 B8-05:约 36 px 宽、620 px 高);其余 180 边长卡片。
-    if (isLongImage())
-        return shown.scaled(56, 620, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    return shown.scaled(kOverlayMaxEdge, kOverlayMaxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const QSize target = isLongImage() ? QSize(56, 620)
+                                       : QSize(kOverlayMaxEdge, kOverlayMaxEdge);
+    if (shown.width() > target.width() * 4 || shown.height() > target.height() * 4) {
+        return shown.scaled(target * 4, Qt::KeepAspectRatio, Qt::FastTransformation)
+                    .scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    return shown.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 void ImageView::actualSize()  { m_mode = Mode::Actual; setAbsoluteScale(1.0); }
 void ImageView::zoomIn()      { m_mode = Mode::Free;   zoomBy(kStep); }
@@ -2359,11 +2360,14 @@ void ImageView::scrollContentsBy(int dx, int dy) {
         anchors.append({w, w->pos()});
     QGraphicsView::scrollContentsBy(dx, dy);
     for (const auto& [w, pos] : anchors) {
-        if (w && w->pos() != pos) w->move(pos);
+        if (w && w->pos() != pos) {
+            const QRect shifted = w->geometry();
+            w->move(pos);
+            if (vp && w->isVisible())
+                vp->update(shifted.united(w->geometry()).adjusted(-2, -2, 2, 2));
+        }
     }
-    // 片F5:对比叠加(before + 分界抓手)不是场景内容,QGraphicsView 平移的局部 blit 优化
-    // 会拖影/错位分界线,故对比活动时强制整视口重绘(Codex 复核中 1)。
-    if (compareActive() || m_pyramid) viewport()->update();
+    if (compareActive() || (m_checkerboard && m_itemHasAlpha)) viewport()->update();
     refreshMagnifierFocus();   // 片G1:平移后光标下显示像素变了,按末次悬停重算聚焦点
     updateOverlay();
     emit viewMoved();
@@ -2386,8 +2390,7 @@ void ImageView::updateOverlay() {
     syncRhiCanvas();
     if (!m_overlay) return;
 
-    if (!m_overlayEnabled || imageSize().isEmpty() ||
-        !m_overlay->hasPreview()) {
+    if (!m_overlayEnabled || imageSize().isEmpty()) {
         m_overlay->hide();
         return;
     }
@@ -2396,6 +2399,32 @@ void ImageView::updateOverlay() {
     const QRectF visibleScene = mapToScene(viewport()->rect()).boundingRect();
 
     if (visibleScene.contains(imageRect)) {   // 全图可见 → 隐藏
+        m_overlay->hide();
+        return;
+    }
+
+    if (m_overlayThumbDirty && !m_pyramid) {
+        m_overlayThumbDirty = false;
+        const QImage base8 = janus::core::isDeepColor(m_displayBase)
+            ? m_displayBase.convertToFormat(QImage::Format_ARGB32)
+            : m_displayBase;
+        QImage thumb;
+        if (!base8.isNull()) {
+            const QSize target = isLongImage()
+                ? ((m_rotation % 180) ? QSize(620, 56) : QSize(56, 620))
+                : QSize(kOverlayMaxEdge, kOverlayMaxEdge);
+            if (base8.width() > target.width() * 4 || base8.height() > target.height() * 4) {
+                thumb = base8.scaled(target * 4, Qt::KeepAspectRatio, Qt::FastTransformation)
+                             .scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            } else {
+                thumb = base8.scaled(target, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+            thumb = orientedCopy(thumb);
+        }
+        m_overlay->setImageData(thumb, m_displaySize);
+    }
+
+    if (!m_overlay->hasPreview()) {
         m_overlay->hide();
         return;
     }

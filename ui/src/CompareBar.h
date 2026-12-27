@@ -18,7 +18,7 @@ class SegmentedControl;
 class CompareBar final : public QWidget {
     Q_OBJECT
 public:
-    explicit CompareBar(QWidget* parent = nullptr);
+    explicit CompareBar(QWidget* parent = nullptr, bool deferInitialStyle = false);
 
     void relayout();   // 贴父(viewport)下缘居中,尺寸自适应字体
     void setAccent(const QColor& accent, const QColor& ink);   // 选中方式的浮层强调色 / 其上的字
@@ -37,9 +37,11 @@ signals:
     void exitRequested();           // 退出对比(同 \ 键)
 
 protected:
+    bool event(QEvent* e) override;
     void paintEvent(QPaintEvent*) override;   // HUD 胶囊底
 
 private:
+    void ensureStyled();
     void applyStyleVisibility(int styleIdx);  // 淡入淡出才显示不透明度一行
     void restyle();
 
@@ -51,6 +53,8 @@ private:
     int               m_axis = 0;
     QColor            m_accent{0x52, 0xE4, 0xFC};
     QColor            m_ink{0x06, 0x22, 0x2B};
+    bool              m_deferWhileHidden = false;
+    bool              m_styleDirty = false;
 };
 
 }  // namespace janus::ui

@@ -17,6 +17,8 @@ layout(binding = 1) uniform sampler2D imageTexture;
 vec4 premultipliedTexel(ivec2 position, ivec2 dimensions)
 {
     vec4 color = texelFetch(imageTexture, clamp(position, ivec2(0), dimensions - ivec2(1)), 0);
+    if (transform.options.w > 1.5)
+        return vec4(color.rgb, 1.0);
     return transform.options.w > 0.5 ? color : vec4(color.rgb * color.a, color.a);
 }
 

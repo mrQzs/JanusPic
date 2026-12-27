@@ -384,6 +384,61 @@ private slots:
         QVERIFY(!e.doc.pixelStorageState().exactBackingAvailable);
         QVERIFY(!e.editor.recoverableSnapshot(e.doc.stateRevision()).backing);
     }
+    void activeResidentBudgetPreservesMemoryPyramidAndSpillsWhenTightened() {
+        Env e(true); QVERIFY(e.store); QVERIFY(e.open());
+        Controller::Options options;
+        options.minimumSourceBytes = 64ll * 1024 * 1024;
+        options.activeResidentBudgetBytes = 256ll * 1024 * 1024;
+        options.idleDelayMs = 0; options.presentationTimeoutMs = 5000; options.backing.store = e.store;
+        e.controller = std::make_unique<Controller>(&e.editor, &e.doc, &e.view, [&] { return e.eligible; }, options);
+        e.controller->setEnabled(true);
+        QTest::qWait(40);
+        QVERIFY(!e.controller->busy());
+        QVERIFY(e.files().isEmpty());
+        QVERIFY(e.doc.pixelStorageState().fullImageResident);
+        QVERIFY(e.editor.storageStats().currentResident);
+        QVERIFY(e.view.hasPyramid());
+        QVERIFY(!std::dynamic_pointer_cast<const core::ExactImagePyramid>(e.doc.currentPyramid()));
+        QCOMPARE(e.registry.state->live.load(), 1);
+
+        // Tightening the active budget below the 64 MiB source triggers ExactImageBacking spill.
+        e.controller->setActiveResidentBudgetBytes(32ll * 1024 * 1024);
+        QTRY_VERIFY_WITH_TIMEOUT(e.released(), 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(e.registry.state->live.load(), 0, 10000);
+        QVERIFY(std::dynamic_pointer_cast<const core::ExactImagePyramid>(e.doc.currentPyramid()));
+        QCOMPARE(e.files().size(), 1);
+    }
+    void activeResidentBudgetSpillsInactiveUndoHistoryWhileKeepingActivePyramid() {
+        Env e(true); QVERIFY(e.store); QVERIFY(e.open());
+        auto editedState = std::make_shared<ImageState>();
+        editedState->size = {4096, 4096}; editedState->format = QImage::Format_ARGB32;
+        QImage edited = pixels(editedState, true);
+        QVERIFY(e.editor.tryApply(edited, e.editor.version(), e.doc.stateRevision()));
+        auto editedPyramid = core::makeMemoryPyramid(edited);
+        auto preview = edited.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        preview.setDevicePixelRatio(1);
+        e.view.setPyramidImage(preview, editedPyramid);
+        editedPyramid.reset(); edited = {};
+
+        Controller::Options options;
+        options.minimumSourceBytes = 64ll * 1024 * 1024;
+        options.activeResidentBudgetBytes = 256ll * 1024 * 1024;
+        options.idleDelayMs = 0; options.presentationTimeoutMs = 5000; options.backing.store = e.store;
+        e.controller = std::make_unique<Controller>(&e.editor, &e.doc, &e.view, [&] { return e.eligible; }, options);
+        e.controller->setEnabled(true);
+
+        // The inactive 64 MiB base document + undo state spills to ExactImageBacking,
+        // while the active 64 MiB edited MemoryPyramid stays resident in RAM.
+        QTRY_VERIFY_WITH_TIMEOUT(!e.doc.pixelStorageState().fullImageResident, 20000);
+        QTRY_COMPARE_WITH_TIMEOUT(e.registry.state->live.load(), 0, 10000);
+        QTRY_VERIFY(!e.controller->busy());
+        QCOMPARE(e.editor.storageStats().historyCpuBytes, qint64(0));
+        QVERIFY(e.editor.storageStats().currentResident);
+        QCOMPARE(editedState->live.load(), 1);
+        QVERIFY(e.view.hasPyramid());
+        QVERIFY(!e.editor.recoverableSnapshot(e.doc.stateRevision()).backing);
+        QCOMPARE(e.files().size(), 1);
+    }
 };
 
 #include "SuiteRunner.h"

@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "CompareBar.h"
 #include "SegmentedControl.h"
+#include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -13,7 +14,7 @@
 
 namespace janus::ui {
 
-CompareBar::CompareBar(QWidget* parent) : QWidget(parent) {
+CompareBar::CompareBar(QWidget* parent, bool deferInitialStyle) : QWidget(parent) {
     setObjectName(QStringLiteral("compareBar"));
     setAccessibleName(qtTrId("前后对比"));
     // 不挂投影效果:条下面是持续刷新的画布,效果会让每次刷新都离屏重绘一遍(规则 5)。
@@ -69,13 +70,30 @@ CompareBar::CompareBar(QWidget* parent) : QWidget(parent) {
     });
     connect(m_fadeSlider, &QSlider::valueChanged, this, &CompareBar::fadeChanged);
 
-    restyle();
+    if (deferInitialStyle) {
+        m_deferWhileHidden = true;
+        m_styleDirty = true;
+    } else {
+        restyle();
+    }
     applyStyleVisibility(0);   // 初始竖向分屏:不透明度一行收起
+}
+
+void CompareBar::ensureStyled() {
+    m_deferWhileHidden = false;
+    if (!m_styleDirty) return;
+    m_styleDirty = false;
+    restyle();
 }
 
 void CompareBar::setAccent(const QColor& accent, const QColor& ink) {
     m_accent = accent;
     m_ink = ink;
+    if (m_deferWhileHidden && isHidden()) {
+        m_styleDirty = true;
+        return;
+    }
+    m_styleDirty = false;
     restyle();
 }
 
@@ -132,6 +150,15 @@ void CompareBar::relayout() {
     const int margin = std::max(12, int(std::lround(fontMetrics().height() * 0.95)));
     move(std::max(0, (p->width() - width()) / 2),
          std::max(0, p->height() - height() - margin));
+}
+
+bool CompareBar::event(QEvent* e) {
+    if (e->type() == QEvent::Show) {
+        const bool wasDirty = m_styleDirty;
+        ensureStyled();
+        if (wasDirty) relayout();
+    }
+    return QWidget::event(e);
 }
 
 void CompareBar::paintEvent(QPaintEvent*) {

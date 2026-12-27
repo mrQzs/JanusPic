@@ -131,6 +131,52 @@ private slots:
         QVERIFY(cache.contains("a")); QVERIFY(cache.contains("c"));
         QVERIFY(!cache.contains("b"));
     }
+    void lruEvictionOfUnrelatedEntryPreservesConcurrentAbsentTokens() {
+        // Each 64x64 ARGB32 frame is 16 KiB; 32 KiB holds 2 entries.
+        FrameCache cache(32 * 1024, 32 * 1024);
+        cache.put("nav-00", pixels(Qt::red));
+        cache.put("nav-01", pixels(Qt::green));
+
+        // Concurrent foreground ("nav-02") and prefetch ("nav-03") both capture absent tokens
+        // while the cache is full.
+        const auto tok02 = cache.token("nav-02");
+        const auto tok03 = cache.token("nav-03");
+        FrameEntry entry02; entry02.image = pixels(Qt::blue);
+        FrameEntry entry03; entry03.image = pixels(Qt::yellow);
+
+        // Foreground finishes first, evicting "nav-00"; prefetch for "nav-03" must still store.
+        QCOMPARE(cache.compareExchange("nav-02", tok02, entry02), FrameCache::Exchange::Stored);
+        QVERIFY(!cache.contains("nav-00"));
+        QCOMPARE(cache.compareExchange("nav-03", tok03, entry03), FrameCache::Exchange::Stored);
+        QVERIFY(cache.contains("nav-03"));
+
+        // Negative 1: if the SAME absent key was inserted and later LRU-evicted back to absence,
+        // an older pre-insert absent token for that key must still be rejected as Stale.
+        const auto staleTargetTok = cache.token("target");
+        cache.put("target", pixels(Qt::magenta));
+        cache.put("evictor-1", pixels(Qt::cyan));
+        cache.put("evictor-2", pixels(Qt::white));
+        QVERIFY(!cache.contains("target"));
+        QCOMPARE(cache.compareExchange("target", staleTargetTok, entry02), FrameCache::Exchange::Stale);
+
+        // Negative 2: removeByPrefix invalidates in-flight absent multi-page tokens for that file
+        // without invalidating unrelated multi-page files.
+        const auto pageTokDoc = cache.token("doc.tif\n#page:3");
+        const auto pageTokOther = cache.token("other.tif\n#page:3");
+        cache.removeByPrefix("doc.tif");
+        QCOMPARE(cache.compareExchange("doc.tif\n#page:3", pageTokDoc, entry02), FrameCache::Exchange::Stale);
+        QCOMPARE(cache.compareExchange("other.tif\n#page:3", pageTokOther, entry03), FrameCache::Exchange::Stored);
+
+        // Negative 3: tombstone table cap rollover (>4096 distinct keys) safely advances floor
+        // epoch without unbounded growth, rejecting pre-rollover stale tokens.
+        const auto preRolloverTok = cache.token("ancient-absent");
+        for (int i = 0; i < 4200; ++i) {
+            cache.remove(QStringLiteral("roll-%1").arg(i));
+        }
+        QCOMPARE(cache.compareExchange("ancient-absent", preRolloverTok, entry02), FrameCache::Exchange::Stale);
+        const auto postRolloverTok = cache.token("fresh-absent");
+        QCOMPARE(cache.compareExchange("fresh-absent", postRolloverTok, entry02), FrameCache::Exchange::Stored);
+    }
 };
 #include "SuiteRunner.h"
 JANUS_TEST_GUILESS_MAIN(FrameCacheStorage, FrameCacheStorageTest)

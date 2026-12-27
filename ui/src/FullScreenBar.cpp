@@ -61,7 +61,7 @@ private:
 
 }  // namespace
 
-FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
+FullScreenBar::FullScreenBar(QWidget* parent, bool deferInitialTint) : QWidget(parent) {
     setObjectName(QStringLiteral("fullScreenBar"));
     setAccessibleName(qtTrId("全屏控制条"));
     // 全局 QSS 给 QWidget 涂 surface 底,会盖住自绘半透明胶囊;本子树背景清零
@@ -130,7 +130,12 @@ FullScreenBar::FullScreenBar(QWidget* parent) : QWidget(parent) {
         emit shownChanged(false);
     });
 
-    retint(m_colors);
+    if (deferInitialTint) {
+        m_deferWhileHidden = true;
+        m_tintDirty = true;
+    } else {
+        retint(m_colors);
+    }
 }
 
 FullScreenBar::~FullScreenBar() {
@@ -164,10 +169,22 @@ void FullScreenBar::addSeparator(QHBoxLayout* row) {
     m_separators.append(s);
 }
 
+void FullScreenBar::ensureTinted() {
+    m_deferWhileHidden = false;
+    if (!m_tintDirty) return;
+    m_tintDirty = false;
+    relayoutMetrics();
+}
+
 void FullScreenBar::retint(const Colors& colors) {
     m_colors = colors;
     if (auto* handle = static_cast<FullScreenHandle*>(m_handle.data()))
         handle->setColors(withAlpha(colors.text, 0.35), withAlpha(colors.canvas, 0.35));
+    if (m_deferWhileHidden && isHidden()) {
+        m_tintDirty = true;
+        return;
+    }
+    m_tintDirty = false;
     relayoutMetrics();
     update();
 }
@@ -218,6 +235,11 @@ void FullScreenBar::relayoutMetrics() {
 void FullScreenBar::setCount(int current, int total) {
     m_current = current;
     m_total = total;
+    if (m_deferWhileHidden && isHidden()) {
+        m_tintDirty = true;
+        if (m_count) m_count->setAccessibleName(countText());
+        return;
+    }
     renderCount();
 }
 
@@ -273,6 +295,7 @@ void FullScreenBar::relayout() {
 }
 
 void FullScreenBar::enterFullScreen() {
+    ensureTinted();
     m_anim->stop();
     m_active = true;
     m_shown = false;
@@ -443,15 +466,21 @@ void FullScreenBar::paintEvent(QPaintEvent*) {
 
 void FullScreenBar::changeEvent(QEvent* e) {
     QWidget::changeEvent(e);
-    if (e->type() == QEvent::FontChange) { relayoutMetrics(); relayout(); }
+    if (e->type() == QEvent::FontChange) {
+        if (m_deferWhileHidden && isHidden()) { m_tintDirty = true; return; }
+        relayoutMetrics();
+        relayout();
+    }
 }
 
 bool FullScreenBar::event(QEvent* e) {
-    // DevicePixelRatioChange 不经 changeEvent 派发,须在 event() 拦截(F16/P58):
-    // 跨屏/热插拔更高 DPI 屏时重渲图标(relayoutMetrics 内经 IconRepository 按新
-    // 最高屏 DPR 供给),保持锐利。先走基类更新 DPI 缓存再重渲。
+    if (e->type() == QEvent::Show) ensureTinted();
     const bool handled = QWidget::event(e);
-    if (e->type() == QEvent::DevicePixelRatioChange) { relayoutMetrics(); relayout(); }
+    if (e->type() == QEvent::DevicePixelRatioChange) {
+        if (m_deferWhileHidden && isHidden()) { m_tintDirty = true; return handled; }
+        relayoutMetrics();
+        relayout();
+    }
     return handled;
 }
 

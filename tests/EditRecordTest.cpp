@@ -155,6 +155,28 @@ private slots:
         QVERIFY(!store.find(photo, 0));
         QCOMPARE(EditRecordStore::resolveRoot(QStringLiteral("X:/custom")), QStringLiteral("X:/custom"));
         QVERIFY(EditRecordStore::resolveRoot(QString()).isEmpty());   // 测试进程不是 JanusPic:不落盘
+
+        // Single-pass lookup on missing/cleared root and non-matching sizes:
+        bool stale = true;
+        QVERIFY(!store.lookup(photo, 0, &stale));
+        QVERIFY(!stale);
+        QVERIFY(!store.lookup(dir.absoluteFilePath(QStringLiteral("nonexistent.png")), 0, &stale));
+        QVERIFY(!stale);
+
+        QVERIFY(store.save(recordFor(photo)));
+        stale = true;
+        const auto hit = store.lookup(photo, 0, &stale);
+        QVERIFY(hit);
+        QVERIFY(!stale);
+
+        const QString uneditedOtherSize = writeFile(dir, QStringLiteral("other.png"), QByteArray(777, 'o'));
+        QVERIFY(!store.lookup(uneditedOtherSize, 0, &stale));
+        QVERIFY(!stale);
+
+        // External rewrite sets stale=true in single lookup pass
+        writeFile(dir, QStringLiteral("photo.png"), QByteArray(300, 'z'));
+        QVERIFY(!store.lookup(photo, 0, &stale));
+        QVERIFY(stale);
     }
 
     void pruneDropsOldestFirst() {

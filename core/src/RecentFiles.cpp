@@ -49,7 +49,7 @@ QList<RecentEntry> RecentFiles::entries() const {
     return out;
 }
 
-void RecentFiles::add(const QString& path) {
+void RecentFiles::add(const QString& path, bool syncNow) {
     if (!m_config || path.isEmpty()) return;
     const QString norm = normalize(path);
 
@@ -72,7 +72,7 @@ void RecentFiles::add(const QString& path) {
 
     m_config->set(m_key, list);
     m_config->set(timeKey(), pruned);
-    m_config->sync();
+    if (syncNow) m_config->sync();
 }
 
 void RecentFiles::remove(const QString& path) {

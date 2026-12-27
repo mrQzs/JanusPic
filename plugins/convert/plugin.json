@@ -9,9 +9,24 @@
   "category": "edit",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
-  "third_party": ["LibRaw"],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": []
+  "third_party": [
+    "LibRaw"
+  ],
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.convert.dialog",
+      "title": "格式转换 / RAW 冲洗(&V)...",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+V"
+    }
+  ]
 }

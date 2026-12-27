@@ -32,7 +32,7 @@ public:
         QColor accent{0x52, 0xE4, 0xFC};
     };
 
-    explicit FullScreenBar(QWidget* parent);
+    explicit FullScreenBar(QWidget* parent, bool deferInitialTint = false);
     ~FullScreenBar() override;
 
     void    setCount(int current, int total);   // 1-based;无图传 0,显示占位横线
@@ -68,6 +68,7 @@ private:
     QToolButton* addButton(const QString& iconId, const QString& tip,
                            const QString& name, QHBoxLayout* row);
     void addSeparator(QHBoxLayout* row);
+    void ensureTinted();
     void relayoutMetrics();   // 按字高派生按钮/图标/边距
     void renderCount();
     void reveal();
@@ -100,6 +101,8 @@ private:
     int m_idleMs = 3000;
     bool m_active = false;
     bool m_shown = false;
+    bool m_deferWhileHidden = false;
+    bool m_tintDirty = false;
 };
 
 }  // namespace janus::ui

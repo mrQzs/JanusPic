@@ -930,6 +930,96 @@ private slots:
         QVERIFY(res.succeeded());
         QCOMPARE(res.image, src);
     }
+
+    void bgraFormatsShareCpuBufferAndRoundTripRhi()
+    {
+        // Zero-copy CPU tile retention for standard Qt 32-bit BGRA/RGBA layouts.
+        QImage argb(16, 12, QImage::Format_ARGB32);
+        argb.fill(QColor(210, 90, 45, 255));
+        argb.setPixelColor(3, 5, QColor(20, 180, 240, 128));
+
+        QImage argbPremul = argb.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+        QImage rgb32(16, 12, QImage::Format_RGB32);
+        rgb32.fill(QColor(30, 140, 220));
+        // Raw 0x00 high byte in Format_RGB32 must still be treated as opaque RGB.
+        reinterpret_cast<QRgb*>(rgb32.scanLine(2))[4] = 0x00AA5533u;
+
+        Widget widget;
+        widget.setTile(argb);
+        QCOMPARE(widget.cpuTile().constBits(), argb.constBits());
+        QCOMPARE(widget.readbackTile().image.format(), QImage::Format_ARGB32);
+
+        widget.setTile(argbPremul);
+        QCOMPARE(widget.cpuTile().constBits(), argbPremul.constBits());
+        QCOMPARE(widget.readbackTile().image.format(), QImage::Format_ARGB32_Premultiplied);
+
+        widget.setTile(rgb32);
+        QCOMPARE(widget.cpuTile().constBits(), rgb32.constBits());
+        QCOMPARE(widget.readbackTile().image.format(), QImage::Format_RGB32);
+
+        // Fallback conversion for non-32-bit palette image + null reset boundary.
+        QImage indexed(8, 8, QImage::Format_Indexed8);
+        indexed.setColorTable({qRgba(255, 10, 20, 255)});
+        indexed.fill(0);
+        widget.setTile(indexed);
+        QCOMPARE(widget.cpuTile().format(), QImage::Format_RGBA8888);
+        widget.setTile(QImage());
+        QVERIFY(widget.cpuTile().isNull());
+        QCOMPARE(widget.sourceTextureBytes(), qint64(0));
+
+        if (!nativeEnabled())
+            return;
+
+        // Native D3D11 exercises QRhiTexture::BGRA8 zero-swizzle upload + readback,
+        // including Format_ARGB32_Premultiplied (no double-premultiplication).
+        for (const QImage &candidate : {argb, argbPremul, rgb32}) {
+            Widget nativeWidget;
+            QVERIFY(nativeWidget.setBackend(Widget::Backend::Direct3D11));
+            nativeWidget.setTile(candidate);
+            nativeWidget.resize(64, 48);
+            nativeWidget.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&nativeWidget));
+            QTRY_COMPARE_WITH_TIMEOUT(nativeWidget.residencyState(),
+                                      Widget::ResidencyState::TextureResident, 5000);
+            QSignalSpy completed(&nativeWidget, &Widget::readbackFinished);
+            const quint64 reqId = nativeWidget.requestReadback();
+            QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+            const Result res = resultFor(completed, reqId);
+            QVERIFY(res.succeeded());
+            QCOMPARE(res.source, Widget::ReadbackSource::RhiTexture);
+            QCOMPARE(res.image.format(), candidate.format());
+            QCOMPARE(res.image.size(), candidate.size());
+            if (candidate.format() == QImage::Format_ARGB32
+                || candidate.format() == QImage::Format_ARGB32_Premultiplied) {
+                QCOMPARE(res.image, candidate);
+            } else {
+                QCOMPARE(res.image.pixelColor(0, 0), QColor(30, 140, 220));
+                QCOMPARE(res.image.pixelColor(4, 2), QColor(0xAA, 0x55, 0x33));
+            }
+        }
+
+        // Also exercise QRhiTexture::RGBA8 premultiplied upload + readback round-trip.
+        const QImage rgbaPremul = argb.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        {
+            Widget nativeRgbaWidget;
+            QVERIFY(nativeRgbaWidget.setBackend(Widget::Backend::Direct3D11));
+            nativeRgbaWidget.setTile(rgbaPremul);
+            nativeRgbaWidget.resize(64, 48);
+            nativeRgbaWidget.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&nativeRgbaWidget));
+            QTRY_COMPARE_WITH_TIMEOUT(nativeRgbaWidget.residencyState(),
+                                      Widget::ResidencyState::TextureResident, 5000);
+            QSignalSpy completed(&nativeRgbaWidget, &Widget::readbackFinished);
+            const quint64 reqId = nativeRgbaWidget.requestReadback();
+            QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+            const Result res = resultFor(completed, reqId);
+            QVERIFY(res.succeeded());
+            QCOMPARE(res.source, Widget::ReadbackSource::RhiTexture);
+            QCOMPARE(res.image.format(), QImage::Format_RGBA8888_Premultiplied);
+            QCOMPARE(res.image, rgbaPremul);
+        }
+    }
 };
 
 #include "SuiteRunner.h"

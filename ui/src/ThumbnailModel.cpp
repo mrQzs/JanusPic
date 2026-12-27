@@ -58,6 +58,28 @@ bool ThumbnailModel::busy() const {
     return m_loader && m_loader->busy();
 }
 
+void ThumbnailModel::setDispatchGate(std::function<bool()> canDispatch) {
+    if (m_loader) m_loader->setDispatchGate(std::move(canDispatch));
+}
+
+void ThumbnailModel::deferDispatch(int settleMs) {
+    if (m_loader) m_loader->deferDispatch(settleMs);
+}
+
+void ThumbnailModel::retainPathWindow(int centerRow, int radiusRows) {
+    if (!m_loader || m_paths.isEmpty() || centerRow < 0 || radiusRows < 0) return;
+    const int lo = qMax(0, centerRow - radiusRows);
+    const int hi = qMin(int(m_paths.size()) - 1, centerRow + radiusRows);
+    QSet<QString> wanted;
+    wanted.reserve(hi - lo + 1);
+    for (int i = lo; i <= hi; ++i) wanted.insert(m_paths.at(i));
+    for (auto it = m_requested.begin(); it != m_requested.end();) {
+        if (wanted.contains(it.key())) ++it;
+        else it = m_requested.erase(it);
+    }
+    m_loader->retainRequests(wanted);
+}
+
 void ThumbnailModel::shutdown() {
     if (m_shutdown) return;
     m_shutdown = true;

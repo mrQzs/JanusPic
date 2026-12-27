@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QSet>
+#include <functional>
 #include <memory>
 
 class QImage;
@@ -21,6 +22,11 @@ public:
     ~ThumbnailLoader() override;
 
     void request(const QString& path, int edgePx);
+    // Opt-in foreground isolation: hold requests in a GUI-thread queue before
+    // QThreadPool submission while a navigation settle timer is active or
+    // canDispatch() reports foreground contention (bounded by an anti-starvation cap).
+    void setDispatchGate(std::function<bool()> canDispatch);
+    void deferDispatch(int settleMs);
     // Reusable invalidation: cancels old requests and drops held results without
     // waiting for a codec that does not support interruption.
     void clearPending();

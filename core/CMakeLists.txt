@@ -40,6 +40,7 @@ set(_sources
     src/CorePlatformBackend.h
     src/CorePlatformRegistry.cpp
     src/CodecFileAdapters.h
+    src/QFileRawDatastream.h
     src/ApngDecoder.cpp
     src/CoreContext.cpp
     src/ScopedPluginContext.cpp
@@ -358,5 +359,35 @@ if(JANUS_HAS_LIBEXIF)
             COMMENT "Copying libexif runtime DLLs next to janus-core"
             VERBATIM
         )
+    endif()
+endif()
+
+if(MSVC)
+    set(_janus_core_delayload_dlls "")
+    if(JANUS_HAS_TIFF AND JANUS_TIFF_RUNTIME_DLL)
+        list(APPEND _janus_core_delayload_dlls "${JANUS_TIFF_RUNTIME_DLL}")
+    endif()
+    if(JANUS_HAS_LIBRAW AND JANUS_LIBRAW_DLL)
+        list(APPEND _janus_core_delayload_dlls "${JANUS_LIBRAW_DLL}")
+    endif()
+    if(JANUS_HAS_LIBHEIF AND JANUS_LIBHEIF_DLL)
+        list(APPEND _janus_core_delayload_dlls "${JANUS_LIBHEIF_DLL}")
+    endif()
+    if(JANUS_HAS_LIBARCHIVE AND JANUS_LIBARCHIVE_DLL)
+        list(APPEND _janus_core_delayload_dlls "${JANUS_LIBARCHIVE_DLL}")
+    endif()
+    set(_janus_core_delayload_names "")
+    foreach(_dll_path IN LISTS _janus_core_delayload_dlls)
+        get_filename_component(_dll_name "${_dll_path}" NAME)
+        if(_dll_name)
+            list(APPEND _janus_core_delayload_names "${_dll_name}")
+        endif()
+    endforeach()
+    list(REMOVE_DUPLICATES _janus_core_delayload_names)
+    if(_janus_core_delayload_names)
+        target_link_libraries(janus-core PRIVATE delayimp)
+        foreach(_dll_name IN LISTS _janus_core_delayload_names)
+            target_link_options(janus-core PRIVATE "/DELAYLOAD:${_dll_name}")
+        endforeach()
     endif()
 endif()

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <optional>
 
 namespace janus::core {
 class IImagePyramid;
@@ -47,6 +48,7 @@ struct FrameEntry {
     quint64 identity = 0;
     quint64 storageEpoch = 0;
     bool memoryPyramid = false;
+    std::optional<bool> hasNonOpaqueAlpha{};
     QImage displayImage() const { return image.isNull() ? preview : image; }
     bool hasUsablePixels() const { return !image.isNull() || (!preview.isNull() && (backing || pyramid)); }
 };
@@ -83,13 +85,15 @@ public:
     Token token(const QString& path) const {
         QMutexLocker lock(&m_mutex);
         const auto* p = m_cache.object(path);
-        return p ? Token{p->identity, p->storageEpoch, m_absenceEpoch} : Token{0, 0, m_absenceEpoch};
+        const quint64 absEpoch = absenceEpochForLocked(path);
+        return p ? Token{p->identity, p->storageEpoch, absEpoch} : Token{0, 0, absEpoch};
     }
     Snapshot snapshot(const QString& path) const {
         QMutexLocker lock(&m_mutex);
         const auto* p = m_cache.object(path);
-        return p ? Snapshot{*p, {p->identity, p->storageEpoch, m_absenceEpoch}}
-                 : Snapshot{{}, {0, 0, m_absenceEpoch}};
+        const quint64 absEpoch = absenceEpochForLocked(path);
+        return p ? Snapshot{*p, {p->identity, p->storageEpoch, absEpoch}}
+                 : Snapshot{{}, {0, 0, absEpoch}};
     }
     bool matches(const QString& path, const Token& token) const {
         QMutexLocker lock(&m_mutex);
@@ -113,7 +117,7 @@ public:
 
     void remove(const QString& path) {
         QMutexLocker lock(&m_mutex);
-        ++m_absenceEpoch;
+        touchKeyEpochLocked(path);
         m_cache.remove(path);
         m_entries.remove(path);
     }
@@ -124,24 +128,29 @@ public:
     void removeByPrefix(const QString& path) {
         const QString pagePrefix = path + QLatin1String("\n#page:");
         QMutexLocker lock(&m_mutex);
-        ++m_absenceEpoch;
+        touchKeyEpochLocked(path);
         m_cache.remove(path);
         m_entries.remove(path);
         const QList<QString> keys = m_cache.keys();
-        for (const QString& k : keys)
-            if (k.startsWith(pagePrefix)) { m_cache.remove(k); m_entries.remove(k); }
+        for (const QString& k : keys) {
+            if (k.startsWith(pagePrefix)) {
+                touchKeyEpochLocked(k);
+                m_cache.remove(k);
+                m_entries.remove(k);
+            }
+        }
     }
 
     void clear() {
         QMutexLocker lock(&m_mutex);
-        ++m_absenceEpoch;
+        invalidateAllEpochsLocked();
         m_cache.clear();
         m_entries.clear();
     }
 
     void setBudget(qint64 maxBytes, qint64 maxEntryBytes) {
         QMutexLocker lock(&m_mutex);
-        ++m_absenceEpoch;
+        invalidateAllEpochsLocked();
         m_cache.setMaxCost(budgetKb(maxBytes));
         m_maxEntryKb = budgetKb(maxEntryBytes);
         m_cache.clear();   // 立即生效：清掉旧条目（含超过新单帧上限者），按新策略重建
@@ -166,19 +175,40 @@ public:
     void setBackingBudget(qint64 bytes) {
         QMutexLocker lock(&m_mutex);
         m_backingBudget = std::max<qint64>(0, bytes);
-        ++m_absenceEpoch;
+        invalidateAllEpochsLocked();
         m_cache.clear();
         m_entries.clear();
     }
 
 private:
+    static constexpr int kMaxTombstones = 4096;
+
     static int budgetKb(qint64 bytes) {
         return int(std::clamp<qint64>(bytes / 1024, 1, std::numeric_limits<int>::max()));
+    }
+    quint64 absenceEpochForLocked(const QString& key) const {
+        quint64 ep = std::max(m_floorAbsenceEpoch, m_tombstones.value(key, m_floorAbsenceEpoch));
+        if (const qsizetype nl = key.indexOf(QLatin1Char('\n')); nl >= 0)
+            ep = std::max(ep, m_tombstones.value(key.left(nl), m_floorAbsenceEpoch));
+        return ep;
+    }
+    void touchKeyEpochLocked(const QString& key) {
+        const quint64 next = ++m_epochClock;
+        if (m_tombstones.size() >= kMaxTombstones && !m_tombstones.contains(key)) {
+            m_tombstones.clear();
+            m_floorAbsenceEpoch = next;
+        } else {
+            m_tombstones.insert(key, next);
+        }
+    }
+    void invalidateAllEpochsLocked() {
+        m_tombstones.clear();
+        m_floorAbsenceEpoch = ++m_epochClock;
     }
     bool matchesLocked(const QString& path, const Token& token) const {
         const auto* p = m_cache.object(path);
         return p ? token.identity == p->identity && token.storageEpoch == p->storageEpoch
-                 : token.identity == 0 && token.absenceEpoch == m_absenceEpoch;
+                 : token.identity == 0 && token.absenceEpoch == absenceEpochForLocked(path);
     }
     qint64 backingBytesLocked(const QString& replacing, const ExactImageBacking* replacement,
                               bool excludeExisting = false) const {
@@ -218,7 +248,7 @@ private:
         auto* entry = new FrameEntry(e);
         entry->identity = identity ? identity : ++m_nextIdentity;
         entry->storageEpoch = epoch;
-        if (qint64(m_cache.totalCost()) + cost > m_cache.maxCost()) ++m_absenceEpoch;
+        touchKeyEpochLocked(path);
         const bool inserted = m_cache.insert(path, entry, int(cost));
         for (auto it = m_entries.begin(); it != m_entries.end();) {
             if (!m_cache.contains(it.key())) it = m_entries.erase(it); else ++it;
@@ -231,8 +261,9 @@ private:
     QCache<QString, FrameEntry> m_cache;
     // Only backed entries: normal decoding keeps the previous O(1) cache path.
     QHash<QString, const FrameEntry*> m_entries;
+    QHash<QString, quint64>     m_tombstones;
     int                         m_maxEntryKb;
-    quint64                     m_nextIdentity = 0, m_absenceEpoch = 1;
+    quint64                     m_nextIdentity = 0, m_epochClock = 1, m_floorAbsenceEpoch = 1;
     qint64                      m_backingBudget = ExactImageBacking::DefaultMaximumBytes;
 };
 

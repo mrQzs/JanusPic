@@ -2,6 +2,10 @@
 
 #include "janus/core/IImageSource.h"
 
+#include <memory>
+
+class QFile;
+
 namespace janus::core {
 
 // Default fallback image source backed by QImageReader / QMovie. Handles the
@@ -12,6 +16,11 @@ class JANUS_CORE_API QtImageSource final : public IImageSource {
 public:
     bool        canHandle(const QByteArray& magic, const QString& filePath) const override;
     std::unique_ptr<IImageStream> open(const QString& filePath) override;
+    // Adopts an already-opened QFile (positioned at offset 0) from ImageSourceRegistry
+    // so header probe + first frame decode share a single OS file open. If canRead()
+    // fails, file remains open and rewound to offset 0 for subsequent fallback sources.
+    std::unique_ptr<IImageStream> openWithFile(const QString& filePath,
+                                               std::unique_ptr<QFile>& file);
     QStringList supportedExtensions() const override;
     int         priority() const override { return 0; }
     QString     name() const override { return QStringLiteral("QtImageSource"); }

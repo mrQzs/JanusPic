@@ -370,6 +370,271 @@ QStyledItemDelegate* createThumbnailDelegate(QObject* parent) {
 
 
 
+QLabel* MainWindow::Impl::ensureHudLabel() {
+    if (m_hudLabel || !m_view) return m_hudLabel;
+    m_hudLabel = new QLabel(m_view->viewport());
+    m_hudLabel->setObjectName(QStringLiteral("hudLabel"));
+    m_hudLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_hudLabel->setWordWrap(false);
+    m_hudLabel->setTextFormat(Qt::RichText);
+    m_hudLabel->setStyleSheet(QStringLiteral(
+        "QLabel#hudLabel { color:#F2F2F4; background:rgba(18,20,23,204);"
+        " padding:12px 14px; border-radius:10px; }"));
+    m_hudLabel->move(16, 16);
+    m_hudLabel->hide();
+    m_hudLabel->raise();
+    return m_hudLabel;
+}
+
+
+PlaybackBar* MainWindow::Impl::ensurePlaybackBar() {
+    if (m_playbackBar || !m_view) return m_playbackBar;
+    m_playbackBar = new PlaybackBar(m_view->viewport());
+    using janus::uikit::ChromeToken;
+    const auto mode = chromeThemeMode();
+    m_playbackBar->setAccent(janus::uikit::chromeColor(ChromeToken::OverlayAccent, mode),
+                             janus::uikit::chromeColor(ChromeToken::OverlayAccentInk, mode));
+    const auto animCtrl = [this]() -> AnimPlaybackController* {
+        return m_view ? m_view->animPlayback() : nullptr;
+    };
+    connect(m_playbackBar, &PlaybackBar::playToggleRequested, q,
+            [animCtrl]() { if (auto* c = animCtrl()) c->togglePlay(); });
+    connect(m_playbackBar, &PlaybackBar::seekRequested, q,
+            [this, animCtrl](int f) {
+        m_pendingSeekFrame = f;
+        m_pendingSeekCtrl = animCtrl();
+        if (m_seekThrottle.isValid() && m_seekThrottle.elapsed() < 33) {
+            if (!m_seekFlushQueued) {
+                m_seekFlushQueued = true;
+                QTimer::singleShot(33, q, [this, animCtrl]() {
+                    m_seekFlushQueued = false;
+                    m_seekThrottle.restart();
+                    AnimPlaybackController* c = animCtrl();
+                    if (c && c == m_pendingSeekCtrl.data())
+                        c->seek(m_pendingSeekFrame);
+                });
+            }
+            return;
+        }
+        m_seekThrottle.restart();
+        if (auto* c = animCtrl()) c->seek(f);
+    });
+    connect(m_playbackBar, &PlaybackBar::scrubPressed, q,
+            [animCtrl]() { if (auto* c = animCtrl()) c->pause(); });
+    connect(m_playbackBar, &PlaybackBar::stepRequested, q,
+            [this, animCtrl](int dir) {
+                m_pendingSeekCtrl = nullptr;
+                if (auto* c = animCtrl())
+                    dir > 0 ? c->stepForward() : c->stepBackward();
+            });
+    connect(m_playbackBar, &PlaybackBar::firstFrameRequested, q,
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;
+                if (auto* c = animCtrl()) { c->pause(); c->seek(0); }
+            });
+    connect(m_playbackBar, &PlaybackBar::lastFrameRequested, q,
+            [this, animCtrl]() {
+                m_pendingSeekCtrl = nullptr;
+                if (auto* c = animCtrl()) {
+                    c->pause();
+                    if (c->frameCount() > 0) c->seek(c->frameCount() - 1);
+                }
+            });
+    connect(m_playbackBar, &PlaybackBar::speedPercentRequested, q,
+            [animCtrl](int p) { if (auto* c = animCtrl()) c->setSpeedPercent(p); });
+    connect(m_playbackBar, &PlaybackBar::loopToggleRequested, q,
+            [this, animCtrl](bool on) {
+                if (auto* c = animCtrl()) c->setLoopEnabled(on);
+                updateHud();
+            });
+    connect(m_playbackBar, &PlaybackBar::exportFrameRequested, q,
+            [this]() { exportCurrentAnimFrame(); });
+    return m_playbackBar;
+}
+
+
+CanvasToast* MainWindow::Impl::ensureModeToast() {
+    if (m_modeToast || !m_view) return m_modeToast;
+    m_modeToast = new CanvasToast(m_view->viewport());
+    connect(m_modeToast, &CanvasToast::actionTriggered, q, [this] {
+        if (!m_customModeBeforeSwitch.isEmpty())
+            setCustomUsageMode(m_customModeBeforeSwitch);
+        else
+            setUsageMode(m_modeBeforeSwitch);
+    });
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
+                                 : q->palette().color(QPalette::WindowText));
+    updateGestureOverlayInset();
+    return m_modeToast;
+}
+
+
+TaskCard* MainWindow::Impl::ensureTaskCard() {
+    if (m_taskCard || !m_view) return m_taskCard;
+    m_taskCard = new TaskCard(m_view->viewport());
+    connect(m_taskCard, &TaskCard::viewRequested, q, [this] {
+        const QString id = m_backgroundTask.value(QStringLiteral("commandId")).toString();
+        if (auto* commands = m_ctx ? m_ctx->commands() : nullptr; commands && !id.isEmpty())
+            commands->trigger(id);
+    });
+    using janus::plugin::ThemeToken;
+    const auto mode = chromeThemeMode();
+    m_taskCard->setColors(janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk, mode),
+                          janus::uikit::tokenColor(ThemeToken::SurfaceSunken, mode),
+                          janus::uikit::tokenColor(ThemeToken::Hairline, mode),
+                          janus::uikit::tokenColor(ThemeToken::AccentCyan, mode));
+    return m_taskCard;
+}
+
+
+CanvasToast* MainWindow::Impl::ensureEditRecordToast() {
+    if (m_editRecordToast || !m_view) return m_editRecordToast;
+    // Keep m_modeToast as the first #canvasToast child in viewport() so unscripted findChild("canvasToast") matches it first.
+    ensureModeToast();
+    m_editRecordToast = new CanvasToast(m_view->viewport());
+    m_editRecordToast->setTopAnchored(true);
+    connect(m_editRecordToast, &CanvasToast::actionTriggered, q, [this] {
+        if (!m_editToastRestores) {
+            showEditHistoryPanel(true);
+            return;
+        }
+        auto* doc = m_ctx ? m_ctx->document() : nullptr;
+        if (!doc || !m_editHistory) return;
+        const auto full = q->ensureFullCurrentImage();
+        if (!full.fullAvailable) return;
+        janus::core::EditRecordStore store(m_editHistory->renderContext().storeRoot);
+        if (const auto record = store.find(doc->currentPath(), doc->currentPage())) restoreEditRecord(*record, true);
+    });
+    return m_editRecordToast;
+}
+
+
+CanvasToast* MainWindow::Impl::ensureCaptureToast() {
+    if (m_captureToast || !m_view) return m_captureToast;
+    ensureModeToast();
+    m_captureToast = new CanvasToast(m_view->viewport());
+    m_captureToast->setProperty("captureToast", true);
+    connect(m_captureToast, &CanvasToast::actionTriggered, q, [this] {
+        if (QFileInfo(m_keptCapturePath).isFile()) openPath(m_keptCapturePath);
+    });
+    connect(m_captureToast, &CanvasToast::secondaryTriggered, q, [this] {
+        QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(m_keptCapturePath));
+        notify(qtTrId("已复制路径"));
+    });
+    updateGestureOverlayInset();
+    return m_captureToast;
+}
+
+
+CanvasToast* MainWindow::Impl::ensureEditToast() {
+    if (m_editToast || !m_view) return m_editToast;
+    ensureModeToast();
+    m_editToast = new CanvasToast(m_view->viewport());
+    m_editToast->setProperty("editToast", true);
+    m_editToast->setTopAnchored(true);
+    connect(m_editToast, &CanvasToast::actionTriggered, q, [this] {
+        if (!m_editToastCommand.isEmpty()) {
+            if (QAction* command = m_commandActions.value(m_editToastCommand)) command->trigger();
+        } else if (m_undoAct && m_undoAct->isEnabled()) {
+            m_undoAct->trigger();
+        }
+    });
+    return m_editToast;
+}
+
+
+CanvasBanner* MainWindow::Impl::ensureSourceBanner() {
+    if (m_sourceBanner || !m_view) return m_sourceBanner;
+    m_sourceBanner = new CanvasBanner(m_view->viewport());
+    connect(m_sourceBanner, &CanvasBanner::secondaryTriggered, q, &MainWindow::onCopyImage);
+    connect(m_sourceBanner, &CanvasBanner::primaryTriggered, q, &MainWindow::onSafeSaveAs);
+    auto* ts = (m_ctx && m_ctx->services())
+        ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
+    m_sourceBanner->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Warning)
+                                    : q->palette().color(QPalette::WindowText));
+    const int findInset = (m_findBar && m_findBar->isVisible())
+        ? std::max(0, m_view->viewport()->mapFrom(q, m_findBar->geometry().bottomLeft()).y())
+        : 0;
+    m_sourceBanner->setTopInset(findInset);
+    return m_sourceBanner;
+}
+
+
+PagePill* MainWindow::Impl::ensurePagePill() {
+    if (m_pagePill || !m_view) return m_pagePill;
+    m_pagePill = new PagePill(m_view->viewport());
+    connect(m_pagePill, &PagePill::prevRequested, q,
+            [this] { if (m_prevPageAct && m_prevPageAct->isEnabled()) m_prevPageAct->trigger(); });
+    connect(m_pagePill, &PagePill::nextRequested, q,
+            [this] { if (m_nextPageAct && m_nextPageAct->isEnabled()) m_nextPageAct->trigger(); });
+    m_pagePill->setAccent(janus::uikit::chromeColor(janus::uikit::ChromeToken::OverlayAccent,
+                                                    chromeThemeMode()));
+    const int findInset = (m_findBar && m_findBar->isVisible())
+        ? std::max(0, m_view->viewport()->mapFrom(q, m_findBar->geometry().bottomLeft()).y())
+        : 0;
+    m_pagePill->setTopInset(findInset);
+    return m_pagePill;
+}
+
+
+BookInfoCard* MainWindow::Impl::ensureBookInfo() {
+    if (m_bookInfo || !m_view) return m_bookInfo;
+    m_bookInfo = new BookInfoCard(m_view->viewport());
+    connect(m_bookInfo, &BookInfoCard::readRequested, q, [this] { q->onDualPage(); });
+    connect(m_bookInfo, &BookInfoCard::continueRequested, q, [this](int page) {
+        m_dualPageStart = page;
+        q->onDualPage();
+    });
+    return m_bookInfo;
+}
+
+
+void MainWindow::Impl::ensureLongImageUi() {
+    if (m_longModes || !m_view) return;
+    auto* modes = new QFrame(m_view->viewport());
+    modes->setObjectName(QStringLiteral("longImageModes"));
+    modes->setAccessibleName(qtTrId("缩放"));
+    auto* row = new QHBoxLayout(modes);
+    row->setContentsMargins(2, 2, 2, 2);
+    row->setSpacing(2);
+    const auto modeButton = [&](const QString& name, const QString& text, auto apply) {
+        auto* b = new QPushButton(text, modes);
+        b->setObjectName(name);
+        b->setCheckable(true);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setCursor(Qt::PointingHandCursor);
+        connect(b, &QPushButton::clicked, q, [this, apply] {
+            if (m_view) apply();
+            refreshLongImageUi();
+        });
+        row->addWidget(b);
+        return b;
+    };
+    m_longFitWidth = modeButton(QStringLiteral("longFitWidth"), qtTrId("适应宽度"),
+                                [this] { m_view->fitToWidth(); });
+    m_longFitWindow = modeButton(QStringLiteral("longFitWindow"), qtTrId("适应窗口"), [this] {
+        m_view->fitToWindow();
+        const QSize size = m_view->imageSize();
+        showLongImageHint(qtTrId("整张 %1 px 高").arg(size.height()) + QStringLiteral(" · <b>%1</b> %2")
+                              .arg(qtTrId("双击"), qtTrId("回到适应宽度")));
+    });
+    m_longActual = modeButton(QStringLiteral("longActual"), qtTrId("实际大小"), [this] { m_view->actualSize(); });
+    modes->hide();
+    m_longModes = modes;
+    m_longHint = new QLabel(m_view->viewport());
+    m_longHint->setObjectName(QStringLiteral("longImageHint"));
+    m_longHint->setTextFormat(Qt::RichText);
+    m_longHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_longHint->hide();
+    m_longHintTimer = new QTimer(q);
+    m_longHintTimer->setSingleShot(true);
+    m_longHintTimer->setInterval(4000);
+    connect(m_longHintTimer, &QTimer::timeout, m_longHint, &QWidget::hide);
+}
+
+
 void MainWindow::Impl::onTaskProgress(const QVariantMap& payload) {
     if (!payload.value(QStringLiteral("running")).toBool()) {
         m_backgroundTask.clear();
@@ -382,7 +647,7 @@ void MainWindow::Impl::onTaskProgress(const QVariantMap& payload) {
     const int done = payload.value(QStringLiteral("done")).toInt();
     const int total = payload.value(QStringLiteral("total")).toInt();
     const int eta = payload.value(QStringLiteral("etaSeconds"), -1).toInt();
-    if (m_taskCard) m_taskCard->setTask(title, done, total, eta);
+    if (auto* card = ensureTaskCard()) card->setTask(title, done, total, eta);
     // 状态栏跟进度(盖过文件信息行,临时消息与警告照常优先;任务结束换回)。
     QString text = qtTrId("正在处理 %1（%2 / %3）")
                        .arg(payload.value(QStringLiteral("current")).toString())
@@ -426,7 +691,7 @@ void MainWindow::Impl::retintThumbDelegate() {
 
 
 void MainWindow::showKeptCapture(const QString& path) {
-    if (!d->m_captureToast || path.isEmpty()) return;
+    if (path.isEmpty() || !d->ensureCaptureToast()) return;
     d->m_keptCapturePath = path;
     d->m_captureToast->setIconId(QStringLiteral("check"));
     d->m_captureToast->setIconColor(janus::uikit::tokenColor(janus::plugin::ThemeToken::Success,
@@ -438,7 +703,7 @@ void MainWindow::showKeptCapture(const QString& path) {
 
 
 void MainWindow::showCaptureBusy() {
-    if (!d->m_captureToast) return;
+    if (!d->ensureCaptureToast()) return;
     d->m_captureToast->setIconId(QStringLiteral("clock"));
     d->m_captureToast->setIconColor(janus::uikit::tokenColor(janus::plugin::ThemeToken::TextMuted,
                                                          d->chromeThemeMode()));
@@ -449,13 +714,14 @@ void MainWindow::showCaptureBusy() {
 
 void MainWindow::showEditFeedback(const QString& kind, const QString& title,
                                   const QString& detail, const QString& commandId) {
-    if (!d->m_editToast) return;
-    const auto mode = d->chromeThemeMode();
-    d->m_editToastCommand.clear();
     if (kind == QLatin1String("clear")) {
-        d->m_editToast->dismiss();
+        d->m_editToastCommand.clear();
+        if (d->m_editToast) d->m_editToast->dismiss();
         return;
     }
+    if (!d->ensureEditToast()) return;
+    const auto mode = d->chromeThemeMode();
+    d->m_editToastCommand.clear();
     if (kind == QLatin1String("busy")) {
         d->m_editToast->setBusy(true);
         d->m_editToast->setTimeout(60000);   // 完成 / 失败时由插件换成结果或 clear
@@ -492,7 +758,6 @@ void MainWindow::showEditFeedback(const QString& kind, const QString& title,
 
 
 void MainWindow::Impl::retintCanvasToast() {
-    if (!m_modeToast) return;
     auto* ts = (m_ctx && m_ctx->services())
         ? m_ctx->services()->get<janus::plugin::IThemeService>() : nullptr;
     if (m_taskCard) {
@@ -503,8 +768,9 @@ void MainWindow::Impl::retintCanvasToast() {
                               janus::uikit::tokenColor(ThemeToken::Hairline, mode),
                               janus::uikit::tokenColor(ThemeToken::AccentCyan, mode));
     }
-    m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
-                                 : q->palette().color(QPalette::WindowText));
+    if (m_modeToast)
+        m_modeToast->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Success)
+                                     : q->palette().color(QPalette::WindowText));
     if (m_sourceBanner)
         m_sourceBanner->setIconColor(ts ? ts->color(janus::plugin::ThemeToken::Warning)
                                         : q->palette().color(QPalette::WindowText));
@@ -769,12 +1035,12 @@ void MainWindow::Impl::refreshNavArrows() {
 // 静态已在 ImageView 侧不暴露);控制器信号经收敛点重挂(适配器随播放
 // 体销毁,一律现取 animPlayback(),不缓存跨换图)。
 void MainWindow::Impl::refreshPlaybackBar() {
-    if (!m_playbackBar) return;
     q->disconnect(m_animBarIdxConn);
     q->disconnect(m_animBarStateConn);
     AnimPlaybackController* ctrl = m_view ? m_view->animPlayback() : nullptr;
     m_pendingSeekCtrl = nullptr;   // 终轮中2:换控制器即作废在途节流尾巴
-    if (ctrl) {
+    if (ctrl) ensurePlaybackBar();
+    if (ctrl && m_playbackBar) {
         const auto resync = [this]() {
             if (!m_playbackBar || !m_view) return;
             if (q->isFullScreen()) return;   // 终轮中3:全屏期不复显(让位 fs-bar)
@@ -789,7 +1055,8 @@ void MainWindow::Impl::refreshPlaybackBar() {
         m_animBarStateConn = connect(
             ctrl, &AnimPlaybackController::playStateChanged, q, resync);
     }
-    m_playbackBar->syncFrom(q->isFullScreen() ? nullptr : ctrl);   // 终轮中3
+    if (m_playbackBar)
+        m_playbackBar->syncFrom(q->isFullScreen() ? nullptr : ctrl);   // 终轮中3
     // F18 片4:帧读数段与动图键位随动画在场启停。
     if (m_statusBar) {
         if (ctrl)
@@ -1118,6 +1385,8 @@ QString MainWindow::Impl::exifSummary() const {
 
 
 void MainWindow::Impl::updateHud() {
+    m_pendingZoomHud = false;
+    if (!m_pendingZoomStatus && m_zoomUiTimer) m_zoomUiTimer->stop();
     // 画布顶部居中的页码胶囊 / 提示条:查找栏开着时让到它下面。
     const int findInset = (m_findBar && m_findBar->isVisible() && m_view)
         ? std::max(0, m_view->viewport()->mapFrom(q, m_findBar->geometry().bottomLeft()).y())
@@ -1125,14 +1394,24 @@ void MainWindow::Impl::updateHud() {
     if (m_pagePill) m_pagePill->setTopInset(findInset);
     if (m_sourceBanner) m_sourceBanner->setTopInset(findInset);
     refreshProFormatBar();
-    if (!m_hudLabel || !m_hudAct || !m_hudAct->isChecked()) return;
+    if (!m_hudAct || !m_hudAct->isChecked()) {
+        m_lastHudZoomPct = -1;
+        if (m_hudLabel) m_hudLabel->hide();
+        return;
+    }
+    if (!ensureHudLabel()) {
+        m_lastHudZoomPct = -1;
+        return;
+    }
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
+        m_lastHudZoomPct = -1;
         m_hudLabel->hide();
         return;
     }
     // F04 片3:画中画面板停靠左上时让位(设计防冲突规则;离开即恢复)。
     if (m_view && m_view->magnifierOccupiesTopLeft()) {
+        m_lastHudZoomPct = -1;
         m_hudLabel->hide();
         return;
     }
@@ -1207,6 +1486,7 @@ void MainWindow::Impl::updateHud() {
         top = std::max(top, m_view->viewport()->mapFrom(
                                 q, m_findBar->geometry().bottomLeft()).y() + 10);
     m_hudLabel->move(16, top);
+    m_lastHudZoomPct = qRound(m_zoom * 100);
     if (m_hudLabel->text() == newText && m_hudLabel->isVisible()) return;   // 避免重复刷新
     m_hudLabel->setText(newText);
     m_hudLabel->adjustSize();
@@ -1225,7 +1505,6 @@ void MainWindow::onOverlayToggled(bool on) {
 
 
 void MainWindow::Impl::refreshBookInfo() {
-    if (!m_bookInfo) return;
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const QImage cover = doc && doc->isOpen() ? doc->currentImage() : QImage();
@@ -1233,9 +1512,10 @@ void MainWindow::Impl::refreshBookInfo() {
         && nav->index() == 0 && !cover.isNull() && !m_dualPage && !m_lastOpenPath.isEmpty();
     if (!onCover) {
         m_bookInfoSig.clear();
-        if (!m_bookInfo->isHidden()) m_bookInfo->dismiss();
+        if (m_bookInfo && !m_bookInfo->isHidden()) m_bookInfo->dismiss();
         return;
     }
+    if (!ensureBookInfo()) return;
     auto* cfg = m_ctx->config();
     const bool rtl = cfg && cfg->get(QStringLiteral("dualPage/direction"), QStringLiteral("ltr")).toString()
                                 == QLatin1String("rtl");
@@ -1268,16 +1548,18 @@ void MainWindow::Impl::refreshBookInfo() {
 
 
 void MainWindow::Impl::refreshLongImageUi() {
-    if (!m_longModes || !m_view) return;
+    if (!m_view) return;
     auto* doc = m_ctx ? m_ctx->document() : nullptr;
     const bool longImage = doc && doc->isOpen() && !doc->currentImage().isNull() && m_view->isLongImage()
         && (!m_stateView || m_stateView->isHidden());
     if (!longImage) {
-        if (!m_longModes->isHidden()) m_longModes->hide();
+        if (m_longModes && !m_longModes->isHidden()) m_longModes->hide();
         if (m_longHint && !m_longHint->isHidden()) m_longHint->hide();
         if (m_statusBar) m_statusBar->clearPosition();
         return;
     }
+    ensureLongImageUi();
+    if (!m_longModes) return;
     const auto kind = m_view->fitKind();
     m_longFitWidth->setChecked(kind == ImageView::FitKind::Width);
     m_longFitWindow->setChecked(kind == ImageView::FitKind::Window);
@@ -1299,7 +1581,9 @@ void MainWindow::Impl::refreshLongImageUi() {
 
 
 void MainWindow::Impl::showLongImageHint(const QString& html) {
-    if (!m_longHint || !m_view) return;
+    if (!m_view) return;
+    ensureLongImageUi();
+    if (!m_longHint) return;
     m_longHint->setText(html);
     m_longHint->adjustSize();
     const QRect vp = m_view->viewport()->rect();
@@ -1449,22 +1733,67 @@ void MainWindow::Impl::updatePageUi() {
         else
             m_statusBar->clearPage();
     }
-    if (m_pagePill) m_pagePill->setPage(page + 1, pc);   // 单页时自己收起
+    if (pc > 1) {
+        if (auto* pill = ensurePagePill()) pill->setPage(page + 1, pc);
+    } else if (m_pagePill) {
+        m_pagePill->setPage(page + 1, pc);   // 单页时自己收起
+    }
 }
 
 
 void MainWindow::onZoomChanged(qreal factor) {
     d->m_zoom = factor;
-    d->updateStatus();   // 内部据 m_view->zoom() 刷新 sbZoom
-    d->updateHud();
-    // R1/T2.5:放大回清晰——视图倍率超过降采样帧原生分辨率(zoom>1:
-    // 屏幕像素多于帧像素,继续放大只会糊)时,防抖后异步全尺寸重解。
-    // 1:1(原始大小)命令同经此路(降采样帧上 zoom≥1 即触发);替换帧经
-    // opened→P13 restoreViewState 保持缩放/旋转,zoom 语义相对新帧即真
-    // 1:1(记忆值 1.0 应用于全尺寸帧=原图 100%)。
+    d->m_pendingZoomStatus = true;
+    d->m_pendingZoomHud = true;
+    auto* doc = d->m_ctx ? d->m_ctx->document() : nullptr;
+    const bool statusCurrent = doc && doc->isOpen()
+        && !d->m_statusLinePath.isEmpty()
+        && d->m_statusLinePath == doc->currentPath()
+        && d->m_statusLineRevision == doc->stateRevision();
+    if (!d->m_zoomUiTimer) {
+        d->refreshZoomReadouts();
+    } else if (statusCurrent
+               && (!d->m_zoomUiThrottle.isValid() || d->m_zoomUiThrottle.elapsed() >= 16)) {
+        d->m_zoomUiTimer->stop();
+        d->refreshZoomReadouts();
+    } else if (!d->m_zoomUiTimer->isActive()) {
+        const int remaining = (statusCurrent && d->m_zoomUiThrottle.isValid())
+            ? std::max(1, 16 - int(d->m_zoomUiThrottle.elapsed()))
+            : 16;
+        d->m_zoomUiTimer->start(remaining);
+    }
     if (d->m_zoomSharpenTimer && factor > 1.0 && d->m_view && !d->m_view->hasPyramid() && d->m_ctx && d->m_ctx->document() &&
         d->m_ctx->document()->currentIsDownscaled())
         d->m_zoomSharpenTimer->start();
+}
+
+void MainWindow::Impl::refreshZoomReadouts() {
+    auto* doc = m_ctx ? m_ctx->document() : nullptr;
+    if (!doc || !doc->isOpen() || doc->currentImage().isNull()) {
+        m_pendingZoomStatus = false;
+        m_pendingZoomHud = false;
+        return;
+    }
+    m_zoomUiThrottle.restart();
+    if (m_pendingZoomStatus) {
+        m_pendingZoomStatus = false;
+        if (m_view) m_zoom = m_view->zoom();
+        if (m_view && (m_view->isLongImage() || (m_longModes && !m_longModes->isHidden())))
+            refreshLongImageUi();
+        if (!m_statusLinePath.isEmpty()
+            && m_statusLinePath == doc->currentPath()
+            && m_statusLineRevision == doc->stateRevision()) {
+            setStatusInfo(m_statusLinePrefix + QStringLiteral("%1%").arg(qRound(m_zoom * 100)));
+            if (m_statusBar) m_statusBar->setZoomPercent(m_zoom * 100.0);
+        } else {
+            updateStatus();
+        }
+    }
+    if (m_pendingZoomHud) {
+        m_pendingZoomHud = false;
+        if (m_hudAct && m_hudAct->isChecked() && qRound(m_zoom * 100) != m_lastHudZoomPct)
+            updateHud();
+    }
 }
 
 
@@ -1548,6 +1877,8 @@ void MainWindow::Impl::setStatusInfo(const QString& text) {
 
 
 void MainWindow::Impl::updateStatus() {
+    m_pendingZoomStatus = false;
+    if (!m_pendingZoomHud && m_zoomUiTimer) m_zoomUiTimer->stop();
     refreshDailyActions();
     refreshReaderActions();
     refreshBookInfo();
@@ -1562,6 +1893,13 @@ void MainWindow::Impl::updateStatus() {
         if (m_sourceBanner) m_sourceBanner->dismiss();
     }
     if (!doc || !doc->isOpen()) {
+        m_statusLinePrefix.clear();
+        m_statusLinePath.clear();
+        m_statusLineRevision = 0;
+        m_lastHudZoomPct = -1;
+        m_pendingZoomHud = false;
+        m_zoomUiThrottle.invalidate();
+        if (m_zoomUiTimer) m_zoomUiTimer->stop();
         setStatusInfo(qtTrId("就绪 — 打开图片或文件夹 (Ctrl+O)"));
         if (m_statusBar) {
             m_statusBar->clearReadout();
@@ -1611,12 +1949,20 @@ void MainWindow::Impl::updateStatus() {
         line = QStringLiteral("%1 — %2 — %3 — ").arg(shownName, dims, pos);
         line += exifInfo;                                   // 无 EXIF 时为空
     }
+    m_statusLinePrefix = line;
+    m_statusLinePath = doc->currentPath();
+    m_statusLineRevision = doc->stateRevision();
     line += QStringLiteral("%1%").arg(qRound(m_zoom * 100));
     setStatusInfo(line);
     // 无解码图(异步加载中/解码失败但 isOpen 仍真)等同无图:不显示缩放%/读出,避免残留。
     if (m_statusBar) {
-        if (img.isNull()) { m_statusBar->clearZoom(); m_statusBar->clearReadout(); }
-        else              m_statusBar->setZoomPercent(m_zoom * 100.0);
+        if (img.isNull()) {
+            m_statusLinePath.clear();
+            m_statusBar->clearZoom();
+            m_statusBar->clearReadout();
+        } else {
+            m_statusBar->setZoomPercent(m_zoom * 100.0);
+        }
     }
     // 「相机 · 日期」常驻组独立刷新:不依赖 HUD 开关,打开/切换/关闭/
     // 错误路径均经 updateStatus 收敛(Codex review 高级项)。
@@ -1733,15 +2079,62 @@ bool MainWindow::Impl::removeThumbnailControl(const QString& id) {
 }
 
 
+void MainWindow::Impl::trimThumbnailsToViewport() {
+    if (!m_thumbModel || !m_thumbView || !m_thumbView->isVisible()
+        || m_thumbModel->rowCount() <= 0) {
+        return;
+    }
+    QWidget* vp = m_thumbView->viewport();
+    const int viewW = (vp && vp->width() > 0) ? vp->width() : 1200;
+    const int viewH = (vp && vp->height() > 0) ? vp->height() : qMax(32, thumbnailSize());
+    const int cellW = qMax(32, thumbnailSize());
+    int centerRow = -1;
+    if (vp) {
+        const QModelIndex mid = m_thumbView->indexAt(QPoint(viewW / 2, viewH / 2));
+        if (mid.isValid()) {
+            centerRow = mid.row();
+        } else {
+            const QModelIndex left = m_thumbView->indexAt(QPoint(8, viewH / 2));
+            if (left.isValid()) {
+                centerRow = qMin(m_thumbModel->rowCount() - 1,
+                                 left.row() + viewW / (2 * cellW));
+            }
+        }
+    }
+    if (centerRow < 0) {
+        if (auto* sb = m_thumbView->horizontalScrollBar(); sb && sb->maximum() > 0) {
+            centerRow = qBound(
+                0,
+                int((qint64(sb->value()) * (m_thumbModel->rowCount() - 1)) / sb->maximum()),
+                m_thumbModel->rowCount() - 1);
+        } else {
+            return;
+        }
+    }
+    if (auto* sb = m_thumbView->horizontalScrollBar(); sb && sb->isSliderDown()) {
+        m_thumbModel->deferDispatch(60);
+    }
+    const int radius = qMax(14, viewW / cellW + 8);
+    m_thumbModel->retainPathWindow(centerRow, radius);
+}
+
+
 void MainWindow::Impl::syncThumbnails() {
     auto* nav = m_ctx ? m_ctx->navigator() : nullptr;
     if (!nav || !m_thumbModel || !m_thumbView) return;
+    const auto guard = qScopeGuard([this] { m_syncingThumbnails = false; });
+    m_syncingThumbnails = true;
+    m_thumbModel->deferDispatch(100);
     m_thumbModel->setPaths(nav->entries());
     const int idx = nav->index();
     if (idx >= 0 && idx < m_thumbModel->rowCount()) {
         const QModelIndex mi = m_thumbModel->index(idx);
         m_thumbView->setCurrentIndex(mi);
         m_thumbView->scrollTo(mi, QAbstractItemView::PositionAtCenter);
+        const int cellW = qMax(32, thumbnailSize());
+        const int viewW = m_thumbView->viewport() ? m_thumbView->viewport()->width() : 1200;
+        const int radius = qMax(14, viewW / cellW + 8);
+        m_thumbModel->retainPathWindow(idx, radius);
     }
 }
 

@@ -29,6 +29,7 @@ JANUS_BASE_API void capGlobalThreadPool();
 // admission still follows the OS scheduler, not an application guarantee of
 // thread execution order.
 JANUS_BASE_API int heavyWorkLimit() noexcept;
+JANUS_BASE_API int availableHeavyWorkPermits() noexcept;
 JANUS_BASE_API int nestedWorkerLimit() noexcept;
 JANUS_BASE_API bool currentThreadOwnsHeavyWorkPermit() noexcept;
 

@@ -614,9 +614,11 @@ void MainWindow::Impl::restoreEditRecord(const janus::core::EditRecord& record, 
     if (!snapshot.fullResolution || !autoRestore) {
         // 超大图打开时只解了预览(要先完整解码原图才能重算),或关了自动套用:点「恢复」再做。
         m_editToastRestores = true;
-        m_editRecordToast->popup(count > 0 ? qtTrId("这张图有上次的 %1 步编辑").arg(count)
-                                           : qtTrId("这张 RAW 有上次的显影参数"),
-                                 qtTrId("恢复"));
+        if (auto* toast = ensureEditRecordToast()) {
+            toast->popup(count > 0 ? qtTrId("这张图有上次的 %1 步编辑").arg(count)
+                                   : qtTrId("这张 RAW 有上次的显影参数"),
+                         qtTrId("恢复"));
+        }
         return;
     }
     // B7-T5:RAW 显影过:先按参数显影出底图,再把步骤叠上去。
@@ -650,7 +652,8 @@ void MainWindow::Impl::restoreEditRecord(const janus::core::EditRecord& record, 
         refreshUndoActions();
         updateStatus();
         m_editToastRestores = false;
-        m_editRecordToast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count), qtTrId("查看编辑记录"));
+        if (auto* toast = ensureEditRecordToast())
+            toast->popup(qtTrId("重新打开后，上次的 %1 步编辑仍可调整").arg(count), qtTrId("查看编辑记录"));
     });
     watcher->setFuture(QtConcurrent::run([context, steps, input, cancel] {
         EditRenderResult r;
@@ -758,7 +761,8 @@ void MainWindow::Impl::developDocument(const janus::core::RawDevelopParams& para
         q->statusBar()->showMessage(qtTrId("RAW 显影完成"), 3000);
         if (fromRecord) {
             m_editToastRestores = false;
-            m_editRecordToast->popup(qtTrId("已按上次的参数显影"), qtTrId("查看编辑记录"));
+            if (auto* toast = ensureEditRecordToast())
+                toast->popup(qtTrId("已按上次的参数显影"), qtTrId("查看编辑记录"));
         }
     });
     // 步骤在同一个后台任务里叠:尺寸不变时直接得到最终图,省一次往返。
@@ -1127,6 +1131,8 @@ void MainWindow::Impl::applyMemoryBudgetFromConfig() {
     // 8-bit 帧等效上限放宽一倍,总预算 maxBytes 仍封顶,无害。
     m_ctx->document()->setCacheBudget(
         qint64(mb) * 1048576, qint64(mp) * janus::core::kFrameBudgetBytesPerMegapixel);
+    if (m_pixelResidency && m_pixelResidencyUsesConfigBudget)
+        m_pixelResidency->setActiveResidentBudgetBytes(defaultActiveResidentBudgetBytes());
     // A6:解码线程数(当前图+预读并发)。启动读定,设置改键后重启生效。
     m_ctx->document()->setDecodeThreads(
         qBound(1, m_ctx->config()->get(QStringLiteral("perf/decodeThreads"), 2).toInt(), 8));
@@ -1624,6 +1630,8 @@ void MainWindow::onMetadataPrivacy() {
     MetadataPrivacyDialog dlg(path, this);
     dlg.exec();
     if (dlg.modifiedInPlace()) {
+        d->m_metaCache.remove(path);
+        d->m_metaCacheOrder.removeAll(path);
         doc->invalidate(path);
         d->openPath(path);
         statusBar()->showMessage(qtTrId("已无损更新元数据并重新加载当前图片"), 3000);

@@ -268,33 +268,11 @@ private:
 StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
     : QWidget(parent), m_ctx(ctx) {
     setObjectName(QStringLiteral("stateView"));
-    // 片3:最近 chips 独立缩略解码器(≤6 张小图,失败静默保持文字药丸)。
-    if (m_ctx && m_ctx->imageSources()) {
-        m_recentThumbs = new ThumbnailLoader(m_ctx->imageSources(), this);
-        // Distinguish welcome-chip workers from the filmstrip's shared loader
-        // events without changing the loader or plugin interfaces.
-        perf::setContext(m_recentThumbs, perf::newContext());
-        base::perfInstant("ui.state_view.recent_loader", perf::context(m_recentThumbs));
-        connect(m_recentThumbs, &ThumbnailLoader::ready, this,
-                [this](const QString& path, const QImage& img) {
-                    if (!m_recentRow || img.isNull() || !m_recentProbeActive
-                        || !recentThumbnailsVisible()) return;
-                    for (int i = 0; i < m_recentRow->count(); ++i) {
-                        auto* chip = qobject_cast<QPushButton*>(
-                            m_recentRow->itemAt(i)->widget());
-                        if (!chip
-                            || chip->property("statePath").toString() != path)
-                            continue;
-                        chip->setIcon(QIcon(chipThumb(
-                            img, devicePixelRatioF(), m_chipOutline)));
-                        return;
-                    }
-                });
-    }
     m_stack = new QStackedWidget(this);
-    // 每页包进滚动壳,矮窗下滚动而非裁切(见 wrapScroll)。m_* 指向滚动壳:
-    // setCurrentWidget 照常;内部子部件指针(m_errBox 等)在 build*Page 内已捕获,
-    // findChild 递归仍可命中滚动壳内的内容。
+    // 轻量骨架页保持可查(如 MainWindowStatusBarTest 预取 #stateErrBox、Linux CSD 装
+    // #stateScroll 边缘过滤)；高开销的 16 MiB 品牌 Logo 解码(BrandLogo::paintEvent)、
+    // ThumbnailLoader 线程池(ensureRecentThumbs)与 13 枚 SVG 图标重染 + 4.5 KB QSS
+    // 抛光(ensureThemeApplied)全部推迟到首次真正展示状态页时执行。
     m_welcome = wrapScroll(buildWelcomePage());
     m_loading = wrapScroll(buildLoadingPage());
     m_error   = wrapScroll(buildErrorPage());
@@ -312,6 +290,39 @@ StateView::StateView(janus::core::ICoreContext* ctx, QWidget* parent)
 
     applyTheme();
     hide();
+}
+
+void StateView::ensureRecentThumbs() {
+    if (m_recentThumbs || !m_ctx || !m_ctx->imageSources()) return;
+    // 片3:最近 chips 独立缩略解码器(≤6 张小图,失败静默保持文字药丸)。
+    m_recentThumbs = new ThumbnailLoader(m_ctx->imageSources(), this);
+    // Distinguish welcome-chip workers from the filmstrip's shared loader
+    // events without changing the loader or plugin interfaces.
+    perf::setContext(m_recentThumbs, perf::newContext());
+    base::perfInstant("ui.state_view.recent_loader", perf::context(m_recentThumbs));
+    connect(m_recentThumbs, &ThumbnailLoader::ready, this,
+            [this](const QString& path, const QImage& img) {
+                if (!m_recentRow || img.isNull() || !m_recentProbeActive
+                    || !recentThumbnailsVisible()) return;
+                for (int i = 0; i < m_recentRow->count(); ++i) {
+                    auto* chip = qobject_cast<QPushButton*>(
+                        m_recentRow->itemAt(i)->widget());
+                    if (!chip
+                        || chip->property("statePath").toString() != path)
+                        continue;
+                    chip->setIcon(QIcon(chipThumb(
+                        img, devicePixelRatioF(), m_chipOutline)));
+                    return;
+                }
+            });
+}
+
+void StateView::ensureThemeApplied() {
+    if (m_themeApplied) return;
+    m_themeApplied = true;
+    m_applyingTheme = true;
+    applyTheme();
+    m_applyingTheme = false;
 }
 
 StateView::~StateView() {
@@ -691,7 +702,10 @@ void StateView::showMessagePage(Kind kind, const QString& icon, bool warning, co
         m_msgButtons->addWidget(button);
     }
     m_msgButtons->addStretch(1);
+    m_themeApplied = true;
+    m_applyingTheme = true;
     applyTheme();   // 徽标语气色 + 新按钮样式
+    m_applyingTheme = false;
     m_stack->setCurrentWidget(m_message);
     show(); raise();
 }
@@ -802,7 +816,8 @@ void StateView::showArchiveError(const QString& fullPath, ArchiveProblem problem
 }
 
 void StateView::rebuildRecentChips() {
-    if (!m_recentRow) return;
+    if (!m_recentRow || !m_themeApplied) return;
+    m_recentChipsDirty = false;
     cancelRecentThumbnailDemand();
     while (QLayoutItem* it = m_recentRow->takeAt(0)) {
         if (QWidget* w = it->widget()) {
@@ -915,11 +930,15 @@ void StateView::updateRecentThumbnailDemand() {
 
 void StateView::setRecentFiles(const QStringList& paths) {
     m_recentPaths = paths;
-    rebuildRecentChips();
+    m_recentChipsDirty = true;
+    if (m_kind == Kind::Welcome && m_themeApplied) rebuildRecentChips();
 }
 
 void StateView::showWelcome() {
+    ensureRecentThumbs();
+    ensureThemeApplied();
     m_kind = Kind::Welcome;
+    if (m_recentChipsDirty) rebuildRecentChips();
     bool onboardingDone = true;
     if (m_ctx && m_ctx->config()) {
         const auto* config = m_ctx->config();
@@ -944,6 +963,7 @@ bool StateView::dailyModePromptVisibleForTest() const {
 }
 
 void StateView::showLoading(const QString& fileName, const QString& fullPath) {
+    ensureThemeApplied();
     m_kind = Kind::Loading;
     updateRecentThumbnailDemand();
     m_loadName->setText(fileName);
@@ -979,6 +999,7 @@ void StateView::showLoading(const QString& fileName, const QString& fullPath) {
 }
 void StateView::showError(const QString& fileName, const QString& message,
                           const QString& fullPath) {
+    ensureThemeApplied();
     m_kind = Kind::Error;
     updateRecentThumbnailDemand();
     // B3-11:路径胶囊 + 「原因 / 格式 / 大小」明细(无路径时退回「文件名 — 原因」)。
@@ -1025,6 +1046,7 @@ void StateView::relayoutMessageBody() {
 }
 
 void StateView::showEmptyFolder(const QString& dirPath) {
+    ensureThemeApplied();
     m_kind = Kind::EmptyFolder;
     updateRecentThumbnailDemand();
     if (m_emptyPath) m_emptyPath->setText(dirPath);
@@ -1040,6 +1062,7 @@ void StateView::clear() {
 
 void StateView::setDropHover(bool on) {
     if (!m_dropzone) return;
+    ensureThemeApplied();
     if (m_dropzone->property("dragOver").toBool() == on) return;
     m_dropzone->setProperty("dragOver", on);
     // 属性选择器变更须重抛光才生效。
@@ -1079,6 +1102,9 @@ void StateView::applyTheme() {
         accSoft  = ts->color(ThemeToken::AccentCyanSoft);
         accLine  = ts->color(ThemeToken::AccentCyanLine);
     }
+    m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
+    update();
+    if (!m_themeApplied) return;
     // 强调字/图标/加载环用 accent.ink(青填充当图标只有 1.5:1)。
     const QColor ink = ts ? janus::uikit::chromeColor(janus::uikit::ChromeToken::AccentInk,
                                                      ts->mode())
@@ -1154,8 +1180,6 @@ void StateView::applyTheme() {
     const auto spx = [scale](int base) {
         return QStringLiteral("%1px").arg(qRound(base * scale / 100.0));
     };
-    m_bg = surface;   // 不透明底，遮住 ImageView 深色画布
-    update();
     setStyleSheet(QStringLiteral(
         // 片5 快照目检修复:全局 QSS 会给命中规则的部件铺底——自绘件
         // (spinner/预览)与 dropzone 内标签必须透明,否则渲出白方块/白带。
@@ -1254,9 +1278,12 @@ void StateView::changeEvent(QEvent* e) {
         && !m_applyingTheme) {
         m_applyingTheme = true;   // 防 setStyleSheet 再触发 StyleChange 递归
         applyTheme();
-        relayoutErrorBox();
-        relayoutMessageBody();
-        rebuildRecentChips();   // 终审低2:主题变化后缩略描边/图标重出
+        if (m_themeApplied) {
+            relayoutErrorBox();
+            relayoutMessageBody();
+            if (m_kind == Kind::Welcome) rebuildRecentChips();
+            else m_recentChipsDirty = true;
+        }
         m_applyingTheme = false;
     }
 }
@@ -1273,10 +1300,11 @@ bool StateView::event(QEvent* e) {
     } else if (e->type() == QEvent::Show) {
         updateRecentThumbnailDemand();
     }
-    if (e->type() == QEvent::DevicePixelRatioChange && !m_applyingTheme) {
+    if (e->type() == QEvent::DevicePixelRatioChange && !m_applyingTheme && m_themeApplied) {
         m_applyingTheme = true;
         applyTheme();
-        rebuildRecentChips();
+        if (m_kind == Kind::Welcome) rebuildRecentChips();
+        else m_recentChipsDirty = true;
         m_applyingTheme = false;
     }
     return handled;

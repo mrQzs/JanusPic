@@ -9,9 +9,35 @@
   "category": "tool",
   "tier": 1,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
-  "third_party": ["quirc (ISC)", "QR-Code-generator (MIT)"],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": ["current-image-read", "clipboard-write", "external-url", "file-write"]
+  "third_party": [
+    "quirc (ISC)",
+    "QR-Code-generator (MIT)"
+  ],
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [
+    "current-image-read",
+    "clipboard-write",
+    "external-url",
+    "file-write"
+  ],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.qrcode.recognize",
+      "title": "识别二维码…",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Shift+Q"
+    },
+    {
+      "id": "com.janus.qrcode.generate",
+      "title": "生成二维码…",
+      "anchor": "main_menu/plugins"
+    }
+  ]
 }

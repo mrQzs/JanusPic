@@ -40,4 +40,9 @@ JANUS_CORE_API void writeNormalizedRow(QImage& image, int y, const float* rgba);
 JANUS_CORE_API void readCodeValueRow(const QImage& image, int y, int* rgba);
 JANUS_CORE_API void writeCodeValueRow(QImage& image, int y, const int* rgba);
 
+// Returns true iff image has an alpha channel and at least one pixel has
+// effective 8-bit display alpha < 255. Zero-allocation fast paths cover
+// ARGB32/RGBA8888/RGBA64/Alpha8 so worker threads can precompute transparency.
+JANUS_CORE_API bool imageHasNonOpaqueAlpha(const QImage& image);
+
 }  // namespace janus::core

@@ -9,9 +9,33 @@
   "category": "tool",
   "tier": 7,
   "load_mode": "in-process",
-  "lazy": false,
+  "lazy": true,
   "depends_on": [],
-  "third_party": ["Windows.Media.Ocr"],
-  "ui_anchors": ["main_menu/plugins"],
-  "permissions": ["current-image-read", "clipboard-write", "file-write"]
+  "third_party": [
+    "Windows.Media.Ocr"
+  ],
+  "ui_anchors": [
+    "main_menu/plugins"
+  ],
+  "permissions": [
+    "current-image-read",
+    "clipboard-write",
+    "file-write"
+  ],
+  "required_services": [
+    "janus.uikit.IImageEditUiService"
+  ],
+  "commands": [
+    {
+      "id": "com.janus.ocr.extract",
+      "title": "提取文字（OCR）…",
+      "anchor": "main_menu/plugins",
+      "shortcut": "Ctrl+Alt+O"
+    },
+    {
+      "id": "com.janus.ocr.table",
+      "title": "表格识别（联网）…",
+      "anchor": "main_menu/plugins"
+    }
+  ]
 }

@@ -490,6 +490,9 @@ void MainWindow::Impl::populateFileMenu() {
     connect(browseAct, &QAction::triggered, q, &MainWindow::browseRequested);
 
     m_recentMenu = addMenuBarSubmenu(m_fileMenu, qtTrId("最近文件(&R)"));
+    connect(m_recentMenu, &QMenu::aboutToShow, q, [this]() {
+        if (m_recentMenuDirty) rebuildRecentMenu();
+    });
 
     // P09：按时间分组的浏览历史（最近文件只直显前若干条，完整历史在此）
     auto* historyAct = m_fileMenu->addAction(qtTrId("浏览历史(&Y)..."));
@@ -1146,6 +1149,7 @@ QMenu* MainWindow::Impl::ensureMenuForAnchor(const QString& anchor) {
 
 
 void MainWindow::Impl::rebuildRecentMenu() {
+    m_recentMenuDirty = false;
     if (!m_recentMenu) return;
     m_recentMenu->clear();
     const QStringList items = m_recent ? m_recent->items() : QStringList{};
@@ -1394,63 +1398,120 @@ static QString groupedPluginAnchor(const QString& commandId) {
 }
 
 
+void MainWindow::Impl::flushPendingCommands() {
+    std::vector<PendingCommandEvent> batch;
+    {
+        const std::lock_guard<std::mutex> lock(m_pendingCommandsMutex);
+        m_commandFlushQueued = false;
+        batch.swap(m_pendingCommands);
+    }
+    if (batch.empty()) return;
+
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    bool modeToolsDirty = false;
+    bool quickEditDirty = false;
+    QPointer<MainWindow> self(q);
+
+    QHash<QString, QAction*> removedInBatch;
+    for (const auto& ev : batch) {
+        if (!ev.registerCmd) {
+            if (QAction* act = m_commandActions.take(ev.id))
+                removedInBatch.insert(ev.id, act);
+            modeToolsDirty = true;
+            quickEditDirty = true;
+            continue;
+        }
+        QMenu* menu = ensureMenuForAnchor(ev.anchor);
+        const QString effective = cfg
+            ? cfg->get(QStringLiteral("keybindings/overrides/") + ev.id, ev.shortcut).toString()
+            : ev.shortcut;
+        const QKeySequence seq = effective.isEmpty() ? QKeySequence() : QKeySequence::fromString(effective);
+        QAction* reuse = removedInBatch.take(ev.id);
+        if (!reuse) reuse = m_commandActions.take(ev.id);
+        if (reuse && qobject_cast<QMenu*>(reuse->parent()) == menu) {
+            if (reuse->text() != ev.title) reuse->setText(ev.title);
+            if (reuse->shortcut() != seq) reuse->setShortcut(seq);
+            m_commandActions.insert(ev.id, reuse);
+            modeToolsDirty = true;
+            if (m_quickEditActions.contains(ev.id)) quickEditDirty = true;
+            continue;
+        }
+        if (reuse) {
+            if (auto* oldMenu = qobject_cast<QMenu*>(reuse->parent()))
+                oldMenu->removeAction(reuse);
+            q->removeAction(reuse);
+            reuse->deleteLater();
+        }
+        auto* act = new QAction(ev.title, menu);
+        if (QAction* slot = m_anchorSlots.value(menu))
+            menu->insertAction(slot, act);
+        else
+            menu->addAction(act);
+        if (!seq.isEmpty())
+            act->setShortcut(seq);
+        q->addAction(act);
+        m_commandActions.insert(ev.id, act);
+        modeToolsDirty = true;
+        if (m_quickEditActions.contains(ev.id)) {
+            QObject::connect(act, &QAction::changed, q,
+                             [self] { if (self) self->d->refreshQuickEditActions(); });
+            quickEditDirty = true;
+        }
+        const QString id = ev.id;
+        QObject::connect(act, &QAction::triggered, q,
+                         [self, id]() { if (self) self->onPluginCommand(id); });
+    }
+    for (auto it = removedInBatch.cbegin(); it != removedInBatch.cend(); ++it) {
+        QAction* act = it.value();
+        if (auto* menu = qobject_cast<QMenu*>(act->parent()))
+            menu->removeAction(act);
+        q->removeAction(act);
+        act->deleteLater();
+    }
+
+    if (modeToolsDirty) refreshModeTools();
+    if (quickEditDirty) refreshQuickEditActions();
+}
+
+
 void MainWindow::Impl::wireCommandRegistry() {
     auto* reg = m_ctx ? m_ctx->commands() : nullptr;
     if (!reg) return;
     QPointer<MainWindow> self(q);
-    reg->onCommandRegistered([self](const janus::plugin::Command& cmd) {
+    const auto enqueue = [self](PendingCommandEvent ev) {
         if (!self) return;
-        const QString id       = cmd.id;
-        const QString title    = cmd.title.isEmpty() ? cmd.id : cmd.title;
-        QString anchor = cmd.anchor.isEmpty() ? QStringLiteral("main_menu/plugins") : cmd.anchor;
-        if (anchor == QLatin1String("main_menu/plugins"))
-            anchor = groupedPluginAnchor(cmd.id);   // 归组收纳,降低顶层密度
-        const QString shortcut = cmd.shortcut;
-        QMetaObject::invokeMethod(self.data(), [self, id, title, anchor, shortcut]() {
-            if (!self) return;
-            QMenu* menu = self->d->ensureMenuForAnchor(anchor);
-            auto* act = new QAction(title, menu);
-            if (QAction* slot = self->d->m_anchorSlots.value(menu))
-                menu->insertAction(slot, act);
-            else
-                menu->addAction(act);
-            // P08：配置覆盖优先于命令声明的快捷键（keybindings/overrides/<id>）。
-            auto* cfg = self->d->m_ctx ? self->d->m_ctx->config() : nullptr;
-            const QString effective = cfg
-                ? cfg->get(QStringLiteral("keybindings/overrides/") + id, shortcut).toString()
-                : shortcut;
-            if (!effective.isEmpty())
-                act->setShortcut(QKeySequence::fromString(effective));
-            // 同 historyAct 先例：挂到主窗口，快捷键不依赖菜单弹出；无条件挂上，
-            // 这样后续 keybindings.changed 重绑（含从无到有）也能生效。
-            self->addAction(act);
-            self->d->m_commandActions.insert(id, act);
-            self->d->refreshModeTools();   // 模式专属工具按命令 id 后绑定
-            if (self->d->m_quickEditActions.contains(id)) {
-                QObject::connect(act, &QAction::changed, self.data(),
-                                 [self] { if (self) self->d->refreshQuickEditActions(); });
-                self->d->refreshQuickEditActions();
+        bool shouldSchedule = false;
+        {
+            const std::lock_guard<std::mutex> lock(self->d->m_pendingCommandsMutex);
+            self->d->m_pendingCommands.push_back(std::move(ev));
+            if (!self->d->m_commandFlushQueued) {
+                self->d->m_commandFlushQueued = true;
+                shouldSchedule = true;
             }
-            QObject::connect(act, &QAction::triggered, self.data(),
-                             [self, id]() { self->onPluginCommand(id); });
-        }, Qt::QueuedConnection);
+        }
+        if (shouldSchedule) {
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self]() { if (self) self->d->flushPendingCommands(); },
+                Qt::QueuedConnection);
+        }
+    };
+    reg->onCommandRegistered([enqueue](const janus::plugin::Command& cmd) {
+        PendingCommandEvent ev;
+        ev.registerCmd = true;
+        ev.id = cmd.id;
+        ev.title = cmd.title.isEmpty() ? cmd.id : cmd.title;
+        ev.anchor = cmd.anchor.isEmpty() ? QStringLiteral("main_menu/plugins") : cmd.anchor;
+        if (ev.anchor == QLatin1String("main_menu/plugins"))
+            ev.anchor = groupedPluginAnchor(cmd.id);   // 归组收纳,降低顶层密度
+        ev.shortcut = cmd.shortcut;
+        enqueue(std::move(ev));
     });
-    // 注销即清理菜单项:插件运行时卸载后不残留死项(点击会打到已卸载的
-    // trigger)。与注册同为 queued,同一事件队列保序,先卸后装不串扰。
-    // 已知窗口:若注销通知尚在队列时同 id 被重注册,take(id) 会摘到新 action。
-    // 实际插件重载(unload→register)隔着完整 DLL 装卸,不会同批次交错;若未来
-    // 支持热重载需引入注册代计数校验。
-    reg->onCommandUnregistered([self](const QString& id) {
-        if (!self) return;
-        QMetaObject::invokeMethod(self.data(), [self, id]() {
-            if (!self) return;
-            if (QAction* act = self->d->m_commandActions.take(id)) {
-                self->removeAction(act);   // 摘除窗口级快捷键挂载
-                act->deleteLater();        // 析构时自动退出所有菜单
-            }
-            self->d->refreshQuickEditActions();
-            self->d->refreshModeTools();
-        }, Qt::QueuedConnection);
+    reg->onCommandUnregistered([enqueue](const QString& id) {
+        PendingCommandEvent ev;
+        ev.registerCmd = false;
+        ev.id = id;
+        enqueue(std::move(ev));
     });
 }
 

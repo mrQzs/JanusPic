@@ -6,6 +6,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace janus::core {
 
 class JANUS_CORE_API IDocumentSession {
@@ -78,6 +80,10 @@ public:
     // close, and decoded-frame/error commits (including same-path reopen).
     // Editor consumers must compare this too: queued UI events can lag behind.
     virtual quint64 stateRevision() const = 0;
+
+    // Optional worker/cache-precomputed transparency verdict for currentImage().
+    // Appended at tail with default nullopt so existing mocks/plugins keep compatibility.
+    virtual std::optional<bool> currentHasNonOpaqueAlpha() const { return std::nullopt; }
 };
 
 // EventBus topics emitted by the default document session implementation.

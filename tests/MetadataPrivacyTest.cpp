@@ -455,6 +455,47 @@ private slots:
         const QByteArray beforeGood = readBytes(goodJpg);
         QVERIFY(!stripPrivacyMetadata(goodJpg, tmp.path(), PrivacyStripMode::StripAllPrivacy).ok);
         QCOMPARE(readBytes(goodJpg), beforeGood);
+
+        // 7) Streaming seek-based readContainerImageMetadata / readEditableExif handles
+        //    multi-MB PNG payloads and rejects truncated/malformed containers cleanly.
+        QImage bigImg(512, 512, QImage::Format_ARGB32);
+        for (int y = 0; y < bigImg.height(); ++y) {
+            for (int x = 0; x < bigImg.width(); ++x) {
+                bigImg.setPixel(x, y, qRgba((x * 37 + y * 13) & 0xFF, (y * 53) & 0xFF, (x ^ y) & 0xFF, 255));
+            }
+        }
+        QByteArray bigPng;
+        {
+            QBuffer b(&bigPng);
+            b.open(QIODevice::WriteOnly);
+            QVERIFY(bigImg.save(&b, "PNG", 0));
+        }
+        QByteArray bigPngExif = bigPng.left(bigPng.size() - 12);
+        bigPngExif.append(makePngChunk("eXIf", buildSampleExifTiff(true, 6)));
+        bigPngExif.append(bigPng.right(12));
+        const QString bigPngPath = tmp.filePath(QStringLiteral("big_exif.png"));
+        QVERIFY(writeBytes(bigPngPath, bigPngExif));
+        const auto bigMeta = readImageMetadata(bigPngPath);
+        QVERIFY(bigMeta.hasExif);
+        QCOMPARE(bigMeta.cameraMake, QStringLiteral("JanusCam"));
+        QCOMPARE(bigMeta.orientation, 6);
+        QVERIFY(readEditableExif(bigPngPath).hasGps);
+
+        // Corrupt/truncated containers return empty metadata and supported=false
+        QVERIFY(!readContainerImageMetadata(missing).hasExif);
+        QVERIFY(!readEditableExif(missing).supported);
+        QVERIFY(!readContainerImageMetadata(badJpg).hasExif);
+        QVERIFY(!readEditableExif(badJpg).supported);
+        QVERIFY(!readContainerImageMetadata(badPng).hasExif);
+        QVERIFY(!readEditableExif(badPng).supported);
+        QVERIFY(!readContainerImageMetadata(badWebp).hasExif);
+        QVERIFY(!readEditableExif(badWebp).supported);
+
+        // JPEG truncated right at SOS (no entropy scan bytes) must also be rejected
+        const QString sosTruncJpg = tmp.filePath(QStringLiteral("sos_trunc.jpg"));
+        QVERIFY(writeBytes(sosTruncJpg, QByteArray("\xFF\xD8\xFF\xDA", 4)));
+        QVERIFY(!readContainerImageMetadata(sosTruncJpg).hasExif);
+        QVERIFY(!readEditableExif(sosTruncJpg).supported);
     }
 };
 

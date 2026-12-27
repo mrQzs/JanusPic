@@ -555,6 +555,62 @@ private slots:
         QTRY_VERIFY(!loader);
         QCOMPARE(registry.stats.releasedImages.load(), 1);
     }
+
+    void deferredDispatchAvoidsWorkerSubmissionForCancelledBurst() {
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+
+        loader.deferDispatch(120);
+        loader.request(QStringLiteral("burst-0.png"), 32);
+        loader.request(QStringLiteral("burst-1.png"), 32);
+        loader.request(QStringLiteral("burst-2.png"), 32);
+        QVERIFY(loader.busy());
+        QCOMPARE(loader.workState().queuedTasks, qint64(3));
+        QCOMPARE(registry.stats.opened.load(), 0);
+
+        // Re-deferring and trimming obsolete requests before settleMs expires
+        // must cancel them in O(1) without ever calling registry->open().
+        loader.deferDispatch(60);
+        loader.retainRequests({QStringLiteral("burst-2.png")});
+        QCOMPARE(loader.workState().queuedTasks, qint64(1));
+        QCOMPARE(registry.stats.opened.load(), 0);
+
+        QTRY_COMPARE(ready.count(), 1);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(ready.at(0).at(0).toString(), QStringLiteral("burst-2.png"));
+        QCOMPARE(registry.stats.opened.load(), 1);
+    }
+
+    void dispatchGateHoldsWhileBlockedAndShutdownDrainsImmediately() {
+        ControlledRegistry registry;
+        ui::ThumbnailLoader loader(&registry);
+        QSignalSpy ready(&loader, &ui::ThumbnailLoader::ready);
+        QSignalSpy drained(&loader, &ui::ThumbnailLoader::drained);
+
+        bool allowDispatch = false;
+        loader.setDispatchGate([&] { return allowDispatch; });
+        loader.request(QStringLiteral("gated-a.png"), 32);
+        loader.request(QStringLiteral("gated-b.png"), 32);
+        QTest::qWait(60);
+        QCOMPARE(registry.stats.opened.load(), 0);
+        QCOMPARE(ready.count(), 0);
+        QVERIFY(loader.busy());
+
+        allowDispatch = true;
+        QTRY_COMPARE(ready.count(), 2);
+        QTRY_VERIFY(!loader.busy());
+        QCOMPARE(registry.stats.opened.load(), 2);
+
+        // Negative/teardown path: shutdown while gated must emit drained() synchronously.
+        allowDispatch = false;
+        loader.request(QStringLiteral("gated-shutdown.png"), 32);
+        QVERIFY(loader.busy());
+        loader.shutdown();
+        QCOMPARE(drained.count(), 1);
+        QVERIFY(!loader.busy());
+        QCOMPARE(registry.stats.opened.load(), 2);
+    }
 };
 
 #include "SuiteRunner.h"

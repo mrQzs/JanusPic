@@ -168,11 +168,11 @@ QImage decodeRaw(const QString& path, const RawDevelopParams& p, bool halfSize,
                  const std::atomic_bool* cancel, std::atomic_int* progress, QSize* fullSize) {
 #if JANUS_HAS_LIBRAW
     if (progress) progress->store(0, std::memory_order_relaxed);
-    auto raw = std::make_unique<LibRaw>();   // LibRaw 对象很大,别放栈上
     ProgressSink sink{cancel, progress};
+    detail::RawStreamHolder stream(path);
+    auto raw = std::make_unique<LibRaw>();   // LibRaw 对象很大,别放栈上
     raw->set_progress_handler(&onProgress, &sink);
-    detail::QFileRawDatastream stream(path);
-    if (raw->open_datastream(&stream) != LIBRAW_SUCCESS) return {};
+    if (stream.open(*raw) != LIBRAW_SUCCESS) return {};
     // 与 RawImageSource 同一道像素闸:按传感器缓冲算 unpack + 冲洗的峰值。
     if (!fitsDecodeWorkingSet(QSize(int(raw->imgdata.sizes.raw_width), int(raw->imgdata.sizes.raw_height)), 20))
         return {};

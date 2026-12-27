@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 namespace janus::core { class IImageSourceRegistry; }
 
@@ -35,6 +36,9 @@ public:
 
     void    setPaths(const QStringList& paths);   // 仅当与现列表不同才 reset
     void    setEdge(int edge);   // 更新解码边长并清旧缓存；范围 [8, 512]
+    void    setDispatchGate(std::function<bool()> canDispatch);
+    void    deferDispatch(int settleMs);
+    void    retainPathWindow(int centerRow, int radiusRows);
     QString pathAt(int row) const;
     qint64  approxMemoryBytes() const;   // 片9:缓存像素图近似内存(用量条)
     // F14 片6:驻留收敛——清像素缓存(可再生;条目列表/失败计数保留,
