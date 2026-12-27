@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://januspic.com/sitemap.xml
