@@ -400,3 +400,10 @@
 - **错误**:①在 `QEventDispatcherWin32` 下调用 `dispatcher->interrupt()` 后仅做一次 `processEvents(AllEvents)`，因 `wasInterrupted` 早退未消费队列中的 `WM_QT_SENDPOSTEDEVENTS`（且 `aboutToBlock` 抛异常时在清理前直接 rethrow），导致下一次 `WaitForMoreEvents` 漏阻塞（`aboutToBlockCount == 0`）；②外层 `WaitForMoreEvents` 回调内若启动标准 `QEventLoop::exec()`，外层 `aboutToBlock` 守卫未被单次解除（且 `QEventDispatcherUNIX` 在 `qt_safe_poll` 唤醒后不发 `awake()`），会在 Glib/UNIX 下持续 `interrupt()` 内层事件循环造成活锁；③重入测试在进外层 `waitFor` 前先投递了队列事件，被首轮非阻塞排空直接吃掉而未真正覆盖外层 `aboutToBlock` 连接。
 - **避免**:假定各平台 `QAbstractEventDispatcher` 的 `awake`/`aboutToBlock`/`interrupt` 时序一致，或仅凭源码审阅跳过本机 WSL2（默认 Glib 与 `QT_NO_GLIB=1` UNIX 双路径）实跑。
 - **更优**:每次 `WaitForMoreEvents` 触发自身 `aboutToBlock` 检查后立即单次解除本轮守卫（`disarmedForCall = true`）防止误打断回调内的嵌套 `QEventLoop::exec()`；仅在仍处于阻塞窗口时响应超时 `interrupt()`，并在正常返回与异常重抛前完整排空 Win32 的 `WM_QT_SENDPOSTEDEVENTS` 与 `sendPostedEventsTimerId`；重入用例必须先通过原子握手确认外层已进入 `aboutToBlock` 再投递唤醒事件。
+
+## 2026-12-28 · 官网顶栏部署与远端核验
+
+### 82. 远端 SSH / HTTPS 复合命令未设协议层超时与 `NotificationTimeoutSeconds`，后台卡死未自唤醒
+- **错误**:将 `scp`、`ssh` 与无超时上限的 Python 外网 Playwright 请求串在单条后台命令中，且未传 `NotificationTimeoutSeconds` 与 `-o ConnectTimeout`；转后台后因外网连接挂起而静默阻塞，直到用户追问才发现并取消重跑。
+- **避免**:发起任何跨网 `scp` / `ssh` / HTTP 校验命令时不设连接与读超时，或不设 `NotificationTimeoutSeconds` 就结束回合等待。
+- **更优**:所有预期会结束的跨网或构建命令一律显式设置 `NotificationTimeoutSeconds`；`ssh` / `scp` 必加 `-o ConnectTimeout=10 -o ServerAliveInterval=5`，线上 HTTPS 字节级核验优先用 `curl.exe --compressed --max-time 10` 分步确定性执行。

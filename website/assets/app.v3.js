@@ -1,0 +1,1756 @@
+(function () {
+  "use strict";
+
+  var SHA256_FULL = "9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88";
+  var CHAPTER_IDS = [
+    "ch-prologue",
+    "ch-anatomy",
+    "ch-diptych",
+    "ch-hexad",
+    "ch-optics",
+    "ch-constellation",
+    "ch-epilogue"
+  ];
+  var NAV_CHAPTERS = {
+    "ch-anatomy": true,
+    "ch-diptych": true,
+    "ch-hexad": true,
+    "ch-optics": true
+  };
+
+  var MODES = [
+    {
+      id: "m1",
+      kicker: { zh: "M1 · 默认模式", en: "M1 · Default Mode" },
+      title: { zh: "日常看图", en: "Daily Viewing" },
+      desc: {
+        zh: "安静留白，双击秒开；后台邻帧预读与字节封顶缓存让连续翻页零停顿。",
+        en: "Quiet, zero-clutter stage. Async neighbor prefetch and byte-capped LRU cache deliver instant page turns."
+      },
+      tools: {
+        zh: ["打开", "浏览", "属性"],
+        en: ["Open", "Browse", "Properties"]
+      },
+      keys: ["← / →", "Ctrl+0", "F11", "Ctrl+K"],
+      hud: {
+        res: "4096 × 2731 · 11.2 MP",
+        clr: "RGBA64 · 16-bit sRGB · Display ICC",
+        hit: "FrameCache 0.025 ms"
+      },
+      status: {
+        zh: "Snow_Peak_Dawn_16bit.tif  ·  4096 × 2731  ·  16-bit sRGB  ·  3 / 128  ·  100%",
+        en: "Snow_Peak_Dawn_16bit.tif  ·  4096 × 2731  ·  16-bit sRGB  ·  3 / 128  ·  100%"
+      }
+    },
+    {
+      id: "m2",
+      kicker: { zh: "M2 · 即拍即发", en: "M2 · Capture & Share" },
+      title: { zh: "截图与办公", en: "Capture & Office" },
+      desc: {
+        zh: "全局热键区域截图、序号/箭头/高亮标注、隐私马赛克、二维码与离线 OCR 一键直达。",
+        en: "Global-hotkey capture, callout annotations, privacy mosaic, QR code tools, and offline Windows OCR."
+      },
+      tools: {
+        zh: ["截图 ▾", "粘贴", "标注", "马赛克", "提取文字", "输出 ▾"],
+        en: ["Capture ▾", "Paste", "Annotate", "Mosaic", "Extract Text", "Export ▾"]
+      },
+      keys: ["Ctrl+Shift+S", "Ctrl+Alt+O", "Ctrl+C"],
+      hud: {
+        res: "2560 × 1440 · 3.7 MP",
+        clr: "RGBA32 · 8-bit sRGB · Clipboard",
+        hit: "OCR Engine Ready"
+      },
+      status: {
+        zh: "Spec_Table_v3.png  ·  2560 × 1440  ·  RGBA32  ·  离线 OCR 就绪  ·  100%",
+        en: "Spec_Table_v3.png  ·  2560 × 1440  ·  RGBA32  ·  Offline OCR Ready  ·  100%"
+      }
+    },
+    {
+      id: "m3",
+      kicker: { zh: "M3 · 摄影筛选", en: "M3 · Photo Culling" },
+      title: { zh: "整理与选片", en: "Organize & Cull" },
+      desc: {
+        zh: "多图同步缩放平移对比、1–3 联排对比、P/X 采用与淘汰标记及相似重复照片清理。",
+        en: "Synchronized multi-image pan/zoom comparison, 1–3 layouts, Pick/Reject flags (P/X), and duplicate cleanup."
+      },
+      tools: {
+        zh: ["浏览", "对比选片", "收藏", "收藏夹", "评分"],
+        en: ["Browse", "Compare", "Favorite", "Favorites", "Rate ★"]
+      },
+      keys: ["1 – 3", "P / X", "F", "F2"],
+      hud: {
+        res: "6000 × 4000 · 24.0 MP",
+        clr: "CR3 Preview · ISO 100 · f/2.8",
+        hit: "Compare Sync Active"
+      },
+      status: {
+        zh: "RAW_8842.CR3  ·  6000 × 4000  ·  ISO 100 · f/2.8 · 同步对比  ·  100%",
+        en: "RAW_8842.CR3  ·  6000 × 4000  ·  ISO 100 · f/2.8 · Sync Compare  ·  100%"
+      }
+    },
+    {
+      id: "m4",
+      kicker: { zh: "M4 · 版本化工作台", en: "M4 · Versioned Studio" },
+      title: { zh: "修图与创作", en: "Retouch & Create" },
+      desc: {
+        zh: "13 款编辑插件共用全局撤销链；本地 AI 抠图、Real-ESRGAN 超分与 LaMa 消除在隔离进程运行。",
+        en: "13 edit plugins share one versioned Undo/Redo stack; local AI Matting, Upscale, and Inpaint run in Job-isolated workers."
+      },
+      tools: {
+        zh: ["调色", "滤镜", "AI 修图 ▾", "前后对比", "撤销/重做", "安全另存"],
+        en: ["Adjust", "Filters", "AI Retouch ▾", "Before/After", "Undo/Redo", "Safe Save"]
+      },
+      keys: ["Ctrl+Z / Y", "\\", "Ctrl+Alt+C", "Ctrl+S"],
+      hud: {
+        res: "4500 × 6000 · 27.0 MP",
+        clr: "RGBA64 · 16-bit · Display ICC",
+        hit: "EditorSession Rev #3"
+      },
+      status: {
+        zh: "Portrait_16bit.tif  ·  4500 × 6000  ·  RGBA64 16-bit  ·  编辑修订 #3  ·  67%",
+        en: "Portrait_16bit.tif  ·  4500 × 6000  ·  RGBA64 16-bit  ·  Edit Rev #3  ·  67%"
+      }
+    },
+    {
+      id: "m5",
+      kicker: { zh: "M5 · 沉浸阅读", en: "M5 · Immersive Reading" },
+      title: { zh: "漫画与长图", en: "Manga & Long Strip" },
+      desc: {
+        zh: "ZIP / CBZ / RAR / 7z 压缩包免解压直读，支持双页仿真拼接、右开左翻与超长条漫自适应宽度。",
+        en: "Read ZIP / CBZ / RAR / 7z archives directly without manual extraction, with dual-page spread & RTL binding."
+      },
+      tools: {
+        zh: ["打开书册", "双页阅读", "阅读方向", "封面单页", "页码"],
+        en: ["Open Book", "Dual Page", "Direction", "Solo Cover", "Go to Page"]
+      },
+      keys: ["Space", "D", "C", "F11"],
+      hud: {
+        res: "3200 × 2260 · Dual Spread",
+        clr: "RGBA32 · CBZ Archive Stream",
+        hit: "RTL Binding · 42 / 196"
+      },
+      status: {
+        zh: "海港灯塔_Vol04.cbz  ·  双页对开 (右→左)  ·  12–13 / 42 页  ·  适应",
+        en: "Vol04.cbz :: 012-013.webp  ·  Dual Spread (RTL)  ·  12–13 / 42  ·  Fit"
+      }
+    },
+    {
+      id: "m6",
+      kicker: { zh: "M6 · 流水线交付", en: "M6 · Batch Delivery" },
+      title: { zh: "批量处理与输出", en: "Batch & Output" },
+      desc: {
+        zh: "批量缩放/水印/重命名、格式转换、网格拼图与多图合成 PDF，重负载任务内存受控保护。",
+        en: "Batch resize/watermark/rename, format conversion, collage builder, and multi-page PDF export with memory guardrails."
+      },
+      tools: {
+        zh: ["浏览", "批量处理", "格式转换", "添加水印", "图片转 PDF", "图片拼接"],
+        en: ["Browse", "Batch", "Convert", "Watermark", "To PDF", "Collage"]
+      },
+      keys: ["Ctrl+Alt+T", "Ctrl+Alt+V", "Ctrl+Alt+D", "Ctrl+Alt+J"],
+      hud: {
+        res: "64 Files · Batch Queue",
+        clr: "Output: WebP / AVIF / PDF",
+        hit: "HeavyWorkLimit Guard"
+      },
+      status: {
+        zh: "批处理队列  ·  36 / 36 完成  ·  HeavyWorkLimit 并发守卫  ·  100%",
+        en: "Batch Queue  ·  36 / 36 Done  ·  HeavyWorkLimit Guard Active  ·  100%"
+      }
+    }
+  ];
+
+  var PYRAMID_READOUTS = {
+    L2: {
+      zh: "L2 Overview (1×1 · 1024px) · 96 MiB LRU 预算",
+      en: "L2 Overview (1×1 · 1024px) · 96 MiB LRU Budget"
+    },
+    L1: {
+      zh: "L1 Mid-Mip (2×2 · DPR 自适应) · 仅解码视口象限",
+      en: "L1 Mid-Mip (2×2 · DPR Adaptive) · Viewport Quadrant Active"
+    },
+    L0: {
+      zh: "L0 Exact (4×4 · 512×512px) · 仅 4 块视口瓦片解码，视口外零耗费",
+      en: "L0 Exact (4×4 · 512×512px) · 4 Viewport Tiles Decoded, 0 RAM Outside"
+    }
+  };
+
+  var I18N = {
+    zh: {
+      doc_title: "JanusPic｜双映 — 一体两面的桌面图像软件",
+      doc_title_404: "404 — JanusPic｜双映",
+      skip_link: "跳至主要内容",
+      brand_aria: "JanusPic 双映 首页",
+      nav_aria: "主导航",
+      vernier_aria: "章节游标导航",
+      hero_wordmark_sub: "双映",
+      nav_anatomy: "空间解构",
+      nav_diptych: "澄镜洪炉",
+      nav_hexad: "六境流转",
+      nav_optics: "光学星图",
+      gh_repo_aria: "GitHub 开源仓库 (在新标签页打开)",
+      header_dl: "下载 v1.0.0",
+      theme_light_pill: "绿白 · 明镜",
+      theme_light_prefix: "CYAN // ",
+      theme_light_name: "明镜",
+      theme_dark_pill: "红黑 · 熔炉",
+      theme_dark_prefix: "CRIMSON // ",
+      theme_dark_name: "熔炉",
+      theme_btn_suffix: "切换绿白与红黑品牌主题",
+      lang_btn_text: "EN",
+      lang_btn_aria: "EN — Switch language to English",
+      vernier_0: "序 · 破晓",
+      vernier_1: "壹 · 解构",
+      vernier_2: "贰 · 对偶",
+      vernier_3: "叁 · 六境",
+      vernier_4: "肆 · 光学",
+      vernier_5: "伍 · 星图",
+      vernier_6: "陆 · 归藏",
+      logo_alt: "JanusPic 金属双瓣徽标",
+      wing_left_kicker: "A GLASS FOR EYES THAT LOOK",
+      wing_left_title: "静水澄镜 · 映物无痕",
+      wing_left_desc: "0.025 ms 帧缓存直达 · 16-bit 真实色深",
+      wing_right_kicker: "A FORGE FOR HANDS THAT MAKE",
+      wing_right_title: "炽焰洪炉 · 万象随心",
+      wing_right_desc: "28 宿插件按需而醒 · 隔离沙箱本地 AI",
+      wing_chip_plugins: "28 插件",
+      wing_chip_lazy: "12 宿懒加载",
+      wing_chip_ai: "Job 隔离 AI",
+      gold_tagline: "一 眸 双 映",
+      hero_slogan: "予凝望之眼一面澄镜，予创造之手一座熔炉。",
+      hero_lead: "一体两面的桌面图像器物——在静默处极速观照毫厘光影，于方寸间从容调度二十八宿创作工坊。",
+      hero_cta_main: "官网直连下载 v1.0.0",
+      hero_cta_gh: "GitHub Release 下载",
+      hero_cta_sub: "校验摘要 SHA-256",
+      hero_sys: "Windows 10 / 11 x64 · 免安装解压即用 · 63.6 MB",
+      copy_hint: "复制 SHA-256",
+      copied_hint: "已复制 SHA-256",
+      ch1_kicker: "第一章 · 空间解构",
+      ch1_h2: "金属为骨，无彩为台，万象分层而治",
+      ch1_p: "真正优秀的看图器，懂得在作品面前退隐。顶底两道阳极金属横梁收束全局秩序，中央画布恪守绝对中性的无彩灰阶，不向眼底投射一丝杂色；而放大镜、直方图与鸟瞰视口则如精密光学附件般悬浮于独立图层，呼之即来，挥之即隐。",
+      perspective_assembled: "组装态 · 正视工作台",
+      perspective_exploded: "分解态 · 四层三维解构",
+      window_aria: "JanusPic 桌面窗口与四层光学架构交互预览",
+      tabs_aria: "六种使用模式切换",
+      menu_file: "文件",
+      menu_edit: "编辑",
+      menu_view: "视图",
+      menu_plugins: "插件",
+      menu_settings: "设置",
+      menu_help: "帮助",
+      qb_prev: "上一张",
+      qb_next: "下一张",
+      qb_fit: "适应",
+      qb_full: "全屏",
+      filmstrip_label: "缩略图栏 · 5 / 128",
+      artwork_aria: "雪山破晓晨曦 16-bit 光学样张",
+      loupe_aria: "8倍像素晶格放大镜",
+      aerial_aria: "鸟瞰视口导航窗",
+      callout_l0: "L0 · 512² 瓦片金字塔基底 (-54px)",
+      callout_l1: "L1 · 16-bit 无彩中性画布 (+2px)",
+      callout_l2: "L2 · 金属外壳与恒定工具梁 (+46px)",
+      callout_l3: "L3 · 悬浮光学仪器浮层 (+96px)",
+      ch2_kicker: "第二章 · 左右对偶",
+      ch2_h2: "内守极简之镜，外拓无穷之炉",
+      ch2_p: "软件如器，重则迟滞，轻则寡用。JanusPic 以一道严苛的 ABI 双重门禁剖开两界：内核一侧寸铁不赘，唯求毫秒级响应与色彩本真；插件一侧百工俱备，按需唤醒、隔离运行，纵有千钧算力亦不侵扰看图半分清宁。",
+      monument_aria: "澄镜微内核与洪炉插件三维等轴测耦合架构碑",
+      monument_badge: "三维等轴测 · 耦合架构碑",
+      monument_left_title: "输入流与按需装入",
+      monument_left_handoff: "单次打开句柄移交",
+      monument_left_handoff_sub: "Magic Header → IImageSource 零重复 I/O",
+      monument_left_delay: "/DELAYLOAD 按需装入通道",
+      monument_left_delay_sub: "HEIC / JXL / RAW 编解码 DLL 延迟装载",
+      monument_core_title: "澄镜中枢晶核 · 七域微内核",
+      monument_k1_sub: "图像源注册表",
+      monument_k2_sub: "文档异步会话",
+      monument_k3_sub: "96 MiB 瓦片缓存",
+      monument_k4_sub: "目录巡航导航",
+      monument_k5_sub: "RGBA64 / ICC",
+      monument_k6_sub: "转储 + 重载限流",
+      monument_k7_sub: "UI 基座与双品牌主题",
+      monument_right_title: "双门禁与隔离沙箱",
+      monument_right_abi: "janus-plugin-2.3 双重门禁",
+      monument_right_abi_sub: "manifest.abi + janus_plugin_abi() 校验 28 插件",
+      monument_job_title: "Windows Job 物理隔离围栏",
+      monument_job_sub: "命名管道 IPC · 内存封顶 · 关闭即净退",
+      monument_zero_bloat: "宿主进程零推理库污染",
+      d_l1_t: "代际异步与邻帧预读",
+      d_l1_k: "澄镜内核 · 01",
+      d_l1_d: "每一次翻页皆持独立代际令牌，过期解码瞬时取消；字节封顶的 LRU 帧缓存配以墓碑防误伤机制，令连续翻阅如翻动宣纸般顺滑无阻。",
+      d_l1_m: "FrameCache 0.025 ms 零拷贝命中",
+      d_r1_t: "静态占位与十二宿懒加载",
+      d_r1_k: "洪炉插件 · 01",
+      d_r1_d: "28 款内置插件中，12 款低频命令插件仅由清单先行注册菜单与快捷键占位；未曾点击之时，DLL 零驻留、启动零损耗。",
+      d_r1_m: "16 常驻协同 · 12 按需唤醒",
+      d_l2_t: "九十六兆瓦片金字塔",
+      d_l2_k: "澄镜内核 · 02",
+      d_l2_d: "巨幅分块 TIFF 走原生区域直读，超大图构建内存金字塔；仅按当前视口与屏幕倍率（DPR）调度 512×512 瓦片，百兆大图亦不惊扰内存波澜。",
+      d_l2_m: "96 MiB 瓦片缓存 · 首帧 P50 56.7 ms",
+      d_r2_t: "版本化会话与全局撤销栈",
+      d_r2_k: "洪炉插件 · 02",
+      d_r2_d: "裁剪、调色、滤镜、标注、马赛克等全部编辑插件统一经 EditorSession 版本化提交，过期异步结果自动拒止，共享同一条无损撤销时间线。",
+      d_r2_m: "EditorSession 单栈无损撤销",
+      d_l3_t: "十六位深与单遍色彩归真",
+      d_l3_k: "澄镜内核 · 03",
+      d_l3_d: "完整保留 RGBA64 与 Grayscale16 六万五千级灰阶精度；内嵌 ICC 与显示器色彩配置在显示端单遍映射，绝不触碰与污染原始像素。",
+      d_l3_m: "65,536 级精度 · 原图零污染",
+      d_r3_t: "零 OpenCV 自研轻量算子库",
+      d_r3_k: "洪炉插件 · 03",
+      d_r3_d: "彻底剥离臃肿外部视觉库；Lanczos 重采样、CLAHE 局部对比度、Retinex 暗部增强、K-Means 聚色与 lensfun 镜头畸变校正悉数凝练于自研 imgkernel。",
+      d_r3_m: "imgkernel + lensfun 零臃肿依赖",
+      d_l4_t: "压缩书册直读与万图巡航",
+      d_l4_k: "澄镜内核 · 04",
+      d_l4_d: "ZIP / RAR / 7z / CBZ 漫画归档免解压即开即翻，路径安全隔离；一万张照片同处一夹，浏览窗滚动每步耗时仅 4.2 ms，峰值内存稳守 220 MiB。",
+      d_l4_m: "万图滚动 4.2 ms · 峰值 220 MiB",
+      d_r4_t: "Job 内核沙箱与纯本地 AI",
+      d_r4_k: "洪炉插件 · 04",
+      d_r4_d: "BiRefNet / MODNet 抠图、Real-ESRGAN 超分与 LaMa 消除皆于 Windows Job 限额子进程本地运行，取消即净退，寸图不离本机。",
+      d_r4_m: "JanusAiWorker.exe 寸图不离本机",
+      ch3_kicker: "第三章 · 六境流转",
+      ch3_h2: "一器六形，随事而迁，纲维恒定",
+      ch3_p: "自双击瞬览、截图标注，至摄影选片、精修造物、书册展卷与百图批转——六境分立左右，各举其要。然翻页、缩放、适应与全屏之枢机岿然不动，肌肉记忆无需重修，Ctrl+K 一键统摄万象。",
+      hexad_aria: "六境模式环抱选择器",
+      hexad_triad_left: "观物三境",
+      hexad_triad_right: "造物三境",
+      m_tab_0: "日常看图",
+      m_tab_1: "截图与办公",
+      m_tab_2: "整理与选片",
+      m_tab_3: "修图与创作",
+      m_tab_4: "漫画与长图",
+      m_tab_5: "批量处理与输出",
+      m1_aerial_lbl: "AERIAL · 100%",
+      m1_film_lbl: "缩略图胶片轨 · 3 / 128",
+      m2_ocr_badge: "离线 OCR 提取完成 · 数据未离开本机",
+      m2_ocr_sample: "2026 Q4 评审 · 六境模式 · ABI 2.3",
+      m3_badge_best: "★ 最佳",
+      m3_badge_pick: "采用",
+      m3_badge_reject: "淘汰",
+      m3_badge_pending: "待定",
+      m3_rating_lbl: "4 / 4 同步对焦 · P 采用 / X 淘汰",
+      m4_before_lbl: "A · 原片 RAW",
+      m4_after_lbl: "B · Retinex",
+      m4_curve_title: "RGB 曲线 · 14 项微调",
+      m5_capsule: "12–13 / 共 42 页 · CBZ 直读",
+      m5_rtl_lbl: "右开左翻 · 书脊折痕",
+      m6_in_lbl: "36 张待处理",
+      m6_step_1: "缩放 2048px",
+      m6_step_2: "水印",
+      m6_step_3: "WebP",
+      m6_out_done: "36 / 36 完成",
+      m6_out_guard: "HeavyWorkLimit 并发守卫",
+      ch4_kicker: "第四章 · 精密光学",
+      ch4_h2: "驭亿万像素若举轻羽，辨六万色阶不失毫芒",
+      ch4_p: "面对数万像素的巨幅分块航拍与十六位专业底片，蛮力全量解码只会令内存枯竭。JanusPic 以四叉树金字塔按视口精准切块，以归一化浮点管线呵护每一级微弱影调，让庞然巨物亦能指哪打哪、瞬息澄明。",
+      opt_l_t: "三维等轴四叉树金字塔",
+      opt_l_k: "SQUARE · PYRAMID",
+      pyramid_aria: "金字塔层级切换",
+      pyramid_l2_lbl: "L2 · 1×1 概览 (+56px)",
+      pyramid_l1_lbl: "L1 · 2×2 中层 (+28px)",
+      pyramid_l0_lbl: "L0 · 4×4 512² (0px)",
+      pyramid_undecoded: "虚线瓦片：未解码 · 零内存耗费 · 96 MiB LRU",
+      opt_l_d: "L2 概览（1×1）、L1 中层（2×2）至 L0 原始像素（4×4 · 512×512）按视口投射锥与屏幕 DPR 实时调度，96 MiB LRU 缓存封顶，视口外瓦片零解码零耗费。",
+      opt_r_t: "十六位色深与单遍色彩归真光路",
+      opt_r_k: "CIRCLE · 16-BIT ICC",
+      opt_ramp_aria: "8-bit 与 16-bit 色阶断层对比仪",
+      opt_ramp_8: "8-bit · 256 级阶梯断层",
+      opt_ramp_16: "RGBA64 · 65,536 级连续光谱",
+      opt_path_aria: "m_source 单遍色彩分流光路图",
+      opt_msource_lbl: "m_source 原始解码缓冲",
+      opt_msource_sub: "永不改写 · 16-bit 源像素",
+      opt_branch_disp: "显示支路 · 单遍 HDR / ICC",
+      opt_branch_disp_sub: "→ m_displayBase 上屏",
+      opt_branch_edit: "编辑与保存支路",
+      opt_branch_edit_sub: "拾色器 · EditorSession · SafeSaver",
+      opt_r_d: "完整保留 RGBA64 / Grayscale16 六万五千级灰阶精度；显示端单遍完成 HDR 与显示器 ICC 映射至 m_displayBase，而拾色器、编辑会话与安全保存直取纯净 m_source，绝不互相污染。",
+      metrics_aria: "实测性能指标",
+      m1_val: "0.025 ms",
+      m1_lbl: "帧缓存零拷贝命中",
+      m1_note: "cache/open-hit-png16-noise P50（25 μs 隐式共享直出）",
+      m2_val: "56.7 ms",
+      m2_lbl: "连续翻页首帧上屏",
+      m2_note: "tGuiPerfBenchmark:navigation P50（DPR=2 原生窗口）",
+      m3_val: "4.2 ms",
+      m3_lbl: "万图目录丝滑巡航",
+      m3_note: "browse-10000 滚动步进 P50（峰值内存 220.2 MiB）",
+      m4_val: "85.4 MiB",
+      m4_lbl: "常规看图私有内存",
+      m4_note: "28 插件全就绪打开 JPG（12 宿懒加载 + /DELAYLOAD）",
+      ch5_kicker: "第五章 · 二十八宿",
+      ch5_h2: "二十八宿各司其职，十二潜星按需而醒",
+      ch5_p: "自无损几何、镜头光学、十六位调色，至离线识字、书册切分与沙箱 AI——二十八枚插件如星宿列阵，各守严格权限边界；其中十二枚低频重器于未用时隐匿无形，不耗一毫启动光阴。",
+      filter_aria: "插件星图加载态筛选",
+      flt_all: "二十八宿全览 (28)",
+      flt_res: "常驻协同宿 (16)",
+      flt_lazy: "按需唤醒宿 · 零启动驻留 (12)",
+      flt_announce_all: "已显示全部 28 款内置插件",
+      flt_announce_res: "已高亮 16 款常驻协同插件",
+      flt_announce_lazy: "已高亮 12 款按需懒加载插件",
+      pg1_t: "图像编辑",
+      pg2_t: "本地 AI",
+      pg3_t: "办公与工具",
+      pg4_t: "浏览与体验",
+      plugin_lazy_badge: "懒加载 · Lazy",
+      p_geometry: "几何变换",
+      ps_geometry: "JPEG 无损旋转",
+      p_resize: "调整尺寸",
+      ps_resize: "Lanczos 重采样",
+      p_color: "精密调色",
+      ps_color: "14 滑杆 / 曲线 / HSL",
+      p_enhance: "自动增强",
+      ps_enhance: "CLAHE / Retinex",
+      p_filters: "滤镜工坊",
+      ps_filters: "28 款 + .cube LUT",
+      p_redeye: "红眼消除",
+      ps_redeye: "人像红眼修复",
+      p_lens: "镜头校正",
+      ps_lens: "lensfun 光学库",
+      p_watermark: "添加水印",
+      ps_watermark: "文字 / 图像水印",
+      p_frame: "艺术边框",
+      ps_frame: "EXIF 铭牌边框",
+      p_mosaic: "隐私马赛克",
+      ps_mosaic: "像素 / 模糊 / 黑块",
+      p_annotation: "矢量标注",
+      ps_annotation: "11 工具非破坏图层",
+      p_palette: "调色板色卡",
+      ps_palette: "K-Means 主色提取",
+      p_convert: "格式转换",
+      ps_convert: "格式转换与 RAW 冲洗",
+      p_matting: "智能抠图",
+      ps_matting: "纯色 / BiRefNet / MODNet",
+      p_upscale: "AI 超分辨率",
+      ps_upscale: "Real-ESRGAN 2× / 4×",
+      p_inpaint: "AI 智能消除",
+      ps_inpaint: "LaMa 选区修复",
+      p_models: "AI 模型管理",
+      ps_models: "SHA-256 校验与空间治理",
+      p_batch: "批量处理",
+      ps_batch: "多步流水线批处理",
+      p_screenshot: "全局热键截图",
+      ps_screenshot: "双屏冻结遮罩截图",
+      p_collage: "网格与长卷拼图",
+      ps_collage: "网格 / 长卷拼接",
+      p_split: "长图智能分割",
+      ps_split: "智能切分长图",
+      p_pdf: "多图合成 PDF",
+      ps_pdf: "多页 PDF 导出",
+      p_qrcode: "二维码识别与生成",
+      ps_qrcode: "quirc + 生成器",
+      p_ocr: "离线 OCR",
+      ps_ocr: "Windows.Media.Ocr + 表格识别",
+      p_sorting: "排序与实时筛选",
+      ps_sorting: "目录排序与筛选",
+      p_favorites: "多集收藏夹",
+      ps_favorites: "M3U / JSON 导出",
+      p_keybindings: "快捷键管理器",
+      ps_keybindings: "内联按键录制",
+      p_magnifier: "画中画放大镜",
+      ps_magnifier: "按住左键 / M 开关",
+      formats_aria: "支持格式列表",
+      fmt_g1: "日常与动图",
+      fmt_g2: "次世代高压缩",
+      fmt_g3: "专业摄影与印前",
+      fmt_g4: "免解压书册与媒资",
+      fmt_p_jpeg: "JPEG (无损旋转)",
+      fmt_p_webp: "WebP (静/动图)",
+      fmt_p_avif: "AVIF (dav1d 高位深)",
+      fmt_p_svg: "SVG / SVGZ (安全沙箱光栅化)",
+      fmt_p_video: "MP4 / MOV / MKV / AVI / WebM (资源管理器代表帧)",
+      ch6_kicker: "终章 · 归藏与信约",
+      dl_h2: "归藏与信约：请取 JanusPic 1.0.0",
+      dl_p: "自带 Qt 6.10 运行时、完整专业编解码库、FFmpeg 配乐后端与 VC++ 运行库，解压即用，静水无痕。",
+      cov1_tag: "离线信约 · 01",
+      cov1_t: "绝不静默联网",
+      cov1_d: "日常看图、修图与本地 AI 推理全程断网可跑；仅主动下载模型或检查更新时建立校验连接。",
+      cov2_tag: "离线信约 · 02",
+      cov2_t: "绝不整盘扫库",
+      cov2_d: "双击何图便开何图，打开何夹方扫何夹；不建臃肿全局媒体库，不抢后台磁盘寻道。",
+      cov3_tag: "离线信约 · 03",
+      cov3_t: "绝不越界驻留",
+      cov3_d: "绿色便携包自带 Qt 6.10、专业编解码与运行时；不写内核驱动，删去目录即如未至。",
+      altar_title: "执此双映 · 静观万象",
+      dl_specs: "Windows 10 / 11 (64-bit x64) · 绿色免安装 ZIP (63.6 MB / 解压 114.2 MB) · 28 宿插件全内置",
+      epilogue_cta_sha: "核验 SHA-256 清单",
+      oss_repo_link: "GitHub 开源仓库",
+      oss_src_link: "v1.0.0 对应完整源码",
+      oss_lic_link: "GPL-3.0 / Apache-2.0 许可声明",
+      dl_verify_lbl: "密码学完整印鉴 · SHA-256",
+      sha_aria: "SHA-256 完整校验摘要",
+      dl_cli_lbl: "CLI 命令行启动碑刻",
+      dl_cli_note: "默认单实例复用；支持托盘静默启动、全屏直览与幻灯片放映。",
+      footer_license: "组合发行版遵循 GPL-3.0-or-later 许可分发（原微内核与插件代码保留 Apache-2.0 许可，完整声明与第三方许可随附于包内 LICENSING.md 及 licenses/ 目录）。",
+      nf_nav_badge: "HTTP 404 · 子午空境",
+      nf_home_short: "返回首页",
+      nf_stage_aria: "HTTP 404 未竟之境黄金星盘舞台",
+      nf_kicker: "HTTP 404 · COORDINATE VOID",
+      nf_coord: "MERIDIAN 0° · NO FRAME FOUND",
+      nf_title: "未竟之境",
+      nf_sub: "此境未辟，光影归零 · No frame resides at these coordinates.",
+      nf_cta_home: "归返双映首页"
+    },
+    en: {
+      doc_title: "JanusPic — Two-Faced Desktop Image Viewer & Studio",
+      doc_title_404: "404 — JanusPic",
+      skip_link: "Skip to main content",
+      brand_aria: "JanusPic Home",
+      nav_aria: "Main navigation",
+      vernier_aria: "Chapter vernier navigation",
+      hero_wordmark_sub: "",
+      nav_anatomy: "3D Anatomy",
+      nav_diptych: "Mirror & Forge",
+      nav_hexad: "Six Modes",
+      nav_optics: "Optics",
+      gh_repo_aria: "GitHub Open-Source Repository (opens in new tab)",
+      header_dl: "Get v1.0.0",
+      theme_light_pill: "Cyan · Mirror",
+      theme_light_prefix: "CYAN // ",
+      theme_light_name: "MIRROR",
+      theme_dark_pill: "Crimson · Forge",
+      theme_dark_prefix: "CRIMSON // ",
+      theme_dark_name: "FORGE",
+      theme_btn_suffix: "Switch brand theme",
+      lang_btn_text: "中文",
+      lang_btn_aria: "中文 — 切换界面语言为简体中文",
+      vernier_0: "00 · Dawn",
+      vernier_1: "01 · Space",
+      vernier_2: "02 · Duality",
+      vernier_3: "03 · Hexad",
+      vernier_4: "04 · Optics",
+      vernier_5: "05 · Stars",
+      vernier_6: "06 · Seal",
+      logo_alt: "JanusPic brushed metallic dual-petal emblem",
+      wing_left_kicker: "A GLASS FOR EYES THAT LOOK",
+      wing_left_title: "Still Mirror · True to Every Hue",
+      wing_left_desc: "0.025 ms FrameCache Hit · 16-Bit Color",
+      wing_right_kicker: "A FORGE FOR HANDS THAT MAKE",
+      wing_right_title: "Living Forge · Built to Create",
+      wing_right_desc: "28 Modular Plugins · Job-Sandboxed AI",
+      wing_chip_plugins: "28 Plugins",
+      wing_chip_lazy: "12 Lazy",
+      wing_chip_ai: "Job AI",
+      gold_tagline: "ONE VISION · TWO FACES",
+      hero_slogan: "A serene glass for eyes that contemplate; a precision forge for hands that shape.",
+      hero_lead: "One dual-souled desktop instrument—engineered for zero-latency viewing and boundless modular craft.",
+      hero_cta_main: "Direct Download v1.0.0 (x64)",
+      hero_cta_gh: "GitHub Release",
+      hero_cta_sub: "SHA256SUMS.txt",
+      hero_sys: "Windows 10 / 11 x64 · Zero-install Portable ZIP · 63.6 MB",
+      copy_hint: "Copy SHA-256",
+      copied_hint: "SHA-256 Copied",
+      ch1_kicker: "CHAPTER I · SPATIAL ANATOMY",
+      ch1_h2: "Anodized Frame. Achromatic Stage. Stratified Precision.",
+      ch1_p: "A great viewer knows how to step back before the artwork. Twin anodized metal bars anchor the window's geometry while the central stage remains strictly achromatic—never tinting your perception—as loupe, histogram, and aerial navigator float cleanly on independent optical planes.",
+      perspective_assembled: "Assembled Workspace",
+      perspective_exploded: "3D Exploded Strata",
+      window_aria: "Interactive preview of the JanusPic desktop window and four optical strata",
+      tabs_aria: "Switch between six usage modes",
+      menu_file: "File",
+      menu_edit: "Edit",
+      menu_view: "View",
+      menu_plugins: "Plugins",
+      menu_settings: "Settings",
+      menu_help: "Help",
+      qb_prev: "Prev",
+      qb_next: "Next",
+      qb_fit: "Fit",
+      qb_full: "Fullscreen",
+      filmstrip_label: "Filmstrip · 5 / 128",
+      artwork_aria: "Snow Peak at Dawn 16-bit optical sample",
+      loupe_aria: "8x pixel lattice loupe",
+      aerial_aria: "Aerial viewport navigator",
+      callout_l0: "L0 · Quadtree Tiles (-54px)",
+      callout_l1: "L1 · Achromatic Canvas (+2px)",
+      callout_l2: "L2 · Metallic Chrome (+46px)",
+      callout_l3: "L3 · Optical HUDs (+96px)",
+      ch2_kicker: "CHAPTER II · ARCHITECTURAL DUALITY",
+      ch2_h2: "Minimalist Kernel Within. Boundless Forge Without.",
+      ch2_p: "Great software resists bloat without sacrificing mastery. Across a strict dual-ABI boundary, JanusPic keeps its viewing kernel razor-lean for sub-millisecond responsiveness, while twenty-eight specialized plugins awaken only on demand—isolated, versioned, and incapable of disturbing the calm of viewing.",
+      monument_aria: "3D isometric coupling monument between the Mirror micro-kernel and the Forge plugin architecture",
+      monument_badge: "ISOMETRIC · COUPLING MONUMENT",
+      monument_left_title: "Magic & Stream Dispatch",
+      monument_left_handoff: "Single-Open Handle Handoff",
+      monument_left_handoff_sub: "Magic Header → IImageSource",
+      monument_left_delay: "On-Demand /DELAYLOAD",
+      monument_left_delay_sub: "Codec & DLL Deferred Channel",
+      monument_core_title: "Core Micro-Kernel Prism · 7 Pillars",
+      monument_k1_sub: "ImageSourceRegistry",
+      monument_k2_sub: "DocumentSession",
+      monument_k3_sub: "96 MiB Tile Cache",
+      monument_k4_sub: "DirectoryNavigator",
+      monument_k5_sub: "RGBA64 / ICC",
+      monument_k6_sub: "Breakpad + HeavyWorkLimit",
+      monument_k7_sub: "UI Base & Dual Theme",
+      monument_right_title: "Dual-ABI Gate & Job Sandbox",
+      monument_right_abi: "janus-plugin-2.3 Dual-ABI Gate",
+      monument_right_abi_sub: "manifest.abi + janus_plugin_abi() → 28 Plugins",
+      monument_job_title: "Windows Job Physical Isolation",
+      monument_job_sub: "Named Pipe IPC · Memory Cap · Kill-on-Close",
+      monument_zero_bloat: "Zero Inference Bloat in Host",
+      d_l1_t: "Generational Async & Neighbor Prefetch",
+      d_l1_k: "KERNEL · 01",
+      d_l1_d: "Each page turn issues a generation token to cancel stale decodes at once; a byte-capped LRU cache with tombstones keeps rapid flipping effortless.",
+      d_l1_m: "FrameCache 0.025 ms Zero-Copy Hit",
+      d_r1_t: "Static Stubs & Twelve Lazy Plugins",
+      d_r1_k: "FORGE · 01",
+      d_r1_d: "Of 28 built-in plugins, 12 low-frequency command plugins register menus and shortcuts from manifest stubs alone—zero DLL residency until clicked.",
+      d_r1_m: "16 Resident · 12 On-Demand",
+      d_l2_t: "96 MiB Quadtree Tile Pyramid",
+      d_l2_k: "KERNEL · 02",
+      d_l2_d: "Tiled TIFFs use native region reads while giant images build in-memory pyramids; only visible 512×512 tiles at display DPR are decoded.",
+      d_l2_m: "96 MiB Tile Cache · 56.7 ms Paint P50",
+      d_r2_t: "Versioned Session & Global Undo Stack",
+      d_r2_k: "FORGE · 02",
+      d_r2_d: "Crop, color, filters, annotation, and mosaic all commit through EditorSession; stale async outputs are rejected along one unified undo timeline.",
+      d_r2_m: "EditorSession Unified Reversible Stack",
+      d_l3_t: "16-Bit Depth & Single-Pass Color",
+      d_l3_k: "KERNEL · 03",
+      d_l3_d: "Preserves full RGBA64 and Grayscale16 precision; embedded ICC and monitor profiles map in one display pass without ever mutating source pixels.",
+      d_l3_m: "65,536 Tonal Steps · Clean Source",
+      d_r3_t: "Zero-OpenCV Custom Operator Core",
+      d_r3_k: "FORGE · 03",
+      d_r3_d: "Stripping bulky external vision libs, Lanczos resampling, CLAHE contrast, Retinex boost, K-Means palettes, and lensfun optics live inside lean imgkernel.",
+      d_r3_m: "imgkernel + lensfun · Zero Bloat",
+      d_l4_t: "Direct Archive Books & 10k Browsing",
+      d_l4_k: "KERNEL · 04",
+      d_l4_d: "Open ZIP, RAR, 7z, and CBZ manga directly without manual extraction; 10,000-photo folders scroll at 4.2 ms per step within a 220 MiB ceiling.",
+      d_l4_m: "4.2 ms 10k Scroll · 220 MiB Peak",
+      d_r4_t: "Windows Job Sandbox & Local AI",
+      d_r4_k: "FORGE · 04",
+      d_r4_d: "BiRefNet matting, Real-ESRGAN upscale, and LaMa inpaint run offline inside a Job-capped worker—killed cleanly on cancel, zero uploads.",
+      d_r4_m: "JanusAiWorker.exe · Offline Only",
+      ch3_kicker: "CHAPTER III · THE HEXAD OF MODES",
+      ch3_h2: "Six Disciplines. One Unwavering Compass.",
+      ch3_p: "From instant viewing and office capture to photo culling, 16-bit retouching, dual-page manga reading, and batch delivery—six task modes flank the central stage. Yet core navigation never shifts a pixel, preserving effortless muscle memory while Ctrl+K commands the entire arsenal.",
+      hexad_aria: "Six usage mode symmetric selector",
+      hexad_triad_left: "VIEWING TRIAD",
+      hexad_triad_right: "CRAFTING TRIAD",
+      m_tab_0: "Daily Viewing",
+      m_tab_1: "Capture & Office",
+      m_tab_2: "Organize & Cull",
+      m_tab_3: "Retouch & Create",
+      m_tab_4: "Manga & Long Strip",
+      m_tab_5: "Batch & Output",
+      m1_aerial_lbl: "AERIAL · 100%",
+      m1_film_lbl: "Filmstrip Rail · 3 / 128",
+      m2_ocr_badge: "Offline OCR Complete · Data Stays Local",
+      m2_ocr_sample: "2026 Q4 Review · Hexad Modes · ABI 2.3",
+      m3_badge_best: "★ Best",
+      m3_badge_pick: "Pick",
+      m3_badge_reject: "Reject",
+      m3_badge_pending: "Pending",
+      m3_rating_lbl: "4 / 4 Sync Focus · P Pick / X Reject",
+      m4_before_lbl: "A · Raw",
+      m4_after_lbl: "B · Retinex",
+      m4_curve_title: "RGB Curve · 14 Sliders",
+      m5_capsule: "12–13 / 42 · CBZ Direct",
+      m5_rtl_lbl: "RTL Spread · Spine Crease",
+      m6_in_lbl: "36 Queued",
+      m6_step_1: "Resize 2048px",
+      m6_step_2: "Watermark",
+      m6_step_3: "WebP",
+      m6_out_done: "36 / 36 Done",
+      m6_out_guard: "HeavyWorkLimit Guard",
+      ch4_kicker: "CHAPTER IV · PRECISION OPTICS",
+      ch4_h2: "Gigapixels Light as Air. Sixty-Five Thousand Tones Intact.",
+      ch4_p: "Brute-force decoding chokes on gigapixel scans and 16-bit negatives. JanusPic slices massive canvases through a viewport-driven quadtree pyramid while preserving 65,536 tonal steps per channel through a single-pass display ICC pipeline.",
+      opt_l_t: "3D Quadtree Tile Pyramid",
+      opt_l_k: "SQUARE · PYRAMID",
+      pyramid_aria: "Pyramid tier selector",
+      pyramid_l2_lbl: "L2 · 1×1 Overview (+56px)",
+      pyramid_l1_lbl: "L1 · 2×2 Mid-Mip (+28px)",
+      pyramid_l0_lbl: "L0 · 4×4 512² (0px)",
+      pyramid_undecoded: "Dashed tiles: Undecoded · Zero RAM · 96 MiB LRU",
+      opt_l_d: "L2 overview (1×1), L1 mid-mip (2×2), and L0 exact (4×4 · 512×512) tiles dispatch strictly inside the viewport frustum within a 96 MiB LRU budget—zero decoding outside view.",
+      opt_r_t: "16-Bit RGBA64 & Single-Pass ICC",
+      opt_r_k: "CIRCLE · 16-BIT ICC",
+      opt_ramp_aria: "8-bit vs 16-bit tonal ramp comparator",
+      opt_ramp_8: "8-bit · 256-Step Banding",
+      opt_ramp_16: "RGBA64 · 65,536 Continuous Tones",
+      opt_path_aria: "m_source single-pass color diversion path",
+      opt_msource_lbl: "m_source Decode Buffer",
+      opt_msource_sub: "Immutable · 16-bit Source",
+      opt_branch_disp: "Display Branch · 1-Pass HDR/ICC",
+      opt_branch_disp_sub: "→ m_displayBase Output",
+      opt_branch_edit: "Edit & Save Branch",
+      opt_branch_edit_sub: "Picker · EditorSession · SafeSaver",
+      opt_r_d: "Normalized float math preserves 65,536 levels per channel in RGBA64 / Grayscale16. Display ICC maps in one pass to m_displayBase while color picker, EditorSession, and SafeSaver read pure m_source.",
+      metrics_aria: "Measured performance benchmarks",
+      m1_val: "0.025 ms",
+      m1_lbl: "Zero-Copy FrameCache Hit",
+      m1_note: "cache/open-hit-png16-noise P50 (25 μs implicit sharing)",
+      m2_val: "56.7 ms",
+      m2_lbl: "Sequential Page-Turn Paint",
+      m2_note: "tGuiPerfBenchmark:navigation P50 (native DPR=2)",
+      m3_val: "4.2 ms",
+      m3_lbl: "10,000-Image Folder Scroll",
+      m3_note: "browse-10000 scroll step P50 (220.2 MiB peak RAM)",
+      m4_val: "85.4 MiB",
+      m4_lbl: "Lean Private RAM Footprint",
+      m4_note: "28 plugins ready on JPG (12 lazy + /DELAYLOAD)",
+      ch5_kicker: "CHAPTER V · CONSTELLATION OF TWENTY-EIGHT",
+      ch5_h2: "Twenty-Eight Built-In Instruments. Twelve Sleeping Until Summoned.",
+      ch5_p: "From lossless JPEG geometry, lensfun optics, and 16-bit color grading to offline OCR, comic splitting, and sandboxed AI—twenty-eight plugins stand in formation behind strict permission gates, twelve remaining dormant at zero RAM cost until invoked.",
+      filter_aria: "Plugin constellation residency filter",
+      flt_all: "All 28 Instruments (28)",
+      flt_res: "Resident (16)",
+      flt_lazy: "On-Demand Lazy · Zero Startup RAM (12)",
+      flt_announce_all: "Showing all 28 built-in plugins",
+      flt_announce_res: "Highlighting 16 resident plugins",
+      flt_announce_lazy: "Highlighting 12 on-demand lazy plugins",
+      pg1_t: "Editing",
+      pg2_t: "Local AI",
+      pg3_t: "Tools & Office",
+      pg4_t: "Experience",
+      plugin_lazy_badge: "Lazy",
+      p_geometry: "Geometry Transform",
+      ps_geometry: "Lossless JPEG Rotate",
+      p_resize: "Resize",
+      ps_resize: "Lanczos Resampling",
+      p_color: "Color Adjust",
+      ps_color: "14 Sliders / Curves / HSL",
+      p_enhance: "Auto Enhance",
+      ps_enhance: "CLAHE / Retinex",
+      p_filters: "Filters",
+      ps_filters: "28 Presets + .cube LUT",
+      p_redeye: "Red-Eye Removal",
+      ps_redeye: "Portrait Red-Eye Fix",
+      p_lens: "Lens Correction",
+      ps_lens: "lensfun Optics",
+      p_watermark: "Watermark",
+      ps_watermark: "Text / Image Overlay",
+      p_frame: "Art Frame",
+      ps_frame: "EXIF Plate Border",
+      p_mosaic: "Privacy Mosaic",
+      ps_mosaic: "Pixel / Blur / Solid",
+      p_annotation: "Vector Annotation",
+      ps_annotation: "11 Non-Destructive Tools",
+      p_palette: "Color Palette",
+      ps_palette: "K-Means Extraction",
+      p_convert: "Format & RAW Convert",
+      ps_convert: "Batch Convert & RAW Dev",
+      p_matting: "AI Matting",
+      ps_matting: "Solid / BiRefNet / MODNet",
+      p_upscale: "AI Super Resolution",
+      ps_upscale: "Real-ESRGAN 2× / 4×",
+      p_inpaint: "AI Object Removal",
+      ps_inpaint: "LaMa Region Inpaint",
+      p_models: "AI Model Hub",
+      ps_models: "SHA-256 & Storage Control",
+      p_batch: "Batch Pipeline",
+      ps_batch: "Multi-Step Queue",
+      p_screenshot: "Global Screenshot",
+      ps_screenshot: "Dual-Monitor Freeze Mask",
+      p_collage: "Collage Builder",
+      ps_collage: "Grid & Long Strip Stitch",
+      p_split: "Long Image Split",
+      ps_split: "Smart Strip Slicer",
+      p_pdf: "Image to PDF",
+      ps_pdf: "Multi-Page PDF Export",
+      p_qrcode: "QR Code Tool",
+      ps_qrcode: "quirc + Generator",
+      p_ocr: "Offline OCR",
+      ps_ocr: "Windows.Media.Ocr + Tables",
+      p_sorting: "Sort & Filter",
+      ps_sorting: "Live Directory Filter",
+      p_favorites: "Favorites",
+      ps_favorites: "M3U / JSON Export",
+      p_keybindings: "Keybindings",
+      ps_keybindings: "Inline Key Recorder",
+      p_magnifier: "Magnifier",
+      ps_magnifier: "Hold Left / M Toggle",
+      formats_aria: "Supported codec formats",
+      fmt_g1: "Everyday & Motion",
+      fmt_g2: "Next-Gen Codecs",
+      fmt_g3: "Pro Camera & Studio",
+      fmt_g4: "Direct Archives & Media",
+      fmt_p_jpeg: "JPEG (Lossless Rotate)",
+      fmt_p_webp: "WebP (Static / Animated)",
+      fmt_p_avif: "AVIF (dav1d High-Bit)",
+      fmt_p_svg: "SVG / SVGZ (Sandboxed Raster)",
+      fmt_p_video: "MP4 / MOV / MKV / AVI / WebM (Explorer Thumbnails)",
+      ch6_kicker: "EPILOGUE · COVENANT & RELEASE",
+      dl_h2: "Covenant & Release: Acquire JanusPic 1.0.0",
+      dl_p: "Self-contained with Qt 6.10 runtime, full codecs, FFmpeg slideshow audio backend, and app-local VC++ runtime. Extract and run.",
+      cov1_tag: "ZERO SILENT NETWORK",
+      cov1_t: "Zero Silent Network",
+      cov1_d: "Viewing, editing, and local AI run fully offline; network calls occur only when you fetch models or check updates.",
+      cov2_tag: "ZERO DRIVE INDEXING",
+      cov2_t: "Zero Drive Indexing",
+      cov2_d: "Opens only the file you pick and scans only the active folder; no background indexer or hidden media database.",
+      cov3_tag: "ZERO KERNEL BLOAT",
+      cov3_t: "Zero Kernel Bloat",
+      cov3_d: "Self-contained ZIP with Qt 6.10, full codecs, and runtime; no kernel drivers, and deleting the folder removes all.",
+      altar_title: "Acquire JanusPic 1.0.0",
+      dl_specs: "Windows 10 / 11 (64-bit x64) · Portable ZIP (63.6 MB / 114.2 MB Extracted) · All 28 Plugins Built-In",
+      epilogue_cta_sha: "Verify SHA256SUMS.txt",
+      oss_repo_link: "GitHub Repository",
+      oss_src_link: "v1.0.0 Corresponding Source",
+      oss_lic_link: "GPL-3.0 / Apache-2.0 Licensing",
+      dl_verify_lbl: "CRYPTOGRAPHIC SEAL · SHA-256",
+      sha_aria: "Full SHA-256 verification digest",
+      dl_cli_lbl: "CLI Invocation · Launch Flags",
+      dl_cli_note: "Single-instance reuse by default; supports tray start, fullscreen, and slideshow.",
+      footer_license: "Combined release distributed under GPL-3.0-or-later (original kernel & plugin code retains Apache-2.0; full notices & third-party licenses in bundled LICENSING.md and licenses/).",
+      nf_nav_badge: "HTTP 404 · MERIDIAN NULL",
+      nf_home_short: "Home",
+      nf_stage_aria: "HTTP 404 golden ratio astrolabe stage",
+      nf_kicker: "HTTP 404 · COORDINATE VOID",
+      nf_coord: "MERIDIAN 0° · NO FRAME FOUND",
+      nf_title: "Astray Beyond the Frame",
+      nf_sub: "No frame resides at these coordinates. Return to the JanusPic home page.",
+      nf_cta_home: "Return to JanusPic Home"
+    }
+  };
+
+  var docEl = document.documentElement;
+  var lang = "zh";
+  var activeMode = 0;
+  var activeChapter = "ch-prologue";
+  var activeTier = "L2";
+  var activeFilter = "all";
+  var isExploded = false;
+
+  var dom = {};
+
+  function cacheDom() {
+    dom.themeMeta = document.querySelector('meta[name="theme-color"]');
+    dom.themeBtn = document.getElementById("themeToggle");
+    dom.themePrefix = document.getElementById("themePrefix");
+    dom.themeName = document.getElementById("themeName");
+    dom.langBtn = document.getElementById("langToggle");
+    dom.hdrSep = document.getElementById("hdrSep");
+    dom.heroSep = document.getElementById("heroSep");
+    dom.ftrSub = document.getElementById("ftrSub");
+    dom.wordmarkSubs = document.querySelectorAll('[data-i18n="hero_wordmark_sub"]');
+    dom.srAnnounce = document.getElementById("srAnnounce");
+
+    dom.perspectiveToggle = document.getElementById("perspectiveToggle");
+    dom.anatomyWindow = document.getElementById("anatomyWindowFrame");
+    dom.modeTabs = document.querySelectorAll(".mode-tab");
+    dom.hexadBtns = document.querySelectorAll(".hexad-mode-btn");
+    dom.stagePanel = document.getElementById("modeStagePanel");
+    dom.kickerEl = document.getElementById("stageModeKicker");
+    dom.titleEl = document.getElementById("stageModeTitle");
+    dom.descEl = document.getElementById("stageModeDesc");
+    dom.statusEl = document.getElementById("winStatusText");
+    dom.dynTools = document.getElementById("qbDynamicTools");
+    dom.keyBox = document.getElementById("stageModeKeys");
+    dom.hudRes = document.getElementById("hudRes");
+    dom.hudClr = document.getElementById("hudClr");
+    dom.hudHit = document.getElementById("hudHit");
+
+    dom.hexadStagePanel = document.getElementById("hexadStagePanel");
+    dom.hexadViewport = document.querySelector(".hexad-scene-viewport");
+    dom.hexadKicker = document.getElementById("hexadModeKicker");
+    dom.hexadTitle = document.getElementById("hexadModeTitle");
+    dom.hexadDesc = document.getElementById("hexadModeDesc");
+    dom.hexadTools = document.getElementById("hexadModeTools");
+    dom.hexadKeys = document.getElementById("hexadModeKeys");
+    dom.hexadStatus = document.getElementById("hexadStatusText");
+
+    dom.vernierNodes = document.querySelectorAll(".vernier-node");
+    dom.navTrack = document.getElementById("prismNavTrack");
+    dom.navSlider = document.getElementById("prismSlider");
+    dom.navLinks = document.querySelectorAll(".arch-nav-link");
+    dom.pyramidStage = document.getElementById("pyramidStage");
+    dom.pyramidStack = document.querySelector(".pyramid-iso-stack");
+    dom.pyramidReadout = document.getElementById("pyramidTierReadout");
+    dom.pyramidBtns = document.querySelectorAll(".optics-tier-controls [data-tier]");
+    dom.filterBtns = document.querySelectorAll(".constellation-filter [data-filter]");
+    dom.starItems = document.querySelectorAll(".plugin-star-item");
+    dom.copyShaBtn = document.getElementById("copyShaBtn");
+    dom.copyShaLbl = document.getElementById("copyShaLabel");
+    dom.epilogueCopyShaBtn = document.getElementById("epilogueCopyShaBtn");
+    dom.epilogueCopyShaLbl = document.getElementById("epilogueCopyShaLabel");
+    dom.i18nEls = null;
+    dom.i18nAriaEls = null;
+    dom.i18nAltEls = null;
+  }
+
+  function announce(text) {
+    if (dom.srAnnounce) {
+      dom.srAnnounce.textContent = text;
+    }
+  }
+
+  function readSavedLang() {
+    try {
+      var saved = localStorage.getItem("januspic_lang");
+      if (saved === "zh" || saved === "en") return saved;
+    } catch (e) {}
+    return "zh";
+  }
+
+  function syncThemeUI() {
+    if (!dom.themeBtn) return;
+    var isDark = docEl.getAttribute("data-theme") === "dark";
+    var dict = I18N[lang];
+    var full = isDark ? dict.theme_dark_pill : dict.theme_light_pill;
+    var prefix = isDark ? dict.theme_dark_prefix : dict.theme_light_prefix;
+    var name = isDark ? dict.theme_dark_name : dict.theme_light_name;
+
+    if (dom.themePrefix && dom.themePrefix.textContent !== prefix) {
+      dom.themePrefix.textContent = prefix;
+    }
+    if (dom.themeName && dom.themeName.textContent !== name) {
+      dom.themeName.textContent = name;
+    }
+    dom.themeBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
+    dom.themeBtn.setAttribute("aria-label", full + " — " + dict.theme_btn_suffix);
+  }
+
+  function setTheme(theme, persist) {
+    if (docEl.getAttribute("data-theme") !== theme) {
+      docEl.setAttribute("data-theme", theme);
+    }
+    if (dom.themeMeta) {
+      var color = theme === "dark" ? "#A90246" : "#19BEF3";
+      if (dom.themeMeta.getAttribute("content") !== color) {
+        dom.themeMeta.setAttribute("content", color);
+      }
+    }
+    if (persist) {
+      try {
+        localStorage.setItem("januspic_theme", theme);
+      } catch (e) {}
+    }
+    syncThemeUI();
+  }
+
+  function renderChipRow(container, labels, accentFirst) {
+    if (!container) return;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < labels.length; i++) {
+      var span = document.createElement("span");
+      span.className = accentFirst && i === 0 ? "qb-chip qb-accent" : "qb-chip";
+      span.textContent = labels[i];
+      frag.appendChild(span);
+    }
+    container.replaceChildren(frag);
+  }
+
+  function renderKeyTags(container, keys) {
+    if (!container) return;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < keys.length; i++) {
+      var span = document.createElement("span");
+      span.className = "well-3d kbd-tag";
+      span.textContent = keys[i];
+      frag.appendChild(span);
+    }
+    container.replaceChildren(frag);
+  }
+
+  function resolveModeStatus(m, targetLang) {
+    var useLang = targetLang || lang;
+    if (!m || !m.status) return "";
+    return typeof m.status === "string"
+      ? m.status
+      : (m.status[useLang] || m.status.zh || m.status.en || "");
+  }
+
+  function syncHexadDetails(idx, skipKeys) {
+    var m = MODES[idx];
+    if (dom.hexadStagePanel) {
+      dom.hexadStagePanel.setAttribute("data-active-mode", m.id);
+      dom.hexadStagePanel.setAttribute("aria-labelledby", "hexad-tab-" + m.id);
+    }
+    if (dom.hexadKicker) dom.hexadKicker.textContent = m.kicker[lang];
+    if (dom.hexadTitle) dom.hexadTitle.textContent = m.title[lang];
+    if (dom.hexadDesc) dom.hexadDesc.textContent = m.desc[lang];
+    if (dom.hexadStatus) dom.hexadStatus.textContent = resolveModeStatus(m, lang);
+    renderChipRow(dom.hexadTools, m.tools[lang], true);
+    if (!skipKeys) renderKeyTags(dom.hexadKeys, m.keys);
+  }
+
+  var hexadSwitchTimer = 0;
+  var explodeTimer = 0;
+  var tierTimer = 0;
+
+  function setMode(idx, updateLabels, interactive) {
+    if (!dom.modeTabs.length && !dom.hexadBtns.length && !dom.stagePanel && !dom.hexadStagePanel) {
+      return;
+    }
+    if (idx < 0 || idx >= MODES.length) return;
+    if (interactive && dom.hexadViewport) {
+      if (hexadSwitchTimer) {
+        window.clearTimeout(hexadSwitchTimer);
+      }
+      dom.hexadViewport.classList.add("is-switching");
+      hexadSwitchTimer = window.setTimeout(function () {
+        hexadSwitchTimer = 0;
+        if (dom.hexadViewport) {
+          dom.hexadViewport.classList.remove("is-switching");
+        }
+      }, 320);
+    }
+    var sameMode = activeMode === idx;
+    activeMode = idx;
+    var m = MODES[idx];
+
+    for (var i = 0; i < dom.modeTabs.length; i++) {
+      var tab = dom.modeTabs[i];
+      var isSel = Number(tab.getAttribute("data-mode-idx")) === idx;
+      tab.setAttribute("aria-selected", isSel ? "true" : "false");
+      tab.setAttribute("tabindex", isSel ? "0" : "-1");
+      if (updateLabels) {
+        var title = MODES[Number(tab.getAttribute("data-mode-idx"))].title[lang];
+        if (tab.textContent !== title) tab.textContent = title;
+      }
+    }
+
+    for (var j = 0; j < dom.hexadBtns.length; j++) {
+      var hBtn = dom.hexadBtns[j];
+      var hSel = Number(hBtn.getAttribute("data-mode-idx")) === idx;
+      hBtn.setAttribute("aria-selected", hSel ? "true" : "false");
+      hBtn.setAttribute("tabindex", hSel ? "0" : "-1");
+      hBtn.classList.toggle("is-active", hSel);
+    }
+
+    if (dom.stagePanel && dom.modeTabs[idx]) {
+      dom.stagePanel.setAttribute("aria-labelledby", dom.modeTabs[idx].id);
+    }
+    if (dom.kickerEl) dom.kickerEl.textContent = m.kicker[lang];
+    if (dom.titleEl) dom.titleEl.textContent = m.title[lang];
+    if (dom.descEl) dom.descEl.textContent = m.desc[lang];
+    if (dom.statusEl) dom.statusEl.textContent = resolveModeStatus(m, lang);
+    if (dom.hudRes) dom.hudRes.textContent = m.hud.res;
+    if (dom.hudClr) dom.hudClr.textContent = m.hud.clr;
+    if (dom.hudHit) dom.hudHit.textContent = m.hud.hit;
+
+    renderChipRow(dom.dynTools, m.tools[lang], true);
+    var skipKeys = Boolean(updateLabels && sameMode);
+    if (!skipKeys) renderKeyTags(dom.keyBox, m.keys);
+    syncHexadDetails(idx, skipKeys);
+  }
+
+  function syncPerspectiveUI(shouldAnnounce) {
+    if (!dom.perspectiveToggle || !dom.anatomyWindow) return;
+    var dict = I18N[lang];
+    dom.anatomyWindow.classList.toggle("is-exploded", isExploded);
+    dom.perspectiveToggle.setAttribute("aria-pressed", isExploded ? "true" : "false");
+    if (shouldAnnounce) {
+      announce(isExploded ? dict.perspective_exploded : dict.perspective_assembled);
+    }
+  }
+
+  function setPyramidTier(tier, shouldAnnounce) {
+    if (!dom.pyramidStage && !dom.pyramidReadout && !dom.pyramidBtns.length) return;
+    if (!PYRAMID_READOUTS[tier]) return;
+    if (shouldAnnounce !== false && dom.pyramidStack) {
+      if (tierTimer) {
+        window.clearTimeout(tierTimer);
+      }
+      dom.pyramidStack.classList.add("is-tiering");
+      tierTimer = window.setTimeout(function () {
+        tierTimer = 0;
+        if (dom.pyramidStack) {
+          dom.pyramidStack.classList.remove("is-tiering");
+        }
+      }, 300);
+    }
+    activeTier = tier;
+    if (dom.pyramidStage) {
+      dom.pyramidStage.setAttribute("data-active-tier", tier);
+    }
+    for (var i = 0; i < dom.pyramidBtns.length; i++) {
+      var btn = dom.pyramidBtns[i];
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-tier") === tier ? "true" : "false");
+    }
+    if (dom.pyramidReadout) {
+      dom.pyramidReadout.textContent = PYRAMID_READOUTS[tier][lang];
+    }
+    if (shouldAnnounce !== false) {
+      announce(PYRAMID_READOUTS[tier][lang]);
+    }
+  }
+
+  function setConstellationFilter(filter, shouldAnnounce) {
+    if (!dom.filterBtns.length && !dom.starItems.length) return;
+    if (filter !== "all" && filter !== "resident" && filter !== "lazy") return;
+    activeFilter = filter;
+    for (var i = 0; i < dom.filterBtns.length; i++) {
+      var btn = dom.filterBtns[i];
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-filter") === filter ? "true" : "false");
+    }
+    for (var j = 0; j < dom.starItems.length; j++) {
+      var item = dom.starItems[j];
+      var isLazy = item.getAttribute("data-lazy") === "true";
+      var dimmed = (filter === "lazy" && !isLazy) || (filter === "resident" && isLazy);
+      var highlighted = (filter === "lazy" && isLazy) || (filter === "resident" && !isLazy);
+      item.classList.toggle("is-dimmed", dimmed);
+      item.classList.toggle("is-highlighted", highlighted);
+    }
+    if (shouldAnnounce !== false) {
+      var key = filter === "resident" ? "flt_announce_res" : "flt_announce_" + filter;
+      if (I18N[lang][key]) announce(I18N[lang][key]);
+    }
+  }
+
+  var heroCopyTimer = 0;
+  var epilogueCopyTimer = 0;
+
+  function clearCopyTimers(dict) {
+    if (heroCopyTimer) {
+      window.clearTimeout(heroCopyTimer);
+      heroCopyTimer = 0;
+    }
+    if (epilogueCopyTimer) {
+      window.clearTimeout(epilogueCopyTimer);
+      epilogueCopyTimer = 0;
+    }
+    if (dict) {
+      if (dom.copyShaLbl && dom.copyShaLbl.textContent !== dict.copy_hint) {
+        dom.copyShaLbl.textContent = dict.copy_hint;
+      }
+      if (dom.epilogueCopyShaLbl && dom.epilogueCopyShaLbl.textContent !== dict.copy_hint) {
+        dom.epilogueCopyShaLbl.textContent = dict.copy_hint;
+      }
+    }
+  }
+
+  function applyI18nBatch(els, dict) {
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var key = el.getAttribute("data-i18n");
+      if (Object.prototype.hasOwnProperty.call(dict, key)) {
+        var val = dict[key];
+        if (el.textContent !== val) el.textContent = val;
+      }
+    }
+  }
+
+  function applyI18nMeta(dict) {
+    var ariaEls = dom.i18nAriaEls || (dom.i18nAriaEls = document.querySelectorAll("[data-i18n-aria]"));
+    for (var j = 0; j < ariaEls.length; j++) {
+      var aEl = ariaEls[j];
+      var aKey = aEl.getAttribute("data-i18n-aria");
+      if (Object.prototype.hasOwnProperty.call(dict, aKey)) {
+        var aVal = dict[aKey];
+        if (aEl.getAttribute("aria-label") !== aVal) aEl.setAttribute("aria-label", aVal);
+      }
+    }
+
+    var altEls = dom.i18nAltEls || (dom.i18nAltEls = document.querySelectorAll("[data-i18n-alt]"));
+    for (var k = 0; k < altEls.length; k++) {
+      var altEl = altEls[k];
+      var altKey = altEl.getAttribute("data-i18n-alt");
+      if (Object.prototype.hasOwnProperty.call(dict, altKey)) {
+        var altVal = dict[altKey];
+        if (altEl.getAttribute("alt") !== altVal) altEl.setAttribute("alt", altVal);
+      }
+    }
+  }
+
+  function setLanguage(nextLang, persist) {
+    var changed = nextLang !== lang;
+    lang = nextLang;
+    var htmlLang = nextLang === "zh" ? "zh-CN" : "en";
+    var isEn = nextLang === "en";
+    var is404 = docEl.getAttribute("data-page-404") === "true";
+    var dict = I18N[nextLang];
+    var targetTitle = is404 && dict.doc_title_404 ? dict.doc_title_404 : dict.doc_title;
+
+    if (persist) {
+      try {
+        localStorage.setItem("januspic_lang", nextLang);
+      } catch (e) {}
+    }
+
+    clearCopyTimers(dict);
+
+    if (dom.hdrSep) dom.hdrSep.hidden = isEn;
+    if (dom.heroSep) dom.heroSep.hidden = isEn;
+    if (dom.ftrSub) dom.ftrSub.hidden = isEn;
+    for (var s = 0; s < dom.wordmarkSubs.length; s++) {
+      dom.wordmarkSubs[s].hidden = isEn;
+    }
+
+    applyI18nBatch(dom.i18nEls || (dom.i18nEls = document.querySelectorAll("[data-i18n]")), dict);
+    applyI18nMeta(dict);
+
+    if (dom.langBtn) {
+      if (dom.langBtn.textContent !== dict.lang_btn_text) {
+        dom.langBtn.textContent = dict.lang_btn_text;
+      }
+      dom.langBtn.setAttribute("aria-label", dict.lang_btn_aria);
+    }
+
+    if (document.title !== targetTitle) document.title = targetTitle;
+    if (changed) announce("");
+
+    syncThemeUI();
+    setMode(activeMode, true);
+    setPyramidTier(activeTier, false);
+
+    if (docEl.getAttribute("lang") !== htmlLang) {
+      docEl.setAttribute("lang", htmlLang);
+    }
+
+    window.requestAnimationFrame(function () {
+      syncNavSlider(true);
+    });
+  }
+
+  var hoveredNavLink = null;
+  var navResizeRaf = 0;
+
+  function syncNavSlider(immediate) {
+    if (!dom.navTrack || !dom.navSlider || !dom.navLinks.length) return;
+
+    var targetLink = hoveredNavLink;
+    var standby = false;
+
+    if (!targetLink) {
+      for (var i = 0; i < dom.navLinks.length; i++) {
+        if (dom.navLinks[i].classList.contains("is-active")) {
+          targetLink = dom.navLinks[i];
+          break;
+        }
+      }
+    }
+
+    if (!targetLink) {
+      if (activeChapter === "ch-constellation" || activeChapter === "ch-epilogue") {
+        targetLink = dom.navLinks[dom.navLinks.length - 1];
+        standby = activeChapter === "ch-epilogue";
+      } else {
+        targetLink = dom.navLinks[0];
+        standby = true;
+      }
+    }
+
+    var w = targetLink.offsetWidth;
+    if (!w) return;
+    var x = targetLink.offsetLeft;
+
+    if (immediate) {
+      dom.navSlider.style.transition = "none";
+    }
+    dom.navSlider.style.width = w + "px";
+    dom.navSlider.style.transform = "translate3d(" + x + "px, 0, 0)";
+    dom.navSlider.classList.toggle("is-standby", standby);
+    dom.navSlider.classList.add("is-ready");
+    if (immediate) {
+      void dom.navSlider.offsetWidth;
+      dom.navSlider.style.transition = "";
+    }
+  }
+
+  function initNavReticle() {
+    if (!dom.navTrack || !dom.navSlider || !dom.navLinks.length) return;
+
+    for (var i = 0; i < dom.navLinks.length; i++) {
+      (function (link) {
+        link.addEventListener("mouseenter", function () {
+          hoveredNavLink = link;
+          syncNavSlider(false);
+        });
+        link.addEventListener("focus", function () {
+          hoveredNavLink = link;
+          syncNavSlider(false);
+        });
+      })(dom.navLinks[i]);
+    }
+
+    dom.navTrack.addEventListener("mouseleave", function () {
+      hoveredNavLink = null;
+      syncNavSlider(false);
+    });
+
+    dom.navTrack.addEventListener("focusout", function (ev) {
+      if (!ev.relatedTarget || !dom.navTrack.contains(ev.relatedTarget)) {
+        hoveredNavLink = null;
+        syncNavSlider(false);
+      }
+    });
+
+    window.addEventListener(
+      "resize",
+      function () {
+        if (navResizeRaf) return;
+        navResizeRaf = window.requestAnimationFrame(function () {
+          navResizeRaf = 0;
+          syncNavSlider(true);
+        });
+      },
+      { passive: true }
+    );
+
+    syncNavSlider(true);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () {
+        syncNavSlider(true);
+      });
+    }
+  }
+
+  function setActiveChapter(chapterId) {
+    if (!chapterId) return;
+    activeChapter = chapterId;
+    var targetHash = "#" + chapterId;
+
+    for (var i = 0; i < dom.vernierNodes.length; i++) {
+      var vNode = dom.vernierNodes[i];
+      var vMatch = vNode.getAttribute("href") === targetHash;
+      vNode.classList.toggle("is-active", vMatch);
+      if (vMatch) {
+        vNode.setAttribute("aria-current", "location");
+      } else {
+        vNode.removeAttribute("aria-current");
+      }
+    }
+
+    var inTopNav = Boolean(NAV_CHAPTERS[chapterId]);
+    for (var j = 0; j < dom.navLinks.length; j++) {
+      var nLink = dom.navLinks[j];
+      var nMatch = inTopNav && nLink.getAttribute("href") === targetHash;
+      nLink.classList.toggle("is-active", nMatch);
+      if (nMatch) {
+        nLink.setAttribute("aria-current", "location");
+      } else {
+        nLink.removeAttribute("aria-current");
+      }
+    }
+
+    syncNavSlider(false);
+  }
+
+  function initChapterObserver() {
+    if (!dom.vernierNodes.length && !dom.navLinks.length) return;
+    var visibleMap = {};
+    var bottomLocked = false;
+
+    function pickBestVisible() {
+      for (var i = 0; i < CHAPTER_IDS.length; i++) {
+        if (visibleMap[CHAPTER_IDS[i]]) return CHAPTER_IDS[i];
+      }
+      return null;
+    }
+
+    function syncFromHash() {
+      var id = window.location.hash ? window.location.hash.slice(1) : "";
+      if (CHAPTER_IDS.indexOf(id) !== -1) {
+        setActiveChapter(id);
+      }
+    }
+
+    for (var i = 0; i < dom.vernierNodes.length; i++) {
+      dom.vernierNodes[i].addEventListener("click", function () {
+        var href = this.getAttribute("href");
+        if (href && href.charAt(0) === "#") setActiveChapter(href.slice(1));
+      });
+    }
+    for (var j = 0; j < dom.navLinks.length; j++) {
+      dom.navLinks[j].addEventListener("click", function () {
+        var href = this.getAttribute("href");
+        if (href && href.charAt(0) === "#") setActiveChapter(href.slice(1));
+      });
+    }
+    window.addEventListener("hashchange", syncFromHash);
+
+    if ("IntersectionObserver" in window) {
+      var observer = new IntersectionObserver(
+        function (entries) {
+          for (var k = 0; k < entries.length; k++) {
+            var entry = entries[k];
+            visibleMap[entry.target.id] = entry.isIntersecting;
+          }
+          if (bottomLocked) return;
+          var next = pickBestVisible();
+          if (next && next !== activeChapter) {
+            setActiveChapter(next);
+          }
+        },
+        { rootMargin: "-35% 0px -55% 0px", threshold: 0 }
+      );
+
+      for (var c = 0; c < CHAPTER_IDS.length; c++) {
+        var sec = document.getElementById(CHAPTER_IDS[c]);
+        if (sec) observer.observe(sec);
+      }
+    }
+
+    window.addEventListener(
+      "scroll",
+      function () {
+        var atBottom =
+          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+        if (atBottom) {
+          bottomLocked = true;
+          if (activeChapter !== "ch-epilogue") setActiveChapter("ch-epilogue");
+          return;
+        }
+        if (bottomLocked) {
+          bottomLocked = false;
+          var best = pickBestVisible();
+          if (best) {
+            setActiveChapter(best);
+          } else if (window.scrollY <= 8) {
+            setActiveChapter("ch-prologue");
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    syncFromHash();
+  }
+
+  function initStageParallax() {
+    var stages = document.querySelectorAll(".stage-perspective");
+    if (!stages.length) return;
+
+    var reduceMotionMq = window.matchMedia
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+
+    var items = [];
+    for (var i = 0; i < stages.length; i++) {
+      var rig = stages[i].querySelector(".rig-3d");
+      if (rig) {
+        items.push({
+          stage: stages[i],
+          rig: rig,
+          curX: 0,
+          curY: 0,
+          targetX: 0,
+          targetY: 0,
+          active: false
+        });
+      }
+    }
+    if (!items.length) return;
+
+    var rafId = 0;
+    var lastTime = 0;
+
+    function clampTilt(val) {
+      if (val > 3.5) return 3.5;
+      if (val < -3.5) return -3.5;
+      return val;
+    }
+
+    function resetAllTilts() {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lastTime = 0;
+      for (var k = 0; k < items.length; k++) {
+        var it = items[k];
+        it.curX = 0;
+        it.curY = 0;
+        it.targetX = 0;
+        it.targetY = 0;
+        it.active = false;
+        it.stage.classList.remove("is-compositing");
+        it.rig.style.setProperty("--tilt-x", "0deg");
+        it.rig.style.setProperty("--tilt-y", "0deg");
+      }
+    }
+
+    function tick(now) {
+      rafId = 0;
+      var dt = lastTime ? Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000)) : 0.0167;
+      lastTime = now;
+      var alpha = 1 - Math.exp(-10 * dt);
+      var anyActive = false;
+      for (var k = 0; k < items.length; k++) {
+        var it = items[k];
+        if (!it.active) continue;
+
+        it.curX += (it.targetX - it.curX) * alpha;
+        it.curY += (it.targetY - it.curY) * alpha;
+
+        if (Math.abs(it.targetX - it.curX) < 0.01 && Math.abs(it.targetY - it.curY) < 0.01) {
+          it.curX = it.targetX;
+          it.curY = it.targetY;
+          it.active = false;
+          it.stage.classList.remove("is-compositing");
+        } else {
+          anyActive = true;
+        }
+
+        it.rig.style.setProperty("--tilt-x", it.curX.toFixed(3) + "deg");
+        it.rig.style.setProperty("--tilt-y", it.curY.toFixed(3) + "deg");
+      }
+
+      if (anyActive) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        lastTime = 0;
+      }
+    }
+
+    function scheduleTick() {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    }
+
+    for (var j = 0; j < items.length; j++) {
+      (function (item) {
+        item.stage.addEventListener("pointerenter", function (ev) {
+          if (reduceMotionMq && reduceMotionMq.matches) return;
+          if (ev.pointerType === "touch") return;
+          item.stage.classList.add("is-compositing");
+        });
+
+        item.stage.addEventListener("pointermove", function (ev) {
+          if (reduceMotionMq && reduceMotionMq.matches) return;
+          if (ev.pointerType === "touch") return;
+          var rect = item.stage.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          var nx = (ev.clientX - rect.left) / rect.width - 0.5;
+          var ny = (ev.clientY - rect.top) / rect.height - 0.5;
+          item.targetY = clampTilt(nx * 7);
+          item.targetX = clampTilt(-ny * 7);
+          item.active = true;
+          item.stage.classList.add("is-compositing");
+          scheduleTick();
+        });
+
+        function release() {
+          if (item.curX === 0 && item.curY === 0 && item.targetX === 0 && item.targetY === 0) {
+            item.stage.classList.remove("is-compositing");
+            return;
+          }
+          item.targetX = 0;
+          item.targetY = 0;
+          item.active = true;
+          item.stage.classList.add("is-compositing");
+          scheduleTick();
+        }
+
+        item.stage.addEventListener("pointerleave", release);
+        item.stage.addEventListener("pointercancel", release);
+      })(items[j]);
+    }
+
+    if (reduceMotionMq && reduceMotionMq.addEventListener) {
+      reduceMotionMq.addEventListener("change", function (ev) {
+        if (ev.matches) resetAllTilts();
+      });
+    }
+  }
+
+  function copyWithFallback(text, onDone) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onDone).catch(function () {
+        legacyCopy(text, onDone);
+      });
+      return;
+    }
+    legacyCopy(text, onDone);
+  }
+
+  function legacyCopy(text, onDone) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      if (document.execCommand("copy")) onDone();
+    } catch (e) {}
+    document.body.removeChild(area);
+  }
+
+  function bindModeControls() {
+    var colOrder = [0, 2, 4, 1, 3, 5];
+
+    for (var i = 0; i < dom.modeTabs.length; i++) {
+      (function (pos) {
+        var tab = dom.modeTabs[pos];
+        tab.addEventListener("click", function () {
+          setMode(Number(tab.getAttribute("data-mode-idx")), false, true);
+        });
+        tab.addEventListener("keydown", function (ev) {
+          var nextPos = pos;
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+            nextPos = (pos + 1) % dom.modeTabs.length;
+          } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+            nextPos = (pos - 1 + dom.modeTabs.length) % dom.modeTabs.length;
+          } else if (ev.key === "Home") {
+            nextPos = 0;
+          } else if (ev.key === "End") {
+            nextPos = dom.modeTabs.length - 1;
+          } else {
+            return;
+          }
+          ev.preventDefault();
+          var targetTab = dom.modeTabs[nextPos];
+          setMode(Number(targetTab.getAttribute("data-mode-idx")), false, true);
+          targetTab.focus();
+        });
+      })(i);
+    }
+
+    for (var j = 0; j < dom.hexadBtns.length; j++) {
+      (function (btn) {
+        btn.addEventListener("click", function () {
+          setMode(Number(btn.getAttribute("data-mode-idx")), false, true);
+        });
+        btn.addEventListener("keydown", function (ev) {
+          var curIdx = Number(btn.getAttribute("data-mode-idx"));
+          var nextIdx = curIdx;
+          var colPos = colOrder.indexOf(curIdx);
+          if (ev.key === "ArrowRight") {
+            nextIdx = (curIdx + 1) % MODES.length;
+          } else if (ev.key === "ArrowLeft") {
+            nextIdx = (curIdx - 1 + MODES.length) % MODES.length;
+          } else if (ev.key === "ArrowDown") {
+            nextIdx = colOrder[(colPos + 1) % colOrder.length];
+          } else if (ev.key === "ArrowUp") {
+            nextIdx = colOrder[(colPos - 1 + colOrder.length) % colOrder.length];
+          } else if (ev.key === "Home") {
+            nextIdx = 0;
+          } else if (ev.key === "End") {
+            nextIdx = MODES.length - 1;
+          } else {
+            return;
+          }
+          ev.preventDefault();
+          setMode(nextIdx, false, true);
+          var target = document.querySelector('.hexad-mode-btn[data-mode-idx="' + nextIdx + '"]');
+          if (target) target.focus();
+        });
+      })(dom.hexadBtns[j]);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    cacheDom();
+
+    if (docEl.getAttribute("data-theme") === "dark") {
+      syncThemeUI();
+    }
+
+    var initialLang = readSavedLang();
+    if (initialLang === "en") {
+      setLanguage("en", false);
+    }
+    docEl.removeAttribute("data-lang-pending");
+
+    if (dom.themeBtn) {
+      dom.themeBtn.addEventListener("click", function () {
+        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        setTheme(next, true);
+      });
+    }
+
+    if (dom.langBtn) {
+      dom.langBtn.addEventListener("click", function () {
+        setLanguage(lang === "zh" ? "en" : "zh", true);
+      });
+    }
+
+    function clearExploding() {
+      if (explodeTimer) {
+        window.clearTimeout(explodeTimer);
+        explodeTimer = 0;
+      }
+      if (dom.anatomyWindow) {
+        dom.anatomyWindow.classList.remove("is-exploding");
+      }
+    }
+
+    if (dom.anatomyWindow) {
+      dom.anatomyWindow.addEventListener("transitionend", function (ev) {
+        if (ev.target === dom.anatomyWindow && ev.propertyName === "transform") {
+          clearExploding();
+        }
+      });
+    }
+
+    if (dom.perspectiveToggle) {
+      dom.perspectiveToggle.addEventListener("click", function () {
+        if (explodeTimer) {
+          window.clearTimeout(explodeTimer);
+          explodeTimer = 0;
+        }
+        if (dom.anatomyWindow) {
+          dom.anatomyWindow.classList.add("is-exploding");
+          void dom.anatomyWindow.offsetWidth;
+        }
+        isExploded = !isExploded;
+        syncPerspectiveUI(true);
+        if (dom.anatomyWindow) {
+          explodeTimer = window.setTimeout(clearExploding, 600);
+        }
+      });
+    }
+
+    function bindSegmentedGroup(buttons, onSelect, attrName) {
+      for (var idx = 0; idx < buttons.length; idx++) {
+        (function (pos) {
+          var btn = buttons[pos];
+          btn.addEventListener("click", function () {
+            onSelect(btn.getAttribute(attrName), true);
+          });
+          btn.addEventListener("keydown", function (ev) {
+            var nextPos = pos;
+            if (ev.key === "ArrowRight") {
+              nextPos = (pos + 1) % buttons.length;
+            } else if (ev.key === "ArrowLeft") {
+              nextPos = (pos - 1 + buttons.length) % buttons.length;
+            } else if (ev.key === "Home") {
+              nextPos = 0;
+            } else if (ev.key === "End") {
+              nextPos = buttons.length - 1;
+            } else {
+              return;
+            }
+            ev.preventDefault();
+            var target = buttons[nextPos];
+            onSelect(target.getAttribute(attrName), true);
+            target.focus();
+          });
+        })(idx);
+      }
+    }
+
+    window.setTimeout(function () {
+      bindSegmentedGroup(dom.pyramidBtns, setPyramidTier, "data-tier");
+      bindSegmentedGroup(dom.filterBtns, setConstellationFilter, "data-filter");
+      bindModeControls();
+      initChapterObserver();
+      initNavReticle();
+      initStageParallax();
+    }, 0);
+
+    function bindCopyButton(btn, lbl, getTimer, setTimer) {
+      if (!btn || !lbl) return;
+      btn.addEventListener("click", function () {
+        copyWithFallback(SHA256_FULL, function () {
+          var dict = I18N[lang];
+          var prev = getTimer();
+          if (prev) window.clearTimeout(prev);
+          lbl.textContent = dict.copied_hint;
+          announce(dict.copied_hint);
+          setTimer(
+            window.setTimeout(function () {
+              setTimer(0);
+              lbl.textContent = I18N[lang].copy_hint;
+            }, 2200)
+          );
+        });
+      });
+    }
+
+    bindCopyButton(
+      dom.copyShaBtn,
+      dom.copyShaLbl,
+      function () { return heroCopyTimer; },
+      function (id) { heroCopyTimer = id; }
+    );
+    bindCopyButton(
+      dom.epilogueCopyShaBtn,
+      dom.epilogueCopyShaLbl,
+      function () { return epilogueCopyTimer; },
+      function (id) { epilogueCopyTimer = id; }
+    );
+  });
+})();

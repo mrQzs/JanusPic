@@ -10,6 +10,12 @@
 
 一体两面的桌面图像软件 — 从极速纯粹看图到无限插件扩展的全场景图像工作台。
 
+## 获取与下载
+
+- **官方网站**：[https://januspic.com](https://januspic.com)
+- **GitHub Releases**：[https://github.com/mrQzs/JanusPic/releases](https://github.com/mrQzs/JanusPic/releases)
+- **Windows 10 / 11 (x64) 绿色便携版 v1.0.0**：[`JanusPic-1.0.0-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-portable-x64.zip)（免安装解压即用，内置全部 28 款插件；SHA-256：`9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88`）
+
 
 
 ## 功能特性
