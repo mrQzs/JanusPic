@@ -1302,6 +1302,10 @@ a:hover {
   box-shadow: inset 0 0 0 2px #FFFFFF, inset 0 0 0 3.5px #05070B;
 }
 
+.cyber-cta-btn[aria-current="page"] {
+  filter: brightness(1.06);
+}
+
 .cyber-cta-tag {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -4533,6 +4537,314 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   font-weight: 500;
 }
 
+/* ==========================================================================
+   Dedicated Download Center Page (/download/)
+   ========================================================================== */
+
+.dl-hero-section {
+  padding-block: var(--sp-55) var(--sp-89);
+}
+
+.dl-hero-head {
+  max-width: 780px;
+  margin: 0 auto var(--sp-55);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--sp-13);
+}
+
+.dl-emblem-well {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--sp-5);
+}
+
+.dl-emblem-well::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 1px dashed var(--gold-rule-alpha);
+  pointer-events: none;
+}
+
+.dl-emblem-well img {
+  display: block;
+  width: 66px;
+  height: 66px;
+  filter: drop-shadow(0 8px 18px rgba(0, 16, 32, 0.24));
+}
+
+.dl-meta-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--sp-8);
+  margin-top: var(--sp-5);
+}
+
+.dl-meta-chip {
+  padding: 4px var(--sp-13);
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  color: var(--text-secondary);
+}
+
+.dl-meta-chip--accent {
+  color: var(--accent-ink);
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.dl-channel-diptych {
+  max-width: 1080px;
+  margin-inline: auto;
+}
+
+.dl-channel-card {
+  padding: var(--sp-34);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-21);
+}
+
+.dl-channel-top {
+  display: grid;
+  gap: var(--sp-13);
+}
+
+.dl-channel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding-bottom: var(--sp-13);
+  border-bottom: 1px solid var(--border-hair);
+}
+
+.dl-channel-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold-ink);
+}
+
+.dl-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--sp-8);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-edge);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dl-status-badge--neutral {
+  background: var(--well-bg);
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.dl-channel-title {
+  margin: 0;
+  font-size: var(--fs-p2);
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--text-wordmark);
+}
+
+.dl-channel-desc {
+  margin: 0;
+  font-size: var(--fs-n1);
+  line-height: var(--phi);
+  color: var(--text-secondary);
+}
+
+.dl-trait-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  color: var(--text-secondary);
+}
+
+.dl-trait-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dl-trait-list li::before {
+  content: "◇";
+  color: var(--gold-ink);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.dl-channel-actions {
+  display: grid;
+  gap: var(--sp-13);
+}
+
+.dl-card-cta {
+  width: 100%;
+  min-height: 46px;
+}
+
+.dl-sub-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  color: var(--accent-ink);
+  text-align: center;
+}
+
+.dl-info-diptych {
+  max-width: 1080px;
+  margin-inline: auto;
+}
+
+.dl-info-card {
+  padding: var(--sp-21) var(--sp-34);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-13);
+}
+
+.dl-info-title {
+  margin: 0;
+  font-size: var(--fs-p1);
+  font-weight: 600;
+  color: var(--text-wordmark);
+}
+
+.dl-sha-box {
+  padding: var(--sp-13);
+  display: grid;
+  gap: var(--sp-8);
+}
+
+.dl-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-13);
+}
+
+.dl-step-item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--sp-13);
+  align-items: start;
+}
+
+.dl-step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--sp-5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.dl-step-body {
+  display: grid;
+  gap: 2px;
+  font-size: var(--fs-n1);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.dl-step-body strong {
+  color: var(--text-wordmark);
+}
+
+.dl-platform-card {
+  padding: var(--sp-21);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-13);
+}
+
+.dl-platform-top {
+  display: grid;
+  gap: var(--sp-8);
+}
+
+.dl-platform-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-8);
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid var(--border-hair);
+}
+
+.dl-platform-name {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text-wordmark);
+}
+
+.dl-platform-desc {
+  margin: 0;
+  font-size: var(--fs-n1);
+  line-height: var(--phi);
+  color: var(--text-secondary);
+}
+
+.dl-platform-meta {
+  padding: var(--sp-8) var(--sp-13);
+  font-family: var(--font-mono);
+  font-size: var(--fs-n2);
+  color: var(--text-secondary);
+}
+
+.dl-license-bar {
+  max-width: 1080px;
+  margin: var(--sp-34) auto 0;
+  padding: var(--sp-13) var(--sp-21);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-13);
+}
+
+.dl-license-note {
+  font-size: var(--fs-n2);
+  color: var(--text-secondary);
+}
+
 .altar-wells {
   align-items: stretch;
 }
@@ -5195,8 +5507,15 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 
   .download-altar,
-  .notfound-plate {
+  .notfound-plate,
+  .dl-channel-card,
+  .dl-info-card {
     padding: var(--sp-21);
+  }
+
+  .dl-license-bar {
+    justify-content: center;
+    text-align: center;
   }
 
   .notfound-stage {

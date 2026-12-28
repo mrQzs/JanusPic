@@ -177,6 +177,7 @@
   var I18N = {
     zh: {
       doc_title: "JanusPic｜双映 — 一体两面的桌面图像软件",
+      doc_title_dl: "下载中心 — JanusPic｜双映 v1.0.0",
       doc_title_404: "404 — JanusPic｜双映",
       skip_link: "跳至主要内容",
       brand_aria: "JanusPic 双映 首页",
@@ -485,10 +486,64 @@
       nf_coord: "MERIDIAN 0° · NO FRAME FOUND",
       nf_title: "未竟之境",
       nf_sub: "此境未辟，光影归零 · No frame resides at these coordinates.",
-      nf_cta_home: "归返双映首页"
+      nf_cta_home: "归返双映首页",
+      footer_dl_nav: "下载中心",
+      dlp_kicker: "RELEASE v1.0.0 · 官方发行中心",
+      dlp_title: "获取 JanusPic｜双映 v1.0.0",
+      dlp_lead: "一体两面的桌面图像工作台——自带 Qt 6.10 运行时、全套专业编解码器、FFmpeg 配乐后端与 28 款内置插件。免安装解压即用，不写内核驱动，删去目录即净退无痕。",
+      dlp_chip_ver: "v1.0.0 正式版 · Stable",
+      dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
+      dlp_chip_size: "63.6 MB 压缩 / 114.2 MB 解压",
+      dlp_chip_lic: "GPL-3.0-or-later / Apache-2.0",
+      dlp_c1_code: "CHANNEL 01 · 官网主源",
+      dlp_c1_badge: "HTTP/2 直连 · 免登录",
+      dlp_c1_title: "官网高速直连（推荐）",
+      dlp_c1_desc: "由 JanusPic.com 官方服务器直出原始绿色便携包字节流，无需登录账号或跳转第三方平台，即点即下。",
+      dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip（66,662,819 字节）",
+      dlp_c1_t2: "内置全部 28 款插件、Qt 6.10 与 VC++ 运行库",
+      dlp_c1_t3: "原始发布包零二次重打包，字节级匹配 SHA-256 印鉴",
+      dlp_c1_cta: "官网直连下载 v1.0.0 (.zip · 63.6 MB)",
+      dlp_c1_sub: "查看官网 SHA256SUMS.txt 校验文件 →",
+      dlp_c2_code: "CHANNEL 02 · GITHUB 开源源",
+      dlp_c2_badge: "全球 CDN · 公开溯源",
+      dlp_c2_title: "GitHub Release 下载",
+      dlp_c2_desc: "托管于 GitHub 官方开源仓库 Releases，提供完全一致的便携发行包、校验清单、版本发行纪要及 v1.0.0 完整对应源码。",
+      dlp_c2_t1: "GitHub Objects 全球边缘 CDN 分发",
+      dlp_c2_t2: "公开展示 GitHub 官方计算的 sha256 资产摘要",
+      dlp_c2_t3: "同页附带 v1.0.0 标签完整源码树与许可声明",
+      dlp_c2_cta: "GitHub Release 直链下载 (.zip)",
+      dlp_c2_sub: "前往 GitHub v1.0.0 Release 详情页 →",
+      dlp_s2_kicker: "校验与启程 · VERIFY & LAUNCH",
+      dlp_s2_title: "密码学印鉴与三步免安装指南",
+      dlp_v_title: "SHA-256 密码学完整印鉴",
+      dlp_v_desc: "官网直连与 GitHub Release 双渠道分发同一份二进制包，下载后可在终端核对以下 64 位十六进制摘要：",
+      dlp_v_ps_lbl: "PowerShell / CMD 校验命令",
+      dlp_q_title: "三步即刻启程",
+      dlp_q1_t: "解压至任意目录",
+      dlp_q1_d: "将 ZIP 解压到任意无特权文件夹（如 D:\\Apps\\JanusPic），无需管理员安装，不写系统驱动与后台驻留服务。",
+      dlp_q2_t: "双击启动与按需关联",
+      dlp_q2_d: "运行 JanusPic.exe 即可秒开看图；如需双击图片默认打开或资源管理器缩略图，可在「设置 → 文件关联」一键开启或随时撤销。",
+      dlp_q3_t: "本地 AI 模型按需拉取",
+      dlp_q3_d: "抠图、超分与消除模型默认不随主包捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，离线运行于 Job 沙箱子进程。",
+      dlp_s3_kicker: "平台与规格 · PLATFORMS & SPECS",
+      dlp_s3_title: "多平台构建矩阵与系统环境",
+      dlp_p1_name: "Windows 10 / 11 (x64)",
+      dlp_p1_badge: "v1.0.0 已发布",
+      dlp_p1_desc: "完整支持 Direct3D 11 RHI 瓦片硬件加速、资源管理器缩略图扩展、Windows.Media.Ocr 离线识字、全局热键截图与 Job 隔离本地 AI。",
+      dlp_p1_meta: "Win10 1809+ / Win11 x64 · 常规看图 ~85 MiB RAM（BiRefNet 建议 16 GB+）",
+      dlp_p2_name: "macOS (arm64 / Intel)",
+      dlp_p2_badge: "源码可构建",
+      dlp_p2_desc: "原生 Cocoa 全尺寸标题栏、QRhi::Metal GPU 零拷贝瓦片渲染、AVFoundation 缩略图与 .dmg 打包脚本（packaging/macos/）已在仓库就绪。",
+      dlp_p2_meta: "arm64 & x86_64 · Qt 6.10 + CMake 3.28+ · 公证发行包筹备中",
+      dlp_p3_name: "Linux (X11 / Wayland)",
+      dlp_p3_badge: "源码可构建",
+      dlp_p3_desc: "X11 / Wayland 桌面集成、门户交互与 AppImage / .deb 打包构建管线（packaging/linux/）已同步开源，支持本地编译运行。",
+      dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · 见仓库 scripts/ci-linux.sh",
+      dlp_lic_note: "开源合规承诺：本发行包与 GitHub v1.0.0 标签源码严格一一对应。"
     },
     en: {
       doc_title: "JanusPic — Two-Faced Desktop Image Viewer & Studio",
+      doc_title_dl: "Download Center — JanusPic v1.0.0",
       doc_title_404: "404 — JanusPic",
       skip_link: "Skip to main content",
       brand_aria: "JanusPic Home",
@@ -797,7 +852,60 @@
       nf_coord: "MERIDIAN 0° · NO FRAME FOUND",
       nf_title: "Astray Beyond the Frame",
       nf_sub: "No frame resides at these coordinates. Return to the JanusPic home page.",
-      nf_cta_home: "Return to JanusPic Home"
+      nf_cta_home: "Return to JanusPic Home",
+      footer_dl_nav: "Download",
+      dlp_kicker: "RELEASE v1.0.0 · OFFICIAL DOWNLOAD CENTER",
+      dlp_title: "Download JanusPic v1.0.0",
+      dlp_lead: "The dual-souled desktop image viewer & studio—bundled with Qt 6.10 runtime, pro codecs, FFmpeg audio backend, and all 28 built-in plugins. Zero-install portable archive; delete the folder to remove cleanly.",
+      dlp_chip_ver: "v1.0.0 Stable",
+      dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
+      dlp_chip_size: "63.6 MB ZIP / 114.2 MB Extracted",
+      dlp_chip_lic: "GPL-3.0-or-later / Apache-2.0",
+      dlp_c1_code: "CHANNEL 01 · PRIMARY ORIGIN",
+      dlp_c1_badge: "Direct HTTP/2 · No Sign-In",
+      dlp_c1_title: "Official Direct Download (Recommended)",
+      dlp_c1_desc: "Stream the untouched portable ZIP directly from JanusPic.com over HTTP/2—no account login or third-party redirect required.",
+      dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip (66,662,819 bytes)",
+      dlp_c1_t2: "All 28 plugins, Qt 6.10 & VC++ runtime self-contained",
+      dlp_c1_t3: "Bit-for-bit identical to the cryptographic SHA-256 seal",
+      dlp_c1_cta: "Direct Download v1.0.0 (.zip · 63.6 MB)",
+      dlp_c1_sub: "Inspect official SHA256SUMS.txt →",
+      dlp_c2_code: "CHANNEL 02 · GITHUB OPEN-SOURCE",
+      dlp_c2_badge: "Global CDN · Verifiable Source",
+      dlp_c2_title: "GitHub Release Mirror",
+      dlp_c2_desc: "Hosted on the public GitHub repository Releases—offering the exact same portable archive, checksum manifest, release notes, and v1.0.0 corresponding source.",
+      dlp_c2_t1: "Distributed via GitHub Objects global edge CDN",
+      dlp_c2_t2: "Displays GitHub-computed sha256 asset digest publicly",
+      dlp_c2_t3: "Includes v1.0.0 source tag & GPL-3.0 / Apache-2.0 notices",
+      dlp_c2_cta: "Download from GitHub Release (.zip)",
+      dlp_c2_sub: "Open GitHub v1.0.0 Release Page →",
+      dlp_s2_kicker: "VERIFY & LAUNCH",
+      dlp_s2_title: "Cryptographic Seal & Three-Step Portable Setup",
+      dlp_v_title: "SHA-256 Cryptographic Digest",
+      dlp_v_desc: "Both Official Direct and GitHub Release serve the exact same binary archive. Verify the 64-character hex digest locally:",
+      dlp_v_ps_lbl: "PowerShell / CMD Verification",
+      dlp_q_title: "Three Steps to Launch",
+      dlp_q1_t: "Extract Anywhere",
+      dlp_q1_d: "Unzip into any user folder (e.g. D:\\Apps\\JanusPic). No installer elevation, kernel drivers, or background indexing services.",
+      dlp_q2_t: "Run & Optional File Associations",
+      dlp_q2_d: "Launch JanusPic.exe immediately. Optional file associations, Explorer thumbnails, and tray hotkeys can be toggled anytime in Settings.",
+      dlp_q3_t: "On-Demand Sandboxed Local AI",
+      dlp_q3_d: "AI Matting, Upscale, and Inpaint models stay out of the base archive and download on first use with pinned SHA-256 verification.",
+      dlp_s3_kicker: "PLATFORMS & SPECIFICATIONS",
+      dlp_s3_title: "Multi-Platform Build Matrix & System Specs",
+      dlp_p1_name: "Windows 10 / 11 (x64)",
+      dlp_p1_badge: "v1.0.0 Available",
+      dlp_p1_desc: "Full Direct3D 11 RHI tiled acceleration, Explorer thumbnail provider, offline Windows.Media.Ocr, global hotkey capture, and Job-isolated AI.",
+      dlp_p1_meta: "Win10 1809+ / Win11 x64 · ~85 MiB viewing RAM (16 GB+ rec. for BiRefNet)",
+      dlp_p2_name: "macOS (arm64 / Intel)",
+      dlp_p2_badge: "Source Ready",
+      dlp_p2_desc: "Native Cocoa full-size chrome, QRhi::Metal zero-copy tile rendering, AVFoundation thumbnails, and .dmg packaging (packaging/macos/) ready in repo.",
+      dlp_p2_meta: "arm64 & x86_64 · Qt 6.10 + CMake 3.28+ · Notarized DMG upcoming",
+      dlp_p3_name: "Linux (X11 / Wayland)",
+      dlp_p3_badge: "Source Ready",
+      dlp_p3_desc: "X11 / Wayland desktop integration and AppImage / .deb build pipelines (packaging/linux/) are open-source in the repository.",
+      dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · See scripts/ci-linux.sh",
+      dlp_lic_note: "Open-Source Compliance: Binary release corresponds 1:1 to GitHub tag v1.0.0."
     }
   };
 
@@ -1147,8 +1255,11 @@
     var htmlLang = nextLang === "zh" ? "zh-CN" : "en";
     var isEn = nextLang === "en";
     var is404 = docEl.getAttribute("data-page-404") === "true";
+    var isDownload = docEl.getAttribute("data-page-download") === "true";
     var dict = I18N[nextLang];
-    var targetTitle = is404 && dict.doc_title_404 ? dict.doc_title_404 : dict.doc_title;
+    var targetTitle = is404 && dict.doc_title_404
+      ? dict.doc_title_404
+      : (isDownload && dict.doc_title_dl ? dict.doc_title_dl : dict.doc_title);
 
     if (persist) {
       try {
@@ -1197,8 +1308,14 @@
   function syncNavSlider(immediate) {
     if (!dom.navTrack || !dom.navSlider || !dom.navLinks.length) return;
 
+    var isDownloadPage = docEl.getAttribute("data-page-download") === "true";
     var targetLink = hoveredNavLink;
     var standby = false;
+
+    if (!targetLink && isDownloadPage) {
+      dom.navSlider.classList.remove("is-ready");
+      return;
+    }
 
     if (!targetLink) {
       for (var i = 0; i < dom.navLinks.length; i++) {
@@ -1222,18 +1339,19 @@
     var w = targetLink.offsetWidth;
     if (!w) return;
     var x = targetLink.offsetLeft;
+    var snap = immediate || !dom.navSlider.classList.contains("is-ready");
 
-    if (immediate) {
+    if (snap) {
       dom.navSlider.style.transition = "none";
     }
     dom.navSlider.style.width = w + "px";
     dom.navSlider.style.transform = "translate3d(" + x + "px, 0, 0)";
     dom.navSlider.classList.toggle("is-standby", standby);
-    dom.navSlider.classList.add("is-ready");
-    if (immediate) {
+    if (snap) {
       void dom.navSlider.offsetWidth;
       dom.navSlider.style.transition = "";
     }
+    dom.navSlider.classList.add("is-ready");
   }
 
   function initNavReticle() {
