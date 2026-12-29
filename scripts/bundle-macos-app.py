@@ -170,6 +170,24 @@ def collect_machos(app_dir: Path) -> list[Path]:
 def relocate_and_bundle_deps(app_dir: Path, runtime_dir: Path) -> None:
     frameworks_dir = app_dir / "Contents" / "Frameworks"
     frameworks_dir.mkdir(parents=True, exist_ok=True)
+    macos_dir = app_dir / "Contents" / "MacOS"
+
+    source_dirs: dict[Path, Path] = {}
+    external_search_dirs: list[Path] = []
+    for seed in (
+        runtime_dir,
+        Path("/opt/homebrew/lib"),
+        Path("/usr/local/lib"),
+        *(Path(p) / "lib" for p in os.environ.get("CMAKE_PREFIX_PATH", "").replace(";", ":").split(":") if p.strip()),
+    ):
+        if seed.is_dir() and seed not in external_search_dirs:
+            external_search_dirs.append(seed)
+
+    def register_external_source(bundled_file: Path, original_file: Path) -> None:
+        real_parent = original_file.resolve().parent
+        source_dirs[bundled_file] = real_parent
+        if real_parent.is_dir() and real_parent not in external_search_dirs:
+            external_search_dirs.insert(0, real_parent)
 
     # Iterate until fixed point because copied 3rd-party dylibs may themselves reference other dylibs.
     processed: set[Path] = set()
@@ -181,6 +199,22 @@ def relocate_and_bundle_deps(app_dir: Path, runtime_dir: Path) -> None:
         for macho in pending:
             processed.add(macho)
             normalize_file_permissions(macho)
+            origin_dir = source_dirs.get(macho, macho.parent)
+            orig_rpaths = otool_rpaths(macho)
+
+            rpath_search_dirs: list[Path] = []
+            for rp in orig_rpaths:
+                expanded = rp
+                if expanded.startswith("@loader_path"):
+                    expanded = str(origin_dir) + expanded[len("@loader_path"):]
+                elif expanded.startswith("@executable_path"):
+                    expanded = str(macos_dir) + expanded[len("@executable_path"):]
+                cand_dir = Path(expanded)
+                if cand_dir.is_dir() and cand_dir not in rpath_search_dirs:
+                    rpath_search_dirs.append(cand_dir)
+            for extra_dir in (origin_dir, *external_search_dirs):
+                if extra_dir.is_dir() and extra_dir not in rpath_search_dirs:
+                    rpath_search_dirs.append(extra_dir)
 
             # Fix LC_ID_DYLIB for any dylib inside Contents/Frameworks
             if macho.parent == frameworks_dir and macho.suffix == ".dylib":
@@ -189,28 +223,70 @@ def relocate_and_bundle_deps(app_dir: Path, runtime_dir: Path) -> None:
             deps = otool_deps(macho)
             needs_rpath = any(d.startswith("@rpath/") for d in deps)
             for dep in deps:
-                if not is_external_non_system_dep(dep):
-                    continue
-                needs_rpath = True
-                if ".framework/" in dep:
-                    fw_rel = dep[dep.find(".framework/") - len(dep.split(".framework/")[0].rsplit("/", 1)[-1]):]
-                    new_dep = f"@rpath/{fw_rel}"
-                    run(["install_name_tool", "-change", dep, new_dep, str(macho)], check=True)
-                    continue
-                dep_path = Path(dep)
-                if not dep_path.exists():
-                    alt = runtime_dir / dep_path.name
-                    if alt.exists():
-                        dep_path = alt
-                if not dep_path.exists():
-                    raise FileNotFoundError(f"Unbundled dependency {dep} referenced by {macho}")
-                bundled = frameworks_dir / dep_path.name
-                if not bundled.exists():
-                    copy_if_newer(dep_path, bundled)
-                    processed.discard(bundled)
-                run(["install_name_tool", "-change", dep, f"@rpath/{dep_path.name}", str(macho)], check=True)
+                if is_external_non_system_dep(dep):
+                    needs_rpath = True
+                    if ".framework/" in dep:
+                        fw_rel = dep[dep.find(".framework/") - len(dep.split(".framework/")[0].rsplit("/", 1)[-1]):]
+                        new_dep = f"@rpath/{fw_rel}"
+                        run(["install_name_tool", "-change", dep, new_dep, str(macho)], check=True)
+                        continue
+                    dep_path = Path(dep)
+                    if not dep_path.exists():
+                        for sdir in rpath_search_dirs:
+                            alt = sdir / dep_path.name
+                            if alt.is_file():
+                                dep_path = alt
+                                break
+                    if not dep_path.exists():
+                        raise FileNotFoundError(f"Unbundled dependency {dep} referenced by {macho}")
+                    bundled = frameworks_dir / dep_path.name
+                    if not bundled.exists():
+                        copy_if_newer(dep_path, bundled)
+                        register_external_source(bundled, dep_path)
+                        processed.discard(bundled)
+                    run(["install_name_tool", "-change", dep, f"@rpath/{dep_path.name}", str(macho)], check=True)
+                elif dep.startswith("@rpath/") and ".framework/" not in dep:
+                    needs_rpath = True
+                    rel_after = dep[len("@rpath/"):]
+                    lib_name = Path(rel_after).name
+                    bundled = frameworks_dir / lib_name
+                    if not bundled.exists():
+                        found_src: Path | None = None
+                        for sdir in rpath_search_dirs:
+                            for cand in (sdir / rel_after, sdir / lib_name):
+                                if cand.is_file():
+                                    found_src = cand
+                                    break
+                            if found_src is not None:
+                                break
+                        if found_src is None:
+                            raise FileNotFoundError(f"Unbundled @rpath dependency {dep} referenced by {macho}")
+                        copy_if_newer(found_src, bundled)
+                        register_external_source(bundled, found_src)
+                        processed.discard(bundled)
+                    if dep != f"@rpath/{lib_name}":
+                        run(["install_name_tool", "-change", dep, f"@rpath/{lib_name}", str(macho)], check=True)
+                elif dep.startswith("@loader_path/") and ".framework/" not in dep:
+                    rel_after = dep[len("@loader_path/"):]
+                    if not (macho.parent / rel_after).exists():
+                        cand = origin_dir / rel_after
+                        if not cand.is_file():
+                            for sdir in rpath_search_dirs:
+                                alt = sdir / Path(rel_after).name
+                                if alt.is_file():
+                                    cand = alt
+                                    break
+                        if not cand.is_file():
+                            raise FileNotFoundError(f"Unbundled @loader_path dependency {dep} referenced by {macho}")
+                        needs_rpath = True
+                        bundled = frameworks_dir / cand.name
+                        if not bundled.exists():
+                            copy_if_newer(cand, bundled)
+                            register_external_source(bundled, cand)
+                            processed.discard(bundled)
+                        run(["install_name_tool", "-change", dep, f"@rpath/{cand.name}", str(macho)], check=True)
 
-            existing_rpaths = set(otool_rpaths(macho))
+            existing_rpaths = set(orig_rpaths)
             for rp in list(existing_rpaths):
                 if rp.startswith(("/Users/", "/opt/homebrew/", "/usr/local/")):
                     run(["install_name_tool", "-delete_rpath", rp, str(macho)], check=True)

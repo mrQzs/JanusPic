@@ -144,7 +144,28 @@ jobs:
           python-version: '3.12'
       - name: Install macOS third-party codec and packaging dependencies
         run: |
-          brew install ninja pkg-config libtiff libraw libheif jpeg-xl libarchive libexif jpeg-turbo create-dmg openssl@3
+          brew install ninja pkg-config cmake libtiff libraw libheif dav1d libde265 jpeg-xl libarchive libexif jpeg-turbo create-dmg openssl@3
+          BREW_PREFIX="$(brew --prefix)"
+          rm -rf "${RUNNER_TEMP}/heif-src" "${RUNNER_TEMP}/heif-build" "${HOME}/janus-deps"
+          brew unpack --destdir="${RUNNER_TEMP}/heif-src" libheif
+          HEIF_SRC_DIR="$(find "${RUNNER_TEMP}/heif-src" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          cmake -S "${HEIF_SRC_DIR}" -B "${RUNNER_TEMP}/heif-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_INSTALL_PREFIX="${HOME}/janus-deps" \
+            -DCMAKE_PREFIX_PATH="${BREW_PREFIX}" \
+            -DBUILD_SHARED_LIBS=ON \
+            -DENABLE_PLUGIN_LOADING=OFF \
+            -DWITH_UNCOMPRESSED_CODEC=ON \
+            -DWITH_DAV1D=ON \
+            -DWITH_LIBDE265=ON \
+            -DWITH_EXAMPLES=OFF \
+            -DBUILD_TESTING=OFF
+          cmake --build "${RUNNER_TEMP}/heif-build" --parallel 4
+          cmake --install "${RUNNER_TEMP}/heif-build"
+          echo "CMAKE_PREFIX_PATH=${HOME}/janus-deps:${BREW_PREFIX}:${BREW_PREFIX}/opt/libarchive" >> "${GITHUB_ENV}"
+          echo "PKG_CONFIG_PATH=${HOME}/janus-deps/lib/pkgconfig:${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/opt/libarchive/lib/pkgconfig" >> "${GITHUB_ENV}"
+          echo "OPENSSL_ROOT_DIR=${BREW_PREFIX}/opt/openssl@3" >> "${GITHUB_ENV}"
       - name: Install Qt 6.10.1
         uses: jurplel/install-qt-action/action@d325aaf2a8baeeda41ad0b5d39f84a6af9bcf005 # v4.3.0
         with:

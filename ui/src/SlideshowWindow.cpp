@@ -325,8 +325,8 @@ void SlideshowWindow::applyHudStyleSheet() {
         // 规则(设计 .popseg:透明段钮/选中白 14% 底白字)。
         "#ssSetPop QPushButton[janusSegment]{background:transparent;border:0;"
         "border-radius:4px;padding:4px 10px;color:#c7ccd4;font-size:12px;}"
-        "#ssSetPop QPushButton[janusSegment]:hover{background:rgba(255,255,255,20);}"
-        "#ssSetPop QPushButton[janusSegment]:checked{background:rgba(255,255,255,36);"
+        "#ssSetPop QPushButton[janusSegment]:hover{background:rgba(255,255,255,24);}"
+        "#ssSetPop QPushButton[janusSegment]:checked{background:rgba(255,255,255,60);"
         "color:#ffffff;}"
         // 播放键白圆底:须带祖先提特异度——「#ssControls QPushButton」是
         // (id+类型)权重,裸「#ssPlay」会被其 transparent 覆盖(实测)。
