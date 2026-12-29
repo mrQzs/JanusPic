@@ -207,7 +207,7 @@ QByteArray certificateLeafSha256(X509* cert) {
 }
 
 QByteArray certificateSpkiSha256(X509* cert) {
-    X509_PUBKEY* pubkey = X509_get_X509_PUBKEY(cert);
+    auto* pubkey = X509_get_X509_PUBKEY(cert);
     if (!pubkey) return {};
     unsigned char* der = nullptr;
     const int len = i2d_X509_PUBKEY(pubkey, &der);
@@ -219,12 +219,12 @@ QByteArray certificateSpkiSha256(X509* cert) {
 }
 
 QString certificateCommonName(X509* cert) {
-    X509_NAME* subject = X509_get_subject_name(cert);
+    auto* subject = X509_get_subject_name(cert);
     if (!subject) return {};
     const int idx = X509_NAME_get_index_by_NID(subject, NID_commonName, -1);
     if (idx < 0) return {};
-    X509_NAME_ENTRY* entry = X509_NAME_get_entry(subject, idx);
-    ASN1_STRING* data = entry ? X509_NAME_ENTRY_get_data(entry) : nullptr;
+    auto* entry = X509_NAME_get_entry(subject, idx);
+    auto* data = entry ? X509_NAME_ENTRY_get_data(entry) : nullptr;
     if (!data) return {};
     unsigned char* utf8 = nullptr;
     const int len = ASN1_STRING_to_UTF8(&utf8, data);

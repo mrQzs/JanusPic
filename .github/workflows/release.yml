@@ -214,8 +214,8 @@ jobs:
             -DBUILD_TESTING=OFF
           cmake --build "${RUNNER_TEMP}/heif-build" --parallel 4
           cmake --install "${RUNNER_TEMP}/heif-build"
-          echo "CMAKE_PREFIX_PATH=${HOME}/janus-deps:${BREW_PREFIX}:${BREW_PREFIX}/opt/libarchive" >> "${GITHUB_ENV}"
-          echo "PKG_CONFIG_PATH=${HOME}/janus-deps/lib/pkgconfig:${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/opt/libarchive/lib/pkgconfig" >> "${GITHUB_ENV}"
+          echo "CMAKE_PREFIX_PATH=${HOME}/janus-deps:${BREW_PREFIX}/opt/openssl@3:${BREW_PREFIX}:${BREW_PREFIX}/opt/libarchive" >> "${GITHUB_ENV}"
+          echo "PKG_CONFIG_PATH=${HOME}/janus-deps/lib/pkgconfig:${BREW_PREFIX}/opt/openssl@3/lib/pkgconfig:${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/opt/libarchive/lib/pkgconfig" >> "${GITHUB_ENV}"
           echo "OPENSSL_ROOT_DIR=${BREW_PREFIX}/opt/openssl@3" >> "${GITHUB_ENV}"
       - name: Install Qt 6.10.1
         if: steps.arch_gate.outputs.skip != 'true'
