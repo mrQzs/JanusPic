@@ -14,9 +14,9 @@
 
 - **官方网站**：[https://januspic.com](https://januspic.com)（[下载中心](https://januspic.com/download/) · [更新纪要 / Changelog](https://januspic.com/changelog/)）
 - **GitHub Releases**：[https://github.com/mrQzs/JanusPic/releases](https://github.com/mrQzs/JanusPic/releases)
-- **Windows 10 / 11 (x64) 绿色便携版 v1.0.1**：[`JanusPic-1.0.1-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-portable-x64.zip)（62.4 MiB，免安装解压即用，内置 AVX2+FMA / SSE4.2 加速内核与全部 28 款插件；SHA-256：`47cf45b60f94724df229168d1981b0c783b2478c16dccf7bf24d784929758029`）
-- **macOS Apple Silicon (arm64) 签名版 v1.0.1**：[`JanusPic-1.0.1-darwin-arm64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-arm64.dmg)（63.7 MiB，Developer ID 签名，支持 ARM64 NEON、UMA 统一内存 Metal 零拷贝纹理、CoreML ANE 推理与 ImageIO+vImage 加速；SHA-256：`72b0dcd01ba6f73539f11340a9e15adfb97f66d8317d8ed517913320b813df2d`）
-- **macOS Intel (x86_64) 签名版 v1.0.1**：[`JanusPic-1.0.1-darwin-x64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-x64.dmg)（61.0 MiB，Developer ID 签名，内置 AVX2+FMA / SSE4.2 矢量加速；SHA-256：`2d6e03d3bd1a44c8359fb340c9efc59512fac012f39cfa975f15f7fec160ba4a`）
+- **Windows 10 / 11 (x64) 绿色便携版 v1.1.0**：[`JanusPic-1.1.0-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-portable-x64.zip)（62.5 MiB，免安装解压即用，内置 D3D11 RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色、L3 条带融合、EOCD 12.6 ms 极速书册直读、AVX2+FMA 加速内核与全部 28 款插件；SHA-256：`088bf66ef1243651858e87eed0a75b7d8101a28c41a4291496dc96ddaa47fd2d`）
+- **macOS Apple Silicon (arm64) 签名版 v1.1.0**：[`JanusPic-1.1.0-darwin-arm64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-darwin-arm64.dmg)（63.8 MiB，Developer ID 签名，支持 Metal RGBA16F UMA 零拷贝 33³ 3D-LUT、4.90 ms 300 页 CBZ 瞬开、ARM64 NEON 与 60s 热驻 CoreML ANE 推理；SHA-256：`3b032ee748dcbac828b9ec8348ece105f442163f497b0d913eb62c5e0decbe1c`）
+- **macOS Intel (x86_64) 签名版 v1.1.0**：[`JanusPic-1.1.0-darwin-x64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-darwin-x64.dmg)（61.1 MiB，Developer ID 签名，内置 Metal RGBA16F 120Hz 3D-LUT、13.8 ms CBZ 瞬开与 AVX2+FMA 矢量加速；SHA-256：`4b4341bb7d49468efee68c7b9302623bc209e6257a5655199aa14c74a0c85eb9`）
 
 
 

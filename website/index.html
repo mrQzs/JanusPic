@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JanusPic｜双映 — 一体两面的桌面图像软件 (v1.0.1 硅基硬件加速版)</title>
-  <meta name="description" content="JanusPic｜双映 v1.0.1：予观者以明镜，予匠人以熔炉。跨系统 AVX2+FMA / ARM64 NEON 矢量矩阵（实测最高提速 76.7×）+ Apple Silicon 统一内存 Metal 零拷贝纹理与 CoreML 神经引擎加速，内置 28 款插件。">
+  <title>JanusPic｜双映 — 一体两面的桌面图像软件 (v1.1.0 全栈系统架构跃迁版)</title>
+  <meta name="description" content="JanusPic｜双映 v1.1.0：予观者以明镜，予匠人以熔炉。搭载 QRhi RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色、24 行 L3 条带融合（省内存 384 MiB）、300 页 CBZ 4.90 ms 瞬开（提速 83.7×）、60s 热驻沙箱 AI 与 AVX2 / NEON / Metal UMA 硬件加速。">
   <meta name="theme-color" content="#19BEF3">
   <link rel="canonical" href="https://januspic.com/">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
@@ -39,8 +39,8 @@
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Image Viewer and Editor",
     "operatingSystem": "Windows 10 (x64), Windows 11 (x64), macOS 15+ (Apple Silicon arm64), macOS 14+ (Intel x86_64)",
-    "softwareVersion": "1.0.1",
-    "fileSize": "62.4 MB",
+    "softwareVersion": "1.1.0",
+    "fileSize": "62.5 MB",
     "downloadUrl": "https://januspic.com/download/",
     "url": "https://januspic.com/",
     "screenshot": "https://januspic.com/assets/og-showcase.jpg",
@@ -52,7 +52,7 @@
     }
   }
   </script>
-  <script src="/assets/app.v3.js?v=3.6" defer></script>
+  <script src="/assets/app.v3.js?v=3.7" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip_link">跳至主要内容</a>
@@ -76,7 +76,7 @@
                 </span>
                 <span class="brand-telemetry" aria-hidden="true">
                   <span class="pulse-dot"></span>
-                  <span>SYS.v1.0.1 · SILICON_MATRIX</span>
+                  <span>SYS.v1.1.0 · ARCH_OVERDRIVE</span>
                 </span>
               </span>
             </a>
@@ -102,7 +102,7 @@
             </a>
             <a class="arch-nav-link cyber-nav-item" href="#ch-silicon">
               <span class="cyber-nav-idx" aria-hidden="true">05</span>
-              <span data-i18n="nav_silicon">硅基加速</span>
+              <span data-i18n="nav_silicon">硅基架构</span>
             </a>
             <a class="arch-nav-link cyber-nav-item" href="/changelog/">
               <span class="cyber-nav-idx" aria-hidden="true">06</span>
@@ -120,7 +120,7 @@
             </button>
             <button type="button" id="langToggle" class="cyber-chip-btn" aria-label="EN — Switch language to English">EN</button>
             <a class="cyber-cta-btn" href="/download/">
-              <span data-i18n="header_dl">下载 v1.0.1</span>
+              <span data-i18n="header_dl">下载 v1.1.0</span>
               <span class="cyber-cta-tag" aria-hidden="true">Win/Mac</span>
             </a>
           </div>
@@ -180,11 +180,11 @@
             <div class="wing-eyebrow" data-i18n="wing_left_kicker">A GLASS FOR EYES THAT LOOK</div>
             <span class="wing-rule" aria-hidden="true"></span>
             <h2 class="wing-title" data-i18n="wing_left_title">静水澄镜 · 映物无痕</h2>
-            <p class="wing-copy" data-i18n="wing_left_desc">0.025 ms 帧缓存直达 · Metal UMA 零拷贝</p>
+            <p class="wing-copy" data-i18n="wing_left_desc">RGBA16F 120Hz 视口 · CBZ 4.9 ms 瞬开</p>
             <div class="wing-metrics">
               <span class="well-3d wing-chip">0.025 ms</span>
-              <span class="well-3d wing-chip">16-bit</span>
-              <span class="well-3d wing-chip">96 MiB</span>
+              <span class="well-3d wing-chip">RGBA16F</span>
+              <span class="well-3d wing-chip">4.9 ms CBZ</span>
             </div>
           </article>
 
@@ -216,12 +216,12 @@
           <article class="triptych-wing-right plate-3d wing-plaque">
             <div class="wing-eyebrow" data-i18n="wing_right_kicker">A FORGE FOR HANDS THAT MAKE</div>
             <span class="wing-rule" aria-hidden="true"></span>
-            <h2 class="wing-title" data-i18n="wing_right_title">炽焰洪炉 · 硅基狂飙</h2>
-            <p class="wing-copy" data-i18n="wing_right_desc">峰值 76.7× 矢量加速 · CoreML 神经引擎</p>
+            <h2 class="wing-title" data-i18n="wing_right_title">炽焰洪炉 · 架构跃迁</h2>
+            <p class="wing-copy" data-i18n="wing_right_desc">33³ GPU 3D-LUT · L3 融合省 384 MiB · 60s 热驻 AI</p>
             <div class="wing-metrics">
-              <span class="well-3d wing-chip" data-i18n="wing_chip_plugins">76.7× SIMD</span>
-              <span class="well-3d wing-chip" data-i18n="wing_chip_lazy">UMA 0-Copy</span>
-              <span class="well-3d wing-chip" data-i18n="wing_chip_ai">ANE / Job AI</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_plugins">120Hz 3D-LUT</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_lazy">-384 MiB L3</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_ai">60s Warm AI</span>
             </div>
           </article>
         </div>
@@ -229,13 +229,13 @@
         <div class="prologue-axial-center">
           <h1 id="hero-heading" class="hero-title">JanusPic<span class="wordmark-sep" id="heroSep" aria-hidden="true">｜</span><span data-i18n="hero_wordmark_sub">双映</span></h1>
           <div class="gold-tagline" data-i18n="gold_tagline">一 眸 双 映</div>
-          <a class="well-3d hero-release-pill" href="/changelog/#v1-0-1">
-            <span class="hero-release-badge" data-i18n="hero_rel_badge">NEW · v1.0.1</span>
-            <span class="hero-release-text" data-i18n="hero_rel_text">硅基算力全面觉醒：跨系统 AVX2+FMA / NEON 矢量矩阵（最高暴涨 76.7×）+ Apple Silicon 统一内存零拷贝与 ANE 神经引擎直通</span>
+          <a class="well-3d hero-release-pill" href="/changelog/#v1-1-0">
+            <span class="hero-release-badge" data-i18n="hero_rel_badge">NEW · v1.1.0</span>
+            <span class="hero-release-text" data-i18n="hero_rel_text">全栈系统架构跃迁：QRhi RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色 · L3 条带融合直降 384 MiB 内存 · 300 页 CBZ 4.9 ms 瞬开 (83.7×) · 60s 热驻沙箱 AI</span>
             <span class="hero-release-arrow" aria-hidden="true">→</span>
           </a>
           <p class="hero-slogan" data-i18n="hero_slogan">予凝望之眼一面澄镜，予创造之手一座熔炉。</p>
-          <p class="hero-lead" data-i18n="hero_lead">一体两面的桌面图像器物——在静默处以零拷贝显存极速观照毫厘光影，于方寸间以满血硅片矢量调度二十八宿创作工坊。</p>
+          <p class="hero-lead" data-i18n="hero_lead">一体两面的桌面图像器物——在静默处以 RGBA16F 零拷贝显存极速观照毫厘光影，于方寸间以 L3 融合管线与满血硅片矢量调度二十八宿创作工坊。</p>
 
           <div class="well-3d poem-diptych grid-diptych-mirror">
             <blockquote class="diptych-left poem-col poem-col--en">
@@ -256,18 +256,18 @@
           </div>
 
           <div class="hero-actions">
-            <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.0.1（Win / macOS）</a>
-            <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer">
+            <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.1.0（Win / macOS）</a>
+            <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">
               <svg class="btn-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
               <span data-i18n="hero_cta_gh">GitHub Release 下载</span>
             </a>
-            <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.0.1 更新纪要</a>
+            <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.1.0 更新纪要</a>
           </div>
 
           <div class="hero-meta">
-            <span data-i18n="hero_sys">Windows 10/11 x64 · macOS Apple Silicon &amp; Intel · AVX2 / NEON / Metal UMA 硬件加速</span>
+            <span data-i18n="hero_sys">Windows 10/11 x64 · macOS Apple Silicon &amp; Intel · QRhi RGBA16F 120Hz / AVX2 / NEON / Metal UMA</span>
             <button type="button" id="copyShaBtn" class="well-3d sha-pill">
-              <span id="heroShaShort" class="mono">47cf45b6…29758029</span>
+              <span id="heroShaShort" class="mono">088bf66e…aa47fd2d</span>
               <span id="copyShaLabel" data-i18n="copy_hint">复制 SHA-256</span>
             </button>
           </div>
@@ -1484,60 +1484,60 @@
     <section id="ch-silicon" class="chapter-section chapter-section--sunken" aria-labelledby="silicon-heading">
       <div class="canvas-wrap">
         <header class="chapter-head">
-          <div class="chapter-kicker" data-i18n="si_kicker">第五章 · 硅基算力觉醒</div>
-          <h2 id="silicon-heading" class="chapter-title" data-i18n="si_h2">榨干每一寸晶体管，横跨两极指令集的算力狂飙</h2>
-          <p class="chapter-lead" data-i18n="si_p">拒绝妥协于通用标量代码的平庸。JanusPic v1.0.1 将核心像素管线直接锻入硅片微架构深处：在 x86_64 阵营（Windows / macOS Intel / Linux）全线释放 256-bit AVX2+FMA 与 SSE4.2 宽矢量吞吐；在 Apple Silicon 阵营独占打通 ARMv8 NEON、16 KiB 页对齐 UMA Metal 零拷贝纹理、16 核 ANE 神经引擎与 ImageIO 硬件媒体硅片——最高实测提速 76.7 倍，跨架构逐位零误差（memcmp == 0）。</p>
+          <div class="chapter-kicker" data-i18n="si_kicker">第五章 · 硅基算力与全栈系统架构</div>
+          <h2 id="silicon-heading" class="chapter-title" data-i18n="si_h2">从微架构指令集到 GPU 16-Bit 管线，五维全栈架构跃迁</h2>
+          <p class="chapter-lead" data-i18n="si_p">不止于单算子矢量化。JanusPic v1.1.0 在跨系统 256-bit AVX2+FMA / ARMv8 NEON 与 Apple Silicon UMA 底座之上，彻底重构显示光路、内存调度、归档流式 I/O 与沙箱 AI 生命周期——将 16-bit 源纹理与 33³ 3D-LUT 直接推入 120Hz GPU 着色器，以 24 行 L3 Halo 条带融合砍掉 384 MiB 中间帧内存，让 300 页 CBZ 漫画在 4.90 ms 内破壳而出。</p>
         </header>
 
         <div class="grid-quadrant-matrix grid-quadrant-matrix--4col silicon-kpi-matrix">
           <span class="reticle-cross" aria-hidden="true"></span>
           <article class="plate-3d plate-3d--interactive silicon-kpi-card">
-            <span class="silicon-kpi-tag" data-i18n="si_k1_tag">PEAK VECTOR SPEEDUP</span>
-            <div class="silicon-kpi-val" data-i18n="si_k1_val">76.7×</div>
-            <div class="silicon-kpi-lbl" data-i18n="si_k1_lbl">清晰度卷积极限跃迁</div>
-            <p class="silicon-kpi-sub" data-i18n="si_k1_sub">6,902.6 ms → 90.0 ms (i7-12700K AVX2+FMA)</p>
+            <span class="silicon-kpi-tag" data-i18n="si_k1_tag">CBZ EOCD INSTANT OPEN</span>
+            <div class="silicon-kpi-val" data-i18n="si_k1_val">83.7×</div>
+            <div class="silicon-kpi-lbl" data-i18n="si_k1_lbl">300 页漫画尾目录秒开</div>
+            <p class="silicon-kpi-sub" data-i18n="si_k1_sub">410.1 ms → 4.90 ms (M6) · Win 12.63 ms (53.8×)</p>
           </article>
           <article class="plate-3d plate-3d--interactive silicon-kpi-card">
-            <span class="silicon-kpi-tag" data-i18n="si_k2_tag">3D LUT TETRA / CUBE</span>
-            <div class="silicon-kpi-val" data-i18n="si_k2_val">32.6×</div>
-            <div class="silicon-kpi-lbl" data-i18n="si_k2_lbl">.cube 三维色彩插值</div>
-            <p class="silicon-kpi-sub" data-i18n="si_k2_sub">1,153.4 ms → 35.4 ms (Intel Mac 亦免费提速 10.0×)</p>
+            <span class="silicon-kpi-tag" data-i18n="si_k2_tag">QRHI RGBA16F 3D-LUT</span>
+            <div class="silicon-kpi-val" data-i18n="si_k2_val">&lt; 0.5 ms</div>
+            <div class="silicon-kpi-lbl" data-i18n="si_k2_lbl">120Hz 硬件实时调色视口</div>
+            <p class="silicon-kpi-sub" data-i18n="si_k2_sub">33³ 浮点 LUT 烘焙仅 0.50 ms · 消灭 8-bit 截断</p>
           </article>
           <article class="plate-3d plate-3d--interactive silicon-kpi-card">
-            <span class="silicon-kpi-tag" data-i18n="si_k3_tag">APPLE SILICON UMA</span>
-            <div class="silicon-kpi-val" data-i18n="si_k3_val">0 Byte</div>
-            <div class="silicon-kpi-lbl" data-i18n="si_k3_lbl">CPU ↔ GPU 显存拷贝</div>
-            <p class="silicon-kpi-sub" data-i18n="si_k3_sub">16 KiB 页对齐 MTLBuffer NoCopy 直通 QRhi::Metal</p>
+            <span class="silicon-kpi-tag" data-i18n="si_k3_tag">L3 HALO STRIP FUSION</span>
+            <div class="silicon-kpi-val" data-i18n="si_k3_val">-384 MiB</div>
+            <div class="silicon-kpi-lbl" data-i18n="si_k3_lbl">16-Bit 全链路冲印省内存</div>
+            <p class="silicon-kpi-sub" data-i18n="si_k3_sub">24 行 L3 驻留融合 (6.0×) · CLAHE 再省 302 MiB</p>
           </article>
           <article class="plate-3d plate-3d--interactive silicon-kpi-card">
-            <span class="silicon-kpi-tag" data-i18n="si_k4_tag">IEEE-754 INVARIANT</span>
-            <div class="silicon-kpi-val" data-i18n="si_k4_val">0 ULP</div>
-            <div class="silicon-kpi-lbl" data-i18n="si_k4_lbl">跨指令集逐位零误差</div>
-            <p class="silicon-kpi-sub" data-i18n="si_k4_sub">Scalar / SSE4.2 / AVX2 / NEON 严格 memcmp == 0</p>
+            <span class="silicon-kpi-tag" data-i18n="si_k4_tag">PEAK VECTOR &amp; PARITY</span>
+            <div class="silicon-kpi-val" data-i18n="si_k4_val">76.7×</div>
+            <div class="silicon-kpi-lbl" data-i18n="si_k4_lbl">跨指令集矢量狂飙零误差</div>
+            <p class="silicon-kpi-sub" data-i18n="si_k4_sub">AVX2 / SSE4.2 / NEON 严格 memcmp == 0 · +0 MiB 空闲</p>
           </article>
         </div>
 
         <div class="plate-3d silicon-arena">
           <div class="silicon-arena-head">
             <div class="silicon-arena-titles">
-              <span class="silicon-arena-kicker" data-i18n="si_arena_kicker">EMPIRICAL SILICON TELEMETRY · 三端真机 A/B 实测</span>
-              <h3 class="silicon-arena-title" data-i18n="si_arena_title">三台物理真机 · 五大重负载算子实测加速擂台</h3>
+              <span class="silicon-arena-kicker" data-i18n="si_arena_kicker">EMPIRICAL ARCHITECTURE TELEMETRY · v1.0.0 → v1.1.0 三端真机实测</span>
+              <h3 class="silicon-arena-title" data-i18n="si_arena_title">三台物理真机 · 五大核心架构与重负载管线实测擂台</h3>
             </div>
-            <span id="siliconChipMeta" class="well-3d silicon-arena-chip-meta">实测平台：Windows 11 x64 · Intel Core i7-12700K · 256-bit AVX2+FMA</span>
+            <span id="siliconChipMeta" class="well-3d silicon-arena-chip-meta">实测平台：Windows 11 x64 · Core i7-12700K · D3D11 RGBA16F + AVX2+FMA</span>
           </div>
 
           <div class="well-3d silicon-mach-tabs" role="tablist" aria-label="选择真机基准测试平台" data-i18n-aria="si_tabs_aria">
             <button type="button" id="si-tab-win" class="silicon-mach-tab" role="tab" data-si-mach="win-x64" aria-selected="true" aria-controls="siliconArenaPanel" tabindex="0">
               <span class="silicon-mach-name" data-i18n="si_tab_win">Windows x64 · i7-12700K</span>
-              <span class="silicon-mach-isa">AVX2+FMA · Peak 76.7×</span>
+              <span class="silicon-mach-isa">D3D11 + AVX2+FMA · Peak 83.6×</span>
             </button>
             <button type="button" id="si-tab-arm" class="silicon-mach-tab" role="tab" data-si-mach="mac-arm64" aria-selected="false" aria-controls="siliconArenaPanel" tabindex="-1">
               <span class="silicon-mach-name" data-i18n="si_tab_arm">Apple Silicon · Apple M6</span>
-              <span class="silicon-mach-isa">ARM64 NEON + UMA · Peak 11.9×</span>
+              <span class="silicon-mach-isa">Metal UMA + NEON · Peak 182.8×</span>
             </button>
             <button type="button" id="si-tab-macx64" class="silicon-mach-tab" role="tab" data-si-mach="mac-x64" aria-selected="false" aria-controls="siliconArenaPanel" tabindex="-1">
               <span class="silicon-mach-name" data-i18n="si_tab_macx64">macOS Intel · i9-8950HK</span>
-              <span class="silicon-mach-isa">Shared AVX2+FMA · Peak 24.7×</span>
+              <span class="silicon-mach-isa">Metal + AVX2+FMA · Peak 107.6×</span>
             </button>
           </div>
 
@@ -1545,7 +1545,32 @@
             <div class="silicon-bench-row">
               <div class="silicon-bench-top">
                 <div class="silicon-bench-label-group">
-                  <span class="silicon-bench-name" data-i18n="si_b1_name">清晰度无除法高斯卷积 (8-bit)</span>
+                  <span class="silicon-bench-name" data-i18n="si_b1_name">33³ RGBA16F GPU 3D-LUT 烘焙上屏 (120Hz 实时调色)</span>
+                  <span class="silicon-bench-id">display/lut3d-33-bake</span>
+                </div>
+                <div class="silicon-bench-stats">
+                  <span class="silicon-ms-old">292.5 ms</span>
+                  <span class="silicon-ms-arrow" aria-hidden="true">→</span>
+                  <span class="silicon-ms-new">3.50 ms</span>
+                  <span class="silicon-mult-pill">83.6×</span>
+                </div>
+              </div>
+              <div class="silicon-bars" aria-hidden="true">
+                <div class="silicon-bar-line">
+                  <span class="silicon-bar-tag" data-i18n="si_bar_base">v1.0.0 基线</span>
+                  <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
+                </div>
+                <div class="silicon-bar-line">
+                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.1.0 架构</span>
+                  <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="silicon-bench-row">
+              <div class="silicon-bench-top">
+                <div class="silicon-bench-label-group">
+                  <span class="silicon-bench-name" data-i18n="si_b2_name">清晰度无除法高斯卷积 (AVX2+FMA / ARM64 NEON)</span>
                   <span class="silicon-bench-id">color/clarity-conv-8bit</span>
                 </div>
                 <div class="silicon-bench-stats">
@@ -1561,7 +1586,7 @@
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
                 </div>
                 <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.0.1 硅基</span>
+                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.1.0 架构</span>
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
                 </div>
               </div>
@@ -1570,14 +1595,14 @@
             <div class="silicon-bench-row">
               <div class="silicon-bench-top">
                 <div class="silicon-bench-label-group">
-                  <span class="silicon-bench-name" data-i18n="si_b2_name">十六位高精度清晰度卷积 (RGBA64)</span>
-                  <span class="silicon-bench-id">color/clarity-conv-16bit</span>
+                  <span class="silicon-bench-name" data-i18n="si_b3_name">300 页 .cbz 漫画 EOCD 尾目录瞬开首帧</span>
+                  <span class="silicon-bench-id">archive/cbz-300p-first-frame</span>
                 </div>
                 <div class="silicon-bench-stats">
-                  <span class="silicon-ms-old">6,652.6 ms</span>
+                  <span class="silicon-ms-old">679.8 ms</span>
                   <span class="silicon-ms-arrow" aria-hidden="true">→</span>
-                  <span class="silicon-ms-new">143.6 ms</span>
-                  <span class="silicon-mult-pill">46.3×</span>
+                  <span class="silicon-ms-new">12.63 ms</span>
+                  <span class="silicon-mult-pill">53.8×</span>
                 </div>
               </div>
               <div class="silicon-bars" aria-hidden="true">
@@ -1586,7 +1611,7 @@
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
                 </div>
                 <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.0.1 硅基</span>
+                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.1.0 架构</span>
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
                 </div>
               </div>
@@ -1595,14 +1620,14 @@
             <div class="silicon-bench-row">
               <div class="silicon-bench-top">
                 <div class="silicon-bench-label-group">
-                  <span class="silicon-bench-name" data-i18n="si_b3_name">17³ .cube 3D LUT 三线性插值</span>
-                  <span class="silicon-bench-id">lut3d/17-8bit</span>
+                  <span class="silicon-bench-name" data-i18n="si_b4_name">12MP CLAHE 局部对比度 L3 流式插值 (-302 MiB 内存)</span>
+                  <span class="silicon-bench-id">imgkernel/clahe-12mp-8bit</span>
                 </div>
                 <div class="silicon-bench-stats">
-                  <span class="silicon-ms-old">1,153.4 ms</span>
+                  <span class="silicon-ms-old">861.9 ms</span>
                   <span class="silicon-ms-arrow" aria-hidden="true">→</span>
-                  <span class="silicon-ms-new">35.4 ms</span>
-                  <span class="silicon-mult-pill">32.6×</span>
+                  <span class="silicon-ms-new">42.88 ms</span>
+                  <span class="silicon-mult-pill">20.1×</span>
                 </div>
               </div>
               <div class="silicon-bars" aria-hidden="true">
@@ -1611,7 +1636,7 @@
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
                 </div>
                 <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.0.1 硅基</span>
+                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.1.0 架构</span>
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
                 </div>
               </div>
@@ -1620,14 +1645,14 @@
             <div class="silicon-bench-row">
               <div class="silicon-bench-top">
                 <div class="silicon-bench-label-group">
-                  <span class="silicon-bench-name" data-i18n="si_b4_name">14 滑杆全管线曲线 + 8 色相 HSL</span>
-                  <span class="silicon-bench-id">color/full-8bit</span>
+                  <span class="silicon-bench-name" data-i18n="si_b5_name">12.6MP 16-bit 全链路冲印 24 行 Halo 融合 (-384 MiB)</span>
+                  <span class="silicon-bench-id">develop/full-16bit</span>
                 </div>
                 <div class="silicon-bench-stats">
-                  <span class="silicon-ms-old">2,442.4 ms</span>
+                  <span class="silicon-ms-old">991.3 ms</span>
                   <span class="silicon-ms-arrow" aria-hidden="true">→</span>
-                  <span class="silicon-ms-new">139.0 ms</span>
-                  <span class="silicon-mult-pill">17.6×</span>
+                  <span class="silicon-ms-new">165.92 ms</span>
+                  <span class="silicon-mult-pill">6.0×</span>
                 </div>
               </div>
               <div class="silicon-bars" aria-hidden="true">
@@ -1636,32 +1661,7 @@
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
                 </div>
                 <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.0.1 硅基</span>
-                  <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="silicon-bench-row">
-              <div class="silicon-bench-top">
-                <div class="silicon-bench-label-group">
-                  <span class="silicon-bench-name" data-i18n="si_b5_name">imgkernel 6MP Lanczos4 光学重采样</span>
-                  <span class="silicon-bench-id">edit/resample-6mp-lanczos4</span>
-                </div>
-                <div class="silicon-bench-stats">
-                  <span class="silicon-ms-old">190.8 ms</span>
-                  <span class="silicon-ms-arrow" aria-hidden="true">→</span>
-                  <span class="silicon-ms-new">18.5 ms</span>
-                  <span class="silicon-mult-pill">10.3×</span>
-                </div>
-              </div>
-              <div class="silicon-bars" aria-hidden="true">
-                <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag" data-i18n="si_bar_base">v1.0.0 基线</span>
-                  <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--base"></i></span>
-                </div>
-                <div class="silicon-bar-line">
-                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.0.1 硅基</span>
+                  <span class="silicon-bar-tag silicon-bar-tag--simd" data-i18n="si_bar_simd">v1.1.0 架构</span>
                   <span class="silicon-bar-track"><i class="silicon-bar-fill silicon-bar-fill--simd"></i></span>
                 </div>
               </div>
@@ -1669,8 +1669,69 @@
           </div>
 
           <div class="well-3d silicon-invariant-bar">
-            <span data-i18n="si_inv_left">生产开销红线：空闲内存增量 +0 MiB · 全模块 SIMD 二进制体积增量 &lt; +90 KiB</span>
-            <span class="silicon-invariant-seal" data-i18n="si_inv_right">浮点契约：-ffp-contract=off &amp; /fp:precise 跨芯片 memcmp == 0</span>
+            <span data-i18n="si_inv_left">生产开销红线：日常看图空闲内存增量 +0.0 MiB · v1.1.0 便携包体积仅 +72.2 KiB</span>
+            <span class="silicon-invariant-seal" data-i18n="si_inv_right">三端质量门禁：1,016 / 1,016 CTest 100% 通过 · 跨芯片 memcmp == 0</span>
+          </div>
+        </div>
+
+        <div class="plate-3d silicon-arena">
+          <div class="silicon-arena-head">
+            <div class="silicon-arena-titles">
+              <span class="silicon-arena-kicker" data-i18n="si_v110_kicker">NEW IN v1.1.0 · FIVE-PILLAR SYSTEM ARCHITECTURE OVERDRIVE</span>
+              <h3 class="silicon-arena-title" data-i18n="si_v110_title">v1.1.0 全栈系统架构五大突破</h3>
+            </div>
+            <span class="well-3d silicon-arena-chip-meta" data-i18n="si_v110_chip">Commit 634c20b · Win D3D11 + macOS Metal 双端实测闭环</span>
+          </div>
+
+          <div class="cl-batch-grid">
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_110_b1_code">BATCH 01 · QRHI RGBA16F &amp; 120HZ 3D-LUT</span>
+              <h4 class="cl-batch-title" data-i18n="cl_110_b1_title">GPU 高位深源纹理直通与 33³ 硬件 3D-LUT 实时调色</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_110_b1_l1">RhiResidencyWidget 原生上传 RGBA64 -&gt; QRhiTexture::RGBA16F 半浮点源纹理（Apple Silicon 走 16 KiB 页对齐 MTLBuffer NoCopy 零拷贝），终结 CPU m_displayBase 8-bit 截断。</li>
+                <li data-i18n="cl_110_b1_l2">片元着色器内置三线性 33³ RGBA16F 3D-LUT 采样器（烘焙仅 0.50 ms M6 / 3.50 ms Win），单遍融合显示器 ICC、HDR PQ/HLG 色调映射与 14 滑杆调色预览。</li>
+                <li data-i18n="cl_110_b1_l3">新增 IGpuGradingPreviewService 宿主服务：拖动调色滑杆直刷 1.06 MiB 3D-LUT 纹理，视口帧耗时 &lt; 0.5 ms（120Hz 满帧，较 CPU 重算提速 165×–280×），关闭或取消即时回退。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_110_b2_code">BATCH 02 · PARALLELSTRIPS &amp; L3 HALO FUSION</span>
+              <h4 class="cl-batch-title" data-i18n="cl_110_b2_title">预热原生线程池与 24 行 L3 驻留 Halo 条带融合引擎</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_110_b2_l1">构建零自旋预热固定原生线程池 janus::base::parallelForStrips，按物理大核与 ≥ 256 KiB 工作量门限自适应分派，彻底根除 QThreadPool 跨大小核抖动与析构竞态。</li>
+                <li data-i18n="cl_110_b2_l2">重构 ConvertEngine::developFull 16-bit 全链路冲印：将 6 次整图 DRAM 往返折叠为 24 行 L3 缓存驻留重叠 Halo 条带单遍流水，峰值内存直降 384 MiB，较 v1.0.0 提速 6.0×。</li>
+                <li data-i18n="cl_110_b2_l3">消除只读原图冗余 COW 触发，Windows i7-12700K 12.6 MP 16-bit 冲印推进至 165.92 ms，Apple M6 仅需 64.56 ms。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_110_b3_code">BATCH 03 · EOCD &lt;1MS CBZ &amp; PROGRESSIVE I/O</span>
+              <h4 class="cl-batch-title" data-i18n="cl_110_b3_title">EOCD 极速漫画书册直读与 RAW / HEIC / JXL 渐进式快解</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_110_b3_l1">自研 ZipCentralDirectory 逆向扫描 ZIP/ZIP64 EOCD 尾目录（&lt; 1 ms 建表 + 路径穿越/符号链接/解压炸弹三重防护），300 页 CBZ 首帧内存直出仅 4.90 ms (M6, 83.7×) / 12.63 ms (Win, 53.8×)。</li>
+                <li data-i18n="cl_110_b3_l2">后台多核独立打开文件描述符按 localHeaderOffset 并行解压直接落盘（零 .part + rename 元数据锁争用），300 页完整物化仅 17.77 ms (M6, 23.1×)。</li>
+                <li data-i18n="cl_110_b3_l3">打通 RawImageSource (LibRaw half_size 4× 拜耳快解)、HeifImageSource (硬件内嵌缩略项) 与 JxlImageSource 渐进式 readFrameScaled 视口首帧秒出，后台无闪烁补齐 1:1 全尺寸。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_110_b4_code">BATCH 04 · 60S WARM AI DAEMON &amp; WIN UMA</span>
+              <h4 class="cl-batch-title" data-i18n="cl_110_b4_title">60 秒热驻沙箱 AI 守护、.ort 图缓存与 Windows D3D11 UMA 探测</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_110_b4_l1">JanusAiWorker 新增 --daemon 长驻协议（LRU=1 单模型槽位）：首次 AI 抠图/超分/消除后热驻 60 秒实现二次交互零冷启，闲置 60 秒或主窗关闭即净退（日常看图 +0.0 MiB）。</li>
+                <li data-i18n="cl_110_b4_l2">全平台启用 ONNX Runtime ORT_ENABLE_ALL 持久化 .ort 图优化缓存（绑定模型 SHA-256 + ORT 版本，损坏缓存自动降级自愈），Windows Job / RLIMIT_AS 内存围栏与硬杀语义 100% 保持。</li>
+                <li data-i18n="cl_110_b4_l3">新增 Windows ID3D11Device3::CheckFeatureSupport(D3D11_FEATURE_ARCHITECTURE_INFO) 原生探测，在 Intel / AMD 核显机器精准识别硬件 UMA 架构并同步跳过冗余缓存。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card monument-cap-pill--span2">
+              <span class="cl-batch-code" data-i18n="cl_110_b5_code">BATCH 05 · CLAHE / RETINEX / HDR SIMD SWEEP</span>
+              <h4 class="cl-batch-title" data-i18n="cl_110_b5_title">CLAHE 省内存 302 MiB、Retinex SSR 与 HDR 色调映射全链路矢量化</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_110_b5_l1">重构 Clahe.cpp：废除 3 张全图 W×H double Lab 缓冲（12MP 单次省下 302 MiB 峰值内存），改用小网格浮点统计 + AVX2 / SSE4.2 / NEON 流式双线性插值回写，提速 20.1× (Win 42.88 ms / M6 25.28 ms)。</li>
+                <li data-i18n="cl_110_b5_l2">重构 Retinex.cpp 与 DisplayColor.cpp：对数域 SSR 盒式高斯模糊全面接入 ParallelStrips + SIMD（省内存 144 MiB，M6 提速 7.9× 至 35.27 ms），CPU 兜底 HDR PQ/HLG 色调映射与软打样全线多核条带化。</li>
+              </ul>
+            </section>
           </div>
         </div>
 
@@ -1741,8 +1802,8 @@
         </div>
 
         <div class="silicon-cta-row">
-          <a class="btn-anvil-3d" href="/download/" data-i18n="si_cta_dl">立即下载 v1.0.1 硅基加速版</a>
-          <a class="btn-plate-3d" href="/changelog/" data-i18n="si_cta_cl">查阅 v1.0.1 完整实测基准与更新纪要 →</a>
+          <a class="btn-anvil-3d" href="/download/" data-i18n="si_cta_dl">立即下载 v1.1.0 架构跃迁版</a>
+          <a class="btn-plate-3d" href="/changelog/" data-i18n="si_cta_cl">查阅 v1.1.0 完整三端实测基准与更新纪要 →</a>
         </div>
       </div>
     </section>
@@ -1968,8 +2029,8 @@
       <div class="canvas-wrap">
         <header class="chapter-head">
           <div class="chapter-kicker" data-i18n="ch6_kicker">终章 · 归藏与信约</div>
-          <h2 id="download-heading" class="chapter-title" data-i18n="dl_h2">归藏与信约：请取 JanusPic 1.0.1</h2>
-          <p class="chapter-lead" data-i18n="dl_p">自带 Qt 6.10 运行时、跨架构 SIMD / Metal UMA 硬件加速内核、完整专业编解码库与运行库，解压即用，静水无痕。</p>
+          <h2 id="download-heading" class="chapter-title" data-i18n="dl_h2">归藏与信约：请取 JanusPic 1.1.0</h2>
+          <p class="chapter-lead" data-i18n="dl_p">自带 Qt 6.10 运行时、QRhi RGBA16F 120Hz 硬件视口、L3 条带融合管线、EOCD 极速书册引擎与跨架构 SIMD / Metal UMA 内核，解压即用，静水无痕。</p>
         </header>
 
         <div class="grid-triad-equal covenant-triad">
@@ -2004,28 +2065,28 @@
               </picture>
             </div>
             <h3 data-i18n="altar_title">执此双映 · 静观万象</h3>
-            <p class="download-specs mono" data-i18n="dl_specs">Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) &amp; Intel (x64) 签名版 · v1.0.1 硅基硬件加速</p>
+            <p class="download-specs mono" data-i18n="dl_specs">Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) &amp; Intel (x64) 签名版 · v1.1.0 全栈系统架构跃迁</p>
             <div class="download-actions">
-              <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.0.1（Win / macOS）</a>
-              <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer">
+              <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.1.0（Win / macOS）</a>
+              <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">
                 <svg class="btn-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
                 <span data-i18n="hero_cta_gh">GitHub Release 下载</span>
               </a>
-              <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.0.1 更新纪要</a>
+              <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.1.0 更新纪要</a>
             </div>
             <p class="download-quick-archs mono">
-              <a href="/downloads/JanusPic-1.0.1-portable-x64.zip" data-i18n="dl_quick_win">Windows x64 (.zip · 62.4 MB)</a>
+              <a href="/downloads/JanusPic-1.1.0-portable-x64.zip" data-i18n="dl_quick_win">Windows x64 (.zip · 62.5 MB)</a>
               <span aria-hidden="true">·</span>
-              <a href="/downloads/JanusPic-1.0.1-darwin-arm64.dmg" data-i18n="dl_quick_mac_arm">macOS Apple Silicon (.dmg · 63.7 MB)</a>
+              <a href="/downloads/JanusPic-1.1.0-darwin-arm64.dmg" data-i18n="dl_quick_mac_arm">macOS Apple Silicon (.dmg · 63.8 MB)</a>
               <span aria-hidden="true">·</span>
-              <a href="/downloads/JanusPic-1.0.1-darwin-x64.dmg" data-i18n="dl_quick_mac_x64">macOS Intel (.dmg · 61.0 MB)</a>
+              <a href="/downloads/JanusPic-1.1.0-darwin-x64.dmg" data-i18n="dl_quick_mac_x64">macOS Intel (.dmg · 61.1 MB)</a>
             </p>
             <p class="download-oss-links mono">
               <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer" data-i18n="oss_repo_link">GitHub 开源仓库</a>
               <span aria-hidden="true">·</span>
-              <a href="https://github.com/mrQzs/JanusPic/tree/v1.0.1" target="_blank" rel="noopener noreferrer" data-i18n="oss_src_link">v1.0.1 对应完整源码</a>
+              <a href="https://github.com/mrQzs/JanusPic/tree/v1.1.0" target="_blank" rel="noopener noreferrer" data-i18n="oss_src_link">v1.1.0 对应完整源码</a>
               <span aria-hidden="true">·</span>
-              <a href="https://github.com/mrQzs/JanusPic/blob/v1.0.1/LICENSING.md" target="_blank" rel="noopener noreferrer" data-i18n="oss_lic_link">GPL-3.0 / Apache-2.0 许可声明</a>
+              <a href="https://github.com/mrQzs/JanusPic/blob/v1.1.0/LICENSING.md" target="_blank" rel="noopener noreferrer" data-i18n="oss_lic_link">GPL-3.0 / Apache-2.0 许可声明</a>
               <span aria-hidden="true">·</span>
               <a href="/downloads/SHA256SUMS.txt" data-i18n="epilogue_cta_sha">核验 SHA-256 清单</a>
             </p>
@@ -2039,8 +2100,8 @@
                   <span id="epilogueCopyShaLabel" data-i18n="copy_hint">复制 SHA-256</span>
                 </button>
               </div>
-              <div id="epilogueShaDigest" class="sha-two-line" aria-label="SHA-256 完整校验摘要" data-i18n-aria="sha_aria">47cf45b60f94724df229168d1981b0c7&#10;83b2478c16dccf7bf24d784929758029</div>
-              <code id="epilogueVerifyCmd">Get-FileHash .\JanusPic-1.0.1-portable-x64.zip -Algorithm SHA256</code>
+              <div id="epilogueShaDigest" class="sha-two-line" aria-label="SHA-256 完整校验摘要" data-i18n-aria="sha_aria">088bf66ef1243651858e87eed0a75b7d&#10;8101a28c41a4291496dc96ddaa47fd2d</div>
+              <code id="epilogueVerifyCmd">Get-FileHash .\JanusPic-1.1.0-portable-x64.zip -Algorithm SHA256</code>
             </div>
 
             <div class="meridian-spine" aria-hidden="true">
@@ -2062,7 +2123,7 @@
     <div class="canvas-wrap footer-inner">
       <div class="footer-ornament" aria-hidden="true"><span>◇</span></div>
       <p class="footer-colophon-brand">
-        <strong>JanusPic</strong><strong id="ftrSub"> ｜ 双映</strong> · <span>Version 1.0.1</span> · <a href="/download/" data-i18n="footer_dl_nav">下载中心</a> · <a href="/changelog/" data-i18n="footer_cl_nav">更新纪要</a> · <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/mrQzs/JanusPic/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <strong>JanusPic</strong><strong id="ftrSub"> ｜ 双映</strong> · <span>Version 1.1.0</span> · <a href="/download/" data-i18n="footer_dl_nav">下载中心</a> · <a href="/changelog/" data-i18n="footer_cl_nav">更新纪要</a> · <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/mrQzs/JanusPic/releases" target="_blank" rel="noopener noreferrer">Releases</a>
       </p>
       <p class="footer-colophon-license" data-i18n="footer_license">组合发行版遵循 GPL-3.0-or-later 许可分发（原微内核与插件代码保留 Apache-2.0 许可，完整声明与第三方许可随附于包内 LICENSING.md 及 licenses/ 目录）。</p>
     </div>
