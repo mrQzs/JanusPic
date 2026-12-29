@@ -407,3 +407,10 @@
 - **错误**:将 `scp`、`ssh` 与无超时上限的 Python 外网 Playwright 请求串在单条后台命令中，且未传 `NotificationTimeoutSeconds` 与 `-o ConnectTimeout`；转后台后因外网连接挂起而静默阻塞，直到用户追问才发现并取消重跑。
 - **避免**:发起任何跨网 `scp` / `ssh` / HTTP 校验命令时不设连接与读超时，或不设 `NotificationTimeoutSeconds` 就结束回合等待。
 - **更优**:所有预期会结束的跨网或构建命令一律显式设置 `NotificationTimeoutSeconds`；`ssh` / `scp` 必加 `-o ConnectTimeout=10 -o ServerAliveInterval=5`，线上 HTTPS 字节级核验优先用 `curl.exe --compressed --max-time 10` 分步确定性执行。
+
+## 2026-12-29 · macOS 跨平台永久修复与 Mach-O 打包审计
+
+### 83. `otool -l` 的 `LC_BUILD_VERSION` 内含 `ld` 工具版本号，且 `base/src` 公共层禁用 `Q_OS_*` 宏
+- **错误**:①在 `packaging/macos/build-dmg.sh` 审计 Mach-O 最低系统版本时对整份 `otool -l` 输出使用全局正则 `(?:minos|version)\s+(\d+\.\d+)`，误匹配了 `LC_BUILD_VERSION` 尾部 `tool 3`（`ld` 链接器）的 `version 1230.1`，导致暂存包 `Info.plist` 的 `LSMinimumSystemVersion` 被抬升为 `1230.1`；②初版在 `base/src/AutostartManager.cpp` 中使用 `#ifndef Q_OS_WIN`，触发 `scripts/check-dependencies.py --strict-core-portability` 边界门禁报错。
+- **避免**:对 `otool -l` 全文做不区分 Load Command 类型的字段名正则匹配；或在 `base/src`、`core/src` 非 `platform/` 目录引入任何 `Q_OS_*` / `_WIN32` 平台编译宏。
+- **更优**:解析 `otool -l` 时必须先按 `"Load command "` 分块，在 `cmd LC_BUILD_VERSION` 块内仅提取 `minos`，在旧版 `cmd LC_VERSION_MIN_MACOSX` 块内才提取 `version`；公共层处理盘符路径（如 `[A-Za-z]:[/\\]`）一律使用无平台宏的纯字符谓词或通过 `BasePlatformRegistry` SPI 分发。

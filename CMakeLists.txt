@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
 
+if(APPLE AND (NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL ""))
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS deployment version")
+endif()
+
 project(JanusPic
     VERSION      1.0.0
     DESCRIPTION  "JanusPic Viewer — micro-kernel + plugin-based image viewer"

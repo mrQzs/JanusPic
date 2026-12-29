@@ -56,6 +56,24 @@ QJsonObject payload(const QString& path, const QByteArray& bytes) {
     return {{"path", path}, {"size", qint64(bytes.size())}, {"sha256", digest(bytes)},
             {"data", QString::fromLatin1(bytes.toBase64())}};
 }
+QString marketLibExt() {
+#ifdef Q_OS_WIN
+    return QStringLiteral(".dll");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral(".dylib");
+#else
+    return QStringLiteral(".so");
+#endif
+}
+QByteArray marketValidBinary(const QByteArray& suffix = {}) {
+#ifdef Q_OS_WIN
+    return QByteArray("MZ-fixture-") + suffix;
+#elif defined(Q_OS_MACOS)
+    return QByteArray("\xcf\xfa\xed\xfe""macho64-fixture", 19) + suffix;
+#else
+    return QByteArray("\x7f""ELF-fixture-bin") + suffix;
+#endif
+}
 struct Artifact {
     QJsonObject meta, object;
     QByteArray bytes;
@@ -64,7 +82,7 @@ struct Artifact {
                       const QString& id = QStringLiteral("com.janus.market-test")) : meta(metadata(version, id)) {
         object = {{"schema", 1}, {"metadata", meta}, {"host", hostJson()}, {"files", QJsonArray{
             payload(QStringLiteral("plugin.json"), jsonBytes(meta)),
-            payload(id.section('.', -1) + QStringLiteral(".dll"), QByteArray("MZ-fixture-") + version.toUtf8()),
+            payload(id.section('.', -1) + marketLibExt(), marketValidBinary(version.toUtf8())),
             payload(QStringLiteral("resources/empty.txt"), QByteArray{}),
             payload(QStringLiteral("resources/readme.md"), QByteArray("Safe resource\n"))}}};
         entry.metadata = PluginMetadata::fromJson(meta);
@@ -281,9 +299,10 @@ void PluginMarketplaceTest::invalidPackage() {
     auto files = artifact.object.value("files").toArray();
     const QMap<QString, QString> invalidPaths{{"traversal", "../escape.txt"}, {"absolute", "/escape.txt"},
         {"backslash", "a\\escape.txt"}, {"drive", "C:/escape.txt"}, {"reserved", "resources/CON.txt"},
-        {"trailing-dot", "resources/file.txt."}, {"extra-dll", "extra.dll"}, {"nested-dll", "nested/market-test.dll"},
+        {"trailing-dot", "resources/file.txt."}, {"extra-dll", QStringLiteral("extra") + marketLibExt()},
+        {"nested-dll", QStringLiteral("nested/market-test") + marketLibExt()},
         {"executable", "helper.exe"}, {"script", "helper.ps1"}};
-    if (invalidPaths.contains(problem)) files.append(payload(invalidPaths.value(problem), QByteArray("MZ-extra")));
+    if (invalidPaths.contains(problem)) files.append(payload(invalidPaths.value(problem), marketValidBinary("extra")));
     else if (problem == "case-collision") files.append(payload(QStringLiteral("PLUGIN.JSON"), jsonBytes(artifact.meta)));
     else if (problem == "file-directory-collision") {
         files.append(payload(QStringLiteral("a.txt"), QByteArray("a")));
@@ -299,7 +318,7 @@ void PluginMarketplaceTest::invalidPackage() {
     } else if (problem == "schema") artifact.object["schema"] = 1.5;
     else if (problem == "too-many-files") {
         for (int i = files.size(); i < 129; ++i) files.append(payload(QStringLiteral("resource%1.txt").arg(i), {}));
-    } else if (problem == "invalid-pe") files[1] = payload(QStringLiteral("market-test.dll"), QByteArray("not PE"));
+    } else if (problem == "invalid-pe") files[1] = payload(QStringLiteral("market-test") + marketLibExt(), QByteArray("not PE"));
     else {
         auto file = payload(QStringLiteral("bad.txt"), QByteArray("a"));
         if (problem == "base64") file["data"] = QStringLiteral("!!!!");
@@ -368,11 +387,11 @@ void PluginMarketplaceTest::successfulInstallAndCandidateRevalidation() {
     QVERIFY(QFileInfo(candidate.entry.libraryPath).isAbsolute());
     QString reason = QStringLiteral("old error"); QVERIFY(candidate.revalidate(&reason)); QVERIFY(reason.isEmpty());
     const QString base = fixture.directory(artifact);
-    if (tamper == "library") QVERIFY(write(candidate.entry.libraryPath, QByteArray("MZ-modified")));
+    if (tamper == "library") QVERIFY(write(candidate.entry.libraryPath, marketValidBinary("modified")));
     if (tamper == "manifest") QVERIFY(write(candidate.entry.manifestPath, QByteArray("{}")));
     if (tamper == "signature") QVERIFY(write(QDir(base).filePath(QStringLiteral("package.jplug.p7s")), QByteArray("forged")));
     if (tamper == "envelope") QVERIFY(write(QDir(base).filePath(QStringLiteral("package.jplug")), artifact.bytes + ' '));
-    if (tamper == "extra-file") QVERIFY(write(QDir(base).filePath(QStringLiteral("content/extra.dll")), QByteArray("MZ-extra")));
+    if (tamper == "extra-file") QVERIFY(write(QDir(base).filePath(QStringLiteral("content/extra") + marketLibExt()), marketValidBinary("extra")));
     if (tamper == "missing-file") QVERIFY(QFile::remove(QDir(base).filePath(QStringLiteral("content/resources/empty.txt"))));
     QVERIFY(!candidate.revalidate(&reason)); QVERIFY(!reason.isEmpty());
     QVERIFY(fixture.store.candidates(&warnings).isEmpty()); QVERIFY(!warnings.isEmpty());
@@ -403,7 +422,7 @@ void PluginMarketplaceTest::versionRulesAndRemovalKeepImmutableCache() {
     QVERIFY(fixture.authorize({original}).succeeded());
     QVERIFY(fixture.store.install(original.entry, fixture.package(original)).succeeded());
     auto files = replacement.object.value("files").toArray();
-    files[1] = payload(QStringLiteral("market-test.dll"), QByteArray("MZ-repacked-same-version"));
+    files[1] = payload(QStringLiteral("market-test") + marketLibExt(), marketValidBinary("repacked-same-version"));
     replacement.object["files"] = files; replacement.refresh();
     QVERIFY(replacement.entry.packageSha256 != original.entry.packageSha256);
     QVERIFY(fixture.authorize({replacement}).succeeded());

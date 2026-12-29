@@ -108,7 +108,11 @@ public:
             ? Exchange::Stored : Exchange::Rejected;
     }
 
-    void put(const QString& path, const QImage& img) { put(path, FrameEntry{img, -1, -1, {}, false}); }
+    void put(const QString& path, const QImage& img) {
+        FrameEntry entry;
+        entry.image = img;
+        put(path, entry);
+    }
 
     void put(const QString& path, const FrameEntry& e) {
         QMutexLocker lock(&m_mutex);

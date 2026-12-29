@@ -107,6 +107,27 @@ bool nativeEnabled()
 #endif
 }
 
+bool nativeReadbackEnabled()
+{
+#if defined(Q_OS_WIN)
+    return nativeEnabled();
+#elif defined(Q_OS_MACOS)
+    return qEnvironmentVariableIntValue("JANUS_TEST_NATIVE_RHI") == 1
+        && QGuiApplication::platformName() == QStringLiteral("cocoa");
+#else
+    return false;
+#endif
+}
+
+Widget::Backend nativeReadbackBackend()
+{
+#ifdef Q_OS_MACOS
+    return Widget::Backend::Metal;
+#else
+    return Widget::Backend::Direct3D11;
+#endif
+}
+
 QColor logicalPixel(const QImage &image, const QSize &logicalSize, const QPoint &point)
 {
     return image.pixelColor(qRound(point.x() * image.width() / qreal(logicalSize.width())),
@@ -968,14 +989,14 @@ private slots:
         QVERIFY(widget.cpuTile().isNull());
         QCOMPARE(widget.sourceTextureBytes(), qint64(0));
 
-        if (!nativeEnabled())
+        if (!nativeReadbackEnabled())
             return;
 
-        // Native D3D11 exercises QRhiTexture::BGRA8 zero-swizzle upload + readback,
+        // Native D3D11 / Metal exercises QRhiTexture::BGRA8 zero-swizzle upload + readback,
         // including Format_ARGB32_Premultiplied (no double-premultiplication).
         for (const QImage &candidate : {argb, argbPremul, rgb32}) {
             Widget nativeWidget;
-            QVERIFY(nativeWidget.setBackend(Widget::Backend::Direct3D11));
+            QVERIFY(nativeWidget.setBackend(nativeReadbackBackend()));
             nativeWidget.setTile(candidate);
             nativeWidget.resize(64, 48);
             nativeWidget.show();
@@ -1003,7 +1024,7 @@ private slots:
         const QImage rgbaPremul = argb.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         {
             Widget nativeRgbaWidget;
-            QVERIFY(nativeRgbaWidget.setBackend(Widget::Backend::Direct3D11));
+            QVERIFY(nativeRgbaWidget.setBackend(nativeReadbackBackend()));
             nativeRgbaWidget.setTile(rgbaPremul);
             nativeRgbaWidget.resize(64, 48);
             nativeRgbaWidget.show();

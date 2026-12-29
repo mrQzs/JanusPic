@@ -74,6 +74,8 @@ bool VideoThumbnailer::isPermanentFailure(long hresult) {
     case 0x8004B200U:   // WTS_E_FAILEDEXTRACTION(fake.mp4 实测)
     case 0x80004001U:   // E_NOTIMPL
     case 0x80070032U:   // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
+    case static_cast<uint32_t>(-3):  // POSIX/macOS: 无有效视频轨道或容器不可解析
+    case static_cast<uint32_t>(-4):  // POSIX/macOS: 视频帧解码终态失败
         return true;
     default:
         return false;

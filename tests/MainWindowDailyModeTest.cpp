@@ -61,8 +61,13 @@ bool menuHasLabel(const QMenu* menu, const QString& label) {
 }
 
 QAction* hudAction(ui::MainWindow& window) {
+#ifdef Q_OS_MACOS
+    const QKeySequence expected(Qt::CTRL | Qt::Key_I);
+#else
+    const QKeySequence expected(Qt::CTRL | Qt::Key_H);
+#endif
     for (auto* action : window.findChildren<QAction*>())
-        if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_H)) return action;
+        if (action->shortcut() == expected) return action;
     return nullptr;
 }
 
@@ -323,7 +328,7 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
     QStringList occasionalLabels{QStringLiteral("幻灯片"), QStringLiteral("打印"),
                                  QStringLiteral("壁纸"), QStringLiteral("复制文件"),
                                  QStringLiteral("全部功能")};
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     occasionalLabels.insert(4, QStringLiteral("分享"));
     occasionalLabels.insert(5, QStringLiteral("用其他程序打开"));
     occasionalLabels.insert(6, QStringLiteral("在资源管理器中显示"));
@@ -334,7 +339,7 @@ void MainWindowDailyModeTest::moreMenuKeepsOccasionalTools() {
     auto* copyFile = window.findChild<QAction*>(QStringLiteral("actEditCopyFile"));
     QVERIFY(copyFile && menuContains(more->menu()->actions(), copyFile));
     QVERIFY(!copyFile->isEnabled());
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto* share = window.findChild<QAction*>(QStringLiteral("actFileShare"));
     QVERIFY(share && menuContains(more->menu()->actions(), share));
     QVERIFY(!share->isEnabled());
@@ -355,7 +360,7 @@ void MainWindowDailyModeTest::shellActionsExistAndTrackDocumentState() {
     core::CoreContext ctx(&base::Logger::instance(), &cfg);
     ctx.registerBuiltinImageSources();
     ui::MainWindow window(&ctx);
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto* openWith = window.findChild<QAction*>(QStringLiteral("actFileOpenWith"));
     auto* reveal = window.findChild<QAction*>(QStringLiteral("actFileRevealInExplorer"));
     QVERIFY(openWith && reveal);
@@ -686,7 +691,7 @@ void MainWindowDailyModeTest::restoreLayoutPreservesPreferencesAndEdits() {
     auto* editButton = window.findChild<QToolButton*>(QStringLiteral("qbEdit"));
     QVERIFY(editButton && editButton->isEnabled());
     QVERIFY(editButton->text().contains(QStringLiteral("未保存")));
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     auto* share = window.findChild<QAction*>(QStringLiteral("actFileShare"));
     QVERIFY(share && share->isEnabled());
 #endif

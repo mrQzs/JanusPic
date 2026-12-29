@@ -107,9 +107,17 @@ inline bool waitFor(const std::function<bool()>& ready,
     });
 
     const auto drainPostWait = [&](bool afterInterrupt, bool forRethrow) {
+#if defined(Q_OS_MACOS) || defined(Q_OS_DARWIN)
+        // QEventDispatcherCoreFoundation does not support ExcludeSocketNotifiers
+        // and emits a QWARN when that flag is passed.
+        const auto flags = forRethrow
+            ? QEventLoop::ProcessEventsFlags(QEventLoop::ExcludeUserInputEvents)
+            : QEventLoop::ProcessEventsFlags(QEventLoop::AllEvents);
+#else
         const auto flags = forRethrow
             ? (QEventLoop::ExcludeUserInputEvents | QEventLoop::ExcludeSocketNotifiers)
             : QEventLoop::ProcessEventsFlags(QEventLoop::AllEvents);
+#endif
         dispatcher->processEvents(flags);
 #ifdef Q_OS_WIN
         if (afterInterrupt) {

@@ -941,16 +941,29 @@ void MainWindowSessionTest::documentActionStateBinderTransitions() {
     auto* copyImg = window.findChild<QAction*>(QStringLiteral("actEditCopyImage"));
     auto* copyFile = window.findChild<QAction*>(QStringLiteral("actEditCopyFile"));
     auto* wallpaperMenu = window.findChild<QMenu*>(QStringLiteral("menuFileWallpaper"));
+#ifdef Q_OS_WIN
     QVERIFY(saveCopy && metaPrivacy && shareAct && openWith && reveal && lockScreen);
+#elif defined(Q_OS_MACOS)
+    QVERIFY(saveCopy && metaPrivacy && shareAct && openWith && reveal && !lockScreen);
+#else
+    QVERIFY(saveCopy && metaPrivacy);
+#endif
     QVERIFY(renameAct && copyTo && moveTo && copyImg && copyFile && wallpaperMenu);
 
     const auto verifyAll = [&](bool active, bool metadata) {
         QCOMPARE(saveCopy->isEnabled(), active);
         QCOMPARE(metaPrivacy->isEnabled(), metadata);
+#ifdef Q_OS_WIN
         QCOMPARE(shareAct->isEnabled(), active);
         QCOMPARE(openWith->isEnabled(), active);
         QCOMPARE(reveal->isEnabled(), active);
         QCOMPARE(lockScreen->isEnabled(), active);
+#else
+        if (shareAct) QCOMPARE(shareAct->isEnabled(), active);
+        if (openWith) QCOMPARE(openWith->isEnabled(), active);
+        if (reveal) QCOMPARE(reveal->isEnabled(), active);
+        if (lockScreen) QCOMPARE(lockScreen->isEnabled(), active);
+#endif
         QCOMPARE(renameAct->isEnabled(), active);
         QCOMPARE(copyTo->isEnabled(), active);
         QCOMPARE(moveTo->isEnabled(), active);

@@ -13,6 +13,12 @@ namespace janus::core {
 
 namespace {
 QString normalize(const QString& path) {
+    if (path.size() >= 3 && path.at(0).isLetter() && path.at(1) == QLatin1Char(':')
+        && (path.at(2) == QLatin1Char('/') || path.at(2) == QLatin1Char('\\'))) {
+        QString unified = path;
+        unified.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        return QDir::cleanPath(unified);
+    }
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 }
 }  // namespace

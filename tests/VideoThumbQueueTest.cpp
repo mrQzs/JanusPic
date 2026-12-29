@@ -17,9 +17,15 @@ QString fixture(const QString& name) {
     return QStringLiteral(JANUS_TEST_FIXTURES) + QLatin1Char('/') + name;
 }
 bool shellUsable() {   // 落库 gate.jpg(片1复核低2:不依赖 Qt JPEG 编码器)
+#ifdef Q_OS_WIN
     return janus::core::VideoThumbnailer::extract(
                fixture(QStringLiteral("gate.jpg")), 64)
         .thumbnailOk;
+#else
+    return janus::core::VideoThumbnailer::extract(
+               fixture(QStringLiteral("tiny.mp4")), 64)
+        .thumbnailOk;
+#endif
 }
 }  // namespace
 

@@ -8,10 +8,21 @@
 
 namespace janus::base {
 
+namespace {
+bool hasWindowsDrivePrefix(const QString& s) {
+    return s.size() >= 3
+        && s.at(0).isLetter()
+        && s.at(1) == QLatin1Char(':')
+        && (s.at(2) == QLatin1Char('/') || s.at(2) == QLatin1Char('\\'));
+}
+}  // namespace
+
 bool PathSemantics::isCaseSensitiveAt(const QString& path) {
+    const QString cleaned = normalizeCleanPath(path);
+    if (hasWindowsDrivePrefix(cleaned)) return false;
     const auto policy = BasePlatformRegistry::pathCasePolicy();
     if (!policy) return true;
-    const QByteArray utf8 = normalizeCleanPath(path).toUtf8();
+    const QByteArray utf8 = cleaned.toUtf8();
     return policy->isCaseSensitiveAt(std::string_view(utf8.constData(), size_t(utf8.size())));
 }
 
@@ -22,6 +33,11 @@ Qt::CaseSensitivity PathSemantics::qtCaseSensitivityAt(const QString& path) {
 QString PathSemantics::normalizeCleanPath(const QString& path) {
     const QString trimmed = path.trimmed();
     if (trimmed.isEmpty()) return {};
+    if (hasWindowsDrivePrefix(trimmed) || trimmed.startsWith(QStringLiteral("\\\\"))) {
+        QString unified = trimmed;
+        unified.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        return QDir::cleanPath(unified);
+    }
     return QDir::cleanPath(QDir::fromNativeSeparators(trimmed));
 }
 

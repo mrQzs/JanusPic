@@ -13,6 +13,18 @@
 namespace janus::ui {
 using namespace janus::uikit;
 
+namespace {
+QString normalizeBreadcrumbPath(const QString& dir) {
+    const QString unified = QString(dir).replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (unified.startsWith(QStringLiteral("//"))
+        && (unified.size() == 2 || unified.at(2) != QLatin1Char('/'))) {
+        const QString tail = QDir::cleanPath(unified.mid(1));
+        return tail == QStringLiteral("/") ? QStringLiteral("//") : (QLatin1Char('/') + tail);
+    }
+    return QDir(dir).absolutePath();
+}
+}  // namespace
+
 BreadcrumbBar::BreadcrumbBar(QWidget* parent) : QWidget(parent) {
     // S-BROWSE 片2(设计 .crumb):整条=凹陷槽(sunken 底+hairline 边+
     // 圆角,QSS 段经 #fbCrumbs 命中),段为内嵌轻药丸;高 32px 档按字高派生。
@@ -104,7 +116,7 @@ int BreadcrumbBar::buildDiskSegments(const QString& absDir, bool markLastCurrent
 }
 
 void BreadcrumbBar::setPath(const QString& dir) {
-    m_path = QDir(dir).absolutePath();   // 统一为 '/' 分隔
+    m_path = normalizeBreadcrumbPath(dir);   // 统一为 '/' 分隔并保留 UNC 前缀
     m_archiveMode = false;               // 退归档态
     m_arcName.clear();
     m_arcInner.clear();
@@ -116,7 +128,7 @@ void BreadcrumbBar::setPath(const QString& dir) {
 void BreadcrumbBar::setArchiveContext(const QString& diskDir,
                                       const QString& archiveName,
                                       const QString& innerRel) {
-    m_path = QDir(diskDir).absolutePath();
+    m_path = normalizeBreadcrumbPath(diskDir);
     m_archiveMode = true;                // 片2 复核低2:存参供重建随动
     m_arcName = archiveName;
     m_arcInner = innerRel;

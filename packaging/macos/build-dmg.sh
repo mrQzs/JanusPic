@@ -24,6 +24,7 @@ Options:
   --cms-cert <path>          Signing certificate PEM for optional .p7s detached CMS output
   --cms-key <path>           Signing private key PEM for optional .p7s detached CMS output
   --cms-ca-cert <path>       Optional CA chain PEM passed via -certfile during CMS signing
+  --max-minos <ver>          Fail packaging if any bundled Mach-O minos exceeds <ver>
   -h, --help                 Show this help message
 EOF
 }
@@ -41,6 +42,7 @@ SKIP_JENKINS=0
 CMS_CERT="${JANUS_CMS_CERT:-}"
 CMS_KEY="${JANUS_CMS_KEY:-}"
 CMS_CA_CERT="${JANUS_CMS_CA_CERT:-${JANUS_RELEASE_CA_CERT:-}}"
+MAX_MINOS="${JANUS_MACOS_MAX_MINOS:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -80,6 +82,9 @@ while [[ $# -gt 0 ]]; do
     --cms-ca-cert)
       [[ $# -ge 2 ]] || { echo "Error: --cms-ca-cert requires a value" >&2; exit 2; }
       CMS_CA_CERT="$2"; shift 2 ;;
+    --max-minos)
+      [[ $# -ge 2 ]] || { echo "Error: --max-minos requires a value" >&2; exit 2; }
+      MAX_MINOS="$2"; shift 2 ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -340,6 +345,105 @@ if leaks:
     sys.exit(1)
 print(f"Mach-O otool -L scan clean ({checked} binaries checked, 0 leaks)")
 PYEOF
+
+# Audit Mach-O LC_BUILD_VERSION (minos) across all bundled binaries and ensure
+# Info.plist LSMinimumSystemVersion never under-declares the effective OS floor.
+if python3 -B - "${STAGED_APP}" "${MAX_MINOS}" <<'PYEOF'
+import plistlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+app_dir = Path(sys.argv[1])
+max_minos_arg = sys.argv[2].strip()
+contents = app_dir / "Contents"
+plist_path = contents / "Info.plist"
+magics = {
+    b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+}
+
+def parse_ver(v: str) -> tuple[int, ...]:
+    parts = [int(x) for x in re.findall(r"\d+", v)]
+    return tuple((parts + [0, 0])[:2])
+
+def fmt_ver(t: tuple[int, ...]) -> str:
+    return f"{t[0]}.{t[1]}"
+
+highest = (0, 0)
+highest_bins: list[str] = []
+app_highest = (0, 0)
+
+for sub in ("MacOS", "Helpers", "Frameworks", "PlugIns", "Resources/plugins"):
+    root = contents / sub
+    if not root.exists() or root.is_symlink():
+        continue
+    for p in sorted(root.rglob("*")):
+        if p.is_symlink() or not p.is_file():
+            continue
+        with p.open("rb") as fh:
+            if fh.read(4) not in magics:
+                continue
+        proc = subprocess.run(["otool", "-l", str(p)], capture_output=True, text=True, check=True)
+        bin_vers: list[tuple[int, ...]] = []
+        for block in proc.stdout.split("Load command "):
+            if "cmd LC_BUILD_VERSION" in block:
+                for m in re.finditer(r"^\s*minos\s+(\d+(?:\.\d+)+)", block, flags=re.M):
+                    bin_vers.append(parse_ver(m.group(1)))
+            elif "cmd LC_VERSION_MIN_MACOSX" in block:
+                for m in re.finditer(r"^\s*version\s+(\d+(?:\.\d+)+)", block, flags=re.M):
+                    bin_vers.append(parse_ver(m.group(1)))
+        for v in bin_vers:
+            rel = str(p.relative_to(app_dir))
+            if rel.startswith(("Contents/MacOS/", "Contents/Helpers/", "Contents/Resources/plugins/")) or "/libjanus-" in rel:
+                if v > app_highest:
+                    app_highest = v
+            if v > highest:
+                highest = v
+                highest_bins = [rel]
+            elif v == highest and len(highest_bins) < 5 and rel not in highest_bins:
+                highest_bins.append(rel)
+
+if max_minos_arg:
+    cap = parse_ver(max_minos_arg)
+    if highest > cap:
+        sys.stderr.write(
+            f"Error: Bundled Mach-O minos {fmt_ver(highest)} exceeds --max-minos {fmt_ver(cap)} "
+            f"(examples: {', '.join(highest_bins)})\n"
+        )
+        sys.exit(2)
+
+plist_updated = False
+if plist_path.is_file() and highest > (0, 0):
+    with plist_path.open("rb") as f:
+        pl = plistlib.load(f)
+    cur_str = str(pl.get("LSMinimumSystemVersion", "13.0"))
+    cur_ver = parse_ver(cur_str)
+    print(
+        f"Mach-O minos audit: JanusPic targets={fmt_ver(app_highest)}, "
+        f"bundle max={fmt_ver(highest)} (Info.plist={cur_str})"
+    )
+    if highest > cur_ver:
+        pl["LSMinimumSystemVersion"] = fmt_ver(highest)
+        with plist_path.open("wb") as f:
+            plistlib.dump(pl, f, sort_keys=False)
+        print(f"Updated staged Info.plist LSMinimumSystemVersion: {cur_str} -> {fmt_ver(highest)}")
+        plist_updated = True
+
+sys.exit(10 if plist_updated else 0)
+PYEOF
+then
+  :
+else
+  minos_rc=$?
+  if [[ "${minos_rc}" -eq 10 ]]; then
+    NEEDS_RESIGN=1
+  else
+    exit "${minos_rc}"
+  fi
+fi
 
 sign_app_bottom_up() {
   local app_path="$1"

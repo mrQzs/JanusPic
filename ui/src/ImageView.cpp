@@ -1298,7 +1298,7 @@ void ImageView::updateSampleMarker() {
     if (!m_sampleMarker) return;
     auto* marker = static_cast<SampleMarker*>(m_sampleMarker);
     if (!m_magnifierEnabled || !m_magnifier || m_magnifier->isHidden() || imageSize().isEmpty()
-        || m_lastHoverViewportPos.x() < 0 && !m_magnifier->isPinned()) {
+        || (m_lastHoverViewportPos.x() < 0 && !m_magnifier->isPinned())) {
         marker->hide();
         return;
     }

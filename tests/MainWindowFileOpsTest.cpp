@@ -398,9 +398,18 @@ void MainWindowFileOpsTest::renameLockedFileRecovers() {
     QVERIFY(renameAct);
     QTRY_VERIFY_WITH_TIMEOUT(renameAct->isEnabled(), 5000);
 
+#ifdef Q_OS_WIN
     // 持读句柄(Qt 打开不含 FILE_SHARE_DELETE)→ MoveFile 全程失败。
     QFile locker(pathA);
     QVERIFY(locker.open(QIODevice::ReadOnly));
+#else
+    const auto origDirPerms = QFileInfo(tmp.path()).permissions();
+    const auto restoreDirPerms = qScopeGuard([&] { QFile::setPermissions(tmp.path(), origDirPerms); });
+    QVERIFY(QFile::setPermissions(
+        tmp.path(),
+        origDirPerms & ~(QFileDevice::WriteOwner | QFileDevice::WriteUser
+                         | QFileDevice::WriteGroup | QFileDevice::WriteOther)));
+#endif
 
     bool sawWarning = false;
     driveRenameDialog(&window, QStringLiteral("locked.png"));
@@ -408,7 +417,11 @@ void MainWindowFileOpsTest::renameLockedFileRecovers() {
     renameAct->trigger();
     QTRY_VERIFY_WITH_TIMEOUT(sawWarning, 8000);   // 含 ~1s 重试期
 
+#ifdef Q_OS_WIN
     locker.close();
+#else
+    QVERIFY(QFile::setPermissions(tmp.path(), origDirPerms));
+#endif
     QVERIFY(QFile::exists(pathA));
     QVERIFY(!QFile::exists(dir.absoluteFilePath(QStringLiteral("locked.png"))));
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), pathA, 5000);   // 已恢复显示
@@ -673,16 +686,29 @@ void MainWindowFileOpsTest::moveLockedSourceRollsBack() {
     QVERIFY(ctx.document()->open(src));
     QTRY_VERIFY_WITH_TIMEOUT(!ctx.document()->currentImage().isNull(), 5000);
 
+#ifdef Q_OS_WIN
     // 持读句柄(不共享删除):rename/删源全程失败,copy 读共享可成。
     QFile locker(src);
     QVERIFY(locker.open(QIODevice::ReadOnly));
+#else
+    const auto origDirAPerms = QFileInfo(tmpA.path()).permissions();
+    const auto restoreDirAPerms = qScopeGuard([&] { QFile::setPermissions(tmpA.path(), origDirAPerms); });
+    QVERIFY(QFile::setPermissions(
+        tmpA.path(),
+        origDirAPerms & ~(QFileDevice::WriteOwner | QFileDevice::WriteUser
+                          | QFileDevice::WriteGroup | QFileDevice::WriteOther)));
+#endif
 
     bool sawWarning = false;
     dismissNextWarning(&window, &sawWarning);
     QVERIFY(invokeTransfer(window, "moveCurrentTo", tmpB.path()));
     QTRY_VERIFY_WITH_TIMEOUT(sawWarning, 8000);
 
+#ifdef Q_OS_WIN
     locker.close();
+#else
+    QVERIFY(QFile::setPermissions(tmpA.path(), origDirAPerms));
+#endif
     QVERIFY(QFile::exists(src));                                        // 源仍在
     QVERIFY(dirB.entryList(QDir::Files | QDir::NoDotAndDotDot).isEmpty());   // 副本已回滚
     QTRY_COMPARE_WITH_TIMEOUT(ctx.document()->currentPath(), src, 5000);     // 恢复显示

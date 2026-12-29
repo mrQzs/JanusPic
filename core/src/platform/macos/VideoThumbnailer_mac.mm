@@ -154,7 +154,8 @@ public:
                 CGImageRelease(cgImg);
                 out.errorCode = out.frame.empty() ? -4 : 0;
             } else {
-                out.errorCode = genErr ? static_cast<int32_t>(genErr.code) : -4;
+                const bool isTransientIo = genErr && [genErr.domain isEqualToString:NSURLErrorDomain];
+                out.errorCode = isTransientIo ? static_cast<int32_t>(genErr.code) : -4;
             }
         }
         return out;

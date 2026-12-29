@@ -269,16 +269,28 @@ struct ModalDialogDriver {
 auto isolateTempDir(const QString& path) {
     const QByteArray oldTemp = qgetenv("TEMP");
     const QByteArray oldTmp = qgetenv("TMP");
+    const QByteArray oldTmpDir = qgetenv("TMPDIR");
     const bool hadTemp = qEnvironmentVariableIsSet("TEMP");
     const bool hadTmp = qEnvironmentVariableIsSet("TMP");
+    const bool hadTmpDir = qEnvironmentVariableIsSet("TMPDIR");
     const QByteArray encoded = QDir::toNativeSeparators(path).toLocal8Bit();
     qputenv("TEMP", encoded);
     qputenv("TMP", encoded);
-    return qScopeGuard([oldTemp, oldTmp, hadTemp, hadTmp] {
+#ifndef Q_OS_WIN
+    qputenv("TMPDIR", encoded);
+#endif
+    return qScopeGuard([oldTemp, oldTmp, oldTmpDir, hadTemp, hadTmp, hadTmpDir] {
         if (hadTemp) qputenv("TEMP", oldTemp);
         else qunsetenv("TEMP");
         if (hadTmp) qputenv("TMP", oldTmp);
         else qunsetenv("TMP");
+#ifndef Q_OS_WIN
+        if (hadTmpDir) qputenv("TMPDIR", oldTmpDir);
+        else qunsetenv("TMPDIR");
+#else
+        Q_UNUSED(oldTmpDir);
+        Q_UNUSED(hadTmpDir);
+#endif
     });
 }
 
@@ -316,7 +328,14 @@ private slots:
     void pluginManagerLoadsExercisesAndUnloadsRealDll() {
         const QString srcDir = QDir(QCoreApplication::applicationDirPath())
                                    .absoluteFilePath(QStringLiteral("plugins/com.janus.screenshot"));
-        const QString srcDll = QDir(srcDir).absoluteFilePath(QStringLiteral("screenshot.dll"));
+#ifdef Q_OS_WIN
+        const QString pluginBinName = QStringLiteral("screenshot.dll");
+#elif defined(Q_OS_MACOS)
+        const QString pluginBinName = QStringLiteral("screenshot.dylib");
+#else
+        const QString pluginBinName = QStringLiteral("screenshot.so");
+#endif
+        const QString srcDll = QDir(srcDir).absoluteFilePath(pluginBinName);
         const QString srcManifest = QDir(srcDir).absoluteFilePath(QStringLiteral("plugin.json"));
         QVERIFY2(QFileInfo::exists(srcDll), qPrintable(srcDll));
         QVERIFY2(QFileInfo::exists(srcManifest), qPrintable(srcManifest));
@@ -326,7 +345,7 @@ private slots:
         const QString isolatedPlugins = tempRoot.filePath(QStringLiteral("plugins"));
         const QString isolatedPluginDir = QDir(isolatedPlugins).absoluteFilePath(QStringLiteral("com.janus.screenshot"));
         QVERIFY(QDir().mkpath(isolatedPluginDir));
-        QVERIFY(QFile::copy(srcDll, QDir(isolatedPluginDir).absoluteFilePath(QStringLiteral("screenshot.dll"))));
+        QVERIFY(QFile::copy(srcDll, QDir(isolatedPluginDir).absoluteFilePath(pluginBinName)));
         QVERIFY(QFile::copy(srcManifest, QDir(isolatedPluginDir).absoluteFilePath(QStringLiteral("plugin.json"))));
 
         FakeConfig cfg;

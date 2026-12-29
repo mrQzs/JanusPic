@@ -1,3 +1,4 @@
+#include "janus/base/PathSemantics.h"
 #include "janus/core/ImageAttributes.h"
 #include "janus/core/ImageMetadata.h"
 
@@ -47,7 +48,11 @@ private slots:
         QCOMPARE(normalizePathKey(QDir::toNativeSeparators(p1)), normalizePathKey(p2));
 #else
         QVERIFY(!normalizePathKey(p1).isEmpty());
-        QVERIFY(normalizePathKey(p1) != normalizePathKey(p2));
+        if (!janus::base::PathSemantics::isCaseSensitiveAt(tmp.path())) {
+            QCOMPARE(normalizePathKey(p1), normalizePathKey(p2));
+        } else {
+            QVERIFY(normalizePathKey(p1) != normalizePathKey(p2));
+        }
 #endif
     }
 

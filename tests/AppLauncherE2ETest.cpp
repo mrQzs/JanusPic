@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -61,6 +62,10 @@ struct IsolatedLaunchEnv {
             || !base.mkpath(QStringLiteral("localappdata"))) {
             return false;
         }
+#ifndef Q_OS_WIN
+        const QString canonicalTemp = QFileInfo(tempDir).canonicalFilePath();
+        if (!canonicalTemp.isEmpty()) tempDir = canonicalTemp;
+#endif
         userName = QStringLiteral("JanusE2E_")
             + QUuid::createUuid().toString(QUuid::Id128).left(12);
 
@@ -81,6 +86,10 @@ struct IsolatedLaunchEnv {
         const QString nativeTemp = QDir::toNativeSeparators(tempDir);
         env.insert(QStringLiteral("TEMP"), nativeTemp);
         env.insert(QStringLiteral("TMP"), nativeTemp);
+#ifndef Q_OS_WIN
+        env.insert(QStringLiteral("TMPDIR"), nativeTemp);
+        env.remove(QStringLiteral("XDG_RUNTIME_DIR"));
+#endif
         env.insert(QStringLiteral("JANUS_CONFIG_DIR"),
                    QDir::toNativeSeparators(configDir));
         env.insert(QStringLiteral("APPDATA"),
@@ -98,17 +107,39 @@ struct IsolatedLaunchEnv {
         }
         if (!env.contains(QStringLiteral("QT_QPA_FONTDIR"))
             || env.value(QStringLiteral("QT_QPA_FONTDIR")).isEmpty()) {
+#ifdef Q_OS_WIN
             const QString winDir = env.value(QStringLiteral("WINDIR"),
                                              QStringLiteral("C:\\Windows"));
             env.insert(QStringLiteral("QT_QPA_FONTDIR"),
                        QDir::toNativeSeparators(winDir + QStringLiteral("/Fonts")));
+#elif defined(Q_OS_MACOS)
+            env.insert(QStringLiteral("QT_QPA_FONTDIR"),
+                       QStringLiteral("/System/Library/Fonts"));
+#else
+            env.insert(QStringLiteral("QT_QPA_FONTDIR"),
+                       QStringLiteral("/usr/share/fonts"));
+#endif
         }
         return env;
     }
 
     QString singleInstanceLockPath() const {
+#ifdef Q_OS_WIN
         return QDir(tempDir).absoluteFilePath(
             QStringLiteral("JanusPic-%1.lock").arg(userName));
+#else
+        const QString baseName = QStringLiteral("JanusPic-%1").arg(userName);
+        const QString runtimeDir = QDir(tempDir).absoluteFilePath(baseName);
+        const QString sockPath = QDir(runtimeDir).filePath(baseName);
+        if (QFile::encodeName(sockPath).size() < 96) {
+            return sockPath + QStringLiteral(".lock");
+        }
+        const QString shortName = QString::fromLatin1(
+            QCryptographicHash::hash(baseName.toUtf8(), QCryptographicHash::Sha256)
+                .toHex()
+                .left(16));
+        return QDir(runtimeDir).filePath(shortName + QStringLiteral(".lock"));
+#endif
     }
 
     QString tempSessionRoot() const {

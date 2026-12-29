@@ -353,6 +353,7 @@ void MainWindowDailyEditChainTest::realPluginsPreservePixelsHistoryAndSafeCopy()
         DialogDriver driver([&](QDialog* dialog) {
             auto* file = qobject_cast<QFileDialog*>(dialog);
             if (!file) return false;
+            if (QWidget* fw = file->focusWidget()) fw->clearFocus();
             file->selectFile(copyPath);
             return QMetaObject::invokeMethod(file, "accept", Qt::DirectConnection);
         });

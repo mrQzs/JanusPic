@@ -61,7 +61,13 @@ std::unique_ptr<QSettings> AutostartManager::openStore() const {
 }
 
 QString AutostartManager::buildCommand(const QString& exePath) {
-    return QLatin1Char('"') + QDir::toNativeSeparators(exePath)
+    QString formatted = QDir::toNativeSeparators(exePath);
+    if (exePath.size() >= 3 && exePath.at(0).isLetter() && exePath.at(1) == QLatin1Char(':')
+        && (exePath.at(2) == QLatin1Char('/') || exePath.at(2) == QLatin1Char('\\'))) {
+        formatted = exePath;
+        formatted.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    }
+    return QLatin1Char('"') + formatted
         + QStringLiteral("\" ") + QLatin1String(kTrayStartArgs);
 }
 

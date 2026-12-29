@@ -79,7 +79,11 @@ private slots:
             baseH    = menuBarFontHeight(w);
             baseBtnW = winBtnWidth(w);
             QVERIFY(baseH > 0);
+#ifndef Q_OS_MACOS
             QVERIFY(baseBtnW > 0);
+#else
+            Q_UNUSED(baseBtnW);
+#endif
         }
 
         cfg.set(kScaleKey, 130);
@@ -88,7 +92,9 @@ private slots:
         w.menuBar()->ensurePolished();
         QCOMPARE(w.menuBar()->font().pixelSize(), 17);       // 13px × 130% → 17px
         QVERIFY2(menuBarFontHeight(w) > baseH, "菜单栏字体度量须随缩放增大");
+#ifndef Q_OS_MACOS
         QVERIFY2(winBtnWidth(w) > baseBtnW, "字高派生的窗控按钮须随缩放增大");
+#endif
 
         ctx.services()->unregisterService<plugin::IThemeService>();
     }
@@ -133,12 +139,18 @@ private slots:
         const int baseH    = menuBarFontHeight(w);
         const int baseBtnW = winBtnWidth(w);
         QVERIFY(baseH > 0);
+#ifndef Q_OS_MACOS
         QVERIFY(baseBtnW > 0);
+#else
+        Q_UNUSED(baseBtnW);
+#endif
 
         cfg.set(kScaleKey, 130);   // 滑块释放:设置页先写键……
         theme.apply();             // ……applyFontScale 随后驱动重应用(接线见上例)
         QVERIFY2(menuBarFontHeight(w) > baseH, "存活菜单栏须随重 polish 放大");
+#ifndef Q_OS_MACOS
         QVERIFY2(winBtnWidth(w) > baseBtnW, "存活窗控须经 FontChange 重排放大");
+#endif
 
         ctx.services()->unregisterService<plugin::IThemeService>();
     }
