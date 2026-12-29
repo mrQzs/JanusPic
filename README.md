@@ -12,9 +12,11 @@
 
 ## 获取与下载
 
-- **官方网站**：[https://januspic.com](https://januspic.com)
+- **官方网站**：[https://januspic.com](https://januspic.com)（[下载中心](https://januspic.com/download/) · [更新纪要 / Changelog](https://januspic.com/changelog/)）
 - **GitHub Releases**：[https://github.com/mrQzs/JanusPic/releases](https://github.com/mrQzs/JanusPic/releases)
-- **Windows 10 / 11 (x64) 绿色便携版 v1.0.0**：[`JanusPic-1.0.0-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-portable-x64.zip)（免安装解压即用，内置全部 28 款插件；SHA-256：`9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88`）
+- **Windows 10 / 11 (x64) 绿色便携版 v1.0.1**：[`JanusPic-1.0.1-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-portable-x64.zip)（62.4 MiB，免安装解压即用，内置 AVX2+FMA / SSE4.2 加速内核与全部 28 款插件；SHA-256：`47cf45b60f94724df229168d1981b0c783b2478c16dccf7bf24d784929758029`）
+- **macOS Apple Silicon (arm64) 签名版 v1.0.1**：[`JanusPic-1.0.1-darwin-arm64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-arm64.dmg)（63.7 MiB，Developer ID 签名，支持 ARM64 NEON、UMA 统一内存 Metal 零拷贝纹理、CoreML ANE 推理与 ImageIO+vImage 加速；SHA-256：`72b0dcd01ba6f73539f11340a9e15adfb97f66d8317d8ed517913320b813df2d`）
+- **macOS Intel (x86_64) 签名版 v1.0.1**：[`JanusPic-1.0.1-darwin-x64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-x64.dmg)（61.0 MiB，Developer ID 签名，内置 AVX2+FMA / SSE4.2 矢量加速；SHA-256：`2d6e03d3bd1a44c8359fb340c9efc59512fac012f39cfa975f15f7fec160ba4a`）
 
 
 

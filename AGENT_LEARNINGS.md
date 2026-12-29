@@ -440,3 +440,8 @@
 - **错误**:`janus_target_simd_sources` 为 `ImgKernelSimd_neon.cpp` 显式加了 `-ffp-contract=off`（执行未融合 `vmulq_n_f32` + `vaddq_f32`），但标量参考实现 `Resample.cpp` 未设 `-ffp-contract=off`；在 `x86_64` 基线 SSE2 下无硬件 FMA 故标量也是未融合乘加，但在 `AppleClang arm64` 下基线即含硬件 `fmadd` 且默认 `-ffp-contract=on`，导致标量路径融合而 NEON 路径未融合，在 16-bit 浮点重采样上出现 1 ULP 差异。
 - **避免**:仅给 SIMD 扩展编译单元设置浮点收缩策略（`-ffp-contract=off` / `/fp:precise`），而忽略标量参考编译单元在不同架构下的默认 FMA 收缩差异。
 - **更优**:对要求跨 ISA 逐位一致（`memcmp == 0`）的算法库目标（如 `janus-imgkernel`），在目标级统一施加 `-ffp-contract=off`（GCC/Clang/AppleClang）与 `/fp:precise`（MSVC），使标量与所有 SIMD 档位严格遵循同一 IEEE-754 舍入语义。
+
+### #89 Windows PowerShell 5.1 管道 UTF-8 BOM 与远端非登录 SSH `cmake` 路径
+- **错误**:使用 Windows PowerShell 5.1 `@' ... '@ | ssh host "bash -s"` 管道投递脚本时，PowerShell 5.1 默认在标准输入首字节插入 UTF-8 BOM（`\xEF\xBB\xBF`），导致首行 `set -euo pipefail` 解析失败；同时远端 macOS 非登录 SSH 会话未加载交互 shell `PATH`，裸调 `cmake` 报 `command not found` 而回退到旧二进制。
+- **反模式**:假设 PowerShell 5.1 管道为无 BOM UTF-8，或在远端已有构建目录时盲猜交互终端 `PATH` 中的 `cmake` 位置。
+- **更优**:通过无 BOM 文件（`scp` / Python `utf-8` 写入）投递远端脚本，或从既有构建目录 `CMakeCache.txt` 的 `CMAKE_COMMAND:INTERNAL=` 直接提取精确 `cmake` 可执行路径，并对编译产物执行版本号断言（`--version` == 预期版本）。

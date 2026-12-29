@@ -1,123 +1,123 @@
 (function () {
   "use strict";
 
-  var SHA256_FULL = "9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88";
+  var SHA256_FULL = "47cf45b60f94724df229168d1981b0c783b2478c16dccf7bf24d784929758029";
   var DL_PACKAGES = {
     "win-x64": {
       id: "win-x64",
-      file: "JanusPic-1.0.0-portable-x64.zip",
-      directHref: "/downloads/JanusPic-1.0.0-portable-x64.zip",
-      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-portable-x64.zip",
-      sha: "9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88",
-      shaTwoLine: "9190737c47b70b4c216161817e995a5b\ncb207a7e4aa86237d5f17fb7e3df7b88",
-      shaShort: "9190737c…e3df7b88",
-      verifyCmd1: "Get-FileHash .\\JanusPic-1.0.0-portable-x64.zip -Algorithm SHA256",
-      verifyCmd2: "certutil -hashfile JanusPic-1.0.0-portable-x64.zip SHA256",
+      file: "JanusPic-1.0.1-portable-x64.zip",
+      directHref: "/downloads/JanusPic-1.0.1-portable-x64.zip",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-portable-x64.zip",
+      sha: "47cf45b60f94724df229168d1981b0c783b2478c16dccf7bf24d784929758029",
+      shaTwoLine: "47cf45b60f94724df229168d1981b0c7\n83b2478c16dccf7bf24d784929758029",
+      shaShort: "47cf45b6…29758029",
+      verifyCmd1: "Get-FileHash .\\JanusPic-1.0.1-portable-x64.zip -Algorithm SHA256",
+      verifyCmd2: "certutil -hashfile JanusPic-1.0.1-portable-x64.zip SHA256",
       cliCmd: "JanusPic.exe [--tray-start] [-f|--fullscreen] [-s|--slideshow] [path...]",
       zh: {
-        announce: "已切换至 Windows 10 / 11 (x64) 绿色便携版",
-        chipOs: "Windows 10 / 11 (64-bit x64)",
-        chipSize: "63.6 MB 压缩 / 114.2 MB 解压",
-        c1Desc: "由 JanusPic.com 官方服务器直出原始绿色便携包字节流，无需登录账号或跳转第三方平台，即点即下。",
-        c1T1: "JanusPic-1.0.0-portable-x64.zip（66,662,819 字节）",
-        c1T2: "内置全部 28 款插件、Qt 6.10 与 VC++ 运行库",
+        announce: "已切换至 Windows 10 / 11 (x64) v1.0.1 绿色便携版",
+        chipOs: "Windows 10 / 11 (64-bit x64 · AVX2+FMA)",
+        chipSize: "62.4 MB 压缩 / 114.3 MB 解压",
+        c1Desc: "由 JanusPic.com 官方服务器直出 v1.0.1 原始绿色便携包字节流，全面激活 AVX2+FMA / SSE4.2 宽矢量加速（最高提速 76.7×），即点即下。",
+        c1T1: "JanusPic-1.0.1-portable-x64.zip（65,456,795 字节）",
+        c1T2: "内置 AVX2+FMA / SSE4.2 矢量引擎、全部 28 款插件、Qt 6.10 与 VC++ 运行库",
         c1T3: "原始发布包零二次重打包，字节级匹配 SHA-256 印鉴",
-        c1Cta: "官网直连下载 Windows x64 (.zip · 63.6 MB)",
+        c1Cta: "官网直连下载 Windows x64 (.zip · 62.4 MB)",
         c2Cta: "GitHub Release 下载 Windows x64 (.zip)",
         verifyLbl: "PowerShell / CMD 校验命令",
         q1T: "解压至任意目录",
         q1D: "将 ZIP 解压到任意无特权文件夹（如 D:\\Apps\\JanusPic），无需管理员安装，不写系统驱动与后台驻留服务。",
-        q2T: "双击启动与按需关联",
-        q2D: "运行 JanusPic.exe 即可秒开看图；如需双击图片默认打开或资源管理器缩略图，可在「设置 → 文件关联」一键开启或随时撤销。",
+        q2T: "双击启动与硬件自检",
+        q2D: "运行 JanusPic.exe 即自动探测 CPU 指令集并激活 AVX2+FMA 或 SSE4.2 最高矢量档位；文件关联可在「设置」一键开启或随时撤销。",
         q3T: "本地 AI 模型按需拉取",
         q3D: "抠图、超分与消除模型默认不随主包捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，离线运行于 Job 沙箱子进程。"
       },
       en: {
-        announce: "Selected Windows 10 / 11 (x64) Portable ZIP",
-        chipOs: "Windows 10 / 11 (64-bit x64)",
-        chipSize: "63.6 MB ZIP / 114.2 MB Extracted",
-        c1Desc: "Stream the untouched portable ZIP directly from JanusPic.com over HTTP/2—no account login or third-party redirect required.",
-        c1T1: "JanusPic-1.0.0-portable-x64.zip (66,662,819 bytes)",
-        c1T2: "All 28 plugins, Qt 6.10 & VC++ runtime self-contained",
+        announce: "Selected Windows 10 / 11 (x64) v1.0.1 Portable ZIP",
+        chipOs: "Windows 10 / 11 (64-bit x64 · AVX2+FMA)",
+        chipSize: "62.4 MB ZIP / 114.3 MB Extracted",
+        c1Desc: "Stream the untouched v1.0.1 portable ZIP directly from JanusPic.com over HTTP/2—now powered by AVX2+FMA / SSE4.2 vector kernels (up to 76.7× faster).",
+        c1T1: "JanusPic-1.0.1-portable-x64.zip (65,456,795 bytes)",
+        c1T2: "AVX2+FMA / SSE4.2 vector engine, all 28 plugins, Qt 6.10 & VC++ runtime",
         c1T3: "Bit-for-bit identical to the cryptographic SHA-256 seal",
-        c1Cta: "Direct Download Windows x64 (.zip · 63.6 MB)",
+        c1Cta: "Direct Download Windows x64 (.zip · 62.4 MB)",
         c2Cta: "GitHub Release · Windows x64 (.zip)",
         verifyLbl: "PowerShell / CMD Verification",
         q1T: "Extract Anywhere",
         q1D: "Unzip into any user folder (e.g. D:\\Apps\\JanusPic). No installer elevation, kernel drivers, or background indexing services.",
-        q2T: "Run & Optional File Associations",
-        q2D: "Launch JanusPic.exe immediately. Optional file associations, Explorer thumbnails, and tray hotkeys can be toggled anytime in Settings.",
+        q2T: "Auto-Detected AVX2 / SSE4.2",
+        q2D: "Launch JanusPic.exe immediately—CPUID+XGETBV automatically dispatches AVX2+FMA or SSE4.2 kernels with zero configuration.",
         q3T: "On-Demand Sandboxed Local AI",
         q3D: "AI Matting, Upscale, and Inpaint models stay out of the base archive and download on first use with pinned SHA-256 verification."
       }
     },
     "mac-arm64": {
       id: "mac-arm64",
-      file: "JanusPic-1.0.0-darwin-arm64.dmg",
-      directHref: "/downloads/JanusPic-1.0.0-darwin-arm64.dmg",
-      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-darwin-arm64.dmg",
-      sha: "fa1ca746380e35d358f04803c85e06bd75018bd0d15b00bd2bd235bd99ee49f8",
-      shaTwoLine: "fa1ca746380e35d358f04803c85e06bd\n75018bd0d15b00bd2bd235bd99ee49f8",
-      shaShort: "fa1ca746…99ee49f8",
-      verifyCmd1: "shasum -a 256 JanusPic-1.0.0-darwin-arm64.dmg",
+      file: "JanusPic-1.0.1-darwin-arm64.dmg",
+      directHref: "/downloads/JanusPic-1.0.1-darwin-arm64.dmg",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-arm64.dmg",
+      sha: "72b0dcd01ba6f73539f11340a9e15adfb97f66d8317d8ed517913320b813df2d",
+      shaTwoLine: "72b0dcd01ba6f73539f11340a9e15adf\nb97f66d8317d8ed517913320b813df2d",
+      shaShort: "72b0dcd0…b813df2d",
+      verifyCmd1: "shasum -a 256 JanusPic-1.0.1-darwin-arm64.dmg",
       verifyCmd2: "codesign --verify --deep --strict -vv /Applications/JanusPic.app",
       cliCmd: "/Applications/JanusPic.app/Contents/MacOS/JanusPic [-f|--fullscreen] [-s|--slideshow] [path...]",
       zh: {
-        announce: "已切换至 macOS Apple Silicon (arm64) 签名 DMG",
-        chipOs: "macOS 15.0+ (Apple Silicon M1–M4+)",
-        chipSize: "64.2 MB DMG · Developer ID 已签名",
-        c1Desc: "由 JanusPic.com 官方服务器直出 Apple Silicon 原生 DMG 磁盘映像，免登录即点即下，拖入应用程序即可启用 Metal 加速。",
-        c1T1: "JanusPic-1.0.0-darwin-arm64.dmg（67,309,836 字节）",
-        c1T2: "内置全部 28 款插件、Qt 6.10、Metal RHI 与 JanusAiWorker",
-        c1T3: "Apple Developer ID Application 证书与强化运行时签名",
-        c1Cta: "官网直连下载 macOS Apple Silicon (.dmg · 64.2 MB)",
+        announce: "已切换至 macOS Apple Silicon (arm64) v1.0.1 签名 DMG",
+        chipOs: "macOS 15.0+ (Apple Silicon · NEON + Metal UMA + ANE)",
+        chipSize: "63.7 MB DMG · Developer ID 已签名",
+        c1Desc: "由 JanusPic.com 官方服务器直出 Apple Silicon 专属加速版 DMG——独占打通 ARM64 NEON、16 KiB 页对齐 UMA Metal 零拷贝纹理、CoreML ANE 神经引擎与 ImageIO 硬件缩略图。",
+        c1T1: "JanusPic-1.0.1-darwin-arm64.dmg（66,826,402 字节）",
+        c1T2: "独占 UMA Metal 零拷贝纹理 + CoreML 16 核 ANE + ARM64 NEON 矢量引擎",
+        c1T3: "Apple Developer ID Application (BD39TQXG8W) 证书与强化运行时签名",
+        c1Cta: "官网直连下载 macOS Apple Silicon (.dmg · 63.7 MB)",
         c2Cta: "GitHub Release 下载 Apple Silicon (.dmg)",
         verifyLbl: "macOS 终端校验与签名核验",
         q1T: "挂载 DMG 并拖入应用程序",
-        q1D: "双击打开 .dmg 映像，将 JanusPic.app 拖入 /Applications（应用程序）目录；卸载时移至废纸篓即净退无痕。",
+        q1D: "双击打开 .dmg 映像，将 JanusPic.app 拖入 /Applications（应用程序）目录；即刻激活 Metal UMA 零拷贝显存驻留。",
         q2T: "Developer ID 签名与首次打开",
         q2D: "已采用 Developer ID Application (Team BD39TQXG8W) 签名；若首次启动提示未公证拦截，在访达按住 Control 点击应用选「打开」即可。",
-        q3T: "本地 AI 模型按需拉取",
-        q3D: "抠图、超分与消除模型默认不随 DMG 捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，运行于独立 JanusAiWorker 进程。"
+        q3T: "CoreML 神经引擎持久化加速",
+        q3D: "本地 AI 首次运行时自动将 ONNX 模型预编译为持久化 .mlmodelc 缓存，调度 Apple Neural Engine + GPU 极速离线推理。"
       },
       en: {
-        announce: "Selected macOS Apple Silicon (arm64) Signed DMG",
-        chipOs: "macOS 15.0+ (Apple Silicon M1–M4+)",
-        chipSize: "64.2 MB DMG · Developer ID Signed",
-        c1Desc: "Stream the native Apple Silicon DMG directly from JanusPic.com over HTTP/2—drag to Applications for instant Metal GPU acceleration.",
-        c1T1: "JanusPic-1.0.0-darwin-arm64.dmg (67,309,836 bytes)",
-        c1T2: "All 28 plugins, Qt 6.10, Metal RHI & JanusAiWorker bundled",
-        c1T3: "Signed with Apple Developer ID Application & Hardened Runtime",
-        c1Cta: "Direct Download macOS Apple Silicon (.dmg · 64.2 MB)",
+        announce: "Selected macOS Apple Silicon (arm64) v1.0.1 Signed DMG",
+        chipOs: "macOS 15.0+ (Apple Silicon · NEON + Metal UMA + ANE)",
+        chipSize: "63.7 MB DMG · Developer ID Signed",
+        c1Desc: "Stream the native Apple Silicon v1.0.1 DMG directly—unlocking ARM64 NEON, 16 KiB page-aligned Metal UMA zero-copy textures, CoreML ANE inference, and ImageIO+vImage acceleration.",
+        c1T1: "JanusPic-1.0.1-darwin-arm64.dmg (66,826,402 bytes)",
+        c1T2: "Exclusive UMA Metal Zero-Copy + CoreML ANE + ARM64 NEON + all 28 plugins",
+        c1T3: "Signed with Apple Developer ID Application (BD39TQXG8W) & Hardened Runtime",
+        c1Cta: "Direct Download macOS Apple Silicon (.dmg · 63.7 MB)",
         c2Cta: "GitHub Release · Apple Silicon (.dmg)",
         verifyLbl: "macOS Terminal & Signature Verification",
         q1T: "Mount DMG & Drag to Applications",
-        q1D: "Open the .dmg image and drag JanusPic.app into /Applications; move it to Trash anytime to uninstall cleanly.",
+        q1D: "Open the .dmg image and drag JanusPic.app into /Applications to activate Metal UMA zero-copy GPU residency.",
         q2T: "Developer ID Signed First Launch",
         q2D: "Signed with Developer ID Application (BD39TQXG8W); if Gatekeeper prompts on first run, Control-click JanusPic.app in Finder and choose Open.",
-        q3T: "On-Demand Sandboxed Local AI",
-        q3D: "AI Matting, Upscale, and Inpaint models download on first use with pinned SHA-256 verification and run inside isolated JanusAiWorker."
+        q3T: "CoreML Persistent ANE Acceleration",
+        q3D: "Local AI compiles ONNX models into persistent .mlmodelc caches on first use, running across Apple Neural Engine and GPU fully offline."
       }
     },
     "mac-x64": {
       id: "mac-x64",
-      file: "JanusPic-1.0.0-darwin-x64.dmg",
-      directHref: "/downloads/JanusPic-1.0.0-darwin-x64.dmg",
-      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-darwin-x64.dmg",
-      sha: "ac7d9bf9e10f2e0a09304666c834ee4e2387f58fccf7a544754b4f50939ff934",
-      shaTwoLine: "ac7d9bf9e10f2e0a09304666c834ee4e\n2387f58fccf7a544754b4f50939ff934",
-      shaShort: "ac7d9bf9…939ff934",
-      verifyCmd1: "shasum -a 256 JanusPic-1.0.0-darwin-x64.dmg",
+      file: "JanusPic-1.0.1-darwin-x64.dmg",
+      directHref: "/downloads/JanusPic-1.0.1-darwin-x64.dmg",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.1/JanusPic-1.0.1-darwin-x64.dmg",
+      sha: "2d6e03d3bd1a44c8359fb340c9efc59512fac012f39cfa975f15f7fec160ba4a",
+      shaTwoLine: "2d6e03d3bd1a44c8359fb340c9efc595\n12fac012f39cfa975f15f7fec160ba4a",
+      shaShort: "2d6e03d3…160ba4a",
+      verifyCmd1: "shasum -a 256 JanusPic-1.0.1-darwin-x64.dmg",
       verifyCmd2: "codesign --verify --deep --strict -vv /Applications/JanusPic.app",
       cliCmd: "/Applications/JanusPic.app/Contents/MacOS/JanusPic [-f|--fullscreen] [-s|--slideshow] [path...]",
       zh: {
-        announce: "已切换至 macOS Intel (x86_64) 签名 DMG",
-        chipOs: "macOS 14.0+ (Intel x86_64)",
+        announce: "已切换至 macOS Intel (x86_64) v1.0.1 签名 DMG",
+        chipOs: "macOS 14.0+ (Intel x86_64 · AVX2+FMA)",
         chipSize: "61.0 MB DMG · Developer ID 已签名",
-        c1Desc: "由 JanusPic.com 官方服务器直出 Intel x86_64 原生 DMG 磁盘映像，免登录即点即下，完整内置专业编解码与 Metal 渲染管线。",
-        c1T1: "JanusPic-1.0.0-darwin-x64.dmg（63,946,766 字节）",
-        c1T2: "内置全部 28 款插件、Qt 6.10、Metal RHI 与 JanusAiWorker",
-        c1T3: "Apple Developer ID Application 证书与强化运行时签名",
+        c1Desc: "由 JanusPic.com 官方服务器直出 Intel x86_64 原生 DMG，在 v1.0.1 中完整共享 x86_64 AVX2+FMA / SSE4.2 算子池（实测最高提速 24.7×）与 ImageIO 硬件缩略图。",
+        c1T1: "JanusPic-1.0.1-darwin-x64.dmg（63,998,276 字节）",
+        c1T2: "内置 AVX2+FMA / SSE4.2 矢量引擎、ImageIO+vImage、Metal RHI 与 28 款插件",
+        c1T3: "Apple Developer ID Application (BD39TQXG8W) 证书与强化运行时签名",
         c1Cta: "官网直连下载 macOS Intel (.dmg · 61.0 MB)",
         c2Cta: "GitHub Release 下载 macOS Intel (.dmg)",
         verifyLbl: "macOS 终端校验与签名核验",
@@ -129,13 +129,13 @@
         q3D: "抠图、超分与消除模型默认不随 DMG 捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，运行于独立 JanusAiWorker 进程。"
       },
       en: {
-        announce: "Selected macOS Intel (x86_64) Signed DMG",
-        chipOs: "macOS 14.0+ (Intel x86_64)",
+        announce: "Selected macOS Intel (x86_64) v1.0.1 Signed DMG",
+        chipOs: "macOS 14.0+ (Intel x86_64 · AVX2+FMA)",
         chipSize: "61.0 MB DMG · Developer ID Signed",
-        c1Desc: "Stream the native Intel x86_64 DMG directly from JanusPic.com over HTTP/2—self-contained with pro codecs and Metal tile rendering.",
-        c1T1: "JanusPic-1.0.0-darwin-x64.dmg (63,946,766 bytes)",
-        c1T2: "All 28 plugins, Qt 6.10, Metal RHI & JanusAiWorker bundled",
-        c1T3: "Signed with Apple Developer ID Application & Hardened Runtime",
+        c1Desc: "Stream the native Intel x86_64 v1.0.1 DMG directly—sharing the x86_64 AVX2+FMA / SSE4.2 vector engine (up to 24.7× faster) and ImageIO+vImage pipeline.",
+        c1T1: "JanusPic-1.0.1-darwin-x64.dmg (63,998,276 bytes)",
+        c1T2: "AVX2+FMA / SSE4.2 vector engine, ImageIO+vImage, Metal RHI & all 28 plugins",
+        c1T3: "Signed with Apple Developer ID Application (BD39TQXG8W) & Hardened Runtime",
         c1Cta: "Direct Download macOS Intel (.dmg · 61.0 MB)",
         c2Cta: "GitHub Release · macOS Intel (.dmg)",
         verifyLbl: "macOS Terminal & Signature Verification",
@@ -148,12 +148,66 @@
       }
     }
   };
+  var SILICON_BENCHMARKS = {
+    "win-x64": {
+      chip: {
+        zh: "实测平台：Windows 11 x64 · Intel Core i7-12700K · 256-bit AVX2+FMA",
+        en: "Measured on: Windows 11 x64 · Intel Core i7-12700K · 256-bit AVX2+FMA"
+      },
+      announce: {
+        zh: "已切换至 Windows x64 (Core i7-12700K · AVX2+FMA) 实测基准",
+        en: "Switched to Windows x64 (Core i7-12700K · AVX2+FMA) benchmarks"
+      },
+      rows: [
+        { oldMs: "6,902.6 ms", newMs: "90.0 ms", mult: "76.7×", pct: "1.8%" },
+        { oldMs: "6,652.6 ms", newMs: "143.6 ms", mult: "46.3×", pct: "2.4%" },
+        { oldMs: "1,153.4 ms", newMs: "35.4 ms", mult: "32.6×", pct: "3.2%" },
+        { oldMs: "2,442.4 ms", newMs: "139.0 ms", mult: "17.6×", pct: "5.7%" },
+        { oldMs: "190.8 ms", newMs: "18.5 ms", mult: "10.3×", pct: "9.7%" }
+      ]
+    },
+    "mac-arm64": {
+      chip: {
+        zh: "实测平台：macOS Apple Silicon · Apple M6 · ARM64 NEON + Metal UMA Zero-Copy",
+        en: "Measured on: macOS Apple Silicon · Apple M6 · ARM64 NEON + Metal UMA Zero-Copy"
+      },
+      announce: {
+        zh: "已切换至 macOS Apple Silicon (Apple M6 · ARM64 NEON + UMA) 实测基准",
+        en: "Switched to macOS Apple Silicon (Apple M6 · ARM64 NEON + UMA) benchmarks"
+      },
+      rows: [
+        { oldMs: "406.0 ms", newMs: "34.0 ms", mult: "11.9×", pct: "8.4%" },
+        { oldMs: "413.5 ms", newMs: "35.1 ms", mult: "11.8×", pct: "8.5%" },
+        { oldMs: "92.9 ms", newMs: "12.7 ms", mult: "7.3×", pct: "13.7%" },
+        { oldMs: "215.0 ms", newMs: "57.9 ms", mult: "3.7×", pct: "26.9%" },
+        { oldMs: "9.94 ms", newMs: "3.55 ms", mult: "2.8×", pct: "35.7%" }
+      ]
+    },
+    "mac-x64": {
+      chip: {
+        zh: "实测平台：macOS 15 Intel · Core i9-8950HK · 共享 x86_64 AVX2+FMA 算子池",
+        en: "Measured on: macOS 15 Intel · Core i9-8950HK · Shared x86_64 AVX2+FMA Pool"
+      },
+      announce: {
+        zh: "已切换至 macOS Intel (Core i9-8950HK · AVX2+FMA) 实测基准",
+        en: "Switched to macOS Intel (Core i9-8950HK · AVX2+FMA) benchmarks"
+      },
+      rows: [
+        { oldMs: "2,570.8 ms", newMs: "103.9 ms", mult: "24.7×", pct: "4.1%" },
+        { oldMs: "2,611.7 ms", newMs: "155.9 ms", mult: "16.7×", pct: "6.0%" },
+        { oldMs: "397.0 ms", newMs: "39.6 ms", mult: "10.0×", pct: "10.0%" },
+        { oldMs: "849.9 ms", newMs: "167.8 ms", mult: "5.1×", pct: "19.7%" },
+        { oldMs: "119.8 ms", newMs: "25.7 ms", mult: "4.7×", pct: "21.5%" }
+      ]
+    }
+  };
   var CHAPTER_IDS = [
     "ch-prologue",
     "ch-anatomy",
     "ch-diptych",
     "ch-hexad",
     "ch-optics",
+    "ch-silicon",
     "ch-constellation",
     "ch-epilogue"
   ];
@@ -161,7 +215,8 @@
     "ch-anatomy": true,
     "ch-diptych": true,
     "ch-hexad": true,
-    "ch-optics": true
+    "ch-optics": true,
+    "ch-silicon": true
   };
 
   var MODES = [
@@ -322,8 +377,9 @@
 
   var I18N = {
     zh: {
-      doc_title: "JanusPic｜双映 — 一体两面的桌面图像软件",
-      doc_title_dl: "下载中心 — JanusPic｜双映 v1.0.0",
+      doc_title: "JanusPic｜双映 — 一体两面的桌面图像软件 (v1.0.1 硅基硬件加速版)",
+      doc_title_dl: "下载中心 — JanusPic｜双映 v1.0.1",
+      doc_title_cl: "更新纪要 — JanusPic｜双映 版本编年史",
       doc_title_404: "404 — JanusPic｜双映",
       skip_link: "跳至主要内容",
       brand_aria: "JanusPic 双映 首页",
@@ -334,8 +390,10 @@
       nav_diptych: "澄镜洪炉",
       nav_hexad: "六境流转",
       nav_optics: "光学星图",
+      nav_silicon: "硅基加速",
+      nav_changelog: "更新纪要",
       gh_repo_aria: "GitHub 开源仓库 (在新标签页打开)",
-      header_dl: "下载 v1.0.0",
+      header_dl: "下载 v1.0.1",
       theme_light_pill: "绿白 · 明镜",
       theme_light_prefix: "CYAN // ",
       theme_light_name: "明镜",
@@ -350,25 +408,29 @@
       vernier_2: "贰 · 对偶",
       vernier_3: "叁 · 六境",
       vernier_4: "肆 · 光学",
-      vernier_5: "伍 · 星图",
-      vernier_6: "陆 · 归藏",
+      vernier_5: "伍 · 硅基",
+      vernier_6: "陆 · 星图",
+      vernier_7: "柒 · 归藏",
       logo_alt: "JanusPic 金属双瓣徽标",
       wing_left_kicker: "A GLASS FOR EYES THAT LOOK",
       wing_left_title: "静水澄镜 · 映物无痕",
-      wing_left_desc: "0.025 ms 帧缓存直达 · 16-bit 真实色深",
+      wing_left_desc: "0.025 ms 帧缓存直达 · Metal UMA 零拷贝",
       wing_right_kicker: "A FORGE FOR HANDS THAT MAKE",
-      wing_right_title: "炽焰洪炉 · 万象随心",
-      wing_right_desc: "28 宿插件按需而醒 · 隔离沙箱本地 AI",
-      wing_chip_plugins: "28 插件",
-      wing_chip_lazy: "12 宿懒加载",
-      wing_chip_ai: "Job 隔离 AI",
+      wing_right_title: "炽焰洪炉 · 硅基狂飙",
+      wing_right_desc: "峰值 76.7× 矢量加速 · CoreML 神经引擎",
+      wing_chip_plugins: "76.7× SIMD",
+      wing_chip_lazy: "UMA 0-Copy",
+      wing_chip_ai: "ANE / Job AI",
       gold_tagline: "一 眸 双 映",
+      hero_rel_badge: "NEW · v1.0.1",
+      hero_rel_text: "硅基算力全面觉醒：跨系统 AVX2+FMA / NEON 矢量矩阵（最高暴涨 76.7×）+ Apple Silicon 统一内存零拷贝与 ANE 神经引擎直通",
       hero_slogan: "予凝望之眼一面澄镜，予创造之手一座熔炉。",
-      hero_lead: "一体两面的桌面图像器物——在静默处极速观照毫厘光影，于方寸间从容调度二十八宿创作工坊。",
-      hero_cta_main: "下载 v1.0.0（Win / macOS）",
+      hero_lead: "一体两面的桌面图像器物——在静默处以零拷贝显存极速观照毫厘光影，于方寸间以满血硅片矢量调度二十八宿创作工坊。",
+      hero_cta_main: "下载 v1.0.1（Win / macOS）",
       hero_cta_gh: "GitHub Release 下载",
+      hero_cta_cl: "v1.0.1 更新纪要",
       hero_cta_sub: "校验摘要 SHA-256",
-      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · 28 宿插件全内置",
+      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · AVX2 / NEON / Metal UMA 硬件加速",
       copy_hint: "复制 SHA-256",
       copied_hint: "已复制 SHA-256",
       ch1_kicker: "第一章 · 空间解构",
@@ -521,7 +583,65 @@
       m4_val: "85.4 MiB",
       m4_lbl: "常规看图私有内存",
       m4_note: "28 插件全就绪打开 JPG（12 宿懒加载 + /DELAYLOAD）",
-      ch5_kicker: "第五章 · 二十八宿",
+      si_kicker: "第五章 · 硅基算力觉醒",
+      si_h2: "榨干每一寸晶体管，横跨两极指令集的算力狂飙",
+      si_p: "拒绝妥协于通用标量代码的平庸。JanusPic v1.0.1 将核心像素管线直接锻入硅片微架构深处：在 x86_64 阵营（Windows / macOS Intel / Linux）全线释放 256-bit AVX2+FMA 与 SSE4.2 宽矢量吞吐；在 Apple Silicon 阵营独占打通 ARMv8 NEON、16 KiB 页对齐 UMA Metal 零拷贝纹理、16 核 ANE 神经引擎与 ImageIO 硬件媒体硅片——最高实测提速 76.7 倍，跨架构逐位零误差（memcmp == 0）。",
+      si_k1_tag: "PEAK VECTOR SPEEDUP",
+      si_k1_val: "76.7×",
+      si_k1_lbl: "清晰度卷积极限跃迁",
+      si_k1_sub: "6,902.6 ms → 90.0 ms (i7-12700K AVX2+FMA)",
+      si_k2_tag: "3D LUT TETRA / CUBE",
+      si_k2_val: "32.6×",
+      si_k2_lbl: ".cube 三维色彩插值",
+      si_k2_sub: "1,153.4 ms → 35.4 ms (Intel Mac 亦免费提速 10.0×)",
+      si_k3_tag: "APPLE SILICON UMA",
+      si_k3_val: "0 Byte",
+      si_k3_lbl: "CPU ↔ GPU 显存拷贝",
+      si_k3_sub: "16 KiB 页对齐 MTLBuffer NoCopy 直通 QRhi::Metal",
+      si_k4_tag: "IEEE-754 INVARIANT",
+      si_k4_val: "0 ULP",
+      si_k4_lbl: "跨指令集逐位零误差",
+      si_k4_sub: "Scalar / SSE4.2 / AVX2 / NEON 严格 memcmp == 0",
+      si_arena_kicker: "EMPIRICAL SILICON TELEMETRY · 三端真机 A/B 实测",
+      si_arena_title: "三台物理真机 · 五大重负载算子实测加速擂台",
+      si_tabs_aria: "选择真机基准测试平台",
+      si_tab_win: "Windows x64 · i7-12700K",
+      si_tab_arm: "Apple Silicon · Apple M6",
+      si_tab_macx64: "macOS Intel · i9-8950HK",
+      si_b1_name: "清晰度无除法高斯卷积 (8-bit)",
+      si_b2_name: "十六位高精度清晰度卷积 (RGBA64)",
+      si_b3_name: "17³ .cube 3D LUT 三线性插值",
+      si_b4_name: "14 滑杆全管线曲线 + 8 色相 HSL",
+      si_b5_name: "imgkernel 6MP Lanczos4 光学重采样",
+      si_bar_base: "v1.0.0 基线",
+      si_bar_simd: "v1.0.1 硅基",
+      si_inv_left: "生产开销红线：空闲内存增量 +0 MiB · 全模块 SIMD 二进制体积增量 < +90 KiB",
+      si_inv_right: "浮点契约：-ffp-contract=off & /fp:precise 跨芯片 memcmp == 0",
+      si_l_t: "正交指令集架构：一套算子统治三大系统",
+      si_l_k: "X86_64 & ARM64 · ORTHOGONAL SIMD",
+      si_l_p1_t: "CPUID + XGETBV 运行时无损分派",
+      si_l_p1_b: "Zero SIGILL",
+      si_l_p1_d: "按独立编译单元隔离 SSE4.2、AVX2+FMA+F16C 与 ARMv8 NEON 目标码；启动瞬间探测 OSXSAVE 与 YMM 寄存器态，老机器稳健降级，新芯片满血狂飙。",
+      si_l_p2_t: "x86_64 三系统共享（Win + Linux + Intel Mac）",
+      si_l_p2_b: "256-bit AVX2",
+      si_l_p2_d: "无需编写一行 macOS Intel 专属算子，Intel MacBook 直接共享 Windows / Linux 的 AVX2+FMA 宽矢量引擎，实测免费斩获最高 24.7× 性能暴涨。",
+      si_l_p3_t: "ARM64 跨生态同源（Apple Silicon + ARM Linux）",
+      si_l_p3_b: "128-bit NEON",
+      si_l_p3_d: "Precision 16-bit 归一化、ImagePyramid 瓦片金字塔、Lanczos4 重采样与 14 滑杆调色全线原生 NEON 矢量化，6MP 图像 Lanczos4 缩放仅需 3.55 ms。",
+      si_r_t: "Apple Silicon 三位一体：直抵 M 系芯片硅片腹地",
+      si_r_k: "M1–M6 EXCLUSIVE · UMA + ANE + MEDIA",
+      si_r_p1_t: "UMA 统一内存 ↔ Metal 零拷贝纹理桥",
+      si_r_p1_b: "MTLBuffer NoCopy",
+      si_r_p1_d: "以 16 KiB 页对齐分配解码缓冲，借 newBufferWithBytesNoCopy 直接映射为 QRhi::Metal 硬件纹理，彻底消灭 uploadTexture 显存搬运；CPU 改写时自动触发 Qt COW 无撕裂隔离。",
+      si_r_p2_t: "CoreML 16 核神经引擎（ANE）持久化推理",
+      si_r_p2_b: "ANE + GPU",
+      si_r_p2_d: "JanusAiWorker 在 Apple Silicon 上自动启用 MLProgram 与持久化 .mlmodelc 编译缓存，跨进程秒级复用 ANE + GPU 算力，遇到异常缓存具备三级自愈回退。",
+      si_r_p3_t: "ImageIO 硬件媒体引擎 + Accelerate vImage",
+      si_r_p3_b: "vImage SIMD",
+      si_r_p3_d: "绕过 QuickLook 跨进程 XPC 往返，进程内直调 CGImageSource 硬件解码子采样（禁全局缓存防膨胀）与 vImageUnpremultiplyData_RGBA8888 矢量反预乘。",
+      si_cta_cl: "查阅 v1.0.1 完整实测基准与更新纪要 →",
+      si_cta_dl: "立即下载 v1.0.1 硅基加速版",
+      ch5_kicker: "第六章 · 二十八宿",
       ch5_h2: "二十八宿各司其职，十二潜星按需而醒",
       ch5_p: "自无损几何、镜头光学、十六位调色，至离线识字、书册切分与沙箱 AI——二十八枚插件如星宿列阵，各守严格权限边界；其中十二枚低频重器于未用时隐匿无形，不耗一毫启动光阴。",
       filter_aria: "插件星图加载态筛选",
@@ -603,8 +723,8 @@
       fmt_p_svg: "SVG / SVGZ (安全沙箱光栅化)",
       fmt_p_video: "MP4 / MOV / MKV / AVI / WebM (资源管理器代表帧)",
       ch6_kicker: "终章 · 归藏与信约",
-      dl_h2: "归藏与信约：请取 JanusPic 1.0.0",
-      dl_p: "自带 Qt 6.10 运行时、完整专业编解码库、FFmpeg 配乐后端与 VC++ 运行库，解压即用，静水无痕。",
+      dl_h2: "归藏与信约：请取 JanusPic 1.0.1",
+      dl_p: "自带 Qt 6.10 运行时、跨架构 SIMD / Metal UMA 硬件加速内核、完整专业编解码库与运行库，解压即用，静水无痕。",
       cov1_tag: "离线信约 · 01",
       cov1_t: "绝不静默联网",
       cov1_d: "日常看图、修图与本地 AI 推理全程断网可跑；仅主动下载模型或检查更新时建立校验连接。",
@@ -615,13 +735,13 @@
       cov3_t: "绝不越界驻留",
       cov3_d: "绿色便携包自带 Qt 6.10、专业编解码与运行时；不写内核驱动，删去目录即如未至。",
       altar_title: "执此双映 · 静观万象",
-      dl_specs: "Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) & Intel (x64) 签名版 · 28 宿插件全内置",
-      dl_quick_win: "Windows x64 (.zip · 63.6 MB)",
-      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 64.2 MB)",
+      dl_specs: "Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) & Intel (x64) 签名版 · v1.0.1 硅基硬件加速",
+      dl_quick_win: "Windows x64 (.zip · 62.4 MB)",
+      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 63.7 MB)",
       dl_quick_mac_x64: "macOS Intel (.dmg · 61.0 MB)",
       epilogue_cta_sha: "核验 SHA-256 清单",
       oss_repo_link: "GitHub 开源仓库",
-      oss_src_link: "v1.0.0 对应完整源码",
+      oss_src_link: "v1.0.1 对应完整源码",
       oss_lic_link: "GPL-3.0 / Apache-2.0 许可声明",
       dl_verify_lbl: "密码学完整印鉴 · SHA-256",
       sha_aria: "SHA-256 完整校验摘要",
@@ -637,35 +757,36 @@
       nf_sub: "此境未辟，光影归零 · No frame resides at these coordinates.",
       nf_cta_home: "归返双映首页",
       footer_dl_nav: "下载中心",
-      dlp_kicker: "RELEASE v1.0.0 · 官方发行中心",
-      dlp_title: "获取 JanusPic｜双映 v1.0.0",
-      dlp_lead: "一体两面的跨平台桌面图像工作台——现已发布 Windows 10/11 (x64) 免安装便携版与 macOS (Apple Silicon / Intel) Developer ID 签名版，完整内置 Qt 6.10、专业编解码器与全部 28 款插件。",
+      footer_cl_nav: "更新纪要",
+      dlp_kicker: "RELEASE v1.0.1 · 官方发行中心",
+      dlp_title: "获取 JanusPic｜双映 v1.0.1",
+      dlp_lead: "跨系统 SIMD 矢量矩阵与 Apple Silicon 专属硅片加速版现已发布——提供 Windows 10/11 (x64) 免安装便携版与 macOS (Apple Silicon / Intel) Developer ID 签名版，完整内置 Qt 6.10 与全部 28 款插件。",
       dlp_tabs_aria: "选择操作系统与芯片架构",
       dlp_tab_win: "Windows 10 / 11",
       dlp_tab_mac_arm: "macOS Apple Silicon",
       dlp_tab_mac_x64: "macOS Intel",
-      dlp_chip_ver: "v1.0.0 正式版 · Stable",
-      dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
-      dlp_chip_size: "63.6 MB 压缩 / 114.2 MB 解压",
+      dlp_chip_ver: "v1.0.1 正式版 · Silicon Boost",
+      dlp_chip_os: "Windows 10 / 11 (64-bit x64 · AVX2+FMA)",
+      dlp_chip_size: "62.4 MB 压缩 / 114.3 MB 解压",
       dlp_chip_lic: "GPL-3.0-or-later / Apache-2.0",
       dlp_c1_code: "CHANNEL 01 · 官网主源",
       dlp_c1_badge: "HTTP/2 直连 · 免登录",
       dlp_c1_title: "官网高速直连（推荐）",
-      dlp_c1_desc: "由 JanusPic.com 官方服务器直出原始绿色便携包字节流，无需登录账号或跳转第三方平台，即点即下。",
-      dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip（66,662,819 字节）",
-      dlp_c1_t2: "内置全部 28 款插件、Qt 6.10 与 VC++ 运行库",
+      dlp_c1_desc: "由 JanusPic.com 官方服务器直出 v1.0.1 原始绿色便携包字节流，全面激活 AVX2+FMA / SSE4.2 宽矢量加速（最高提速 76.7×），即点即下。",
+      dlp_c1_t1: "JanusPic-1.0.1-portable-x64.zip（65,456,795 字节）",
+      dlp_c1_t2: "内置 AVX2+FMA / SSE4.2 矢量引擎、全部 28 款插件、Qt 6.10 与 VC++ 运行库",
       dlp_c1_t3: "原始发布包零二次重打包，字节级匹配 SHA-256 印鉴",
-      dlp_c1_cta: "官网直连下载 Windows x64 (.zip · 63.6 MB)",
+      dlp_c1_cta: "官网直连下载 Windows x64 (.zip · 62.4 MB)",
       dlp_c1_sub: "查看官网 SHA256SUMS.txt 校验文件 →",
       dlp_c2_code: "CHANNEL 02 · GITHUB 开源源",
       dlp_c2_badge: "全球 CDN · 公开溯源",
       dlp_c2_title: "GitHub Release 下载",
-      dlp_c2_desc: "托管于 GitHub 官方开源仓库 Releases，提供完全一致的发行包、校验清单、版本发行纪要及 v1.0.0 完整对应源码。",
+      dlp_c2_desc: "托管于 GitHub 官方开源仓库 Releases，提供完全一致的发行包、校验清单、版本发行纪要及 v1.0.1 完整对应源码。",
       dlp_c2_t1: "GitHub Objects 全球边缘 CDN 分发",
       dlp_c2_t2: "公开展示 GitHub 官方计算的 sha256 资产摘要",
-      dlp_c2_t3: "同页附带 v1.0.0 标签完整源码树与许可声明",
+      dlp_c2_t3: "同页附带 v1.0.1 标签完整源码树与许可声明",
       dlp_c2_cta: "GitHub Release 下载 Windows x64 (.zip)",
-      dlp_c2_sub: "前往 GitHub v1.0.0 Release 详情页 →",
+      dlp_c2_sub: "前往 GitHub v1.0.1 Release 详情页 →",
       dlp_s2_kicker: "校验与启程 · VERIFY & LAUNCH",
       dlp_s2_title: "密码学印鉴与三步免安装指南",
       dlp_v_title: "SHA-256 密码学完整印鉴",
@@ -674,45 +795,101 @@
       dlp_q_title: "三步即刻启程",
       dlp_q1_t: "解压至任意目录",
       dlp_q1_d: "将 ZIP 解压到任意无特权文件夹（如 D:\\Apps\\JanusPic），无需管理员安装，不写系统驱动与后台驻留服务。",
-      dlp_q2_t: "双击启动与按需关联",
-      dlp_q2_d: "运行 JanusPic.exe 即可秒开看图；如需双击图片默认打开或资源管理器缩略图，可在「设置 → 文件关联」一键开启或随时撤销。",
+      dlp_q2_t: "双击启动与硬件自检",
+      dlp_q2_d: "运行 JanusPic.exe 即自动探测 CPU 指令集并激活 AVX2+FMA 或 SSE4.2 最高矢量档位；文件关联可在「设置」一键开启或随时撤销。",
       dlp_q3_t: "本地 AI 模型按需拉取",
       dlp_q3_d: "抠图、超分与消除模型默认不随主包捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，离线运行于 Job 沙箱子进程。",
       dlp_s3_kicker: "平台与规格 · PLATFORMS & SPECS",
       dlp_s3_title: "多平台构建矩阵与系统环境",
       dlp_p1_name: "Windows 10 / 11 (x64)",
-      dlp_p1_badge: "v1.0.0 已发布",
-      dlp_p1_desc: "完整支持 Direct3D 11 RHI 瓦片硬件加速、资源管理器缩略图扩展、Windows.Media.Ocr 离线识字、全局热键截图与 Job 隔离本地 AI。",
-      dlp_p1_link: "下载 Windows x64 (.zip · 63.6 MB)",
-      dlp_p1_meta: "Win10 1809+ / Win11 x64 · 常规看图 ~85 MiB RAM（BiRefNet 建议 16 GB+）",
+      dlp_p1_badge: "v1.0.1 已发布",
+      dlp_p1_desc: "完整支持 Direct3D 11 RHI 瓦片硬件加速、256-bit AVX2+FMA 矢量算子（最高 76.7× 提速）、资源管理器缩略图扩展、Windows.Media.Ocr 与 Job 隔离本地 AI。",
+      dlp_p1_link: "下载 Windows x64 (.zip · 62.4 MB)",
+      dlp_p1_meta: "Win10 1809+ / Win11 x64 · 常规看图 ~85 MiB RAM（空闲增量 +0 MiB）",
       dlp_p2_name: "macOS (arm64 / Intel)",
-      dlp_p2_badge: "v1.0.0 已发布",
-      dlp_p2_desc: "原生 Cocoa 全尺寸标题栏、QRhi::Metal GPU 零拷贝瓦片渲染、AVFoundation 视频缩略图与 Developer ID Application 签名双架构 DMG 现已发布。",
-      dlp_p2_link_arm: "Apple Silicon (.dmg · 64.2 MB)",
+      dlp_p2_badge: "v1.0.1 已发布",
+      dlp_p2_desc: "Apple Silicon 独占 16 KiB 页对齐 UMA Metal 零拷贝纹理、CoreML 16 核 ANE 神经引擎持久化加速与 ImageIO+vImage 快路径；Intel Mac 同步享有 24.7× AVX2 提速。",
+      dlp_p2_link_arm: "Apple Silicon (.dmg · 63.7 MB)",
       dlp_p2_link_x64: "Intel x64 (.dmg · 61.0 MB)",
       dlp_p2_meta: "Apple Silicon (macOS 15.0+) & Intel x64 (macOS 14.0+) · Developer ID 已签名",
       dlp_p3_name: "Linux (X11 / Wayland)",
       dlp_p3_badge: "源码可构建",
-      dlp_p3_desc: "X11 / Wayland 桌面集成、门户交互与 AppImage / .deb 打包构建管线（packaging/linux/）已同步开源，支持本地编译运行。",
+      dlp_p3_desc: "完整共享 x86_64 AVX2+FMA / SSE4.2 与 ARM64 NEON 跨系统算子层，X11 / Wayland 桌面集成与 AppImage / .deb 打包管线同步开源。",
       dlp_p3_link: "查看 GitHub 源码与构建脚本 →",
-      dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · 见仓库 scripts/ci-linux.sh",
-      dlp_lic_note: "开源合规承诺：本发行包与 GitHub v1.0.0 标签源码严格一一对应。"
+      dlp_p3_meta: "x86_64 & aarch64 · Qt 6.10 + CMake 3.28+ · 见 scripts/ci-linux.sh",
+      dlp_lic_note: "开源合规承诺：本发行包与 GitHub v1.0.1 标签源码（25b7614）严格一一对应。",
+      clp_kicker: "RELEASE CHRONICLE · 版本演进编年史",
+      clp_title: "JanusPic｜双映 更新纪要",
+      clp_lead: "每一版皆有真机实测数据、Git 标签与 SHA-256 密码学印鉴可考——记录从一体两面微内核初啼，到榨干跨架构硅片算力的每一次蜕变。",
+      clp_jump_101: "v1.0.1 · 硅基算力觉醒 (最新)",
+      clp_jump_100: "v1.0.0 · 破晓正式首发",
+      clp_jump_gh: "GitHub Releases 溯源 ↗",
+      cl_101_badge: "LATEST STABLE · 最新正式版",
+      cl_101_date: "2026-12-29 · Tag v1.0.1 · Commit 25b7614",
+      cl_101_h2: "硅基算力觉醒：跨系统 OS × ISA 正交 SIMD 矩阵与 Apple Silicon 三位一体专属硬件直通",
+      cl_101_k2_lbl: "Intel Mac 零专属算子共享提速",
+      cl_101_k4_sub: "+0 MiB 空闲内存 · < +90 KiB 体积增量",
+      cl_101_lead: "打破操作系统与芯片架构的藩篱：以一套正交编译单元隔离的 AVX2+FMA / SSE4.2 与 ARMv8 NEON 矢量算子池同时赋能 Windows、macOS 与 Linux，并在 Apple Silicon 上深入芯片统一内存（UMA）、16 核神经网络引擎（ANE）与 ImageIO 硬件媒体硅片——三台真机 19 项基准实测最高飙升 76.7 倍，空闲内存增量 +0 MiB，跨芯片逐位零误差（memcmp == 0）。",
+      cl_101_b1_code: "BATCH 01 · ISA DISPATCH & CORE",
+      cl_101_b1_title: "运行时微架构分派底座与微内核矢量化",
+      cl_101_b1_l1: "新增 SimdDispatch (CPUID + OSXSAVE/XGETBV + ARMv8 NEON) 与 CMake 多编译单元指令集物理隔离，老旧 CPU 零非法指令风险。",
+      cl_101_b1_l2: "矢量化 Precision 16-bit ↔ float 归一化、RGBA64 通道变换及 ImagePyramid 四叉树金字塔构建（浮点区域下采样提速 9.8×）。",
+      cl_101_b1_l3: "支持 JANUS_FORCE_SIMD_ISA 向下钳制覆写，单机即可完成多档位逐像素回归验证。",
+      cl_101_b2_code: "BATCH 02 · IMGKERNEL VECTOR ENGINE",
+      cl_101_b2_title: "自研算子库 imgkernel 重采样与几何加速",
+      cl_101_b2_l1: "8-bit 与 16-bit 可分离 Lanczos4 / Mitchell 水平与垂直卷积全面 AVX2+FMA 与 NEON 化，6MP 图像单核提速 10.3×，M6 多核仅需 3.55 ms。",
+      cl_101_b2_l2: "任意角度旋转与仿射几何重映射（Warp）矢量化加速达 8.1×，彻底消除 MSVC CRT lround / fmod 标量瓶颈。",
+      cl_101_b2_l3: "全目标统一施加 -ffp-contract=off 与 /fp:precise，确保 Scalar / SSE4.2 / AVX2 / NEON 跨档位输出严格 memcmp == 0。",
+      cl_101_b3_code: "BATCH 03 · 16-BIT COLOR & 3D LUT",
+      cl_101_b3_title: "精密调色、无除法清晰度卷积与 .cube 3D LUT",
+      cl_101_b3_l1: "ColorAdjust 清晰度无除法盒式近似高斯卷积在 Windows x64 上从 6,902.6 ms 骤降至 90.0 ms（76.7×），Intel Mac 免费提速 24.7×，Apple M6 提速 11.9×（34.0 ms）。",
+      cl_101_b3_l2: "17³ .cube 3D LUT 三线性插值提速 32.6×（Win x64）、10.0×（Intel Mac）与 7.3×（Apple M6 12.7 ms）。",
+      cl_101_b3_l3: "14 滑杆全管线曲线 + 8 色相最坏分支 HSL 与 ConvertEngine 16-bit RAW 冲印全链路 SIMD 化（16.0×–17.6× 提速）。",
+      cl_101_b4_code: "BATCH 04 · APPLE SILICON EXCLUSIVE",
+      cl_101_b4_title: "Apple Silicon (M1–M6) 三大硅片级专属硬件直通",
+      cl_101_b4_l1: "UMA 统一内存 ↔ QRhi::Metal 零拷贝纹理桥：16 KiB 页对齐分配 + MTLBuffer NoCopy 直接驻留 GPU，跳过 uploadTexture 拷贝，并具备 Qt COW 并发写入无撕裂保护。",
+      cl_101_b4_l2: "CoreML EP（16 核 ANE + Apple GPU）持久化编译缓存：自动落盘复用 .mlmodelc 预编译构件，具备只读/损坏缓存三级自愈回退。",
+      cl_101_b4_l3: "ImageIO + Accelerate/vImage 进程内缩略图：直调 CGImageSource 硬件解码与 vImage SIMD 反预乘，省去 QuickLook XPC 跨进程开销。",
+      cl_tbl_caption: "三台实机代表算子 A/B 实测中位数对比 (Release · P50 耗时)",
+      cl_tbl_col_op: "基准测试场景",
+      cl_tbl_col_win: "Win x64 (i7-12700K)",
+      cl_tbl_col_macx: "Mac Intel (i9-8950HK)",
+      cl_tbl_col_m6: "Mac Apple M6 (arm64)",
+      cl_101_assets_title: "v1.0.1 官方签名发行包与 SHA-256 印鉴",
+      cl_100_badge: "GENESIS MILESTONE · 首发里程碑",
+      cl_100_date: "2026-12-28 · Tag v1.0.0",
+      cl_100_h2: "破晓初啼：一体两面七域微内核、二十八宿插件矩阵与三端正式首发",
+      cl_100_lead: "JanusPic｜双映首个正式版里程碑：确立「内守极简澄镜，外拓二十八宿洪炉」的双面架构，实现 0.025 ms 帧缓存直达、96 MiB 四叉树瓦片金字塔、16-bit RGBA64 单遍色彩管理、进程隔离本地 AI，并同步推出 Windows x64 绿色便携版与 macOS 双架构 Developer ID 签名 DMG。",
+      cl_100_b1_code: "PILLAR 01 · MIRROR MICRO-KERNEL",
+      cl_100_b1_title: "七域极速看图微内核与十六位色彩光路",
+      cl_100_b1_l1: "代际令牌异步解码 + 邻帧预读 + 墓碑防误伤 LRU 缓存（命中延迟 0.025 ms，万图目录滚动每步 4.2 ms）。",
+      cl_100_b1_l2: "96 MiB 封顶四叉树瓦片金字塔与分块 TIFF 原生区域直读；完整保留 RGBA64 / Grayscale16 精度与单遍显示器 ICC 映射。",
+      cl_100_b1_l3: "原生支持 JPEG / PNG / WebP / APNG / HEIC / AVIF / JXL / RAW / OpenEXR / PSD 及 ZIP / RAR / 7z / CBZ 免解压漫画书册直读。",
+      cl_100_b2_code: "PILLAR 02 · 28-PLUGIN FORGE & SANDBOX AI",
+      cl_100_b2_title: "二十八宿按需插件工坊与双架构签名发行",
+      cl_100_b2_l1: "janus-plugin-2.3 双重 ABI 门禁统摄 28 款内置插件（16 常驻协同 + 12 静态清单懒加载，启动零驻留损耗），共享 EditorSession 全局无损撤销栈。",
+      cl_100_b2_l2: "独立沙箱进程 JanusAiWorker 承载纯离线 BiRefNet / MODNet 抠图、Real-ESRGAN 超分与 LaMa 智能消除，寸图不离本机。",
+      cl_100_b2_l3: "完成 Windows 10/11 x64 绿色版与 macOS (Apple Silicon arm64 & Intel x64) Developer ID Application 签名发行。",
+      cl_100_assets_title: "v1.0.0 历史归档包与 SHA-256 印鉴"
     },
     en: {
-      doc_title: "JanusPic — Two-Faced Desktop Image Viewer & Studio",
-      doc_title_dl: "Download Center — JanusPic v1.0.0",
+      doc_title: "JanusPic — Two-Faced Desktop Image Viewer & Studio (v1.0.1 Silicon Boost)",
+      doc_title_dl: "Download Center — JanusPic v1.0.1",
+      doc_title_cl: "Changelog — JanusPic Release Chronicle",
       doc_title_404: "404 — JanusPic",
       skip_link: "Skip to main content",
       brand_aria: "JanusPic Home",
       nav_aria: "Main navigation",
       vernier_aria: "Chapter vernier navigation",
       hero_wordmark_sub: "",
-      nav_anatomy: "3D Anatomy",
-      nav_diptych: "Mirror & Forge",
+      nav_anatomy: "3D Space",
+      nav_diptych: "Duality",
       nav_hexad: "Six Modes",
       nav_optics: "Optics",
+      nav_silicon: "Silicon",
+      nav_changelog: "Changelog",
       gh_repo_aria: "GitHub Open-Source Repository (opens in new tab)",
-      header_dl: "Get v1.0.0",
+      header_dl: "Get v1.0.1",
       theme_light_pill: "Cyan · Mirror",
       theme_light_prefix: "CYAN // ",
       theme_light_name: "MIRROR",
@@ -727,25 +904,29 @@
       vernier_2: "02 · Duality",
       vernier_3: "03 · Hexad",
       vernier_4: "04 · Optics",
-      vernier_5: "05 · Stars",
-      vernier_6: "06 · Seal",
+      vernier_5: "05 · Silicon",
+      vernier_6: "06 · Stars",
+      vernier_7: "07 · Seal",
       logo_alt: "JanusPic brushed metallic dual-petal emblem",
       wing_left_kicker: "A GLASS FOR EYES THAT LOOK",
       wing_left_title: "Still Mirror · True to Every Hue",
-      wing_left_desc: "0.025 ms FrameCache Hit · 16-Bit Color",
+      wing_left_desc: "0.025 ms FrameCache · Metal UMA 0-Copy",
       wing_right_kicker: "A FORGE FOR HANDS THAT MAKE",
-      wing_right_title: "Living Forge · Built to Create",
-      wing_right_desc: "28 Modular Plugins · Job-Sandboxed AI",
-      wing_chip_plugins: "28 Plugins",
-      wing_chip_lazy: "12 Lazy",
-      wing_chip_ai: "Job AI",
+      wing_right_title: "Living Forge · Silicon Overdrive",
+      wing_right_desc: "Up to 76.7× Vector Boost · CoreML ANE",
+      wing_chip_plugins: "76.7× SIMD",
+      wing_chip_lazy: "UMA 0-Copy",
+      wing_chip_ai: "ANE / Job AI",
       gold_tagline: "ONE VISION · TWO FACES",
+      hero_rel_badge: "NEW · v1.0.1",
+      hero_rel_text: "Silicon Awakening: Cross-OS AVX2+FMA / NEON Vector Matrix (Up to 76.7× Faster) + Apple Silicon Metal UMA Zero-Copy & ANE",
       hero_slogan: "A serene glass for eyes that contemplate; a precision forge for hands that shape.",
-      hero_lead: "One dual-souled desktop instrument—engineered for zero-latency viewing and boundless modular craft.",
-      hero_cta_main: "Download v1.0.0 (Win / macOS)",
+      hero_lead: "One dual-souled desktop instrument—engineered for zero-copy viewing clarity and silicon-native modular craft.",
+      hero_cta_main: "Download v1.0.1 (Win / macOS)",
       hero_cta_gh: "GitHub Release",
+      hero_cta_cl: "v1.0.1 Changelog",
       hero_cta_sub: "SHA256SUMS.txt",
-      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · All 28 Plugins Built-In",
+      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · AVX2 / NEON / Metal UMA Accelerated",
       copy_hint: "Copy SHA-256",
       copied_hint: "SHA-256 Copied",
       ch1_kicker: "CHAPTER I · SPATIAL ANATOMY",
@@ -898,7 +1079,65 @@
       m4_val: "85.4 MiB",
       m4_lbl: "Lean Private RAM Footprint",
       m4_note: "28 plugins ready on JPG (12 lazy + /DELAYLOAD)",
-      ch5_kicker: "CHAPTER V · CONSTELLATION OF TWENTY-EIGHT",
+      si_kicker: "CHAPTER V · SILICON OVERDRIVE",
+      si_h2: "Every Transistor Awakened. Across Both Silicon Worlds.",
+      si_p: "Refusing the sluggishness of generic scalar loops, JanusPic v1.0.1 forges its pixel pipelines directly into silicon microarchitectures: unleashing 256-bit AVX2+FMA and SSE4.2 across x86_64 (Windows, macOS Intel, Linux), while unlocking ARMv8 NEON, 16 KiB page-aligned Metal UMA zero-copy textures, 16-core Apple Neural Engine (ANE), and ImageIO media hardware on Apple Silicon—up to 76.7× faster with bit-exact cross-ISA parity (memcmp == 0).",
+      si_k1_tag: "PEAK VECTOR SPEEDUP",
+      si_k1_val: "76.7×",
+      si_k1_lbl: "Clarity Gaussian Convolution",
+      si_k1_sub: "6,902.6 ms → 90.0 ms (i7-12700K AVX2+FMA)",
+      si_k2_tag: "3D LUT TETRA / CUBE",
+      si_k2_val: "32.6×",
+      si_k2_lbl: ".cube Trilinear Color Grading",
+      si_k2_sub: "1,153.4 ms → 35.4 ms (10.0× free boost on Intel Mac)",
+      si_k3_tag: "APPLE SILICON UMA",
+      si_k3_val: "0 Byte",
+      si_k3_lbl: "CPU ↔ GPU Texture Copy",
+      si_k3_sub: "16 KiB page-aligned MTLBuffer NoCopy into QRhi::Metal",
+      si_k4_tag: "IEEE-754 INVARIANT",
+      si_k4_val: "0 ULP",
+      si_k4_lbl: "Bit-Exact Cross-ISA Parity",
+      si_k4_sub: "Scalar / SSE4.2 / AVX2 / NEON strict memcmp == 0",
+      si_arena_kicker: "EMPIRICAL SILICON TELEMETRY · 3-MACHINE A/B BENCHMARKS",
+      si_arena_title: "Three Real Machines · Five Heavy Imaging Kernels Measured Live",
+      si_tabs_aria: "Select hardware benchmark machine",
+      si_tab_win: "Windows x64 · i7-12700K",
+      si_tab_arm: "Apple Silicon · Apple M6",
+      si_tab_macx64: "macOS Intel · i9-8950HK",
+      si_b1_name: "Division-Free Clarity Convolution (8-bit)",
+      si_b2_name: "16-Bit High-Precision Clarity (RGBA64)",
+      si_b3_name: "17³ .cube 3D LUT Trilinear Interpolation",
+      si_b4_name: "14-Slider Full Tone Curve + 8-Band HSL",
+      si_b5_name: "imgkernel 6MP Lanczos4 Optical Resampling",
+      si_bar_base: "v1.0.0 Base",
+      si_bar_simd: "v1.0.1 SIMD",
+      si_inv_left: "Production Budget: +0 MiB idle RAM delta · < +90 KiB total SIMD binary delta",
+      si_inv_right: "FP Contract: -ffp-contract=off & /fp:precise → Cross-ISA memcmp == 0",
+      si_l_t: "Orthogonal ISA Matrix: One Kernel Pool, Three Operating Systems",
+      si_l_k: "X86_64 & ARM64 · ORTHOGONAL SIMD",
+      si_l_p1_t: "Runtime CPUID + XGETBV Safe Dispatch",
+      si_l_p1_b: "Zero SIGILL",
+      si_l_p1_d: "Isolating SSE4.2, AVX2+FMA+F16C, and ARMv8 NEON into dedicated translation units prevents VEX leakage—older CPUs step down safely while modern chips run at full width.",
+      si_l_p2_t: "Shared x86_64 Engine (Windows + Linux + Intel Mac)",
+      si_l_p2_b: "256-bit AVX2",
+      si_l_p2_d: "With zero macOS-Intel-specific operator code, Intel Macs directly inherit the shared AVX2+FMA vector pool—delivering up to a 24.7× measured speedup automatically.",
+      si_l_p3_t: "Unified ARM64 NEON (Apple Silicon + ARM Linux)",
+      si_l_p3_b: "128-bit NEON",
+      si_l_p3_d: "16-bit Precision normalization, quadtree pyramid building, Lanczos4 resampling, and 14-slider grading run natively on ARMv8 NEON—resampling 6MP in 3.55 ms on M6.",
+      si_r_t: "Apple Silicon Trinity: Direct Access to M-Series Custom Silicon",
+      si_r_k: "M1–M6 EXCLUSIVE · UMA + ANE + MEDIA",
+      si_r_p1_t: "Unified Memory (UMA) ↔ Metal Zero-Copy Bridge",
+      si_r_p1_b: "MTLBuffer NoCopy",
+      si_r_p1_d: "16 KiB page-aligned buffers wrap directly via newBufferWithBytesNoCopy into QRhi::Metal textures—eliminating uploadTexture copies with automatic Qt COW write-detach safety.",
+      si_r_p2_t: "CoreML 16-Core ANE Persistent Model Cache",
+      si_r_p2_b: "ANE + GPU",
+      si_r_p2_d: "JanusAiWorker compiles ONNX models into persistent .mlmodelc caches (MLProgram + ALL compute units) for instant reuse across runs, backed by 3-tier self-healing fallback.",
+      si_r_p3_t: "In-Process ImageIO Media Engine + Accelerate vImage",
+      si_r_p3_b: "vImage SIMD",
+      si_r_p3_d: "Bypasses QuickLook cross-process XPC via in-process CGImageSource hardware subsampling (global cache disabled) and vImageUnpremultiplyData_RGBA8888 SIMD unpremultiply.",
+      si_cta_cl: "Read Full Benchmark Report & v1.0.1 Changelog →",
+      si_cta_dl: "Download v1.0.1 Silicon Boost",
+      ch5_kicker: "CHAPTER VI · CONSTELLATION OF TWENTY-EIGHT",
       ch5_h2: "Twenty-Eight Built-In Instruments. Twelve Sleeping Until Summoned.",
       ch5_p: "From lossless JPEG geometry, lensfun optics, and 16-bit color grading to offline OCR, comic splitting, and sandboxed AI—twenty-eight plugins stand in formation behind strict permission gates, twelve remaining dormant at zero RAM cost until invoked.",
       filter_aria: "Plugin constellation residency filter",
@@ -980,8 +1219,8 @@
       fmt_p_svg: "SVG / SVGZ (Sandboxed Raster)",
       fmt_p_video: "MP4 / MOV / MKV / AVI / WebM (Explorer Thumbnails)",
       ch6_kicker: "EPILOGUE · COVENANT & RELEASE",
-      dl_h2: "Covenant & Release: Acquire JanusPic 1.0.0",
-      dl_p: "Self-contained with Qt 6.10 runtime, full codecs, FFmpeg slideshow audio backend, and app-local VC++ runtime. Extract and run.",
+      dl_h2: "Covenant & Release: Acquire JanusPic 1.0.1",
+      dl_p: "Self-contained with Qt 6.10 runtime, cross-ISA SIMD & Metal UMA acceleration kernels, full pro codecs, and runtime libraries. Extract and run.",
       cov1_tag: "ZERO SILENT NETWORK",
       cov1_t: "Zero Silent Network",
       cov1_d: "Viewing, editing, and local AI run fully offline; network calls occur only when you fetch models or check updates.",
@@ -991,14 +1230,14 @@
       cov3_tag: "ZERO KERNEL BLOAT",
       cov3_t: "Zero Kernel Bloat",
       cov3_d: "Self-contained ZIP with Qt 6.10, full codecs, and runtime; no kernel drivers, and deleting the folder removes all.",
-      altar_title: "Acquire JanusPic 1.0.0",
-      dl_specs: "Windows 10/11 (x64) Portable · macOS Apple Silicon (arm64) & Intel (x64) Signed DMGs · All 28 Plugins",
-      dl_quick_win: "Windows x64 (.zip · 63.6 MB)",
-      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 64.2 MB)",
+      altar_title: "Acquire JanusPic 1.0.1",
+      dl_specs: "Windows 10/11 (x64) Portable · macOS Apple Silicon (arm64) & Intel (x64) Signed DMGs · v1.0.1 Silicon Boost",
+      dl_quick_win: "Windows x64 (.zip · 62.4 MB)",
+      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 63.7 MB)",
       dl_quick_mac_x64: "macOS Intel (.dmg · 61.0 MB)",
       epilogue_cta_sha: "Verify SHA256SUMS.txt",
       oss_repo_link: "GitHub Repository",
-      oss_src_link: "v1.0.0 Corresponding Source",
+      oss_src_link: "v1.0.1 Corresponding Source",
       oss_lic_link: "GPL-3.0 / Apache-2.0 Licensing",
       dl_verify_lbl: "CRYPTOGRAPHIC SEAL · SHA-256",
       sha_aria: "Full SHA-256 verification digest",
@@ -1014,35 +1253,36 @@
       nf_sub: "No frame resides at these coordinates. Return to the JanusPic home page.",
       nf_cta_home: "Return to JanusPic Home",
       footer_dl_nav: "Download",
-      dlp_kicker: "RELEASE v1.0.0 · OFFICIAL DOWNLOAD CENTER",
-      dlp_title: "Download JanusPic v1.0.0",
-      dlp_lead: "The dual-souled desktop image viewer & studio—now available for Windows 10/11 (x64) and macOS (Apple Silicon & Intel, Developer ID signed), bundled with Qt 6.10, pro codecs, and all 28 built-in plugins.",
+      footer_cl_nav: "Changelog",
+      dlp_kicker: "RELEASE v1.0.1 · OFFICIAL DOWNLOAD CENTER",
+      dlp_title: "Download JanusPic v1.0.1",
+      dlp_lead: "Cross-OS SIMD vector acceleration & Apple Silicon hardware direct release—available for Windows 10/11 (x64) and macOS (Apple Silicon & Intel, Developer ID signed), bundled with Qt 6.10, pro codecs, and all 28 built-in plugins.",
       dlp_tabs_aria: "Select operating system and CPU architecture",
       dlp_tab_win: "Windows 10 / 11",
       dlp_tab_mac_arm: "macOS Apple Silicon",
       dlp_tab_mac_x64: "macOS Intel",
-      dlp_chip_ver: "v1.0.0 Stable",
-      dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
-      dlp_chip_size: "63.6 MB ZIP / 114.2 MB Extracted",
+      dlp_chip_ver: "v1.0.1 Stable · Silicon Boost",
+      dlp_chip_os: "Windows 10 / 11 (64-bit x64 · AVX2+FMA)",
+      dlp_chip_size: "62.4 MB ZIP / 114.3 MB Extracted",
       dlp_chip_lic: "GPL-3.0-or-later / Apache-2.0",
       dlp_c1_code: "CHANNEL 01 · PRIMARY ORIGIN",
       dlp_c1_badge: "Direct HTTP/2 · No Sign-In",
       dlp_c1_title: "Official Direct Download (Recommended)",
-      dlp_c1_desc: "Stream the untouched portable ZIP directly from JanusPic.com over HTTP/2—no account login or third-party redirect required.",
-      dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip (66,662,819 bytes)",
-      dlp_c1_t2: "All 28 plugins, Qt 6.10 & VC++ runtime self-contained",
+      dlp_c1_desc: "Stream the untouched v1.0.1 portable ZIP directly from JanusPic.com over HTTP/2—now powered by AVX2+FMA / SSE4.2 vector kernels (up to 76.7× faster).",
+      dlp_c1_t1: "JanusPic-1.0.1-portable-x64.zip (65,456,795 bytes)",
+      dlp_c1_t2: "AVX2+FMA / SSE4.2 vector engine, all 28 plugins, Qt 6.10 & VC++ runtime",
       dlp_c1_t3: "Bit-for-bit identical to the cryptographic SHA-256 seal",
-      dlp_c1_cta: "Direct Download Windows x64 (.zip · 63.6 MB)",
+      dlp_c1_cta: "Direct Download Windows x64 (.zip · 62.4 MB)",
       dlp_c1_sub: "Inspect official SHA256SUMS.txt →",
       dlp_c2_code: "CHANNEL 02 · GITHUB OPEN-SOURCE",
       dlp_c2_badge: "Global CDN · Verifiable Source",
       dlp_c2_title: "GitHub Release Mirror",
-      dlp_c2_desc: "Hosted on the public GitHub repository Releases—offering the exact same release packages, checksum manifest, release notes, and v1.0.0 corresponding source.",
+      dlp_c2_desc: "Hosted on the public GitHub repository Releases—offering the exact same release packages, checksum manifest, release notes, and v1.0.1 corresponding source.",
       dlp_c2_t1: "Distributed via GitHub Objects global edge CDN",
       dlp_c2_t2: "Displays GitHub-computed sha256 asset digest publicly",
-      dlp_c2_t3: "Includes v1.0.0 source tag & GPL-3.0 / Apache-2.0 notices",
+      dlp_c2_t3: "Includes v1.0.1 source tag & GPL-3.0 / Apache-2.0 notices",
       dlp_c2_cta: "GitHub Release · Windows x64 (.zip)",
-      dlp_c2_sub: "Open GitHub v1.0.0 Release Page →",
+      dlp_c2_sub: "Open GitHub v1.0.1 Release Page →",
       dlp_s2_kicker: "VERIFY & LAUNCH",
       dlp_s2_title: "Cryptographic Seal & Three-Step Portable Setup",
       dlp_v_title: "SHA-256 Cryptographic Digest",
@@ -1051,29 +1291,82 @@
       dlp_q_title: "Three Steps to Launch",
       dlp_q1_t: "Extract Anywhere",
       dlp_q1_d: "Unzip into any user folder (e.g. D:\\Apps\\JanusPic). No installer elevation, kernel drivers, or background indexing services.",
-      dlp_q2_t: "Run & Optional File Associations",
-      dlp_q2_d: "Launch JanusPic.exe immediately. Optional file associations, Explorer thumbnails, and tray hotkeys can be toggled anytime in Settings.",
+      dlp_q2_t: "Auto-Detected AVX2 / SSE4.2",
+      dlp_q2_d: "Launch JanusPic.exe immediately—CPUID+XGETBV automatically dispatches AVX2+FMA or SSE4.2 kernels with zero configuration.",
       dlp_q3_t: "On-Demand Sandboxed Local AI",
       dlp_q3_d: "AI Matting, Upscale, and Inpaint models stay out of the base archive and download on first use with pinned SHA-256 verification.",
       dlp_s3_kicker: "PLATFORMS & SPECIFICATIONS",
       dlp_s3_title: "Multi-Platform Build Matrix & System Specs",
       dlp_p1_name: "Windows 10 / 11 (x64)",
-      dlp_p1_badge: "v1.0.0 Available",
-      dlp_p1_desc: "Full Direct3D 11 RHI tiled acceleration, Explorer thumbnail provider, offline Windows.Media.Ocr, global hotkey capture, and Job-isolated AI.",
-      dlp_p1_link: "Download Windows x64 (.zip · 63.6 MB)",
-      dlp_p1_meta: "Win10 1809+ / Win11 x64 · ~85 MiB viewing RAM (16 GB+ rec. for BiRefNet)",
+      dlp_p1_badge: "v1.0.1 Available",
+      dlp_p1_desc: "Full Direct3D 11 RHI tiled acceleration, 256-bit AVX2+FMA vector kernels (up to 76.7× faster), Explorer thumbnails, Windows.Media.Ocr, and Job-isolated AI.",
+      dlp_p1_link: "Download Windows x64 (.zip · 62.4 MB)",
+      dlp_p1_meta: "Win10 1809+ / Win11 x64 · ~85 MiB viewing RAM (+0 MiB idle delta)",
       dlp_p2_name: "macOS (arm64 / Intel)",
-      dlp_p2_badge: "v1.0.0 Available",
-      dlp_p2_desc: "Native Cocoa full-size chrome, QRhi::Metal zero-copy tile rendering, AVFoundation video thumbnails, and Developer ID signed dual-arch DMGs.",
-      dlp_p2_link_arm: "Apple Silicon (.dmg · 64.2 MB)",
+      dlp_p2_badge: "v1.0.1 Available",
+      dlp_p2_desc: "Apple Silicon exclusive 16 KiB page-aligned Metal UMA zero-copy textures, CoreML 16-core ANE persistent cache & ImageIO+vImage; Intel Mac gets 24.7× AVX2 boost.",
+      dlp_p2_link_arm: "Apple Silicon (.dmg · 63.7 MB)",
       dlp_p2_link_x64: "Intel x64 (.dmg · 61.0 MB)",
       dlp_p2_meta: "Apple Silicon (macOS 15.0+) & Intel x64 (macOS 14.0+) · Developer ID Signed",
       dlp_p3_name: "Linux (X11 / Wayland)",
       dlp_p3_badge: "Source Ready",
-      dlp_p3_desc: "X11 / Wayland desktop integration and AppImage / .deb build pipelines (packaging/linux/) are open-source in the repository.",
+      dlp_p3_desc: "Shares the full x86_64 AVX2+FMA / SSE4.2 and ARM64 NEON operator pools alongside X11 / Wayland integration and AppImage / .deb packaging.",
       dlp_p3_link: "View Source & Build Scripts →",
-      dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · See scripts/ci-linux.sh",
-      dlp_lic_note: "Open-Source Compliance: Binary release corresponds 1:1 to GitHub tag v1.0.0."
+      dlp_p3_meta: "x86_64 & aarch64 · Qt 6.10 + CMake 3.28+ · See scripts/ci-linux.sh",
+      dlp_lic_note: "Open-Source Compliance: Binary release corresponds 1:1 to GitHub tag v1.0.1 (25b7614).",
+      clp_kicker: "RELEASE CHRONICLE · VERSION HISTORY",
+      clp_title: "JanusPic Release Changelog",
+      clp_lead: "Every milestone backed by real-hardware benchmarks, Git tags, and SHA-256 cryptographic seals—chronicling JanusPic from its dual-souled genesis to silicon-level hardware mastery.",
+      clp_jump_101: "v1.0.1 · Silicon Overdrive (Latest)",
+      clp_jump_100: "v1.0.0 · Genesis Release",
+      clp_jump_gh: "GitHub Releases ↗",
+      cl_101_badge: "LATEST STABLE",
+      cl_101_date: "2026-12-29 · Tag v1.0.1 · Commit 25b7614",
+      cl_101_h2: "Silicon Overdrive: Orthogonal OS × ISA Vector Matrix & Apple Silicon Trinity Hardware Direct",
+      cl_101_k2_lbl: "Shared AVX2 Free Boost on Intel Mac",
+      cl_101_k4_sub: "+0 MiB Idle RAM · < +90 KiB Binary Delta",
+      cl_101_lead: "Breaking the barrier between operating systems and CPU microarchitectures: one orthogonal pool of per-TU isolated AVX2+FMA / SSE4.2 and ARMv8 NEON kernels accelerates Windows, macOS, and Linux alike—while Apple Silicon gains exclusive Unified Memory (UMA) zero-copy Metal textures, 16-core ANE CoreML persistent caching, and in-process ImageIO+vImage media pipelines. Verified up to 76.7× faster across 3 physical machines with +0 MiB idle RAM overhead and bit-exact memcmp == 0.",
+      cl_101_b1_code: "BATCH 01 · ISA DISPATCH & CORE",
+      cl_101_b1_title: "Runtime Microarchitecture Dispatch & Core Vectorization",
+      cl_101_b1_l1: "Added SimdDispatch (CPUID + OSXSAVE/XGETBV + ARMv8 NEON) with per-TU CMake flag isolation so older CPUs never encounter illegal VEX instructions.",
+      cl_101_b1_l2: "Vectorized Precision 16-bit ↔ float normalization, RGBA64 swizzles, and ImagePyramid quadtree downsampling (9.8× speedup on RGBA32F regions).",
+      cl_101_b1_l3: "Added JANUS_FORCE_SIMD_ISA downward clamping for deterministic multi-tier regression verification on a single host.",
+      cl_101_b2_code: "BATCH 02 · IMGKERNEL VECTOR ENGINE",
+      cl_101_b2_title: "Separable Resampling & Geometric Warp Vectorization",
+      cl_101_b2_l1: "Vectorized 8-bit and 16-bit separable Lanczos4 / Mitchell horizontal & vertical passes in AVX2+FMA and NEON (10.3× single-core speedup; 3.55 ms 6MP on Apple M6).",
+      cl_101_b2_l2: "Accelerated arbitrary-angle rotation and affine warp up to 8.1× by eliminating scalar MSVC CRT lround / fmod bottlenecks.",
+      cl_101_b2_l3: "Enforced target-wide -ffp-contract=off and /fp:precise across janus-imgkernel to guarantee strict memcmp == 0 across Scalar, SSE4.2, AVX2, and NEON.",
+      cl_101_b3_code: "BATCH 03 · 16-BIT COLOR & 3D LUT",
+      cl_101_b3_title: "Precision Grading, Clarity Convolution & .cube 3D LUT",
+      cl_101_b3_l1: "Division-free box-approximated Gaussian Clarity dropped from 6,902.6 ms to 90.0 ms on Windows x64 (76.7×), 24.7× on Intel Mac, and 11.9× on Apple M6 (34.0 ms).",
+      cl_101_b3_l2: "17³ .cube trilinear 3D LUT interpolation accelerated by 32.6× (Windows x64), 10.0× (Intel Mac), and 7.3× (Apple M6 at 12.7 ms).",
+      cl_101_b3_l3: "Vectorized 14-slider tone curves, worst-case 8-band HSL grading, and 16-bit ConvertEngine RAW development (16.0×–17.6× faster).",
+      cl_101_b4_code: "BATCH 04 · APPLE SILICON EXCLUSIVE",
+      cl_101_b4_title: "Apple Silicon (M1–M6) Three-Pillar Hardware Direct",
+      cl_101_b4_l1: "UMA ↔ QRhi::Metal Zero-Copy Texture Bridge: 16 KiB page-aligned buffers wrap via MTLBuffer NoCopy directly into Metal textures with Qt COW write-detach immunity.",
+      cl_101_b4_l2: "CoreML EP (16-Core ANE + GPU) Persistent Cache: Compiles ONNX into reusable .mlmodelc bundles with 3-tier self-healing fallback on corrupted/read-only caches.",
+      cl_101_b4_l3: "In-Process ImageIO + Accelerate/vImage Thumbnails: Direct CGImageSource subsampling + vImage SIMD unpremultiply eliminates QuickLook XPC round-trips.",
+      cl_tbl_caption: "3-Machine Empirical Median Benchmarks (Release · P50 Latency)",
+      cl_tbl_col_op: "Benchmark Workload",
+      cl_tbl_col_win: "Win x64 (i7-12700K)",
+      cl_tbl_col_macx: "Mac Intel (i9-8950HK)",
+      cl_tbl_col_m6: "Mac Apple M6 (arm64)",
+      cl_101_assets_title: "v1.0.1 Signed Release Packages & SHA-256 Seals",
+      cl_100_badge: "GENESIS MILESTONE",
+      cl_100_date: "2026-12-28 · Tag v1.0.0",
+      cl_100_h2: "Genesis Release: Seven-Pillar Viewing Micro-Kernel, 28-Plugin Forge & Tri-Binary Launch",
+      cl_100_lead: "The inaugural stable release of JanusPic—establishing the dual-souled architecture of a 0.025 ms viewing micro-kernel paired with 28 modular plugins, 96 MiB quadtree tile pyramid, 16-bit RGBA64 single-pass ICC color, process-isolated offline AI, and signed Windows x64 & dual-arch macOS releases.",
+      cl_100_b1_code: "PILLAR 01 · MIRROR MICRO-KERNEL",
+      cl_100_b1_title: "Seven-Domain Viewing Kernel & 16-Bit Color Path",
+      cl_100_b1_l1: "Generational async decoding, neighbor prefetch, and tombstone-guarded LRU FrameCache (0.025 ms hit; 4.2 ms per scroll step on 10,000-image folders).",
+      cl_100_b1_l2: "96 MiB quadtree tile pyramid & native tiled TIFF region reads; full RGBA64 / Grayscale16 precision with single-pass display ICC mapping.",
+      cl_100_b1_l3: "Native decoding for JPEG, PNG, WebP, APNG, HEIC, AVIF, JXL, RAW, OpenEXR, PSD, plus extraction-free ZIP / RAR / 7z / CBZ comic archives.",
+      cl_100_b2_code: "PILLAR 02 · 28-PLUGIN FORGE & SANDBOX AI",
+      cl_100_b2_title: "28 Built-In Plugins & Signed Cross-Platform Packages",
+      cl_100_b2_l1: "janus-plugin-2.3 dual-ABI gate governing 28 plugins (16 resident + 12 zero-startup-RAM lazy stubs) sharing one versioned EditorSession undo stack.",
+      cl_100_b2_l2: "Process-isolated JanusAiWorker running offline BiRefNet / MODNet matting, Real-ESRGAN super-resolution, and LaMa inpainting locally.",
+      cl_100_b2_l3: "Shipped Windows 10/11 x64 portable ZIP and Developer ID Application signed macOS DMGs for both Apple Silicon (arm64) and Intel (x86_64).",
+      cl_100_assets_title: "v1.0.0 Historical Archive Packages & SHA-256 Seals"
     }
   };
 
@@ -1084,6 +1377,7 @@
   var activeTier = "L2";
   var activeFilter = "all";
   var activeDlPlatform = "win-x64";
+  var activeSiMachine = "win-x64";
   var isExploded = false;
 
   var dom = {};
@@ -1166,6 +1460,10 @@
     dom.dlStep3Title = document.getElementById("dlStep3Title");
     dom.dlStep3Desc = document.getElementById("dlStep3Desc");
     dom.dlCliCode = document.getElementById("dlCliCode");
+    dom.siTabs = document.querySelectorAll(".silicon-mach-tab");
+    dom.siArenaPanel = document.getElementById("siliconArenaPanel");
+    dom.siChipMeta = document.getElementById("siliconChipMeta");
+    dom.siRows = document.querySelectorAll(".silicon-bench-row");
     dom.i18nEls = null;
     dom.i18nAriaEls = null;
     dom.i18nAltEls = null;
@@ -1438,6 +1736,46 @@
     }
   }
 
+  function setSiliconMachine(machId, shouldAnnounce) {
+    if (!Object.prototype.hasOwnProperty.call(SILICON_BENCHMARKS, machId)) return;
+    activeSiMachine = machId;
+    var data = SILICON_BENCHMARKS[machId];
+    if (!dom.siTabs || !dom.siTabs.length) return;
+
+    for (var i = 0; i < dom.siTabs.length; i++) {
+      var tab = dom.siTabs[i];
+      var isSel = tab.getAttribute("data-si-mach") === machId;
+      tab.setAttribute("aria-selected", isSel ? "true" : "false");
+      tab.setAttribute("tabindex", isSel ? "0" : "-1");
+      if (isSel && dom.siArenaPanel && tab.id) {
+        dom.siArenaPanel.setAttribute("aria-labelledby", tab.id);
+      }
+    }
+
+    if (dom.siArenaPanel) {
+      dom.siArenaPanel.setAttribute("data-si-mach", machId);
+    }
+
+    if (dom.siChipMeta) {
+      dom.siChipMeta.textContent = data.chip[lang] || data.chip.zh;
+    }
+
+    for (var r = 0; r < dom.siRows.length && r < data.rows.length; r++) {
+      var rowEl = dom.siRows[r];
+      var item = data.rows[r];
+      var oldEl = rowEl.querySelector(".silicon-ms-old");
+      var newEl = rowEl.querySelector(".silicon-ms-new");
+      var multEl = rowEl.querySelector(".silicon-mult-pill");
+      if (oldEl) oldEl.textContent = item.oldMs;
+      if (newEl) newEl.textContent = item.newMs;
+      if (multEl) multEl.textContent = item.mult;
+    }
+
+    if (shouldAnnounce) {
+      announce(data.announce[lang] || data.announce.zh);
+    }
+  }
+
   function setConstellationFilter(filter, shouldAnnounce) {
     if (!dom.filterBtns.length && !dom.starItems.length) return;
     if (filter !== "all" && filter !== "resident" && filter !== "lazy") return;
@@ -1522,10 +1860,13 @@
     var isEn = nextLang === "en";
     var is404 = docEl.getAttribute("data-page-404") === "true";
     var isDownload = docEl.getAttribute("data-page-download") === "true";
+    var isChangelog = docEl.getAttribute("data-page-changelog") === "true";
     var dict = I18N[nextLang];
     var targetTitle = is404 && dict.doc_title_404
       ? dict.doc_title_404
-      : (isDownload && dict.doc_title_dl ? dict.doc_title_dl : dict.doc_title);
+      : (isDownload && dict.doc_title_dl
+          ? dict.doc_title_dl
+          : (isChangelog && dict.doc_title_cl ? dict.doc_title_cl : dict.doc_title));
 
     if (persist) {
       try {
@@ -1559,6 +1900,7 @@
     setMode(activeMode, true);
     setPyramidTier(activeTier, false);
     setDownloadPlatform(activeDlPlatform, false);
+    setSiliconMachine(activeSiMachine, false);
 
     if (docEl.getAttribute("lang") !== htmlLang) {
       docEl.setAttribute("lang", htmlLang);
@@ -1576,12 +1918,22 @@
     if (!dom.navTrack || !dom.navSlider || !dom.navLinks.length) return;
 
     var isDownloadPage = docEl.getAttribute("data-page-download") === "true";
+    var isChangelogPage = docEl.getAttribute("data-page-changelog") === "true";
     var targetLink = hoveredNavLink;
     var standby = false;
 
     if (!targetLink && isDownloadPage) {
       dom.navSlider.classList.remove("is-ready");
       return;
+    }
+
+    if (!targetLink && isChangelogPage) {
+      for (var cIdx = 0; cIdx < dom.navLinks.length; cIdx++) {
+        if (dom.navLinks[cIdx].classList.contains("is-active")) {
+          targetLink = dom.navLinks[cIdx];
+          break;
+        }
+      }
     }
 
     if (!targetLink) {
@@ -2016,6 +2368,7 @@
     var initialPlat = detectInitialDlPlatform();
     if (initialPlat !== "win-x64") {
       setDownloadPlatform(initialPlat, false);
+      setSiliconMachine(initialPlat, false);
     }
 
     var initialLang = readSavedLang();
@@ -2115,6 +2468,9 @@
     window.setTimeout(function () {
       bindSegmentedGroup(dom.pyramidBtns, setPyramidTier, "data-tier");
       bindSegmentedGroup(dom.filterBtns, setConstellationFilter, "data-filter");
+      if (dom.siTabs && dom.siTabs.length) {
+        bindSegmentedGroup(dom.siTabs, setSiliconMachine, "data-si-mach");
+      }
       bindModeControls();
       initChapterObserver();
       initNavReticle();
