@@ -2,6 +2,152 @@
   "use strict";
 
   var SHA256_FULL = "9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88";
+  var DL_PACKAGES = {
+    "win-x64": {
+      id: "win-x64",
+      file: "JanusPic-1.0.0-portable-x64.zip",
+      directHref: "/downloads/JanusPic-1.0.0-portable-x64.zip",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-portable-x64.zip",
+      sha: "9190737c47b70b4c216161817e995a5bcb207a7e4aa86237d5f17fb7e3df7b88",
+      shaTwoLine: "9190737c47b70b4c216161817e995a5b\ncb207a7e4aa86237d5f17fb7e3df7b88",
+      shaShort: "9190737c…e3df7b88",
+      verifyCmd1: "Get-FileHash .\\JanusPic-1.0.0-portable-x64.zip -Algorithm SHA256",
+      verifyCmd2: "certutil -hashfile JanusPic-1.0.0-portable-x64.zip SHA256",
+      cliCmd: "JanusPic.exe [--tray-start] [-f|--fullscreen] [-s|--slideshow] [path...]",
+      zh: {
+        announce: "已切换至 Windows 10 / 11 (x64) 绿色便携版",
+        chipOs: "Windows 10 / 11 (64-bit x64)",
+        chipSize: "63.6 MB 压缩 / 114.2 MB 解压",
+        c1Desc: "由 JanusPic.com 官方服务器直出原始绿色便携包字节流，无需登录账号或跳转第三方平台，即点即下。",
+        c1T1: "JanusPic-1.0.0-portable-x64.zip（66,662,819 字节）",
+        c1T2: "内置全部 28 款插件、Qt 6.10 与 VC++ 运行库",
+        c1T3: "原始发布包零二次重打包，字节级匹配 SHA-256 印鉴",
+        c1Cta: "官网直连下载 Windows x64 (.zip · 63.6 MB)",
+        c2Cta: "GitHub Release 下载 Windows x64 (.zip)",
+        verifyLbl: "PowerShell / CMD 校验命令",
+        q1T: "解压至任意目录",
+        q1D: "将 ZIP 解压到任意无特权文件夹（如 D:\\Apps\\JanusPic），无需管理员安装，不写系统驱动与后台驻留服务。",
+        q2T: "双击启动与按需关联",
+        q2D: "运行 JanusPic.exe 即可秒开看图；如需双击图片默认打开或资源管理器缩略图，可在「设置 → 文件关联」一键开启或随时撤销。",
+        q3T: "本地 AI 模型按需拉取",
+        q3D: "抠图、超分与消除模型默认不随主包捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，离线运行于 Job 沙箱子进程。"
+      },
+      en: {
+        announce: "Selected Windows 10 / 11 (x64) Portable ZIP",
+        chipOs: "Windows 10 / 11 (64-bit x64)",
+        chipSize: "63.6 MB ZIP / 114.2 MB Extracted",
+        c1Desc: "Stream the untouched portable ZIP directly from JanusPic.com over HTTP/2—no account login or third-party redirect required.",
+        c1T1: "JanusPic-1.0.0-portable-x64.zip (66,662,819 bytes)",
+        c1T2: "All 28 plugins, Qt 6.10 & VC++ runtime self-contained",
+        c1T3: "Bit-for-bit identical to the cryptographic SHA-256 seal",
+        c1Cta: "Direct Download Windows x64 (.zip · 63.6 MB)",
+        c2Cta: "GitHub Release · Windows x64 (.zip)",
+        verifyLbl: "PowerShell / CMD Verification",
+        q1T: "Extract Anywhere",
+        q1D: "Unzip into any user folder (e.g. D:\\Apps\\JanusPic). No installer elevation, kernel drivers, or background indexing services.",
+        q2T: "Run & Optional File Associations",
+        q2D: "Launch JanusPic.exe immediately. Optional file associations, Explorer thumbnails, and tray hotkeys can be toggled anytime in Settings.",
+        q3T: "On-Demand Sandboxed Local AI",
+        q3D: "AI Matting, Upscale, and Inpaint models stay out of the base archive and download on first use with pinned SHA-256 verification."
+      }
+    },
+    "mac-arm64": {
+      id: "mac-arm64",
+      file: "JanusPic-1.0.0-darwin-arm64.dmg",
+      directHref: "/downloads/JanusPic-1.0.0-darwin-arm64.dmg",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-darwin-arm64.dmg",
+      sha: "fa1ca746380e35d358f04803c85e06bd75018bd0d15b00bd2bd235bd99ee49f8",
+      shaTwoLine: "fa1ca746380e35d358f04803c85e06bd\n75018bd0d15b00bd2bd235bd99ee49f8",
+      shaShort: "fa1ca746…99ee49f8",
+      verifyCmd1: "shasum -a 256 JanusPic-1.0.0-darwin-arm64.dmg",
+      verifyCmd2: "codesign --verify --deep --strict -vv /Applications/JanusPic.app",
+      cliCmd: "/Applications/JanusPic.app/Contents/MacOS/JanusPic [-f|--fullscreen] [-s|--slideshow] [path...]",
+      zh: {
+        announce: "已切换至 macOS Apple Silicon (arm64) 签名 DMG",
+        chipOs: "macOS 15.0+ (Apple Silicon M1–M4+)",
+        chipSize: "64.2 MB DMG · Developer ID 已签名",
+        c1Desc: "由 JanusPic.com 官方服务器直出 Apple Silicon 原生 DMG 磁盘映像，免登录即点即下，拖入应用程序即可启用 Metal 加速。",
+        c1T1: "JanusPic-1.0.0-darwin-arm64.dmg（67,309,836 字节）",
+        c1T2: "内置全部 28 款插件、Qt 6.10、Metal RHI 与 JanusAiWorker",
+        c1T3: "Apple Developer ID Application 证书与强化运行时签名",
+        c1Cta: "官网直连下载 macOS Apple Silicon (.dmg · 64.2 MB)",
+        c2Cta: "GitHub Release 下载 Apple Silicon (.dmg)",
+        verifyLbl: "macOS 终端校验与签名核验",
+        q1T: "挂载 DMG 并拖入应用程序",
+        q1D: "双击打开 .dmg 映像，将 JanusPic.app 拖入 /Applications（应用程序）目录；卸载时移至废纸篓即净退无痕。",
+        q2T: "Developer ID 签名与首次打开",
+        q2D: "已采用 Developer ID Application (Team BD39TQXG8W) 签名；若首次启动提示未公证拦截，在访达按住 Control 点击应用选「打开」即可。",
+        q3T: "本地 AI 模型按需拉取",
+        q3D: "抠图、超分与消除模型默认不随 DMG 捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，运行于独立 JanusAiWorker 进程。"
+      },
+      en: {
+        announce: "Selected macOS Apple Silicon (arm64) Signed DMG",
+        chipOs: "macOS 15.0+ (Apple Silicon M1–M4+)",
+        chipSize: "64.2 MB DMG · Developer ID Signed",
+        c1Desc: "Stream the native Apple Silicon DMG directly from JanusPic.com over HTTP/2—drag to Applications for instant Metal GPU acceleration.",
+        c1T1: "JanusPic-1.0.0-darwin-arm64.dmg (67,309,836 bytes)",
+        c1T2: "All 28 plugins, Qt 6.10, Metal RHI & JanusAiWorker bundled",
+        c1T3: "Signed with Apple Developer ID Application & Hardened Runtime",
+        c1Cta: "Direct Download macOS Apple Silicon (.dmg · 64.2 MB)",
+        c2Cta: "GitHub Release · Apple Silicon (.dmg)",
+        verifyLbl: "macOS Terminal & Signature Verification",
+        q1T: "Mount DMG & Drag to Applications",
+        q1D: "Open the .dmg image and drag JanusPic.app into /Applications; move it to Trash anytime to uninstall cleanly.",
+        q2T: "Developer ID Signed First Launch",
+        q2D: "Signed with Developer ID Application (BD39TQXG8W); if Gatekeeper prompts on first run, Control-click JanusPic.app in Finder and choose Open.",
+        q3T: "On-Demand Sandboxed Local AI",
+        q3D: "AI Matting, Upscale, and Inpaint models download on first use with pinned SHA-256 verification and run inside isolated JanusAiWorker."
+      }
+    },
+    "mac-x64": {
+      id: "mac-x64",
+      file: "JanusPic-1.0.0-darwin-x64.dmg",
+      directHref: "/downloads/JanusPic-1.0.0-darwin-x64.dmg",
+      ghHref: "https://github.com/mrQzs/JanusPic/releases/download/v1.0.0/JanusPic-1.0.0-darwin-x64.dmg",
+      sha: "ac7d9bf9e10f2e0a09304666c834ee4e2387f58fccf7a544754b4f50939ff934",
+      shaTwoLine: "ac7d9bf9e10f2e0a09304666c834ee4e\n2387f58fccf7a544754b4f50939ff934",
+      shaShort: "ac7d9bf9…939ff934",
+      verifyCmd1: "shasum -a 256 JanusPic-1.0.0-darwin-x64.dmg",
+      verifyCmd2: "codesign --verify --deep --strict -vv /Applications/JanusPic.app",
+      cliCmd: "/Applications/JanusPic.app/Contents/MacOS/JanusPic [-f|--fullscreen] [-s|--slideshow] [path...]",
+      zh: {
+        announce: "已切换至 macOS Intel (x86_64) 签名 DMG",
+        chipOs: "macOS 14.0+ (Intel x86_64)",
+        chipSize: "61.0 MB DMG · Developer ID 已签名",
+        c1Desc: "由 JanusPic.com 官方服务器直出 Intel x86_64 原生 DMG 磁盘映像，免登录即点即下，完整内置专业编解码与 Metal 渲染管线。",
+        c1T1: "JanusPic-1.0.0-darwin-x64.dmg（63,946,766 字节）",
+        c1T2: "内置全部 28 款插件、Qt 6.10、Metal RHI 与 JanusAiWorker",
+        c1T3: "Apple Developer ID Application 证书与强化运行时签名",
+        c1Cta: "官网直连下载 macOS Intel (.dmg · 61.0 MB)",
+        c2Cta: "GitHub Release 下载 macOS Intel (.dmg)",
+        verifyLbl: "macOS 终端校验与签名核验",
+        q1T: "挂载 DMG 并拖入应用程序",
+        q1D: "双击打开 .dmg 映像，将 JanusPic.app 拖入 /Applications（应用程序）目录；卸载时移至废纸篓即净退无痕。",
+        q2T: "Developer ID 签名与首次打开",
+        q2D: "已采用 Developer ID Application (Team BD39TQXG8W) 签名；若首次启动提示未公证拦截，在访达按住 Control 点击应用选「打开」即可。",
+        q3T: "本地 AI 模型按需拉取",
+        q3D: "抠图、超分与消除模型默认不随 DMG 捆绑膨胀体积；首次点击对应 AI 工具时按固定 SHA-256 清单下载，运行于独立 JanusAiWorker 进程。"
+      },
+      en: {
+        announce: "Selected macOS Intel (x86_64) Signed DMG",
+        chipOs: "macOS 14.0+ (Intel x86_64)",
+        chipSize: "61.0 MB DMG · Developer ID Signed",
+        c1Desc: "Stream the native Intel x86_64 DMG directly from JanusPic.com over HTTP/2—self-contained with pro codecs and Metal tile rendering.",
+        c1T1: "JanusPic-1.0.0-darwin-x64.dmg (63,946,766 bytes)",
+        c1T2: "All 28 plugins, Qt 6.10, Metal RHI & JanusAiWorker bundled",
+        c1T3: "Signed with Apple Developer ID Application & Hardened Runtime",
+        c1Cta: "Direct Download macOS Intel (.dmg · 61.0 MB)",
+        c2Cta: "GitHub Release · macOS Intel (.dmg)",
+        verifyLbl: "macOS Terminal & Signature Verification",
+        q1T: "Mount DMG & Drag to Applications",
+        q1D: "Open the .dmg image and drag JanusPic.app into /Applications; move it to Trash anytime to uninstall cleanly.",
+        q2T: "Developer ID Signed First Launch",
+        q2D: "Signed with Developer ID Application (BD39TQXG8W); if Gatekeeper prompts on first run, Control-click JanusPic.app in Finder and choose Open.",
+        q3T: "On-Demand Sandboxed Local AI",
+        q3D: "AI Matting, Upscale, and Inpaint models download on first use with pinned SHA-256 verification and run inside isolated JanusAiWorker."
+      }
+    }
+  };
   var CHAPTER_IDS = [
     "ch-prologue",
     "ch-anatomy",
@@ -219,10 +365,10 @@
       gold_tagline: "一 眸 双 映",
       hero_slogan: "予凝望之眼一面澄镜，予创造之手一座熔炉。",
       hero_lead: "一体两面的桌面图像器物——在静默处极速观照毫厘光影，于方寸间从容调度二十八宿创作工坊。",
-      hero_cta_main: "官网直连下载 v1.0.0",
+      hero_cta_main: "下载 v1.0.0（Win / macOS）",
       hero_cta_gh: "GitHub Release 下载",
       hero_cta_sub: "校验摘要 SHA-256",
-      hero_sys: "Windows 10 / 11 x64 · 免安装解压即用 · 63.6 MB",
+      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · 28 宿插件全内置",
       copy_hint: "复制 SHA-256",
       copied_hint: "已复制 SHA-256",
       ch1_kicker: "第一章 · 空间解构",
@@ -469,7 +615,10 @@
       cov3_t: "绝不越界驻留",
       cov3_d: "绿色便携包自带 Qt 6.10、专业编解码与运行时；不写内核驱动，删去目录即如未至。",
       altar_title: "执此双映 · 静观万象",
-      dl_specs: "Windows 10 / 11 (64-bit x64) · 绿色免安装 ZIP (63.6 MB / 解压 114.2 MB) · 28 宿插件全内置",
+      dl_specs: "Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) & Intel (x64) 签名版 · 28 宿插件全内置",
+      dl_quick_win: "Windows x64 (.zip · 63.6 MB)",
+      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 64.2 MB)",
+      dl_quick_mac_x64: "macOS Intel (.dmg · 61.0 MB)",
       epilogue_cta_sha: "核验 SHA-256 清单",
       oss_repo_link: "GitHub 开源仓库",
       oss_src_link: "v1.0.0 对应完整源码",
@@ -490,7 +639,11 @@
       footer_dl_nav: "下载中心",
       dlp_kicker: "RELEASE v1.0.0 · 官方发行中心",
       dlp_title: "获取 JanusPic｜双映 v1.0.0",
-      dlp_lead: "一体两面的桌面图像工作台——自带 Qt 6.10 运行时、全套专业编解码器、FFmpeg 配乐后端与 28 款内置插件。免安装解压即用，不写内核驱动，删去目录即净退无痕。",
+      dlp_lead: "一体两面的跨平台桌面图像工作台——现已发布 Windows 10/11 (x64) 免安装便携版与 macOS (Apple Silicon / Intel) Developer ID 签名版，完整内置 Qt 6.10、专业编解码器与全部 28 款插件。",
+      dlp_tabs_aria: "选择操作系统与芯片架构",
+      dlp_tab_win: "Windows 10 / 11",
+      dlp_tab_mac_arm: "macOS Apple Silicon",
+      dlp_tab_mac_x64: "macOS Intel",
       dlp_chip_ver: "v1.0.0 正式版 · Stable",
       dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
       dlp_chip_size: "63.6 MB 压缩 / 114.2 MB 解压",
@@ -502,16 +655,16 @@
       dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip（66,662,819 字节）",
       dlp_c1_t2: "内置全部 28 款插件、Qt 6.10 与 VC++ 运行库",
       dlp_c1_t3: "原始发布包零二次重打包，字节级匹配 SHA-256 印鉴",
-      dlp_c1_cta: "官网直连下载 v1.0.0 (.zip · 63.6 MB)",
+      dlp_c1_cta: "官网直连下载 Windows x64 (.zip · 63.6 MB)",
       dlp_c1_sub: "查看官网 SHA256SUMS.txt 校验文件 →",
       dlp_c2_code: "CHANNEL 02 · GITHUB 开源源",
       dlp_c2_badge: "全球 CDN · 公开溯源",
       dlp_c2_title: "GitHub Release 下载",
-      dlp_c2_desc: "托管于 GitHub 官方开源仓库 Releases，提供完全一致的便携发行包、校验清单、版本发行纪要及 v1.0.0 完整对应源码。",
+      dlp_c2_desc: "托管于 GitHub 官方开源仓库 Releases，提供完全一致的发行包、校验清单、版本发行纪要及 v1.0.0 完整对应源码。",
       dlp_c2_t1: "GitHub Objects 全球边缘 CDN 分发",
       dlp_c2_t2: "公开展示 GitHub 官方计算的 sha256 资产摘要",
       dlp_c2_t3: "同页附带 v1.0.0 标签完整源码树与许可声明",
-      dlp_c2_cta: "GitHub Release 直链下载 (.zip)",
+      dlp_c2_cta: "GitHub Release 下载 Windows x64 (.zip)",
       dlp_c2_sub: "前往 GitHub v1.0.0 Release 详情页 →",
       dlp_s2_kicker: "校验与启程 · VERIFY & LAUNCH",
       dlp_s2_title: "密码学印鉴与三步免安装指南",
@@ -530,14 +683,18 @@
       dlp_p1_name: "Windows 10 / 11 (x64)",
       dlp_p1_badge: "v1.0.0 已发布",
       dlp_p1_desc: "完整支持 Direct3D 11 RHI 瓦片硬件加速、资源管理器缩略图扩展、Windows.Media.Ocr 离线识字、全局热键截图与 Job 隔离本地 AI。",
+      dlp_p1_link: "下载 Windows x64 (.zip · 63.6 MB)",
       dlp_p1_meta: "Win10 1809+ / Win11 x64 · 常规看图 ~85 MiB RAM（BiRefNet 建议 16 GB+）",
       dlp_p2_name: "macOS (arm64 / Intel)",
-      dlp_p2_badge: "源码可构建",
-      dlp_p2_desc: "原生 Cocoa 全尺寸标题栏、QRhi::Metal GPU 零拷贝瓦片渲染、AVFoundation 缩略图与 .dmg 打包脚本（packaging/macos/）已在仓库就绪。",
-      dlp_p2_meta: "arm64 & x86_64 · Qt 6.10 + CMake 3.28+ · 公证发行包筹备中",
+      dlp_p2_badge: "v1.0.0 已发布",
+      dlp_p2_desc: "原生 Cocoa 全尺寸标题栏、QRhi::Metal GPU 零拷贝瓦片渲染、AVFoundation 视频缩略图与 Developer ID Application 签名双架构 DMG 现已发布。",
+      dlp_p2_link_arm: "Apple Silicon (.dmg · 64.2 MB)",
+      dlp_p2_link_x64: "Intel x64 (.dmg · 61.0 MB)",
+      dlp_p2_meta: "Apple Silicon (macOS 15.0+) & Intel x64 (macOS 14.0+) · Developer ID 已签名",
       dlp_p3_name: "Linux (X11 / Wayland)",
       dlp_p3_badge: "源码可构建",
       dlp_p3_desc: "X11 / Wayland 桌面集成、门户交互与 AppImage / .deb 打包构建管线（packaging/linux/）已同步开源，支持本地编译运行。",
+      dlp_p3_link: "查看 GitHub 源码与构建脚本 →",
       dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · 见仓库 scripts/ci-linux.sh",
       dlp_lic_note: "开源合规承诺：本发行包与 GitHub v1.0.0 标签源码严格一一对应。"
     },
@@ -585,10 +742,10 @@
       gold_tagline: "ONE VISION · TWO FACES",
       hero_slogan: "A serene glass for eyes that contemplate; a precision forge for hands that shape.",
       hero_lead: "One dual-souled desktop instrument—engineered for zero-latency viewing and boundless modular craft.",
-      hero_cta_main: "Direct Download v1.0.0 (x64)",
+      hero_cta_main: "Download v1.0.0 (Win / macOS)",
       hero_cta_gh: "GitHub Release",
       hero_cta_sub: "SHA256SUMS.txt",
-      hero_sys: "Windows 10 / 11 x64 · Zero-install Portable ZIP · 63.6 MB",
+      hero_sys: "Windows 10/11 x64 · macOS Apple Silicon & Intel · All 28 Plugins Built-In",
       copy_hint: "Copy SHA-256",
       copied_hint: "SHA-256 Copied",
       ch1_kicker: "CHAPTER I · SPATIAL ANATOMY",
@@ -835,7 +992,10 @@
       cov3_t: "Zero Kernel Bloat",
       cov3_d: "Self-contained ZIP with Qt 6.10, full codecs, and runtime; no kernel drivers, and deleting the folder removes all.",
       altar_title: "Acquire JanusPic 1.0.0",
-      dl_specs: "Windows 10 / 11 (64-bit x64) · Portable ZIP (63.6 MB / 114.2 MB Extracted) · All 28 Plugins Built-In",
+      dl_specs: "Windows 10/11 (x64) Portable · macOS Apple Silicon (arm64) & Intel (x64) Signed DMGs · All 28 Plugins",
+      dl_quick_win: "Windows x64 (.zip · 63.6 MB)",
+      dl_quick_mac_arm: "macOS Apple Silicon (.dmg · 64.2 MB)",
+      dl_quick_mac_x64: "macOS Intel (.dmg · 61.0 MB)",
       epilogue_cta_sha: "Verify SHA256SUMS.txt",
       oss_repo_link: "GitHub Repository",
       oss_src_link: "v1.0.0 Corresponding Source",
@@ -856,7 +1016,11 @@
       footer_dl_nav: "Download",
       dlp_kicker: "RELEASE v1.0.0 · OFFICIAL DOWNLOAD CENTER",
       dlp_title: "Download JanusPic v1.0.0",
-      dlp_lead: "The dual-souled desktop image viewer & studio—bundled with Qt 6.10 runtime, pro codecs, FFmpeg audio backend, and all 28 built-in plugins. Zero-install portable archive; delete the folder to remove cleanly.",
+      dlp_lead: "The dual-souled desktop image viewer & studio—now available for Windows 10/11 (x64) and macOS (Apple Silicon & Intel, Developer ID signed), bundled with Qt 6.10, pro codecs, and all 28 built-in plugins.",
+      dlp_tabs_aria: "Select operating system and CPU architecture",
+      dlp_tab_win: "Windows 10 / 11",
+      dlp_tab_mac_arm: "macOS Apple Silicon",
+      dlp_tab_mac_x64: "macOS Intel",
       dlp_chip_ver: "v1.0.0 Stable",
       dlp_chip_os: "Windows 10 / 11 (64-bit x64)",
       dlp_chip_size: "63.6 MB ZIP / 114.2 MB Extracted",
@@ -868,16 +1032,16 @@
       dlp_c1_t1: "JanusPic-1.0.0-portable-x64.zip (66,662,819 bytes)",
       dlp_c1_t2: "All 28 plugins, Qt 6.10 & VC++ runtime self-contained",
       dlp_c1_t3: "Bit-for-bit identical to the cryptographic SHA-256 seal",
-      dlp_c1_cta: "Direct Download v1.0.0 (.zip · 63.6 MB)",
+      dlp_c1_cta: "Direct Download Windows x64 (.zip · 63.6 MB)",
       dlp_c1_sub: "Inspect official SHA256SUMS.txt →",
       dlp_c2_code: "CHANNEL 02 · GITHUB OPEN-SOURCE",
       dlp_c2_badge: "Global CDN · Verifiable Source",
       dlp_c2_title: "GitHub Release Mirror",
-      dlp_c2_desc: "Hosted on the public GitHub repository Releases—offering the exact same portable archive, checksum manifest, release notes, and v1.0.0 corresponding source.",
+      dlp_c2_desc: "Hosted on the public GitHub repository Releases—offering the exact same release packages, checksum manifest, release notes, and v1.0.0 corresponding source.",
       dlp_c2_t1: "Distributed via GitHub Objects global edge CDN",
       dlp_c2_t2: "Displays GitHub-computed sha256 asset digest publicly",
       dlp_c2_t3: "Includes v1.0.0 source tag & GPL-3.0 / Apache-2.0 notices",
-      dlp_c2_cta: "Download from GitHub Release (.zip)",
+      dlp_c2_cta: "GitHub Release · Windows x64 (.zip)",
       dlp_c2_sub: "Open GitHub v1.0.0 Release Page →",
       dlp_s2_kicker: "VERIFY & LAUNCH",
       dlp_s2_title: "Cryptographic Seal & Three-Step Portable Setup",
@@ -896,14 +1060,18 @@
       dlp_p1_name: "Windows 10 / 11 (x64)",
       dlp_p1_badge: "v1.0.0 Available",
       dlp_p1_desc: "Full Direct3D 11 RHI tiled acceleration, Explorer thumbnail provider, offline Windows.Media.Ocr, global hotkey capture, and Job-isolated AI.",
+      dlp_p1_link: "Download Windows x64 (.zip · 63.6 MB)",
       dlp_p1_meta: "Win10 1809+ / Win11 x64 · ~85 MiB viewing RAM (16 GB+ rec. for BiRefNet)",
       dlp_p2_name: "macOS (arm64 / Intel)",
-      dlp_p2_badge: "Source Ready",
-      dlp_p2_desc: "Native Cocoa full-size chrome, QRhi::Metal zero-copy tile rendering, AVFoundation thumbnails, and .dmg packaging (packaging/macos/) ready in repo.",
-      dlp_p2_meta: "arm64 & x86_64 · Qt 6.10 + CMake 3.28+ · Notarized DMG upcoming",
+      dlp_p2_badge: "v1.0.0 Available",
+      dlp_p2_desc: "Native Cocoa full-size chrome, QRhi::Metal zero-copy tile rendering, AVFoundation video thumbnails, and Developer ID signed dual-arch DMGs.",
+      dlp_p2_link_arm: "Apple Silicon (.dmg · 64.2 MB)",
+      dlp_p2_link_x64: "Intel x64 (.dmg · 61.0 MB)",
+      dlp_p2_meta: "Apple Silicon (macOS 15.0+) & Intel x64 (macOS 14.0+) · Developer ID Signed",
       dlp_p3_name: "Linux (X11 / Wayland)",
       dlp_p3_badge: "Source Ready",
       dlp_p3_desc: "X11 / Wayland desktop integration and AppImage / .deb build pipelines (packaging/linux/) are open-source in the repository.",
+      dlp_p3_link: "View Source & Build Scripts →",
       dlp_p3_meta: "x86_64 · Qt 6.10 + CMake 3.28+ · See scripts/ci-linux.sh",
       dlp_lic_note: "Open-Source Compliance: Binary release corresponds 1:1 to GitHub tag v1.0.0."
     }
@@ -915,6 +1083,7 @@
   var activeChapter = "ch-prologue";
   var activeTier = "L2";
   var activeFilter = "all";
+  var activeDlPlatform = "win-x64";
   var isExploded = false;
 
   var dom = {};
@@ -967,8 +1136,36 @@
     dom.starItems = document.querySelectorAll(".plugin-star-item");
     dom.copyShaBtn = document.getElementById("copyShaBtn");
     dom.copyShaLbl = document.getElementById("copyShaLabel");
+    dom.heroShaShort = document.getElementById("heroShaShort");
     dom.epilogueCopyShaBtn = document.getElementById("epilogueCopyShaBtn");
     dom.epilogueCopyShaLbl = document.getElementById("epilogueCopyShaLabel");
+    dom.epilogueShaDigest = document.getElementById("epilogueShaDigest");
+    dom.epilogueVerifyCmd = document.getElementById("epilogueVerifyCmd");
+    dom.epilogueCliCode = document.getElementById("epilogueCliCode");
+
+    dom.dlPlatTabs = document.querySelectorAll(".dl-plat-tab");
+    dom.dlChannelsPanel = document.getElementById("dl-channels");
+    dom.dlChipOs = document.getElementById("dlChipOs");
+    dom.dlChipSize = document.getElementById("dlChipSize");
+    dom.dlC1Desc = document.getElementById("dlC1Desc");
+    dom.dlC1T1 = document.getElementById("dlC1T1");
+    dom.dlC1T2 = document.getElementById("dlC1T2");
+    dom.dlC1T3 = document.getElementById("dlC1T3");
+    dom.dlDirectCta = document.getElementById("dlDirectCta");
+    dom.dlGhCta = document.getElementById("dlGhCta");
+    dom.dlGhCtaLabel = document.getElementById("dlGhCtaLabel");
+    dom.dlShaFileLabel = document.getElementById("dlShaFileLabel");
+    dom.dlShaDigest = document.getElementById("dlShaDigest");
+    dom.dlVerifyCmdLabel = document.getElementById("dlVerifyCmdLabel");
+    dom.dlVerifyCmd1 = document.getElementById("dlVerifyCmd1");
+    dom.dlVerifyCmd2 = document.getElementById("dlVerifyCmd2");
+    dom.dlStep1Title = document.getElementById("dlStep1Title");
+    dom.dlStep1Desc = document.getElementById("dlStep1Desc");
+    dom.dlStep2Title = document.getElementById("dlStep2Title");
+    dom.dlStep2Desc = document.getElementById("dlStep2Desc");
+    dom.dlStep3Title = document.getElementById("dlStep3Title");
+    dom.dlStep3Desc = document.getElementById("dlStep3Desc");
+    dom.dlCliCode = document.getElementById("dlCliCode");
     dom.i18nEls = null;
     dom.i18nAriaEls = null;
     dom.i18nAltEls = null;
@@ -1172,6 +1369,75 @@
     }
   }
 
+  function detectInitialDlPlatform() {
+    var hashId = window.location.hash ? window.location.hash.slice(1) : "";
+    if (Object.prototype.hasOwnProperty.call(DL_PACKAGES, hashId)) {
+      return hashId;
+    }
+    try {
+      var uaData = navigator.userAgentData;
+      var plat = (uaData && uaData.platform) || navigator.platform || "";
+      var ua = navigator.userAgent || "";
+      if (/Mac/i.test(plat) || /Macintosh|Mac OS X/i.test(ua)) {
+        return "mac-arm64";
+      }
+    } catch (e) {}
+    return "win-x64";
+  }
+
+  function setDownloadPlatform(platId, shouldAnnounce) {
+    if (!Object.prototype.hasOwnProperty.call(DL_PACKAGES, platId)) return;
+    activeDlPlatform = platId;
+    var pkg = DL_PACKAGES[platId];
+    var loc = pkg[lang] || pkg.zh;
+    SHA256_FULL = pkg.sha;
+    clearCopyTimers(I18N[lang]);
+
+    for (var i = 0; i < dom.dlPlatTabs.length; i++) {
+      var tab = dom.dlPlatTabs[i];
+      var isSel = tab.getAttribute("data-dl-plat") === platId;
+      tab.setAttribute("aria-selected", isSel ? "true" : "false");
+      tab.setAttribute("tabindex", isSel ? "0" : "-1");
+      if (isSel && dom.dlChannelsPanel && tab.id) {
+        dom.dlChannelsPanel.setAttribute("aria-labelledby", tab.id);
+      }
+    }
+
+    if (dom.dlChipOs) dom.dlChipOs.textContent = loc.chipOs;
+    if (dom.dlChipSize) dom.dlChipSize.textContent = loc.chipSize;
+    if (dom.dlC1Desc) dom.dlC1Desc.textContent = loc.c1Desc;
+    if (dom.dlC1T1) dom.dlC1T1.textContent = loc.c1T1;
+    if (dom.dlC1T2) dom.dlC1T2.textContent = loc.c1T2;
+    if (dom.dlC1T3) dom.dlC1T3.textContent = loc.c1T3;
+    if (dom.dlDirectCta) {
+      dom.dlDirectCta.setAttribute("href", pkg.directHref);
+      dom.dlDirectCta.textContent = loc.c1Cta;
+    }
+    if (dom.dlGhCta) dom.dlGhCta.setAttribute("href", pkg.ghHref);
+    if (dom.dlGhCtaLabel) dom.dlGhCtaLabel.textContent = loc.c2Cta;
+    if (dom.dlShaFileLabel) dom.dlShaFileLabel.textContent = pkg.file + " · SHA-256";
+    if (dom.dlShaDigest) dom.dlShaDigest.textContent = pkg.shaTwoLine;
+    if (dom.dlVerifyCmdLabel) dom.dlVerifyCmdLabel.textContent = loc.verifyLbl;
+    if (dom.dlVerifyCmd1) dom.dlVerifyCmd1.textContent = pkg.verifyCmd1;
+    if (dom.dlVerifyCmd2) dom.dlVerifyCmd2.textContent = pkg.verifyCmd2;
+    if (dom.dlStep1Title) dom.dlStep1Title.textContent = loc.q1T;
+    if (dom.dlStep1Desc) dom.dlStep1Desc.textContent = loc.q1D;
+    if (dom.dlStep2Title) dom.dlStep2Title.textContent = loc.q2T;
+    if (dom.dlStep2Desc) dom.dlStep2Desc.textContent = loc.q2D;
+    if (dom.dlStep3Title) dom.dlStep3Title.textContent = loc.q3T;
+    if (dom.dlStep3Desc) dom.dlStep3Desc.textContent = loc.q3D;
+    if (dom.dlCliCode) dom.dlCliCode.textContent = pkg.cliCmd;
+
+    if (dom.heroShaShort) dom.heroShaShort.textContent = pkg.shaShort;
+    if (dom.epilogueShaDigest) dom.epilogueShaDigest.textContent = pkg.shaTwoLine;
+    if (dom.epilogueVerifyCmd) dom.epilogueVerifyCmd.textContent = pkg.verifyCmd1;
+    if (dom.epilogueCliCode) dom.epilogueCliCode.textContent = pkg.cliCmd;
+
+    if (shouldAnnounce) {
+      announce(loc.announce);
+    }
+  }
+
   function setConstellationFilter(filter, shouldAnnounce) {
     if (!dom.filterBtns.length && !dom.starItems.length) return;
     if (filter !== "all" && filter !== "resident" && filter !== "lazy") return;
@@ -1292,6 +1558,7 @@
     syncThemeUI();
     setMode(activeMode, true);
     setPyramidTier(activeTier, false);
+    setDownloadPlatform(activeDlPlatform, false);
 
     if (docEl.getAttribute("lang") !== htmlLang) {
       docEl.setAttribute("lang", htmlLang);
@@ -1746,6 +2013,11 @@
       syncThemeUI();
     }
 
+    var initialPlat = detectInitialDlPlatform();
+    if (initialPlat !== "win-x64") {
+      setDownloadPlatform(initialPlat, false);
+    }
+
     var initialLang = readSavedLang();
     if (initialLang === "en") {
       setLanguage("en", false);
@@ -1828,6 +2100,16 @@
           });
         })(idx);
       }
+    }
+
+    if (dom.dlPlatTabs.length) {
+      bindSegmentedGroup(dom.dlPlatTabs, setDownloadPlatform, "data-dl-plat");
+      window.addEventListener("hashchange", function () {
+        var h = window.location.hash ? window.location.hash.slice(1) : "";
+        if (Object.prototype.hasOwnProperty.call(DL_PACKAGES, h) && h !== activeDlPlatform) {
+          setDownloadPlatform(h, false);
+        }
+      });
     }
 
     window.setTimeout(function () {

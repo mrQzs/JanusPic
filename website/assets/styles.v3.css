@@ -4603,6 +4603,72 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   font-weight: 600;
 }
 
+.dl-platform-tabs {
+  width: min(100%, 780px);
+  margin: 0 auto var(--sp-34);
+  padding: var(--sp-5);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-8);
+}
+
+.dl-plat-tab {
+  min-width: 0;
+  padding: var(--sp-8) var(--sp-13);
+  border-radius: var(--sp-5);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 2px;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.dl-plat-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-wordmark);
+}
+
+.dl-plat-tab[aria-selected="true"] {
+  background: var(--plate-face);
+  border-color: var(--accent-edge);
+  border-bottom: 2px solid var(--plate-lip-bottom);
+  box-shadow: var(--plate-shadow);
+  color: var(--accent-ink);
+}
+
+.dl-plat-tab-name {
+  font-size: var(--fs-n1);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dl-plat-tab-meta {
+  font-size: var(--fs-n2);
+  color: var(--text-tertiary);
+  line-height: 1.25;
+}
+
+.dl-plat-tab[aria-selected="true"] .dl-plat-tab-meta {
+  color: var(--accent-ink);
+  opacity: 0.88;
+}
+
+.download-quick-archs {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--sp-8);
+  font-size: var(--fs-n2);
+  color: var(--text-tertiary);
+}
+
 .dl-channel-diptych {
   max-width: 1080px;
   margin-inline: auto;
@@ -4820,6 +4886,30 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   font-size: var(--fs-n1);
   line-height: var(--phi);
   color: var(--text-secondary);
+}
+
+.dl-platform-foot {
+  display: grid;
+  gap: var(--sp-8);
+}
+
+.dl-platform-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+
+.dl-plat-link {
+  flex: 1 1 150px;
+  min-height: 32px;
+  padding: 4px var(--sp-8);
+  font-size: var(--fs-n2);
+  text-decoration: none;
+  text-align: center;
+}
+
+.dl-plat-link:hover {
+  text-decoration: none;
 }
 
 .dl-platform-meta {
@@ -5110,6 +5200,10 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   .grid-triad-equal {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-13);
+  }
+
+  .dl-platform-tabs {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .triptych-wing-left,
