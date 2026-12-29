@@ -123,7 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             arch: arm64
             preset: macos-arm64-release
           - os: macos-15-intel
@@ -153,19 +153,19 @@ jobs:
       - name: Configure and verify translations
         run: |
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Configure --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Configure --parallel 4
       - name: Build all targets and .app bundle
         run: |
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
       - name: Run all tests
         run: |
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Test
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Test
       - name: Package .dmg and .app.zip
         run: |
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Package --output-dir ./dist
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Package --output-dir ./dist
       - name: Upload build and test diagnostics
         if: always() && github.event_name == 'workflow_dispatch' && inputs.upload_diagnostics
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -215,19 +215,19 @@ jobs:
       - name: Configure and verify translations
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Configure --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Configure --parallel 4
       - name: Build all targets
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
       - name: Run all tests
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Test
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Test
       - name: Package .deb
         run: |
           bash packaging/linux/build-deb.sh --build-dir build/linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --output-dir ./dist
+            --qt-root "${{ env.QT_ROOT_DIR }}" --output-dir ./dist
       - name: Upload build and test diagnostics
         if: always() && github.event_name == 'workflow_dispatch' && inputs.upload_diagnostics
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

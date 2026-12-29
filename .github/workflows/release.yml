@@ -6,6 +6,10 @@ on:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
+      enable_windows:
+        description: 'Include self-hosted Windows release artifacts'
+        type: boolean
+        default: false
       enable_macos:
         description: 'Include macOS release artifacts'
         type: boolean
@@ -24,6 +28,7 @@ permissions:
 
 jobs:
   windows-release:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_windows }}
     # The project's prebuilt third-party SDKs are intentionally out-of-band;
     # this labelled runner owns the audited dependency bundle, Qt and Inno 6.
     runs-on: [self-hosted, Windows, X64, januspic-release]
@@ -143,7 +148,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             arch: arm64
             preset: macos-arm64-release
           - os: macos-15-intel
@@ -160,13 +165,15 @@ jobs:
         id: version
         run: |
           VERSION="$(python3 -B -c 'import pathlib, re; print(re.search(r"VERSION\s+(\d+\.\d+\.\d+)", pathlib.Path("CMakeLists.txt").read_text()).group(1))')"
-          if [[ "${{ github.ref_type }}" != "tag" ]]; then
-            echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
-            exit 1
-          fi
-          if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
-            echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
-            exit 1
+          if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
+            if [[ "${{ github.ref_type }}" != "tag" ]]; then
+              echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
+              exit 1
+            fi
+            if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
+              echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
+              exit 1
+            fi
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - name: Install macOS third-party codec and packaging dependencies
@@ -187,12 +194,12 @@ jobs:
       - name: Configure, build, and test Release
         run: |
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --thirdparty ON --require-archive \
             --stage Configure --parallel 4
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
           bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Test
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Test
       - name: Package .dmg and .app.zip (with optional Developer ID signing & notarization)
         env:
           APPLE_DEVELOPER_ID_APP: ${{ secrets.APPLE_DEVELOPER_ID_APP }}
@@ -239,13 +246,15 @@ jobs:
         id: version
         run: |
           VERSION="$(python3 -B -c 'import pathlib, re; print(re.search(r"VERSION\s+(\d+\.\d+\.\d+)", pathlib.Path("CMakeLists.txt").read_text()).group(1))')"
-          if [[ "${{ github.ref_type }}" != "tag" ]]; then
-            echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
-            exit 1
-          fi
-          if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
-            echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
-            exit 1
+          if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
+            if [[ "${{ github.ref_type }}" != "tag" ]]; then
+              echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
+              exit 1
+            fi
+            if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
+              echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
+              exit 1
+            fi
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - name: Install Linux third-party codec and packaging dependencies
@@ -284,14 +293,14 @@ jobs:
       - name: Configure, build, test, and package .deb and .AppImage
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --thirdparty ON --require-archive \
             --stage Configure --parallel 4
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Test
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Test
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Package --output-dir ./dist
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Package --output-dir ./dist
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -316,13 +325,15 @@ jobs:
         id: version
         run: |
           VERSION="$(python3 -B -c 'import pathlib, re; print(re.search(r"VERSION\s+(\d+\.\d+\.\d+)", pathlib.Path("CMakeLists.txt").read_text()).group(1))')"
-          if [[ "${{ github.ref_type }}" != "tag" ]]; then
-            echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
-            exit 1
-          fi
-          if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
-            echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
-            exit 1
+          if [[ "${{ github.event_name }}" != "workflow_dispatch" ]]; then
+            if [[ "${{ github.ref_type }}" != "tag" ]]; then
+              echo "Error: Release workflow must run from a vX.Y.Z tag." >&2
+              exit 1
+            fi
+            if [[ "${{ github.ref_name }}" != "v${VERSION}" ]]; then
+              echo "Error: Tag ${{ github.ref_name }} does not match project version ${VERSION}." >&2
+              exit 1
+            fi
           fi
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
       - name: Run HarmonyOS preflight and conditional SDK build/package

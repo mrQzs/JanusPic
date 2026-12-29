@@ -133,7 +133,7 @@ jobs:
   macos-full-thirdparty:
     name: macOS arm64 full thirdparty (Release + Coverage)
     needs: preflight
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -160,21 +160,21 @@ jobs:
       - name: Configure macos-arm64-release with full third-party libs and LLVM coverage
         run: |
           bash scripts/ci-macos.sh --preset macos-arm64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --thirdparty ON --require-archive \
             --coverage --stage Configure --parallel 4
       - name: Build Release (full thirdparty + coverage)
         run: |
           bash scripts/ci-macos.sh --preset macos-arm64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
       - name: Test Release and collect LLVM coverage (>= 50.0%)
         run: |
           bash scripts/ci-macos.sh --preset macos-arm64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --enable-jxl-gate --require-ort-fixture-tests \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --enable-jxl-gate --require-ort-fixture-tests \
             --coverage --minimum-coverage 50.0 --stage Test
       - name: Package .dmg and .app.zip
         run: |
           bash scripts/ci-macos.sh --preset macos-arm64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Package --output-dir ./dist
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Package --output-dir ./dist
       - name: Upload macOS nightly logs, test reports, and coverage
         if: always() && (github.event_name != 'workflow_dispatch' || inputs.upload_diagnostics)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -227,21 +227,21 @@ jobs:
       - name: Configure linux-x64-release with full third-party libs and LLVM coverage
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --thirdparty ON --require-archive \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --thirdparty ON --require-archive \
             --coverage --stage Configure --parallel 4
       - name: Build Release (full thirdparty + coverage)
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --stage Build --parallel 4
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
       - name: Test Release and collect LLVM coverage (>= 50.0%)
         run: |
           bash scripts/ci-linux.sh --preset linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --enable-jxl-gate --require-ort-fixture-tests \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --enable-jxl-gate --require-ort-fixture-tests \
             --coverage --minimum-coverage 50.0 --stage Test
       - name: Package .deb
         run: |
           bash packaging/linux/build-deb.sh --build-dir build/linux-x64-release \
-            --qt-root "${{ env.Qt6_DIR }}" --output-dir ./dist
+            --qt-root "${{ env.QT_ROOT_DIR }}" --output-dir ./dist
       - name: Upload Linux nightly logs, test reports, and coverage
         if: always() && (github.event_name != 'workflow_dispatch' || inputs.upload_diagnostics)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
