@@ -398,9 +398,18 @@ void MainWindow::onDirectoryChanged() {
         d->updateStatus();   // N/M 计数可能变了
         return;
     }
+    auto* doc = d->m_ctx ? d->m_ctx->document() : nullptr;
+    // Do not close or discard unsaved edits when the open file still exists on disk
+    // (e.g. magic-sniffed extensionless image or excluded by an active name filter).
+    if (d->m_editorSession->isModified()
+        || (doc && doc->isOpen() && !doc->currentPath().isEmpty()
+            && QFileInfo::exists(doc->currentPath()))) {
+        d->updateStatus();
+        return;
+    }
     if (nav->count() == 0) {
         if (d->m_view) d->m_view->setPlaceholder(qtTrId("当前文件已删除，目录已空"));
-        if (auto* doc = d->m_ctx ? d->m_ctx->document() : nullptr) doc->close();
+        if (doc) doc->close();
         statusBar()->showMessage(qtTrId("当前文件已删除，目录已空"));
     } else {
         // refresh 已把 index 钳到原位置（邻居）→ 异步打开它

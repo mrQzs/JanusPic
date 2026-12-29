@@ -50,6 +50,13 @@ const CachedExtensions& cachedSupportedExtensions() {
             result.list << ext;
             result.set.insert(ext);
         }
+        // Qt's built-in qpng decodes the static first frame of .apng while ApngDecoder
+        // assembles full APNG frames, yet QImageReader::supportedImageFormats() omits "apng".
+        if (result.set.contains(QStringLiteral("png")) &&
+            !result.set.contains(QStringLiteral("apng"))) {
+            result.list << QStringLiteral("apng");
+            result.set.insert(QStringLiteral("apng"));
+        }
         return result;
     }();
     return cached;

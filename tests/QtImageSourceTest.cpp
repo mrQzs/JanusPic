@@ -39,6 +39,16 @@ private slots:
         QVERIFY(exts.contains(QStringLiteral("jpg")));
     }
 
+    void advertisesApngAlongsidePng() {
+        core::QtImageSource src;
+        const QStringList exts = src.supportedExtensions();
+        QVERIFY(exts.contains(QStringLiteral("png")));
+        QVERIFY(exts.contains(QStringLiteral("apng")));
+        QVERIFY(src.canHandle(QByteArray(), QStringLiteral("sample.apng")));
+        QVERIFY(!src.canHandle(QByteArray(), QStringLiteral("sample.heic")));
+        QVERIFY(!src.canHandle(QByteArray(), QStringLiteral("sample.svg")));
+    }
+
     // R1/T2.3 Codex 复核(中):EXIF orientation 90/270 下,读头 size() 是
     // 未变换尺寸而 readFrame(autoTransform)输出已旋——stream->size() 必须
     // 与实际帧一致,否则 chooseTarget/fullSize 用错轴。自洽断言:声明尺寸
