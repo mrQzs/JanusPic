@@ -80,6 +80,7 @@ class FindBar;
 class FloatToolbar;
 class FullScreenBar;
 class GestureMap;
+class GpuGradingPreviewService;
 class ImageEditUiService;
 class ImageView;
 class JanusStatusBar;
@@ -650,6 +651,7 @@ struct MainWindow::Impl {
     ThumbnailModel*                           m_thumbModel     = nullptr;
     QPointer<ThumbnailStripUiService>         m_thumbService;
     QPointer<ImageEditUiService>              m_editService;
+    QPointer<GpuGradingPreviewService>        m_gpuGradingService;
     QMenu*                                    m_fileMenu   = nullptr;
     QMenu*                                    m_recentMenu = nullptr;
     QMenu*                                    m_editMenu   = nullptr;   // 片U1 编辑菜单(撤销/重做)

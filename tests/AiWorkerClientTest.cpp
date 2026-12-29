@@ -779,6 +779,53 @@ private slots:
         QVERIFY(row[64] < row[448]);
     }
 #endif
+
+    // FM-08: Host WorkerDaemonManager reaps cancelled daemon immediately and spawns
+    // a clean sandboxed daemon on the very next request.
+    void warmDaemonRecoversAfterCancellation() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+        ScopedEnvVar fastIdle("JANUS_AI_DAEMON_IDLE_MS", "300");
+        QTemporaryDir job1, job2;
+        QVERIFY(job1.isValid() && job2.isValid());
+
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::white);
+        const QString in1 = job1.filePath(QStringLiteral("in.png"));
+        const QString in2 = job2.filePath(QStringLiteral("in.png"));
+        QVERIFY(input.save(in1, "PNG") && input.save(in2, "PNG"));
+
+        const QString modelSha = janus::ai::test::sha256Hex(modelPath);
+        const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+        auto makeReq = [&](const QString& inP, const QString& outP) {
+            return QJsonObject{
+                {QStringLiteral("protocol"), 1},
+                {QStringLiteral("modelId"), QStringLiteral("modnet")},
+                {QStringLiteral("modelPath"), modelPath},
+                {QStringLiteral("modelSha256"), modelSha},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inP},
+                {QStringLiteral("outputPath"), outP},
+                {QStringLiteral("threads"), 2},
+            };
+        };
+
+        const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                    QStringLiteral("timeout")};
+        std::atomic_bool preCancel{true};
+        const auto cancelledRes = runWorker(
+            makeReq(in1, job1.filePath(QStringLiteral("out.png"))), job1.path(), opts, &preCancel);
+        QVERIFY(cancelledRes.cancelled);
+
+        // Next clean request must succeed via fresh warm daemon.
+        const QString out2 = job2.filePath(QStringLiteral("out.png"));
+        const auto okRes = runWorker(makeReq(in2, out2), job2.path(), opts, nullptr);
+        QVERIFY2(okRes.succeeded(), qPrintable(okRes.error));
+        QVERIFY(QFileInfo::exists(out2));
+    }
 };
 
 #include "SuiteRunner.h"

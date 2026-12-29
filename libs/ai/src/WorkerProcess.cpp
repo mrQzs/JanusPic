@@ -10,6 +10,9 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 
+#include <algorithm>
+#include <mutex>
+
 #include "AiPlatformBackend.h"
 #if defined(Q_OS_OHOS) || defined(JANUS_PLATFORM_HARMONY)
 #include <thread>
@@ -118,13 +121,211 @@ qint64 preserveWorkerDiagnostics(const QString& sourceDirectory, const QString& 
 namespace {
 Result runWorkerOnce(const QJsonObject& request, const QString& temporaryDirectory,
                      const WorkerRunOptions& options, const std::atomic_bool* cancel);
+
+bool useWarmDaemonMode() noexcept {
+    if (janus::base::perfEnabled()) return false;
+    if (qEnvironmentVariableIntValue("JANUS_AI_DISABLE_DAEMON") != 0) return false;
+#if defined(Q_OS_OHOS) || defined(JANUS_PLATFORM_HARMONY)
+    if (!platform::supportsChildWorkerProcess()) return false;
+#endif
+    return true;
+}
+
+int configuredDaemonIdleMs() noexcept {
+    bool ok = false;
+    const int envVal = qEnvironmentVariableIntValue("JANUS_AI_DAEMON_IDLE_MS", &ok);
+    if (ok && envVal >= 50 && envVal <= 300000) return envVal;
+    return 60000;
+}
+
+class WorkerDaemonManager final {
+public:
+    static WorkerDaemonManager& instance() {
+        static WorkerDaemonManager mgr;
+        return mgr;
+    }
+
+    void shutdown() noexcept {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        killLocked();
+    }
+
+    Result execute(const QJsonObject& request, const QString& temporaryDirectory,
+                   const WorkerRunOptions& options, const std::atomic_bool* cancel) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        ensurePostRoutineRegistered();
+
+        const QString requestPath = QDir(temporaryDirectory).filePath(QStringLiteral("request.json"));
+        QFile requestFile(requestPath);
+        const QByteArray bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
+        if (!requestFile.open(QIODevice::WriteOnly) || requestFile.write(bytes) != bytes.size())
+            return {qtTrId("无法准备模型处理请求。")};
+        requestFile.close();
+
+        if (cancelled(cancel)) return {{}, true};
+        if (options.totalDeadline && options.totalDeadline->elapsed() > options.timeoutMs)
+            return {options.timeoutError};
+
+        const QString envWorker = qEnvironmentVariable("JANUS_AI_WORKER_PATH").trimmed();
+        const QString desiredProgram = envWorker.isEmpty() ? platform::workerExecutablePath() : envWorker;
+        const quint64 desiredLimitBytes =
+            quint64(options.model == ModelId::GeneralMatting ? 8 : 4) * 1024ULL * 1024ULL * 1024ULL;
+        const int desiredIdleMs = configuredDaemonIdleMs();
+
+        if (m_process &&
+            (m_process->state() != QProcess::Running ||
+             m_programPath != desiredProgram ||
+             m_memoryLimitBytes != desiredLimitBytes ||
+             m_idleTimeoutMs != desiredIdleMs)) {
+            killLocked();
+        }
+
+        if (!m_process) {
+            auto proc = std::make_unique<QProcess>();
+            auto job = std::make_unique<platform::WorkerSandboxHandle>();
+            proc->setProgram(desiredProgram);
+            proc->setArguments({
+                QStringLiteral("--daemon"),
+                QStringLiteral("--idle-timeout-ms"),
+                QString::number(desiredIdleMs),
+            });
+            job->configureProcess(*proc, desiredLimitBytes);
+            proc->start();
+            if (!proc->waitForStarted(5000)) {
+                return {qtTrId("无法启动本地模型处理程序。")};
+            }
+            if (!job->attach(proc->processId(), desiredLimitBytes)) {
+                proc->kill();
+                proc->waitForFinished(5000);
+                return {qtTrId("无法为模型处理设置资源限制。")};
+            }
+            if (proc->write("GO\n") != 3 || !proc->waitForBytesWritten(2000)) {
+                proc->kill();
+                proc->waitForFinished(5000);
+                return {qtTrId("模型处理通信失败。")};
+            }
+            m_process = std::move(proc);
+            m_sandbox = std::move(job);
+            m_programPath = desiredProgram;
+            m_memoryLimitBytes = desiredLimitBytes;
+            m_idleTimeoutMs = desiredIdleMs;
+        }
+
+        // Drain any residual stderr bytes before issuing RUN.
+        m_process->readAllStandardError();
+        m_process->readAllStandardOutput();
+
+        const QByteArray runCmd = QByteArrayLiteral("RUN ") + requestPath.toUtf8() + '\n';
+        if (m_process->write(runCmd) != runCmd.size() || !m_process->waitForBytesWritten(2000)) {
+            killLocked();
+            return {qtTrId("模型处理通信失败。")};
+        }
+
+        QElapsedTimer execution, lastProgress;
+        execution.start();
+        lastProgress.start();
+        WorkerResponse response(options.protocol, options.expectedTiles, [&](int completed, int total) {
+            lastProgress.restart();
+            if (options.progress) options.progress(completed, total);
+        });
+
+        qint64 stderrBytes = 0;
+        auto readOutput = [&]() -> QString {
+            const QByteArray chunk = m_process->readAllStandardOutput();
+            stderrBytes += m_process->readAllStandardError().size();
+            if (stderrBytes > 65536) return qtTrId("模型处理返回了无效数据。");
+            return chunk.isEmpty() ? QString{} : response.append(chunk);
+        };
+
+        while (!response.isResponseComplete()) {
+            if (m_process->state() == QProcess::NotRunning) {
+                const QString err = readOutput();
+                if (!err.isEmpty()) {
+                    killLocked();
+                    return {err};
+                }
+                if (response.isResponseComplete()) break;
+                const QProcess::ExitStatus es = m_process->exitStatus();
+                const int ec = m_process->exitCode();
+                killLocked();
+                if (es != QProcess::NormalExit || ec != 0)
+                    return {qtTrId("模型处理程序意外退出，图片未被修改。")};
+                return response.finish(ec);
+            }
+
+            m_process->waitForReadyRead(50);
+            m_sandbox->sampleRunning();
+            const QString error = readOutput();
+            if (!error.isEmpty()) {
+                killLocked();
+                return {error};
+            }
+            if (cancelled(cancel)) {
+                killLocked();
+                return {{}, true};
+            }
+            const qint64 elapsed = options.totalDeadline ? options.totalDeadline->elapsed() : execution.elapsed();
+            if (elapsed > options.timeoutMs ||
+                (options.protocol == WorkerProtocol::SuperResolution && lastProgress.elapsed() > 120000)) {
+                killLocked();
+                return {options.timeoutError};
+            }
+        }
+
+        if (cancelled(cancel)) {
+            killLocked();
+            return {{}, true};
+        }
+        return response.finish(0);
+    }
+
+private:
+    WorkerDaemonManager() = default;
+    ~WorkerDaemonManager() { killLocked(); }
+
+    static void ensurePostRoutineRegistered() {
+        static std::once_flag flag;
+        std::call_once(flag, []() {
+            qAddPostRoutine([]() { WorkerDaemonManager::instance().shutdown(); });
+        });
+    }
+
+    void killLocked() noexcept {
+        if (m_process) {
+            if (m_process->state() != QProcess::NotRunning) {
+                m_process->kill();
+                m_process->waitForFinished(3000);
+            }
+            m_process.reset();
+        }
+        if (m_sandbox) {
+            m_sandbox->collectAndDetach(false);
+            m_sandbox.reset();
+        }
+        m_programPath.clear();
+        m_memoryLimitBytes = 0;
+        m_idleTimeoutMs = 0;
+    }
+
+    std::mutex m_mutex;
+    std::unique_ptr<QProcess> m_process;
+    std::unique_ptr<platform::WorkerSandboxHandle> m_sandbox;
+    QString m_programPath;
+    quint64 m_memoryLimitBytes = 0;
+    int m_idleTimeoutMs = 0;
+};
 }  // namespace
 
 Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
                  const WorkerRunOptions& options, const std::atomic_bool* cancel) {
+    const auto dispatchOnce = [&](const QJsonObject& req) -> Result {
+        if (useWarmDaemonMode())
+            return WorkerDaemonManager::instance().execute(req, temporaryDirectory, options, cancel);
+        return runWorkerOnce(req, temporaryDirectory, options, cancel);
+    };
     const QString provider = request.value(QStringLiteral("provider")).toString();
     if (provider.isEmpty() || provider == QLatin1String("cpu"))
-        return runWorkerOnce(request, temporaryDirectory, options, cancel);
+        return dispatchOnce(request);
     // B7-T3:先在显卡上跑;失败(驱动出错、设备被移除、显存不够…)就记下原因,换 CPU 运行库重做一次。
     const QString root = QFileInfo(QFileInfo(request.value(QStringLiteral("modelPath")).toString()).absolutePath())
                              .absolutePath();
@@ -133,7 +334,7 @@ Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
     status.adapter = request.value(QStringLiteral("deviceId")).toInt();
     status.adapterName = request.value(QStringLiteral("deviceName")).toString();
     status.when = QDateTime::currentDateTime();
-    const Result gpu = runWorkerOnce(request, temporaryDirectory, options, cancel);
+    const Result gpu = dispatchOnce(request);
     if (gpu.succeeded() || gpu.cancelled || gpu.error == options.timeoutError) {
         status.ok = gpu.succeeded();
         if (gpu.succeeded()) recordDeviceStatus(status, root);
@@ -149,7 +350,7 @@ Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
                             "cpuRuntimePath", "cpuRuntimeSha256", "modelCacheDir"})
         cpu.remove(QLatin1String(key));
     QFile::remove(request.value(QStringLiteral("outputPath")).toString());   // 显卡那次可能留了半截输出
-    return runWorkerOnce(cpu, temporaryDirectory, options, cancel);
+    return dispatchOnce(cpu);
 }
 
 namespace {

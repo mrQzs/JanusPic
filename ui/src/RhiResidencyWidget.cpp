@@ -6,6 +6,7 @@
 #include <QColorSpace>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFloat16>
 #include <QHash>
 #include <QMatrix4x4>
 #include <QPointer>
@@ -42,7 +43,7 @@ using Result = Widget::ReadbackResult;
 constexpr int kMaxReadbacks = 4;
 constexpr qint64 kMaxReadbackBytes = 256ll * 1024 * 1024;
 constexpr int kReadbackTimeoutMs = 5000;
-constexpr int kUniformBytes = 224;
+constexpr int kUniformBytes = 320;
 constexpr qint64 kMaximumTilePayload = 258ll * 258 * 4;
 constexpr qint64 kMinimumPyramidBudget = 2 * (kMaximumTilePayload + kUniformBytes);
 
@@ -64,8 +65,29 @@ struct GpuTile {
     float alphaMode = 1.0f;
 };
 
-bool isZeroCopyCpuTileFormat(QImage::Format fmt) noexcept
+bool isHalfFloatTileFormat(QImage::Format fmt) noexcept
 {
+    return fmt == QImage::Format_RGBA16FPx4
+        || fmt == QImage::Format_RGBA16FPx4_Premultiplied
+        || fmt == QImage::Format_RGBX16FPx4;
+}
+
+bool isDeepOrFloatSourceFormat(QImage::Format fmt) noexcept
+{
+    return isHalfFloatTileFormat(fmt)
+        || fmt == QImage::Format_RGBA64
+        || fmt == QImage::Format_RGBA64_Premultiplied
+        || fmt == QImage::Format_RGBX64
+        || fmt == QImage::Format_Grayscale16
+        || fmt == QImage::Format_RGBA32FPx4
+        || fmt == QImage::Format_RGBA32FPx4_Premultiplied
+        || fmt == QImage::Format_RGBX32FPx4;
+}
+
+bool isZeroCopyCpuTileFormat(QImage::Format fmt, bool allowHalfFloat = false) noexcept
+{
+    if (allowHalfFloat && isHalfFloatTileFormat(fmt))
+        return true;
     switch (fmt) {
     case QImage::Format_RGBA8888:
     case QImage::Format_RGBA8888_Premultiplied:
@@ -79,6 +101,11 @@ bool isZeroCopyCpuTileFormat(QImage::Format fmt) noexcept
     default:
         return false;
     }
+}
+
+int texelByteWidth(QImage::Format fmt) noexcept
+{
+    return isHalfFloatTileFormat(fmt) ? 8 : 4;
 }
 
 bool isBgraStorageFormat(QImage::Format fmt) noexcept
@@ -95,10 +122,12 @@ bool isBgraStorageFormat(QImage::Format fmt) noexcept
 
 float shaderAlphaModeForFormat(QImage::Format fmt) noexcept
 {
-    if (fmt == QImage::Format_RGB32 || fmt == QImage::Format_RGBX8888)
+    if (fmt == QImage::Format_RGB32 || fmt == QImage::Format_RGBX8888
+        || fmt == QImage::Format_RGBX16FPx4)
         return 2.0f;
     if (fmt == QImage::Format_ARGB32_Premultiplied
-        || fmt == QImage::Format_RGBA8888_Premultiplied)
+        || fmt == QImage::Format_RGBA8888_Premultiplied
+        || fmt == QImage::Format_RGBA16FPx4_Premultiplied)
         return 1.0f;
     return 0.0f;
 }
@@ -320,9 +349,30 @@ public:
         // Reject before conversion/allocation. Oversized source remains an
         // implicitly shared CPU fallback, never a newly allocated RGBA copy.
         const bool supported = tile.isNull() || supportsSourceSize(tile.size());
-        m_cpuTile = tile.isNull() ? QImage() : !supported ? tile
-            : isZeroCopyCpuTileFormat(tile.format()) ? tile
-            : tile.convertToFormat(QImage::Format_RGBA8888);
+        QImage prepared;
+        if (!tile.isNull()) {
+            if (!supported) {
+                prepared = tile;
+            } else if (m_highDepthEnabled && isDeepOrFloatSourceFormat(tile.format())) {
+                if (isHalfFloatTileFormat(tile.format())) {
+                    prepared = tile;
+                } else {
+                    const QImage::Format targetFmt =
+                        (tile.format() == QImage::Format_RGBX64 || tile.format() == QImage::Format_RGBX32FPx4)
+                            ? QImage::Format_RGBX16FPx4
+                        : (tile.format() == QImage::Format_RGBA64_Premultiplied
+                           || tile.format() == QImage::Format_RGBA32FPx4_Premultiplied)
+                            ? QImage::Format_RGBA16FPx4_Premultiplied
+                            : QImage::Format_RGBA16FPx4;
+                    prepared = tile.convertToFormat(targetFmt);
+                }
+            } else if (isZeroCopyCpuTileFormat(tile.format())) {
+                prepared = tile;
+            } else {
+                prepared = tile.convertToFormat(QImage::Format_RGBA8888);
+            }
+        }
+        m_cpuTile = std::move(prepared);
         // Rebuild texture and bindings during the next render, where the QRhi
         // is guaranteed to be current. The existing frame can finish safely.
         m_textureDirty = true;
@@ -389,7 +439,8 @@ public:
     }
     qint64 sourceTextureBytes() const noexcept
     {
-        qint64 bytes = m_texture ? qint64(m_texture->pixelSize().width()) * m_texture->pixelSize().height() * 4 : 0;
+        const qint64 bpp = (m_texture && m_texture->format() == QRhiTexture::RGBA16F) ? 8 : 4;
+        qint64 bytes = m_texture ? qint64(m_texture->pixelSize().width()) * m_texture->pixelSize().height() * bpp : 0;
         bytes += m_pyramidBytes - kUniformBytes * (m_pyramidTiles.size() + (m_pyramidOverview ? 1 : 0));
         return bytes;
     }
@@ -471,7 +522,7 @@ public:
         request->dotsPerMeterX = m_cpuTile.dotsPerMeterX();
         request->dotsPerMeterY = m_cpuTile.dotsPerMeterY();
         request->devicePixelRatio = m_cpuTile.devicePixelRatio();
-        request->bytes = qint64(request->size.width()) * request->size.height() * 4;
+        request->bytes = qint64(request->size.width()) * request->size.height() * texelByteWidth(request->format);
         request->budget = m_readbackBudget;
         if (m_pyramid) {
             publish(request, readbackTile());
@@ -520,7 +571,64 @@ public:
     {
         return m_state == ResidencyState::TextureResident && m_umaLease.isActive();
     }
+    bool isUnifiedMemoryAdapter() const noexcept { return m_unifiedMemoryAdapter; }
     quint64 generation() const noexcept { return m_generation; }
+
+    void setHighDepthEnabled(bool enabled)
+    {
+        if (m_highDepthEnabled == enabled)
+            return;
+        m_highDepthEnabled = enabled;
+    }
+    bool highDepthEnabled() const noexcept { return m_highDepthEnabled; }
+    bool supportsGpuColorPipeline() const noexcept
+    {
+        if (!m_initialized || !rhi() || rhi()->isDeviceLost())
+            return true; // Optimistic before native initialization; verified in initialize()/ensureColorResources()
+        return m_colorLutFloatSupported;
+    }
+    void setDisplayLut3D(const core::DisplayLut3DPayload &lut)
+    {
+        if (lut.isIdentity || lut.rgba16fBytes.isEmpty()) {
+            clearDisplayLut3D();
+            return;
+        }
+        if (!m_displayLut.isIdentity && m_displayLut.cacheToken != 0
+            && m_displayLut.cacheToken == lut.cacheToken)
+            return;
+        m_displayLut = lut;
+        m_lutDirty = true;
+        presentationChanged();
+    }
+    void clearDisplayLut3D()
+    {
+        if (m_displayLut.isIdentity && m_displayLut.rgba16fBytes.isEmpty())
+            return;
+        m_displayLut = {};
+        m_lutDirty = true;
+        presentationChanged();
+    }
+    quint64 activeDisplayLutToken() const noexcept
+    {
+        return m_displayLut.isIdentity ? 0 : m_displayLut.cacheToken;
+    }
+    void setLiveGradingParams(const uikit::GpuLiveGradingParams &params)
+    {
+        const bool curveChanged = (m_grading.curveEnabled != params.curveEnabled)
+            || (params.curveEnabled && m_grading.curveRgba16f != params.curveRgba16f);
+        m_grading = params;
+        if (curveChanged)
+            m_curveDirty = true;
+        presentationChanged();
+    }
+    void clearLiveGradingParams()
+    {
+        if (!m_grading.enabled && m_grading.curveRgba16f.isEmpty())
+            return;
+        m_grading = {};
+        m_curveDirty = true;
+        presentationChanged();
+    }
 
     QImage grabRenderedImage()
     {
@@ -593,11 +701,13 @@ protected:
         }
         m_backendName = QString::fromLatin1(rhi()->backendName());
         m_maximumDimension = qMin(kMaxSourceDimension, rhi()->resourceLimit(QRhi::TextureSizeMax));
+        m_colorLutFloatSupported = rhi()->isTextureFormatSupported(QRhiTexture::RGBA16F);
         const auto driver = rhi()->driverInfo();
         m_adapterName = QString::fromUtf8(driver.deviceName);
         m_hardwareAccelerated = driver.deviceType == QRhiDriverInfo::IntegratedDevice
             || driver.deviceType == QRhiDriverInfo::DiscreteDevice
             || driver.deviceType == QRhiDriverInfo::ExternalDevice;
+        m_unifiedMemoryAdapter = probeRhiUnifiedMemory(rhi());
         // Qt 6.10.1's DXGI helper reports every non-software adapter as
         // UnknownDevice (it cannot distinguish integrated/discrete here).
         // CpuDevice is set from DXGI_ADAPTER_FLAG_SOFTWARE for WARP.
@@ -640,6 +750,7 @@ protected:
         }
 
         auto *updates = rhi()->nextResourceUpdateBatch();
+        syncColorLutUploads(updates);
         if (m_verticesPending) {
             const float vertices[] = {
                 -1, -1, 0, 1,  1, -1, 1, 1,
@@ -805,6 +916,10 @@ private:
                 entry->uniforms.get()),
             QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                 entry->texture.get(), m_sampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage,
+                m_lutTexture.get(), m_lutSampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage,
+                m_curveTexture.get(), m_lutSampler.get()),
         });
         if (!entry->bindings->create())
             return {};
@@ -856,6 +971,29 @@ private:
         uniforms[53] = float(uvSubrect.height());
         uniforms[54] = float(uvSubrect.x());
         uniforms[55] = float(uvSubrect.y());
+        const bool lutActive = !m_displayLut.isIdentity && m_lutAllocatedFull;
+        const bool gradActive = m_grading.enabled;
+        const bool curveActive = gradActive && m_grading.curveEnabled && !m_grading.curveRgba16f.isEmpty();
+        uniforms[56] = lutActive ? 1.0f : 0.0f;
+        uniforms[57] = gradActive ? 1.0f : 0.0f;
+        uniforms[58] = float(core::DisplayLut3DPayload::kEdgeSize);
+        uniforms[59] = curveActive ? 1.0f : 0.0f;
+        uniforms[60] = m_grading.rGain;
+        uniforms[61] = m_grading.gGain;
+        uniforms[62] = m_grading.bGain;
+        uniforms[63] = m_grading.brightnessBias;
+        uniforms[64] = m_grading.highlights;
+        uniforms[65] = m_grading.shadows;
+        uniforms[66] = m_grading.whites;
+        uniforms[67] = m_grading.blacks;
+        uniforms[68] = m_grading.contrast;
+        uniforms[69] = m_grading.saturation;
+        uniforms[70] = m_grading.vibrance;
+        uniforms[71] = m_grading.invGamma > 1e-4f ? m_grading.invGamma : 1.0f;
+        uniforms[72] = float(m_grading.viewMode);
+        uniforms[73] = m_grading.splitRatio;
+        uniforms[74] = m_grading.clipOverlay ? 1.0f : 0.0f;
+        uniforms[75] = float(core::DisplayLut3DPayload::kSliceStrideX);
         updates->updateDynamicBuffer(buf, 0, kUniformBytes, uniforms.data());
     }
 
@@ -898,6 +1036,7 @@ private:
             return;
         }
         auto *updates = rhi()->nextResourceUpdateBatch();
+        syncColorLutUploads(updates);
         const quint64 uploadsBeforeFrame = m_pyramidTotalUploads;
         const auto fail = [this, cb, updates, uploadsBeforeFrame] {
             updates->release();
@@ -1111,17 +1250,22 @@ private:
                     return;
                 }
                 Result result = failure(QStringLiteral("The texture readback was incomplete."));
-                if ((raw->format == QRhiTexture::RGBA8 || raw->format == QRhiTexture::BGRA8)
+                if ((raw->format == QRhiTexture::RGBA8 || raw->format == QRhiTexture::BGRA8
+                     || raw->format == QRhiTexture::RGBA16F)
                     && raw->pixelSize == request->size
                     && raw->data.size() >= request->bytes) {
-                    const QImage::Format rawViewFormat = (raw->format == QRhiTexture::BGRA8)
-                        ? (isBgraStorageFormat(request->format) ? request->format : QImage::Format_ARGB32)
-                        : rgbaEquivalentFormatFor(request->format);
+                    const bool halfFloat = (raw->format == QRhiTexture::RGBA16F);
+                    const QImage::Format rawViewFormat = halfFloat
+                        ? (isHalfFloatTileFormat(request->format) ? request->format : QImage::Format_RGBA16FPx4)
+                        : (raw->format == QRhiTexture::BGRA8)
+                            ? (isBgraStorageFormat(request->format) ? request->format : QImage::Format_ARGB32)
+                            : rgbaEquivalentFormatFor(request->format);
+                    const qsizetype rowBytes = qsizetype(request->size.width()) * (halfFloat ? 8 : 4);
                     // Source texels are top-down. Framebuffer Y-up correction
                     // does not apply to an uploaded source texture.
                     QImage view(reinterpret_cast<const uchar *>(raw->data.constData()),
                                 request->size.width(), request->size.height(),
-                                qsizetype(request->size.width()) * 4, rawViewFormat);
+                                rowBytes, rawViewFormat);
                     QImage image = view.copy();
                     if (!image.isNull() && image.format() != request->format)
                         image = image.convertToFormat(request->format);
@@ -1175,6 +1319,13 @@ private:
         m_texture.reset();
         m_umaLease.reset();
         m_sampler.reset();
+        m_lutSampler.reset();
+        m_lutTexture.reset();
+        m_curveTexture.reset();
+        m_lutAllocatedFull = false;
+        m_lutDirty = true;
+        m_curveDirty = true;
+        m_dummyColorPending = true;
         m_uniforms.reset();
         m_vertices.reset();
         m_verticesPending = true;
@@ -1201,9 +1352,19 @@ private:
             setState(ResidencyState::CpuFallback);
             return false;
         }
-        const bool wantBgra = isBgraStorageFormat(m_cpuTile.format())
+        bool wantHalfFloat = isHalfFloatTileFormat(m_cpuTile.format());
+        if (wantHalfFloat && !rhi()->isTextureFormatSupported(QRhiTexture::RGBA16F, QRhiTexture::UsedAsTransferSource)) {
+            m_cpuTile = m_cpuTile.convertToFormat(QImage::Format_RGBA8888);
+            if (m_cpuTile.isNull()) {
+                setState(ResidencyState::CpuFallback);
+                return false;
+            }
+            wantHalfFloat = false;
+        }
+        const bool wantBgra = !wantHalfFloat && isBgraStorageFormat(m_cpuTile.format())
             && rhi()->isTextureFormatSupported(QRhiTexture::BGRA8, QRhiTexture::UsedAsTransferSource);
-        const QRhiTexture::Format desiredFormat = wantBgra ? QRhiTexture::BGRA8 : QRhiTexture::RGBA8;
+        const QRhiTexture::Format desiredFormat = wantHalfFloat ? QRhiTexture::RGBA16F
+            : (wantBgra ? QRhiTexture::BGRA8 : QRhiTexture::RGBA8);
         if (m_texture && m_texture->format() != desiredFormat) {
             m_pipeline.reset();
             m_bindings.reset();
@@ -1241,6 +1402,10 @@ private:
                                                          m_uniforms.get()),
                 QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                           m_texture.get(), m_sampler.get()),
+                QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage,
+                                                          m_lutTexture.get(), m_lutSampler.get()),
+                QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage,
+                                                          m_curveTexture.get(), m_lutSampler.get()),
             });
             if (!m_bindings->create()) { destroyResources(); return false; }
         }
@@ -1259,7 +1424,135 @@ private:
                 QRhiSampler::None, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
             if (!m_sampler->create()) { destroyResources(); return false; }
         }
+        if (!m_lutSampler) {
+            m_lutSampler.reset(rhi()->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
+                QRhiSampler::None, QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+            if (!m_lutSampler->create()) { destroyResources(); return false; }
+        }
+        const bool wantFullLut = !m_displayLut.isIdentity && !m_displayLut.rgba16fBytes.isEmpty();
+        if (!m_lutTexture || (wantFullLut && !m_lutAllocatedFull)) {
+            const QRhiTexture::Format lutFmt = rhi()->isTextureFormatSupported(QRhiTexture::RGBA16F)
+                ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8;
+            const QSize lutSize = wantFullLut
+                ? m_displayLut.stripTextureSize()
+                : QSize(2, 2);
+            m_lutTexture.reset(rhi()->newTexture(lutFmt, lutSize));
+            if (!m_lutTexture->create()) { destroyResources(); return false; }
+            m_lutAllocatedFull = wantFullLut;
+            m_lutDirty = true;
+            m_dummyColorPending = true;
+            // SRBs hold raw texture pointers; rebuild SRBs when m_lutTexture handle changes.
+            m_bindings.reset();
+            m_pipeline.reset();
+            if (m_pyramidOverview || !m_pyramidTiles.isEmpty())
+                clearPyramidTextures();
+        }
+        if (!m_curveTexture) {
+            const QRhiTexture::Format curveFmt = rhi()->isTextureFormatSupported(QRhiTexture::RGBA16F)
+                ? QRhiTexture::RGBA16F : QRhiTexture::RGBA8;
+            m_curveTexture.reset(rhi()->newTexture(curveFmt, QSize(256, 1)));
+            if (!m_curveTexture->create()) { destroyResources(); return false; }
+            m_curveDirty = true;
+            m_dummyColorPending = true;
+        }
         return true;
+    }
+
+    void syncColorLutUploads(QRhiResourceUpdateBatch *updates)
+    {
+        if (!updates || !m_lutTexture || !m_curveTexture)
+            return;
+        if (m_dummyColorPending) {
+            if (!m_lutAllocatedFull) {
+                if (m_lutTexture->format() == QRhiTexture::RGBA16F) {
+                    const std::array<qfloat16, 16> zero{};
+                    QRhiTextureSubresourceUploadDescription sub(zero.data(), quint32(sizeof(zero)));
+                    sub.setDataStride(16);
+                    updates->uploadTexture(m_lutTexture.get(),
+                        QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+                } else {
+                    QImage dummy(2, 2, QImage::Format_RGBA8888);
+                    dummy.fill(Qt::black);
+                    updates->uploadTexture(m_lutTexture.get(), dummy);
+                }
+            }
+            if (m_curveDirty && m_grading.curveRgba16f.isEmpty()) {
+                if (m_curveTexture->format() == QRhiTexture::RGBA16F) {
+                    std::array<qfloat16, 256 * 4> ident{};
+                    for (int i = 0; i < 256; ++i) {
+                        const qfloat16 v(float(i) / 255.0f);
+                        ident[size_t(i) * 4 + 0] = v;
+                        ident[size_t(i) * 4 + 1] = v;
+                        ident[size_t(i) * 4 + 2] = v;
+                        ident[size_t(i) * 4 + 3] = qfloat16(1.0f);
+                    }
+                    QRhiTextureSubresourceUploadDescription sub(ident.data(), quint32(sizeof(ident)));
+                    sub.setDataStride(256 * 8);
+                    updates->uploadTexture(m_curveTexture.get(),
+                        QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+                } else {
+                    QImage ident8(256, 1, QImage::Format_RGBA8888);
+                    for (int i = 0; i < 256; ++i)
+                        ident8.setPixelColor(i, 0, QColor(i, i, i, 255));
+                    updates->uploadTexture(m_curveTexture.get(), ident8);
+                }
+                m_curveDirty = false;
+            }
+            m_dummyColorPending = false;
+        }
+        if (m_lutDirty && m_lutAllocatedFull && !m_displayLut.isIdentity) {
+            const qsizetype expectedBytes = qsizetype(core::DisplayLut3DPayload::kStripWidth)
+                * core::DisplayLut3DPayload::kStripHeight * 8;
+            if (m_displayLut.rgba16fBytes.size() >= expectedBytes) {
+                if (m_lutTexture->format() == QRhiTexture::RGBA16F) {
+                    QRhiTextureSubresourceUploadDescription sub(
+                        m_displayLut.rgba16fBytes.constData(), quint32(expectedBytes));
+                    sub.setDataStride(quint32(core::DisplayLut3DPayload::kStripWidth * 8));
+                    updates->uploadTexture(m_lutTexture.get(),
+                        QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+                } else {
+                    const auto *src = reinterpret_cast<const qfloat16 *>(m_displayLut.rgba16fBytes.constData());
+                    QImage strip8(core::DisplayLut3DPayload::kStripWidth,
+                                  core::DisplayLut3DPayload::kStripHeight,
+                                  QImage::Format_RGBA8888);
+                    for (int y = 0; y < strip8.height(); ++y) {
+                        auto *dst = strip8.scanLine(y);
+                        for (int x = 0; x < strip8.width(); ++x) {
+                            const qsizetype idx = (qsizetype(y) * strip8.width() + x) * 4;
+                            dst[x * 4 + 0] = uchar(qBound(0, qRound(float(src[idx + 0]) * 255.0f), 255));
+                            dst[x * 4 + 1] = uchar(qBound(0, qRound(float(src[idx + 1]) * 255.0f), 255));
+                            dst[x * 4 + 2] = uchar(qBound(0, qRound(float(src[idx + 2]) * 255.0f), 255));
+                            dst[x * 4 + 3] = 255;
+                        }
+                    }
+                    updates->uploadTexture(m_lutTexture.get(), strip8);
+                }
+            }
+            m_lutDirty = false;
+        }
+        if (m_curveDirty) {
+            if (m_grading.curveRgba16f.size() >= 256 * 8) {
+                if (m_curveTexture->format() == QRhiTexture::RGBA16F) {
+                    QRhiTextureSubresourceUploadDescription sub(
+                        m_grading.curveRgba16f.constData(), 256 * 8);
+                    sub.setDataStride(256 * 8);
+                    updates->uploadTexture(m_curveTexture.get(),
+                        QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+                } else {
+                    const auto *src = reinterpret_cast<const qfloat16 *>(m_grading.curveRgba16f.constData());
+                    QImage c8(256, 1, QImage::Format_RGBA8888);
+                    auto *dst = c8.scanLine(0);
+                    for (int i = 0; i < 256; ++i) {
+                        dst[i * 4 + 0] = uchar(qBound(0, qRound(float(src[i * 4 + 0]) * 255.0f), 255));
+                        dst[i * 4 + 1] = uchar(qBound(0, qRound(float(src[i * 4 + 1]) * 255.0f), 255));
+                        dst[i * 4 + 2] = uchar(qBound(0, qRound(float(src[i * 4 + 2]) * 255.0f), 255));
+                        dst[i * 4 + 3] = 255;
+                    }
+                    updates->uploadTexture(m_curveTexture.get(), c8);
+                }
+            }
+            m_curveDirty = false;
+        }
     }
 
     bool ensurePipeline(QRhiShaderResourceBindings *bindings)
@@ -1290,12 +1583,20 @@ private:
 
     Widget *m_owner = nullptr;
     QRhi *m_resourceRhi = nullptr;
-    std::unique_ptr<QRhiTexture> m_texture;
+    std::unique_ptr<QRhiTexture> m_texture, m_lutTexture, m_curveTexture;
     MetalUmaLease m_umaLease;
     std::unique_ptr<QRhiBuffer> m_vertices, m_uniforms;
-    std::unique_ptr<QRhiSampler> m_sampler;
+    std::unique_ptr<QRhiSampler> m_sampler, m_lutSampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
     std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
+    core::DisplayLut3DPayload m_displayLut;
+    uikit::GpuLiveGradingParams m_grading;
+    bool m_highDepthEnabled = false;
+    bool m_colorLutFloatSupported = false;
+    bool m_lutAllocatedFull = false;
+    bool m_lutDirty = true;
+    bool m_curveDirty = true;
+    bool m_dummyColorPending = true;
     QImage m_cpuTile;
     QPointer<PyramidRenderer> m_pyramid;
     QMetaObject::Connection m_pyramidChangedConnection, m_pyramidUpdatedConnection, m_pyramidDestroyedConnection;
@@ -1318,6 +1619,7 @@ private:
     int m_maximumDimension = kMaxSourceDimension;
     bool m_uploadPending = false, m_textureDirty = true, m_verticesPending = true;
     bool m_initialized = false, m_destroying = false, m_hardwareAccelerated = false;
+    bool m_unifiedMemoryAdapter = false;
     bool m_readbackHealthy = true;
     QString m_backendName, m_adapterName;
     ResidencyState m_state = ResidencyState::CpuFallback;
@@ -1373,11 +1675,21 @@ public:
     QImage grabRenderedImage() { return {}; }
     ResidencyState residencyState() const noexcept { return ResidencyState::CpuFallback; }
     bool isZeroCopyUmaTextureResident() const noexcept { return false; }
+    bool isUnifiedMemoryAdapter() const noexcept { return false; }
     quint64 generation() const noexcept { return m_generation; }
+    void setHighDepthEnabled(bool enabled) { m_highDepthEnabled = enabled; }
+    bool highDepthEnabled() const noexcept { return m_highDepthEnabled; }
+    bool supportsGpuColorPipeline() const noexcept { return false; }
+    void setDisplayLut3D(const core::DisplayLut3DPayload &) {}
+    void clearDisplayLut3D() {}
+    quint64 activeDisplayLutToken() const noexcept { return 0; }
+    void setLiveGradingParams(const uikit::GpuLiveGradingParams &) {}
+    void clearLiveGradingParams() {}
 
 private:
     QImage m_cpuTile;
     quint64 m_generation = 0;
+    bool m_highDepthEnabled = false;
 };
 #endif
 
@@ -1431,6 +1743,15 @@ QImage RhiResidencyWidget::grabRenderedImage()
 }
 RhiResidencyWidget::ResidencyState RhiResidencyWidget::residencyState() const noexcept { return m_impl->residencyState(); }
 bool RhiResidencyWidget::isZeroCopyUmaTextureResident() const noexcept { return m_impl->isZeroCopyUmaTextureResident(); }
+bool RhiResidencyWidget::isUnifiedMemoryAdapter() const noexcept { return m_impl->isUnifiedMemoryAdapter(); }
 quint64 RhiResidencyWidget::generation() const noexcept { return m_impl->generation(); }
+void RhiResidencyWidget::setHighDepthEnabled(bool enabled) { m_impl->setHighDepthEnabled(enabled); }
+bool RhiResidencyWidget::highDepthEnabled() const noexcept { return m_impl->highDepthEnabled(); }
+bool RhiResidencyWidget::supportsGpuColorPipeline() const noexcept { return m_impl->supportsGpuColorPipeline(); }
+void RhiResidencyWidget::setDisplayLut3D(const core::DisplayLut3DPayload &lut) { m_impl->setDisplayLut3D(lut); }
+void RhiResidencyWidget::clearDisplayLut3D() { m_impl->clearDisplayLut3D(); }
+quint64 RhiResidencyWidget::activeDisplayLutToken() const noexcept { return m_impl->activeDisplayLutToken(); }
+void RhiResidencyWidget::setLiveGradingParams(const uikit::GpuLiveGradingParams &params) { m_impl->setLiveGradingParams(params); }
+void RhiResidencyWidget::clearLiveGradingParams() { m_impl->clearLiveGradingParams(); }
 
 } // namespace janus::ui

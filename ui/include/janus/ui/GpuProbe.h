@@ -38,6 +38,7 @@ JANUS_UI_API bool rhiBackendSupported(RhiBackend backend);
 JANUS_UI_API RhiBackend preferredRhiBackend();
 JANUS_UI_API QString rhiBackendDisplayName(RhiBackend backend);
 JANUS_UI_API QString rhiAdapterName();
+JANUS_UI_API bool isUnifiedMemoryArchitecture();
 JANUS_UI_API bool usesDirect3D11Platform();
 JANUS_UI_API bool isSoftwareBackendOverride();
 

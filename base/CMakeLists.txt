@@ -16,6 +16,7 @@ set(_public_headers
     include/janus/base/NetworkProxyPolicy.h
     include/janus/base/SingleInstanceGuard.h
     include/janus/base/SimdDispatch.h
+    include/janus/base/ParallelStrips.h
     include/janus/base/TempSessionCleanup.h
     include/janus/base/ThreadPoolTuning.h
     include/janus/base/TranslationManager.h
@@ -35,6 +36,7 @@ set(_sources
     src/NetworkProxyPolicy.cpp
     src/SingleInstanceGuard.cpp
     src/SimdDispatch.cpp
+    src/ParallelStrips.cpp
     src/TempSessionCleanup.cpp
     src/ThreadPoolTuning.cpp
     src/TranslationManager.cpp

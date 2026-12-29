@@ -1,12 +1,12 @@
 #include <QCoreApplication>
 #include "ColorAdjustEngine.h"
+#include "janus/base/ParallelStrips.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ImageFilterSimd.h"
 #include "janus/core/Precision.h"
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
-#include <thread>
 #include <vector>
 
 namespace color_adjust {
@@ -68,32 +68,8 @@ inline int plannedColorChunks(int w, int h) noexcept {
 }
 
 template <typename Fn>
-void parallelRows(int totalRows, int chunks, Fn&& fn) {
-    if (totalRows < 1) return;
-    const int k = std::clamp(chunks, 1, totalRows);
-    if (k == 1) {
-        fn(0, totalRows);
-        return;
-    }
-    std::vector<std::thread> pool;
-    pool.reserve(size_t(k - 1));
-    struct Joiner {
-        std::vector<std::thread>& threads;
-        ~Joiner() {
-            for (auto& th : threads) {
-                if (th.joinable()) th.join();
-            }
-        }
-    } joiner{pool};
-    const int base = totalRows / k;
-    const int rem  = totalRows % k;
-    int pos = 0;
-    for (int i = 0; i < k - 1; ++i) {
-        const int len = base + (i < rem ? 1 : 0);
-        pool.emplace_back(fn, pos, pos + len);
-        pos += len;
-    }
-    fn(pos, totalRows);
+void parallelRows(int totalRows, int chunks, Fn&& fn) noexcept {
+    janus::base::parallelForStrips(totalRows, chunks, std::forward<Fn>(fn), 16);
 }
 
 double toneScalar(const Params& p, double gain, double v01) {

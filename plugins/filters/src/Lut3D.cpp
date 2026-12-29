@@ -1,5 +1,6 @@
 #include "Lut3D.h"
 
+#include "janus/base/ParallelStrips.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ImageFilterSimd.h"
 #include "janus/core/Precision.h"
@@ -10,7 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <thread>
 #include <vector>
 
 namespace filters {
@@ -100,29 +100,7 @@ QImage Lut3D::apply(const QImage& src, double strength) const {
         }
     };
 
-    if (chunks <= 1) {
-        workerFn(0, h);
-    } else {
-        std::vector<std::thread> pool;
-        pool.reserve(std::size_t(chunks - 1));
-        struct Joiner {
-            std::vector<std::thread>& threads;
-            ~Joiner() {
-                for (auto& th : threads) {
-                    if (th.joinable()) th.join();
-                }
-            }
-        } joiner{pool};
-        const int base = h / chunks;
-        const int rem  = h % chunks;
-        int pos = 0;
-        for (int i = 0; i < chunks - 1; ++i) {
-            const int len = base + (i < rem ? 1 : 0);
-            pool.emplace_back(workerFn, pos, pos + len);
-            pos += len;
-        }
-        workerFn(pos, h);
-    }
+    janus::base::parallelForStrips(h, chunks, workerFn, 16);
     return out;
 }
 

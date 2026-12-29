@@ -65,6 +65,8 @@ public:
     static bool rhiCanvasSupported();
     void setRhiCanvasEnabled(bool enabled);
     bool rhiCanvasEnabled() const noexcept { return m_rhiEnabled; }
+    void setRhiColorPipelineEnabled(bool enabled);
+    bool rhiColorPipelineEnabled() const noexcept { return m_rhiColorPipeline; }
     bool rhiCanvasActive() const noexcept { return m_rhiCandidate && m_rhiPresented; }
     bool rasterPixmapAllocatedForTest() const;
     // Capture before a backing worker starts. Ordinary source installations
@@ -346,10 +348,13 @@ private:
     int      m_tileReadyShown = 0;
     int      m_tileTotalShown = 0;
     bool m_rhiEnabled = false;
+    bool m_rhiColorPipeline = false;
     bool m_rhiFailed = false;
     bool m_rhiCandidate = false;
     bool m_rhiPresented = false;
     bool m_fullResolution = true;
+    mutable bool m_displayBaseDeferred = false;
+    void ensureCpuDisplayBase() const;
     qint64 m_rhiSourceKey = 0;
     quint64 m_rhiExpectedGeneration = 0;
     quint64 m_rhiSubmittedRevision = 0;
@@ -501,7 +506,7 @@ private:
     janus::core::DisplayProfileInfo  m_displayProfile;        // B3-T1: 当前屏幕 ICC 配置文件
     janus::core::DisplayColorSettings m_displayColorSettings; // B3-T1: 显示色彩管理与 HDR 色调映射开关
     QImage               m_source;                 // 原始图像（朝向变换的输入；高位深保留,取色/编辑链真值取样）
-    QImage               m_displayBase;            // 16d:显示基准帧（高位深降 8 缓存,朝向变换只作用于它）
+    mutable QImage       m_displayBase;            // 16d:显示基准帧（高位深降 8 缓存,朝向变换只作用于它）
     int                  m_rotation        = 0;    // 0/90/180/270，顺时针
     bool                 m_flipH           = false;
     bool                 m_flipV           = false;

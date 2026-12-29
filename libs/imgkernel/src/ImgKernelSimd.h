@@ -30,6 +30,19 @@ void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int src
                      int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                      const float* phaseTab, std::uint16_t* dstLineRgba16) noexcept;
 
+// Batch 4 (P2): CLAHE Lab luminance quantization & Lab->sRGB reconstruction row kernels,
+// plus Retinex ln(origPlus1 / max(blurred, 1.0f)) + min/max reduction row kernel.
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept;
+
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept;
+
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept;
+
 #if defined(__x86_64__) || defined(_M_X64)
 namespace sse42 {
 void resampleHPass8(const std::uint32_t* sline, int srcWidth, int dstWidth, int tapsX,
@@ -46,6 +59,14 @@ void warpRotateRow8(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW
 void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW, int srcH,
                      int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                      const float* phaseTab, std::uint16_t* dstLineRgba16) noexcept;
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept;
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept;
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept;
 }  // namespace sse42
 
 namespace avx2 {
@@ -63,6 +84,14 @@ void warpRotateRow8(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW
 void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW, int srcH,
                      int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                      const float* phaseTab, std::uint16_t* dstLineRgba16) noexcept;
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept;
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept;
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept;
 }  // namespace avx2
 #endif
 
@@ -82,6 +111,14 @@ void warpRotateRow8(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW
 void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW, int srcH,
                      int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                      const float* phaseTab, std::uint16_t* dstLineRgba16) noexcept;
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept;
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept;
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept;
 }  // namespace neon
 #endif
 

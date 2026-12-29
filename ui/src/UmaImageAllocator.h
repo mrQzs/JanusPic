@@ -87,6 +87,8 @@ JANUS_UI_API bool tryBindMetalUmaTexture(QRhi *rhi,
                                          QRhiTexture::Format format,
                                          QRhiTexture *texture,
                                          MetalUmaLease &leaseOut);
+
+JANUS_UI_API bool probeRhiUnifiedMemory(QRhi *rhi) noexcept;
 #endif
 
 } // namespace janus::ui

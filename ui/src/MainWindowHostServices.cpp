@@ -2,6 +2,9 @@
 #include "MainWindowImpl.h"
 #include "janus/uikit/IHostUiService.h"
 #include "janus/uikit/ICanvasViewportService.h"
+#include "janus/uikit/IGpuGradingPreviewService.h"
+#include "RhiResidencyWidget.h"
+#include "UmaImageAllocator.h"
 #include "janus/ui/WindowGeometryPolicy.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
@@ -658,6 +661,68 @@ void MainWindow::Impl::updatePixelResidency() {
 }
 
 
+class GpuGradingPreviewService final : public QObject,
+                                       public janus::uikit::IGpuGradingPreviewService {
+public:
+    explicit GpuGradingPreviewService(QObject* parent = nullptr) : QObject(parent) {}
+
+    void invalidate() noexcept { m_valid = false; }
+
+    bool isGpuGradingAvailable() const noexcept override {
+        return m_valid && ImageView::rhiCanvasSupported();
+    }
+
+    std::unique_ptr<janus::uikit::IGpuGradingPreviewCanvas> createPreviewCanvas(QWidget* parent) override {
+        if (!isGpuGradingAvailable()) return nullptr;
+        class RhiGradingCanvas final : public janus::uikit::IGpuGradingPreviewCanvas {
+        public:
+            explicit RhiGradingCanvas(QWidget* host)
+                : m_rhi(std::make_unique<RhiResidencyWidget>(host)) {
+                m_rhi->setObjectName(QStringLiteral("caGpuPreview"));
+                m_rhi->setAttribute(Qt::WA_TransparentForMouseEvents);
+                m_rhi->setFocusPolicy(Qt::NoFocus);
+                m_rhi->setHighDepthEnabled(true);
+                auto backend = RhiResidencyWidget::Backend::Null;
+                switch (GpuProbe::preferredRhiBackend()) {
+                case GpuProbe::RhiBackend::Direct3D11: backend = RhiResidencyWidget::Backend::Direct3D11; break;
+                case GpuProbe::RhiBackend::Direct3D12: backend = RhiResidencyWidget::Backend::Direct3D12; break;
+                case GpuProbe::RhiBackend::Metal:      backend = RhiResidencyWidget::Backend::Metal; break;
+                case GpuProbe::RhiBackend::Vulkan:     backend = RhiResidencyWidget::Backend::Vulkan; break;
+                case GpuProbe::RhiBackend::OpenGL:     backend = RhiResidencyWidget::Backend::OpenGL; break;
+                case GpuProbe::RhiBackend::Null:       break;
+                }
+                if (backend == RhiResidencyWidget::Backend::Null || !m_rhi->setBackend(backend)) {
+                    m_usable = false;
+                }
+                m_rhi->setCanvasBackground(QColor(0x16, 0x18, 0x1c), false, Qt::white, Qt::gray, 0);
+            }
+            QWidget* widget() override { return m_rhi.get(); }
+            bool isHardwareReady() const noexcept override {
+                return m_usable && m_rhi
+                    && m_rhi->residencyState() != RhiResidencyWidget::ResidencyState::DeviceLost
+                    && m_rhi->supportsGpuColorPipeline();
+            }
+            void setSourceImage(const QImage& source) override {
+                if (!m_usable || !m_rhi) return;
+                m_rhi->setTile(UmaImageAllocator::promoteIfEligible(source));
+            }
+            void setGradingParams(const janus::uikit::GpuLiveGradingParams& params) override {
+                if (!m_usable || !m_rhi) return;
+                m_rhi->setLiveGradingParams(params);
+            }
+        private:
+            std::unique_ptr<RhiResidencyWidget> m_rhi;
+            bool m_usable = true;
+        };
+        auto canvas = std::make_unique<RhiGradingCanvas>(parent);
+        if (!canvas->isHardwareReady()) return nullptr;
+        return canvas;
+    }
+
+private:
+    bool m_valid = true;
+};
+
 void MainWindow::Impl::installHostServices() {
     if (!m_ctx || !m_ctx->services()) return;
     m_thumbService = new ThumbnailStripUiService(q);
@@ -667,6 +732,8 @@ void MainWindow::Impl::installHostServices() {
     m_ctx->services()->registerService<IDocumentChangeUiService>(m_editService.data());
     m_ctx->services()->registerService<IHostUiService>(m_editService.data());
     m_ctx->services()->registerService<ICanvasViewportService>(m_editService.data());
+    m_gpuGradingService = new GpuGradingPreviewService(q);
+    m_ctx->services()->registerService<janus::uikit::IGpuGradingPreviewService>(m_gpuGradingService.data());
 }
 
 void MainWindow::Impl::uninstallHostServices() {
@@ -676,6 +743,7 @@ void MainWindow::Impl::uninstallHostServices() {
         m_ctx->services()->unregisterService<IDocumentChangeUiService>();
         m_ctx->services()->unregisterService<IHostUiService>();
         m_ctx->services()->unregisterService<ICanvasViewportService>();
+        m_ctx->services()->unregisterService<janus::uikit::IGpuGradingPreviewService>();
     }
     if (m_thumbService) {
         m_thumbService->invalidate();
@@ -684,6 +752,10 @@ void MainWindow::Impl::uninstallHostServices() {
     if (m_editService) {
         m_editService->invalidate();
         m_editService = nullptr;
+    }
+    if (m_gpuGradingService) {
+        m_gpuGradingService->invalidate();
+        m_gpuGradingService = nullptr;
     }
 }
 

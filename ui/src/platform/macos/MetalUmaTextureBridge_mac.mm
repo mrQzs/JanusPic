@@ -77,6 +77,8 @@ bool tryBindMetalUmaTexture(QRhi *rhi,
         mtlFormat = MTLPixelFormatRGBA8Unorm;
     else if (format == QRhiTexture::BGRA8)
         mtlFormat = MTLPixelFormatBGRA8Unorm;
+    else if (format == QRhiTexture::RGBA16F)
+        mtlFormat = MTLPixelFormatRGBA16Float;
     else
         return false;
 

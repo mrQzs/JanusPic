@@ -351,6 +351,226 @@ void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int src
     }
 }
 
+namespace {
+
+inline __m256 fLabPs256(__m256 t) noexcept {
+    const __m256 eps  = _mm256_set1_ps(216.0f / 24389.0f);
+    const __m256 kap  = _mm256_set1_ps((24389.0f / 27.0f) / 116.0f);
+    const __m256 bias = _mm256_set1_ps(16.0f / 116.0f);
+    const __m256 two  = _mm256_set1_ps(2.0f);
+    const __m256 tc   = _mm256_max_ps(t, eps);
+
+    const __m256 uF   = _mm256_cvtepi32_ps(_mm256_castps_si256(tc));
+    const __m256i seedBits = _mm256_add_epi32(
+        _mm256_cvttps_epi32(_mm256_mul_ps(uF, _mm256_set1_ps(0.33333334f))),
+        _mm256_set1_epi32(0x2a5137a0));
+    __m256 y = _mm256_castsi256_ps(seedBits);
+    const __m256 twoT = _mm256_mul_ps(two, tc);
+    for (int iter = 0; iter < 2; ++iter) {
+        const __m256 y3  = _mm256_mul_ps(_mm256_mul_ps(y, y), y);
+        const __m256 num = _mm256_add_ps(y3, twoT);
+        const __m256 den = _mm256_fmadd_ps(two, y3, tc);
+        y = _mm256_mul_ps(y, _mm256_div_ps(num, den));
+    }
+    const __m256 lin = _mm256_fmadd_ps(kap, t, bias);
+    const __m256 mask = _mm256_cmp_ps(t, eps, _CMP_GT_OQ);
+    return _mm256_blendv_ps(lin, y, mask);
+}
+
+inline __m256 fLabInvPs256(__m256 f) noexcept {
+    const __m256 eps  = _mm256_set1_ps(216.0f / 24389.0f);
+    const __m256 c116 = _mm256_set1_ps(116.0f / (24389.0f / 27.0f));
+    const __m256 nc16 = _mm256_set1_ps(-16.0f / (24389.0f / 27.0f));
+    const __m256 f3   = _mm256_mul_ps(_mm256_mul_ps(f, f), f);
+    const __m256 lin  = _mm256_fmadd_ps(c116, f, nc16);
+    return _mm256_blendv_ps(lin, f3, _mm256_cmp_ps(f3, eps, _CMP_GT_OQ));
+}
+
+inline std::uint8_t linearToSrgb8ExactAvx(float c,
+                                          const float* thresholds256,
+                                          const std::uint8_t* fine1025,
+                                          const std::uint8_t* coarse4097) noexcept {
+    if (!(c > 0.0f)) return 0;
+    if (c >= 1.0f) return 255;
+    int est = (c < 0.03125f)
+        ? int(fine1025[int(c * 32768.0f)])
+        : int(coarse4097[int(c * 4096.0f)]);
+    if (est < 255 && c >= thresholds256[est]) ++est;
+    else if (est > 0 && c < thresholds256[est - 1]) --est;
+    return static_cast<std::uint8_t>(est);
+}
+
+}  // namespace
+
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept {
+    int x = 0;
+    const __m256 wyR   = _mm256_set1_ps(0.2126729f);
+    const __m256 wyG   = _mm256_set1_ps(0.7151522f);
+    const __m256 wyB   = _mm256_set1_ps(0.0721750f);
+    const __m256 sL    = _mm256_set1_ps(116.0f * (255.0f / 100.0f));
+    const __m256 bL    = _mm256_set1_ps(-16.0f * (255.0f / 100.0f));
+    const __m256i mask8 = _mm256_set1_epi32(0xFF);
+    for (; x + 7 < width; x += 8) {
+        const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sline + x));
+        const __m256i ri = _mm256_and_si256(_mm256_srli_epi32(px, 16), mask8);
+        const __m256i gi = _mm256_and_si256(_mm256_srli_epi32(px, 8),  mask8);
+        const __m256i bi = _mm256_and_si256(px, mask8);
+        const __m256 r = _mm256_i32gather_ps(srgbToLin256, ri, 4);
+        const __m256 g = _mm256_i32gather_ps(srgbToLin256, gi, 4);
+        const __m256 b = _mm256_i32gather_ps(srgbToLin256, bi, 4);
+        const __m256 yLin = _mm256_fmadd_ps(wyR, r, _mm256_fmadd_ps(wyG, g, _mm256_mul_ps(wyB, b)));
+        const __m256 fy   = fLabPs256(yLin);
+        const __m256i q32 = roundClampPs256(_mm256_fmadd_ps(fy, sL, bL), 255.0f);
+        alignas(32) int qArr[8];
+        _mm256_store_si256(reinterpret_cast<__m256i*>(qArr), q32);
+        for (int k = 0; k < 8; ++k)
+            dstLq[x + k] = static_cast<std::uint8_t>(qArr[k]);
+    }
+    for (; x < width; ++x) {
+        const std::uint32_t p = sline[x];
+        const float r = srgbToLin256[(p >> 16) & 0xFFu];
+        const float g = srgbToLin256[(p >> 8) & 0xFFu];
+        const float b = srgbToLin256[p & 0xFFu];
+        const float t = 0.2126729f * r + 0.7151522f * g + 0.0721750f * b;
+        constexpr float eps = 216.0f / 24389.0f;
+        constexpr float kap = (24389.0f / 27.0f) / 116.0f;
+        const float fy = t > eps ? std::cbrt(t) : (kap * t + 16.0f / 116.0f);
+        dstLq[x] = static_cast<std::uint8_t>(
+            std::clamp(int(std::lround((116.0f * fy - 16.0f) * (255.0f / 100.0f))), 0, 255));
+    }
+}
+
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept {
+    int x = 0;
+    const __m256 invXn = _mm256_set1_ps(1.0f / 0.95047f);
+    const __m256 invZn = _mm256_set1_ps(1.0f / 1.08883f);
+    const __m256 xn    = _mm256_set1_ps(0.95047f);
+    const __m256 zn    = _mm256_set1_ps(1.08883f);
+    const __m256i mask8 = _mm256_set1_epi32(0xFF);
+
+    for (; x + 7 < width; x += 8) {
+        const __m256i px = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sline + x));
+        const __m256i ri = _mm256_and_si256(_mm256_srli_epi32(px, 16), mask8);
+        const __m256i gi = _mm256_and_si256(_mm256_srli_epi32(px, 8),  mask8);
+        const __m256i bi = _mm256_and_si256(px, mask8);
+        const __m256 r = _mm256_i32gather_ps(srgbToLin256, ri, 4);
+        const __m256 g = _mm256_i32gather_ps(srgbToLin256, gi, 4);
+        const __m256 b = _mm256_i32gather_ps(srgbToLin256, bi, 4);
+
+        const __m256 tx = _mm256_mul_ps(invXn,
+            _mm256_fmadd_ps(_mm256_set1_ps(0.4124564f), r,
+                _mm256_fmadd_ps(_mm256_set1_ps(0.3575761f), g, _mm256_mul_ps(_mm256_set1_ps(0.1804375f), b))));
+        const __m256 ty = _mm256_fmadd_ps(_mm256_set1_ps(0.2126729f), r,
+            _mm256_fmadd_ps(_mm256_set1_ps(0.7151522f), g, _mm256_mul_ps(_mm256_set1_ps(0.0721750f), b)));
+        const __m256 tz = _mm256_mul_ps(invZn,
+            _mm256_fmadd_ps(_mm256_set1_ps(0.0193339f), r,
+                _mm256_fmadd_ps(_mm256_set1_ps(0.1191920f), g, _mm256_mul_ps(_mm256_set1_ps(0.9503041f), b))));
+
+        const __m256 fx = fLabPs256(tx);
+        const __m256 fy = fLabPs256(ty);
+        const __m256 fz = fLabPs256(tz);
+        const __m256 fyNew = _mm256_loadu_ps(newFyRow + x);
+        const __m256 delta = _mm256_sub_ps(fyNew, fy);
+
+        const __m256 X = _mm256_mul_ps(fLabInvPs256(_mm256_add_ps(fx, delta)), xn);
+        const __m256 Y = fLabInvPs256(fyNew);
+        const __m256 Z = _mm256_mul_ps(fLabInvPs256(_mm256_add_ps(fz, delta)), zn);
+
+        const __m256 lr = _mm256_fmadd_ps(_mm256_set1_ps(3.2404542f), X,
+            _mm256_fmadd_ps(_mm256_set1_ps(-1.5371385f), Y, _mm256_mul_ps(_mm256_set1_ps(-0.4985314f), Z)));
+        const __m256 lg = _mm256_fmadd_ps(_mm256_set1_ps(-0.9692660f), X,
+            _mm256_fmadd_ps(_mm256_set1_ps(1.8760108f), Y, _mm256_mul_ps(_mm256_set1_ps(0.0415560f), Z)));
+        const __m256 lb = _mm256_fmadd_ps(_mm256_set1_ps(0.0556434f), X,
+            _mm256_fmadd_ps(_mm256_set1_ps(-0.2040259f), Y, _mm256_mul_ps(_mm256_set1_ps(1.0572252f), Z)));
+
+        alignas(32) float rArr[8], gArr[8], bArr[8];
+        _mm256_store_ps(rArr, lr);
+        _mm256_store_ps(gArr, lg);
+        _mm256_store_ps(bArr, lb);
+        for (int k = 0; k < 8; ++k) {
+            const std::uint32_t ro = linearToSrgb8ExactAvx(rArr[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            const std::uint32_t go = linearToSrgb8ExactAvx(gArr[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            const std::uint32_t bo = linearToSrgb8ExactAvx(bArr[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            dstLine[x + k] = (sline[x + k] & 0xFF000000u) | (ro << 16) | (go << 8) | bo;
+        }
+    }
+    for (; x < width; ++x) {
+        const std::uint32_t p = sline[x];
+        const float r = srgbToLin256[(p >> 16) & 0xFFu];
+        const float g = srgbToLin256[(p >> 8) & 0xFFu];
+        const float b = srgbToLin256[p & 0xFFu];
+        constexpr float eps = 216.0f / 24389.0f;
+        constexpr float kap = 24389.0f / 27.0f;
+        auto fLabS = [](float t) noexcept { return t > eps ? std::cbrt(t) : (kap * t + 16.0f) / 116.0f; };
+        auto fInvS = [](float f) noexcept { const float f3 = f * f * f; return f3 > eps ? f3 : (116.0f * f - 16.0f) / kap; };
+        const float fx = fLabS((0.4124564f * r + 0.3575761f * g + 0.1804375f * b) / 0.95047f);
+        const float fy = fLabS(0.2126729f * r + 0.7151522f * g + 0.0721750f * b);
+        const float fz = fLabS((0.0193339f * r + 0.1191920f * g + 0.9503041f * b) / 1.08883f);
+        const float fyNew = newFyRow[x];
+        const float delta = fyNew - fy;
+        const float X = fInvS(fx + delta) * 0.95047f;
+        const float Y = fInvS(fyNew);
+        const float Z = fInvS(fz + delta) * 1.08883f;
+        const float lr =  3.2404542f * X - 1.5371385f * Y - 0.4985314f * Z;
+        const float lg = -0.9692660f * X + 1.8760108f * Y + 0.0415560f * Z;
+        const float lb =  0.0556434f * X - 0.2040259f * Y + 1.0572252f * Z;
+        const std::uint32_t ro = linearToSrgb8ExactAvx(lr, srgbThresholds256, fineLut1025, coarseLut4097);
+        const std::uint32_t go = linearToSrgb8ExactAvx(lg, srgbThresholds256, fineLut1025, coarseLut4097);
+        const std::uint32_t bo = linearToSrgb8ExactAvx(lb, srgbThresholds256, fineLut1025, coarseLut4097);
+        dstLine[x] = (p & 0xFF000000u) | (ro << 16) | (go << 8) | bo;
+    }
+}
+
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept {
+    int x = 0;
+    __m256 vMin = _mm256_set1_ps(ioMin);
+    __m256 vMax = _mm256_set1_ps(ioMax);
+    const __m256 one   = _mm256_set1_ps(1.0f);
+    const __m256 ln2   = _mm256_set1_ps(0.69314718056f);
+    const __m256 c0    = _mm256_set1_ps(2.0f);
+    const __m256 c1    = _mm256_set1_ps(0.666666687f);
+    const __m256 c2    = _mm256_set1_ps(0.400000006f);
+    const __m256 c3    = _mm256_set1_ps(0.285714298f);
+    const __m256i bias = _mm256_set1_epi32(0x004afb0d);
+    const __m256i c127 = _mm256_set1_epi32(127);
+
+    for (; x + 7 < width; x += 8) {
+        const __m256 f = _mm256_loadu_ps(origPlus1 + x);
+        const __m256 b = _mm256_max_ps(_mm256_loadu_ps(blurred + x), one);
+        const __m256 r = _mm256_div_ps(f, b);
+        const __m256i u = _mm256_castps_si256(r);
+        const __m256i e = _mm256_sub_epi32(_mm256_srai_epi32(_mm256_add_epi32(u, bias), 23), c127);
+        const __m256  m = _mm256_castsi256_ps(_mm256_sub_epi32(u, _mm256_slli_epi32(e, 23)));
+        const __m256  t = _mm256_div_ps(_mm256_sub_ps(m, one), _mm256_add_ps(m, one));
+        const __m256 u2 = _mm256_mul_ps(t, t);
+        __m256 poly = _mm256_fmadd_ps(u2, c3, c2);
+        poly = _mm256_fmadd_ps(u2, poly, c1);
+        poly = _mm256_fmadd_ps(u2, poly, c0);
+        const __m256 val = _mm256_fmadd_ps(_mm256_cvtepi32_ps(e), ln2, _mm256_mul_ps(t, poly));
+        _mm256_storeu_ps(dst + x, val);
+        vMin = _mm256_min_ps(vMin, val);
+        vMax = _mm256_max_ps(vMax, val);
+    }
+    alignas(32) float minArr[8], maxArr[8];
+    _mm256_store_ps(minArr, vMin);
+    _mm256_store_ps(maxArr, vMax);
+    for (int k = 0; k < 8; ++k) {
+        ioMin = std::min(ioMin, minArr[k]);
+        ioMax = std::max(ioMax, maxArr[k]);
+    }
+    for (; x < width; ++x) {
+        const float v = std::log(origPlus1[x] / std::max(blurred[x], 1.0f));
+        dst[x] = v;
+        ioMin = std::min(ioMin, v);
+        ioMax = std::max(ioMax, v);
+    }
+}
+
 }  // namespace janus::imgkernel::simd::avx2
 
 #endif

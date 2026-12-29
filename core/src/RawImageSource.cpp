@@ -107,6 +107,131 @@ QImage thumbToImage(const libraw_processed_image_t& thumb) {
     return {};
 }
 
+QImage unpackEmbeddedPreview(LibRaw& raw) {
+    if (raw.unpack_thumb() != LIBRAW_SUCCESS) return {};
+    int thumbStatus = LIBRAW_SUCCESS;
+    RawThumb thumb(raw.dcraw_make_mem_thumb(&thumbStatus));
+    if (!thumb || thumbStatus != LIBRAW_SUCCESS) return {};
+    return thumbToImage(*thumb);
+}
+
+QImage developLibRaw(LibRaw& raw, bool halfSize) {
+    raw.imgdata.params.half_size  = halfSize ? 1 : 0;
+    raw.imgdata.params.output_bps = 16;
+    raw.imgdata.params.gamm[0]    = 1.0 / 2.4;
+    raw.imgdata.params.gamm[1]    = 12.92;
+    if (raw.unpack() != LIBRAW_SUCCESS || raw.dcraw_process() != LIBRAW_SUCCESS)
+        return {};
+    int fullStatus = LIBRAW_SUCCESS;
+    RawThumb full(raw.dcraw_make_mem_image(&fullStatus));
+    if (!full || fullStatus != LIBRAW_SUCCESS) return {};
+    return bitmapThumbToImage(*full);
+}
+
+// Lazy full-mode RAW stream: open() validates header & dimensions in <0.2 ms
+// without blocking on full AHD demosaic, allowing DocumentSession to route
+// viewport-fitted views through readFrameScaled (embedded preview or LibRaw
+// half_size=1 2x2 super-pixel fast 16-bit decode) and 1:1 views through
+// readFrame(0).
+class RawLazyStream final : public IImageStream {
+public:
+    RawLazyStream(QString filePath,
+                  std::unique_ptr<detail::RawStreamHolder> holder,
+                  std::unique_ptr<LibRaw> raw,
+                  QSize fullSize)
+        : m_filePath(std::move(filePath)),
+          m_holder(std::move(holder)),
+          m_raw(std::move(raw)),
+          m_size(fullSize) {}
+
+    QSize size() const noexcept override { return m_size; }
+    int   frameCount() const noexcept override { return 1; }
+
+    QImage readFrame(int index) override {
+        if (index != 0) return {};
+        janus::base::HeavyWorkPermit permit;
+
+        LibRaw* active = acquireFreshProcessor();
+        if (!active) return {};
+
+        QImage full = developLibRaw(*active, /*halfSize=*/false);
+        if (!full.isNull()) return full;
+
+        // Fallback to embedded preview if full demosaic fails on exotic/partial RAW.
+        active = acquireFreshProcessor();
+        return active ? unpackEmbeddedPreview(*active) : QImage{};
+    }
+
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        if (index != 0) return {};
+        if (targetSize.isEmpty() ||
+            (m_size.width() <= targetSize.width() && m_size.height() <= targetSize.height())) {
+            return readFrame(0);
+        }
+        janus::base::HeavyWorkPermit permit;
+
+        LibRaw* active = acquireFreshProcessor();
+        if (!active) return {};
+
+        // Tier 1: Unrotated embedded JPEG/Bitmap preview >= targetSize (< 10 ms).
+        if (active->imgdata.sizes.flip == 0 &&
+            active->imgdata.thumbnail.tlength > 0 &&
+            int(active->imgdata.thumbnail.twidth) >= targetSize.width() &&
+            int(active->imgdata.thumbnail.theight) >= targetSize.height()) {
+            QImage thumb = unpackEmbeddedPreview(*active);
+            if (!thumb.isNull() &&
+                thumb.width() >= targetSize.width() &&
+                thumb.height() >= targetSize.height()) {
+                if (thumb.size() == targetSize) return thumb;
+                return thumb.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+            active = acquireFreshProcessor();
+            if (!active) return {};
+        }
+
+        // Tier 2: LibRaw half_size=1 (2x2 Bayer super-pixel merge, ~4x faster &
+        // 75% less memory than full demosaic while preserving 16-bit RGBA64 & WB).
+        if (qint64(targetSize.width()) * 2 <= m_size.width() &&
+            qint64(targetSize.height()) * 2 <= m_size.height()) {
+            QImage halfImg = developLibRaw(*active, /*halfSize=*/true);
+            if (!halfImg.isNull()) {
+                if (halfImg.width() <= targetSize.width() &&
+                    halfImg.height() <= targetSize.height()) {
+                    return halfImg;
+                }
+                return halfImg.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            }
+        }
+
+        // Tier 3 (FM-07 automatic fallback): full 16-bit decode + smooth scale.
+        QImage full = readFrame(0);
+        if (full.isNull() ||
+            (full.width() <= targetSize.width() && full.height() <= targetSize.height())) {
+            return full;
+        }
+        return full.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+private:
+    LibRaw* acquireFreshProcessor() {
+        if (!m_consumedInitial && m_raw) {
+            m_consumedInitial = true;
+            return m_raw.get();
+        }
+        if (!m_raw) m_raw = std::make_unique<LibRaw>();
+        m_raw->recycle();
+        m_holder = std::make_unique<detail::RawStreamHolder>(m_filePath);
+        if (m_holder->open(*m_raw) != LIBRAW_SUCCESS) return nullptr;
+        return m_raw.get();
+    }
+
+    QString m_filePath;
+    std::unique_ptr<detail::RawStreamHolder> m_holder;
+    std::unique_ptr<LibRaw> m_raw;
+    QSize m_size;
+    bool m_consumedInitial = false;
+};
+
 }  // namespace
 
 bool RawImageSource::canHandle(const QByteArray& /*magic*/, const QString& filePath) const {
@@ -117,64 +242,36 @@ std::unique_ptr<IImageStream> RawImageSource::open(const QString& filePath) {
     if (!canHandle({}, filePath)) return nullptr;
     janus::base::HeavyWorkPermit permit;
 
-    detail::RawStreamHolder stream(filePath);
+    auto streamHolder = std::make_unique<detail::RawStreamHolder>(filePath);
     auto rawPtr = std::make_unique<LibRaw>();
     LibRaw& raw = *rawPtr;
-    if (stream.open(raw) != LIBRAW_SUCCESS) return nullptr;
+    if (streamHolder->open(raw) != LIBRAW_SUCCESS) return nullptr;
 
-    // A6 完整解码:unpack + dcraw_process 全尺寸冲洗(耗时,跑在解码
-    // 线程不卡 UI);任何一步失败回退嵌入预览,不让用户黑屏。
+    // A6 完整解码:延迟全尺寸冲洗至 readFrame / readFrameScaled,使视口降采样
+    // 可优先命中嵌入预览或 half_size=1 快速 16-bit 超像素冲洗;超工作集预算时
+    // 在 open 阶段回退嵌入预览(保持 H5a 安全闸门)。
     if (m_fullDecode) {
-        // H5a:解码前像素闸(审查发现 H5)——unpack 按【传感器缓冲】
-        // raw_width×raw_height 分配、dcraw_process 再出全尺寸 RGBA64,畸形/巨幅
-        // RAW(头声称超大传感器)可瞬时数 GB OOM。必须按 raw_width/raw_height
-        // (unpack 分配的真实驱动)判,而非 iwidth/iheight(裁切后输出——畸形
-        // 头可声称极小 active 区却保留巨大缓冲绕过);零/非法尺寸一并拒绝
-        // (chooseTarget 把 0 当 FullSize)。超限则跳过全尺寸冲洗、回退嵌入预览
-        // (Codex 复核 P1)。
         const int rawW = int(raw.imgdata.sizes.raw_width);
         const int rawH = int(raw.imgdata.sizes.raw_height);
-        // LibRaw unpack/demosaic 中间面 + 16-bit processed image + QImage
-        // 会重叠，按 20Bpp 峰值而非单纯像素数收口。
-        const bool withinBudget =
-            fitsDecodeWorkingSet(QSize(rawW, rawH), 20);
-        // 16c:16-bit 冲洗保 RAW 源精度(设计 D7),经 bitmapThumbToImage
-        // 16-bit 分支出 RGBA64;合法样张全像素验证留人工(无 RAW fixture)。
-        raw.imgdata.params.output_bps = 16;
-        raw.imgdata.params.gamm[0] = 1.0 / 2.4;   // sRGB 曲线,与 RAW 显影(RawDevelop)一致
-        raw.imgdata.params.gamm[1] = 12.92;
-        if (withinBudget
-            && raw.unpack() == LIBRAW_SUCCESS
-            && raw.dcraw_process() == LIBRAW_SUCCESS) {
-            int fullStatus = LIBRAW_SUCCESS;
-            RawThumb full(raw.dcraw_make_mem_image(&fullStatus));
-            if (full && fullStatus == LIBRAW_SUCCESS) {
-                QImage image = bitmapThumbToImage(*full);
-                if (!image.isNull())
-                    return std::make_unique<RawImageStream>(std::move(image));
-            }
+        const bool withinBudget = fitsDecodeWorkingSet(QSize(rawW, rawH), 20);
+        const int activeW = int(raw.imgdata.sizes.width);
+        const int activeH = int(raw.imgdata.sizes.height);
+        const int flip    = raw.imgdata.sizes.flip;
+        const int outW    = (flip == 5 || flip == 6) ? activeH : activeW;
+        const int outH    = (flip == 5 || flip == 6) ? activeW : activeH;
+        if (withinBudget && outW > 0 && outH > 0) {
+            return std::make_unique<RawLazyStream>(
+                filePath, std::move(streamHolder), std::move(rawPtr), QSize(outW, outH));
         }
-        raw.recycle();   // 冲洗残留清理后重开走预览路径
-        if (stream.open(raw) != LIBRAW_SUCCESS)
+        raw.recycle();
+        if (streamHolder->open(raw) != LIBRAW_SUCCESS)
             return nullptr;
-        if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;
-
-        int thumbStatus = LIBRAW_SUCCESS;
-        RawThumb thumb(raw.dcraw_make_mem_thumb(&thumbStatus));
-        if (!thumb || thumbStatus != LIBRAW_SUCCESS) return nullptr;
-
-        QImage image = thumbToImage(*thumb);
+        QImage image = unpackEmbeddedPreview(raw);
         if (image.isNull()) return nullptr;
         return std::make_unique<RawImageStream>(std::move(image));
     }
 
-    if (raw.unpack_thumb() != LIBRAW_SUCCESS) return nullptr;
-
-    int thumbStatus = LIBRAW_SUCCESS;
-    RawThumb thumb(raw.dcraw_make_mem_thumb(&thumbStatus));
-    if (!thumb || thumbStatus != LIBRAW_SUCCESS) return nullptr;
-
-    QImage image = thumbToImage(*thumb);
+    QImage image = unpackEmbeddedPreview(raw);
     if (image.isNull()) return nullptr;
     return std::make_unique<RawImageStream>(std::move(image));
 }

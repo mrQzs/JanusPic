@@ -11,10 +11,15 @@
 #include "Lut3D.h"
 #include "MosaicEngine.h"
 
+#include "janus/imgkernel/Clahe.h"
 #include "janus/imgkernel/Resample.h"
+#include "janus/imgkernel/Retinex.h"
 #include "janus/imgkernel/Warp.h"
 
+#include "ZipCentralDirectory.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/DisplayColor.h"
+#include "janus/core/DisplayColorLut3D.h"
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/IImagePyramid.h"
@@ -26,6 +31,7 @@
 
 #include <QtMath>
 #include <QtTest>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -148,6 +154,101 @@ convert_engine::DevelopParams fullDevelopParams() {
     return p;
 }
 
+quint32 benchCrc32(const QByteArray& data) noexcept {
+    quint32 crc = 0xFFFFFFFFu;
+    const auto* p = reinterpret_cast<const unsigned char*>(data.constData());
+    for (qsizetype i = 0, n = data.size(); i < n; ++i) {
+        crc ^= p[i];
+        for (int b = 0; b < 8; ++b)
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+void appendLe16(QByteArray& out, quint16 v) {
+    const char buf[2] = {char(v & 0xFFu), char((v >> 8) & 0xFFu)};
+    out.append(buf, 2);
+}
+
+void appendLe32(QByteArray& out, quint32 v) {
+    const char buf[4] = {
+        char(v & 0xFFu), char((v >> 8) & 0xFFu),
+        char((v >> 16) & 0xFFu), char((v >> 24) & 0xFFu)};
+    out.append(buf, 4);
+}
+
+void buildDeflateCbzArchive(const QString& cbzPath, const QByteArray& pageJpgBytes, int pageCount) {
+    const QByteArray zlibWrapped = qCompress(pageJpgBytes, 1);
+    if (zlibWrapped.size() <= 10)
+        throw std::runtime_error("qCompress failed while building CBZ benchmark fixture");
+    const QByteArray rawDeflate = zlibWrapped.mid(6, zlibWrapped.size() - 10);
+    const quint32 crc = benchCrc32(pageJpgBytes);
+    const auto compSize = quint32(rawDeflate.size());
+    const auto uncompSize = quint32(pageJpgBytes.size());
+
+    QSaveFile out(cbzPath);
+    if (!out.open(QIODevice::WriteOnly))
+        throw std::runtime_error("Cannot open temporary CBZ benchmark file");
+
+    QByteArray cd;
+    quint32 offset = 0;
+    for (int i = 0; i < pageCount; ++i) {
+        // Non-zero-padded names ("page_1.jpg" .. "page_300.jpg") exercise natural sort.
+        const QByteArray name = QStringLiteral("vol01/page_%1.jpg").arg(i + 1).toUtf8();
+        QByteArray lfh;
+        lfh.reserve(30 + name.size());
+        appendLe32(lfh, 0x04034B50u);
+        appendLe16(lfh, 20);
+        appendLe16(lfh, 0x0800u); // UTF-8
+        appendLe16(lfh, 8);       // Deflate
+        appendLe16(lfh, 0);
+        appendLe16(lfh, 0);
+        appendLe32(lfh, crc);
+        appendLe32(lfh, compSize);
+        appendLe32(lfh, uncompSize);
+        appendLe16(lfh, quint16(name.size()));
+        appendLe16(lfh, 0);
+        lfh.append(name);
+
+        if (out.write(lfh) != lfh.size() || out.write(rawDeflate) != rawDeflate.size())
+            throw std::runtime_error("Failed writing CBZ local entry");
+
+        appendLe32(cd, 0x02014B50u);
+        appendLe16(cd, 20);
+        appendLe16(cd, 20);
+        appendLe16(cd, 0x0800u);
+        appendLe16(cd, 8);
+        appendLe16(cd, 0);
+        appendLe16(cd, 0);
+        appendLe32(cd, crc);
+        appendLe32(cd, compSize);
+        appendLe32(cd, uncompSize);
+        appendLe16(cd, quint16(name.size()));
+        appendLe16(cd, 0);
+        appendLe16(cd, 0);
+        appendLe16(cd, 0);
+        appendLe16(cd, 0);
+        appendLe32(cd, 0);
+        appendLe32(cd, offset);
+        cd.append(name);
+
+        offset += quint32(lfh.size()) + compSize;
+    }
+
+    QByteArray eocd;
+    appendLe32(eocd, 0x06054B50u);
+    appendLe16(eocd, 0);
+    appendLe16(eocd, 0);
+    appendLe16(eocd, quint16(pageCount));
+    appendLe16(eocd, quint16(pageCount));
+    appendLe32(eocd, quint32(cd.size()));
+    appendLe32(eocd, offset);
+    appendLe16(eocd, 0);
+
+    if (out.write(cd) != cd.size() || out.write(eocd) != eocd.size() || !out.commit())
+        throw std::runtime_error("Failed committing CBZ benchmark file");
+}
+
 }  // namespace
 
 namespace {
@@ -267,6 +368,9 @@ const QStringList& scenes() {
         "develop/full-8bit", "develop/full-16bit", "encode/prepare-tiff16-from16",
         "lut3d/17-8bit", "lut3d/17-16bit", "mosaic/gauss-center-16bit", "mosaic/gauss-full-16bit-s48",
         "export/png16-write", "export/png8-write", "export/png16-write-noise", "export/png8-write-noise",
+        "imgkernel/clahe-12mp-8bit", "imgkernel/retinex-12mp-8bit",
+        "display/hdr-pq16-cpu-tonemap", "display/lut3d-33-bake",
+        "archive/cbz-300p-first-frame", "archive/cbz-300p-full-index",
         "leak/open-close-png16-x300"
     };
     return value;
@@ -616,6 +720,107 @@ public:
                 const auto output = pyramid->readRegion(2, QRect(offset, offset, 512, 512));
                 require(output.format() == source.format(), "Pyramid lost input precision");
                 return output;
+            });
+            return;
+        }
+        if (id.startsWith("archive/cbz-300p-")) {
+            // Generate a realistic 1200x1600 comic page JPEG (~180-240 KB/page -> ~60 MB 300-page CBZ)
+            // outside the measurement stopwatch, and clean up extracted directories outside the stopwatch.
+            QImage comicSrc = load("g8.jpg", QImage::Format_RGB32).scaled(
+                1200, 1600, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            QByteArray pageBytes;
+            {
+                QBuffer jbuf(&pageBytes);
+                require(jbuf.open(QIODevice::WriteOnly), "Cannot open comic JPEG buffer");
+                QImageWriter jw(&jbuf, "jpg");
+                jw.setQuality(85);
+                require(jw.write(comicSrc), "Cannot encode comic JPEG fixture");
+            }
+            const QString cbzFile = QDir(output).filePath("setup_300p.cbz");
+            buildDeflateCbzArchive(cbzFile, pageBytes, 300);
+            const QStringList exts{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png")};
+
+            if (id == "archive/cbz-300p-first-frame") {
+                measure([&] {
+                    QByteArray firstBytes;
+                    QString displayPath;
+                    int totalImages = 0;
+                    const auto st = core::ZipCentralDirectory::extractSinglePageBytes(
+                        cbzFile, exts, 0, firstBytes, &displayPath, &totalImages);
+                    require(st == core::ArchiveOpenStatus::Ok && totalImages == 300,
+                            "CBZ single-page extraction failed");
+                    QImage decoded = QImage::fromData(firstBytes, "JPG");
+                    require(!decoded.isNull(), "CBZ first-page JPEG decode failed");
+                    return decoded;
+                });
+            } else {
+                int runIdx = 0;
+                QStringList createdDirs;
+                measure([&] {
+                    const QString destDir = QDir(output).filePath(QStringLiteral("cbz_extract_%1").arg(runIdx++));
+                    require(QDir().mkpath(destDir), "Cannot create CBZ extract dir");
+                    createdDirs.append(destDir);
+                    QVector<core::ArchiveEntry> entries;
+                    core::ArchiveScanSummary summary;
+                    core::ArchiveOpenStatus status = core::ArchiveOpenStatus::Corrupt;
+                    core::ArchiveBudget budget;
+                    budget.minFreeDiskBytes = 0;
+                    const auto outcome = core::ZipCentralDirectory::tryExtractAll(
+                        cbzFile, destDir, exts, budget, {}, 0, entries, summary, status);
+                    require(outcome == core::ZipExtractOutcome::Handled
+                                && status == core::ArchiveOpenStatus::Ok
+                                && entries.size() == 300,
+                            "CBZ parallel full extraction failed");
+                    QImage firstPage(entries.first().tempFilePath);
+                    require(!firstPage.isNull(), "Extracted CBZ page decode failed");
+                    return firstPage;
+                });
+                for (const QString& d : createdDirs) QDir(d).removeRecursively();
+            }
+            QFile::remove(cbzFile);
+            return;
+        }
+        if (id.startsWith("imgkernel/")) {
+            const QImage src8 = load("n8.png", QImage::Format_ARGB32);
+            if (id == "imgkernel/clahe-12mp-8bit") {
+                measure([&] { return imgkernel::claheLab(src8, 2.0, QSize(8, 8)); });
+            } else {
+                measure([&] { return imgkernel::ssr(src8, 80.0); });
+            }
+            return;
+        }
+        if (id == "display/hdr-pq16-cpu-tonemap") {
+            QImage pq16 = load("n16.png", QImage::Format_RGBA64);
+            pq16.setColorSpace(QColorSpace(QColorSpace::Bt2100Pq));
+            core::DisplayProfileInfo monitor;
+            monitor.colorSpace = QColorSpace(QColorSpace::DisplayP3);
+            monitor.customIcc = true;
+            core::DisplayColorSettings settings;
+            settings.iccEnabled = true;
+            settings.hdrToneMapToSdr = true;
+            settings.hdrToneMapMode = core::ToneMapMode::Aces;
+            measure([&] { return core::convertImageForDisplay(pq16, monitor, settings); });
+            return;
+        }
+        if (id == "display/lut3d-33-bake") {
+            core::DisplayProfileInfo monitor;
+            monitor.colorSpace = QColorSpace(QColorSpace::DisplayP3);
+            monitor.customIcc = true;
+            core::DisplayColorSettings settings;
+            settings.iccEnabled = true;
+            settings.hdrToneMapToSdr = true;
+            settings.hdrToneMapMode = core::ToneMapMode::Aces;
+            int step = 0;
+            measure([&] {
+                core::FloatPreviewOptions opts;
+                opts.exposureEv = float((step++ % 16) + 1) * 0.001f; // bypass 4-entry LUT cache to measure real bake
+                const auto lut = core::bakeDisplayColorLut3D(
+                    QColorSpace(QColorSpace::Bt2020), core::HdrTransfer::LinearFloat, settings, monitor, opts);
+                require(!lut.isIdentity && lut.rgba16fBytes.size() == lut.kStripWidth * lut.kStripHeight * 8,
+                        "3D LUT bake payload mismatch");
+                QImage strip(lut.kStripWidth, lut.kStripHeight, QImage::Format_RGBA64);
+                std::memcpy(strip.bits(), lut.rgba16fBytes.constData(), size_t(lut.rgba16fBytes.size()));
+                return strip;
             });
             return;
         }

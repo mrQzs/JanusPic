@@ -10,6 +10,7 @@
 #include "AnimPlaybackController.h"   // F18 HUD 片1:统一播放控制适配
 #include "MagnifierPanel.h"      // 片G1(F04):画中画放大面板
 #include "janus/core/Precision.h"
+#include "janus/core/DisplayColorLut3D.h"
 #include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/ExactImagePyramid.h"
 #include "janus/ui/GpuProbe.h"
@@ -455,8 +456,31 @@ void ImageView::setRhiCanvasEnabled(bool enabled) {
         });
     }
     m_rhiEnabled = enabled;
+    if (m_rhiCanvas) m_rhiCanvas->setHighDepthEnabled(m_rhiColorPipeline);
+    if (!enabled) ensureCpuDisplayBase();
     if (!sourceSize().isEmpty()) applyOrientation();
     else if (!enabled) clearRhiSource();
+}
+
+void ImageView::setRhiColorPipelineEnabled(bool enabled) {
+    if (m_rhiColorPipeline == enabled) return;
+    m_rhiColorPipeline = enabled;
+    if (m_rhiCanvas) {
+        m_rhiCanvas->setHighDepthEnabled(enabled);
+        if (!enabled) m_rhiCanvas->clearDisplayLut3D();
+    }
+    if (!enabled) ensureCpuDisplayBase();
+    m_rhiSourceKey = 0;
+    if (!sourceSize().isEmpty()) applyOrientation();
+}
+
+void ImageView::ensureCpuDisplayBase() const {
+    if (!m_displayBaseDeferred) return;
+    m_displayBaseDeferred = false;
+    if (!m_source.isNull()) {
+        m_displayBase = janus::core::convertImageForDisplay(
+            m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
+    }
 }
 
 bool ImageView::canUseRhiCanvas() const {
@@ -465,9 +489,14 @@ bool ImageView::canUseRhiCanvas() const {
     // Providers retain original precision/ICC for ROI and output. Their
     // bounded display tiles use the same 8-bit conversion as raster paint.
     if (m_pyramid) return m_renderer && !m_renderer->sourceSize().isEmpty();
-    if (m_source.isNull() || janus::core::isDeepColor(m_source)) return false;
-    const QColorSpace colorSpace = m_source.colorSpace();
-    if (colorSpace.isValid() && colorSpace != QColorSpace(QColorSpace::SRgb)) return false;
+    if (m_source.isNull()) return false;
+    const bool gpuColor = m_rhiColorPipeline && m_rhiCanvas->supportsGpuColorPipeline();
+    if (!gpuColor) {
+        if (janus::core::isDeepColor(m_source) || janus::core::isFloatImageFormat(m_source.format()))
+            return false;
+        const QColorSpace colorSpace = m_source.colorSpace();
+        if (colorSpace.isValid() && colorSpace != QColorSpace(QColorSpace::SRgb)) return false;
+    }
     const qint64 pixels = qint64(m_source.width()) * m_source.height();
     return pixels < 16ll * 1024 * 1024
         && pixels * 4 <= RhiResidencyWidget::maximumSourceBytes()
@@ -590,6 +619,7 @@ void ImageView::clearRhiSource() {
     if (m_rhiPresentTimer) m_rhiPresentTimer->stop();
     if (m_rhiCanvas) {
         m_rhiCanvas->hide();
+        m_rhiCanvas->clearDisplayLut3D();
         if (m_rhiCanvas->pyramidSource() || !m_rhiCanvas->cpuTile().isNull())
             m_rhiCanvas->setTile({});
     }
@@ -598,6 +628,7 @@ void ImageView::clearRhiSource() {
 void ImageView::installRhiSource() {
     m_rhiCandidate = true;
     if (m_pyramid) {
+        m_rhiCanvas->clearDisplayLut3D();
         if (m_rhiCanvas->pyramidSource() != m_renderer) {
             m_rhiPresented = false;
             if (!m_rhiCanvas->setPyramidSource(m_renderer)) {
@@ -607,13 +638,31 @@ void ImageView::installRhiSource() {
         }
         m_rhiExpectedGeneration = m_rhiCanvas->generation();
     } else {
-        if (m_displayBase.constBits() != m_source.constBits())
-            m_displayBase = UmaImageAllocator::promoteIfEligible(m_displayBase);
-        if (m_rhiSourceKey != m_displayBase.cacheKey()) {
-            m_rhiPresented = false;
-            m_rhiSourceKey = m_displayBase.cacheKey();
-            m_rhiCanvas->setTile(m_displayBase);
-            m_rhiExpectedGeneration = m_rhiCanvas->generation();
+        const bool gpuColor = m_rhiColorPipeline && m_rhiCanvas->supportsGpuColorPipeline();
+        m_rhiCanvas->setHighDepthEnabled(gpuColor);
+        if (gpuColor) {
+            const auto hdr = janus::core::inspectHdrImage(m_source);
+            m_rhiCanvas->setDisplayLut3D(janus::core::bakeDisplayColorLut3D(
+                m_source.colorSpace(), hdr.transfer, m_displayColorSettings,
+                m_displayProfile, m_floatPreview));
+            QImage gpuTile = UmaImageAllocator::promoteIfEligible(m_source);
+            if (m_rhiSourceKey != gpuTile.cacheKey()) {
+                m_rhiPresented = false;
+                m_rhiSourceKey = gpuTile.cacheKey();
+                m_rhiCanvas->setTile(gpuTile);
+                m_rhiExpectedGeneration = m_rhiCanvas->generation();
+            }
+        } else {
+            m_rhiCanvas->clearDisplayLut3D();
+            ensureCpuDisplayBase();
+            if (m_displayBase.constBits() != m_source.constBits())
+                m_displayBase = UmaImageAllocator::promoteIfEligible(m_displayBase);
+            if (m_rhiSourceKey != m_displayBase.cacheKey()) {
+                m_rhiPresented = false;
+                m_rhiSourceKey = m_displayBase.cacheKey();
+                m_rhiCanvas->setTile(m_displayBase);
+                m_rhiExpectedGeneration = m_rhiCanvas->generation();
+            }
         }
     }
     syncRhiCanvas();
@@ -649,6 +698,7 @@ void ImageView::fallBackFromRhi(const QString& reason) {
     m_rhiFailed = true; // no repeated device retries while browsing this window
     setProperty("rhiFallbackReason", reason);
     clearRhiSource();
+    ensureCpuDisplayBase();
     if (m_pyramid) refreshPyramidGeometry();
     else setDisplayImage(orientedCopy(m_displayBase));
     viewport()->update();
@@ -711,11 +761,6 @@ void ImageView::setDisplayImage(const QImage& shown) {
     // 16d(设计 D5):高位深帧显示前显式降 8——单点覆盖所有显示路径
     // (换图/旋转翻转/动画帧),QPixmap 转换与鸟瞰缩略全在 8-bit 上跑,
     // 交互性能与现状一致;m_source 保留高位深供编辑链取真值。
-    const QImage display = janus::core::isDeepColor(shown)
-        ? shown.convertToFormat(QImage::Format_ARGB32)
-        : shown;
-    // R1/T1.1:fromImage 计时观测——为「premul 预转换」立项与否提供数据
-    // (设计 R1 §1:>16ms 才考虑;仅观测,无行为分支)。
     const bool useRhi = canUseRhiCanvas();
     if (useRhi) {
         m_item->setPixmap({});
@@ -724,6 +769,11 @@ void ImageView::setDisplayImage(const QImage& shown) {
         m_scene->setSceneRect(QRectF(QPointF(), m_displaySize));
         installRhiSource();
     } else {
+        ensureCpuDisplayBase();
+        const QImage& cpuShown = (&shown == &m_displayBase) ? m_displayBase : shown;
+        const QImage display = (janus::core::isDeepColor(cpuShown) || janus::core::isFloatImageFormat(cpuShown.format()))
+            ? cpuShown.convertToFormat(QImage::Format_ARGB32)
+            : cpuShown;
         clearRhiSource();
         QElapsedTimer fromImageTimer;
         fromImageTimer.start();
@@ -734,9 +784,9 @@ void ImageView::setDisplayImage(const QImage& shown) {
     }
     // 片2 棋盘格:Alpha 判定归 updateSourceAndDisplayBase(源语义实测,复核
     // 修正 中5);此处只处理清空路径,不从展示缓冲格式反推。
-    if (display.isNull()) m_itemHasAlpha = false;
+    if (shown.isNull()) m_itemHasAlpha = false;
 
-    if (!display.isNull()) {
+    if (!shown.isNull()) {
         m_overlayThumbDirty = true;
     } else {
         m_overlayThumbDirty = false;
@@ -744,16 +794,25 @@ void ImageView::setDisplayImage(const QImage& shown) {
     }
     // 片G1:换帧/朝向变化后刷新放大面板采样源(仅激活时,内部按有无图显隐)。
     if (m_magnifier && m_magnifierEnabled) {
-        if (!display.isNull()) m_magnifier->setSource(useRhi ? orientedCopy(display) : display);
-        m_magnifier->setVisible(!display.isNull());
-        if (!display.isNull()) { positionMagnifier(); m_magnifier->raise(); }
+        if (!shown.isNull()) {
+            ensureCpuDisplayBase();
+            const QImage& magBase = useRhi ? m_displayBase : m_item->pixmap().toImage();
+            m_magnifier->setSource(useRhi ? orientedCopy(magBase) : magBase);
+        } else {
+            m_magnifier->setSource(QImage());
+        }
+        m_magnifier->setVisible(!shown.isNull());
+        if (!shown.isNull()) { positionMagnifier(); m_magnifier->raise(); }
         refreshMagnifierReadout();   // F04 片2:换帧后聚焦不动但色值变
     }
 }
 
 QImage ImageView::displayedImage() const {
-    if (m_rhiCandidate && !m_pyramid && !m_displayBase.isNull())
-        return orientedCopy(m_displayBase);
+    if (m_rhiCandidate && !m_pyramid) {
+        ensureCpuDisplayBase();
+        if (!m_displayBase.isNull())
+            return orientedCopy(m_displayBase);
+    }
     if (m_item && !m_item->pixmap().isNull())
         return m_item->pixmap().toImage();
     return QImage();
@@ -767,11 +826,23 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
                                            bool keepAlphaVerdict,
                                            std::optional<bool> knownHasAlpha) {
     m_source = img;
-    // B3-T1/B3-T2: Single-pass display pipeline — controlled HDR->SDR tone map
-    // and per-monitor ICC conversion run solely on m_displayBase; m_source stays
-    // untouched so pickers, editors, and SafeSaver never see double conversion.
-    m_displayBase = janus::core::convertImageForDisplay(
-        img, m_displayProfile, m_displayColorSettings, m_floatPreview);
+    const bool deferCpuDisplay = !img.isNull()
+        && m_rhiColorPipeline && m_rhiEnabled && !m_rhiFailed && m_rhiCanvas
+        && m_fullResolution && !m_movie && !m_player && !m_compare.enabled()
+        && m_rhiCanvas->supportsGpuColorPipeline()
+        && qint64(img.width()) * img.height() < 16ll * 1024 * 1024
+        && m_rhiCanvas->supportsSourceSize(img.size());
+    if (deferCpuDisplay) {
+        m_displayBase = img; // Zero-copy COW handle; CPU conversion deferred until raster fallback
+        m_displayBaseDeferred = true;
+    } else {
+        m_displayBaseDeferred = false;
+        // B3-T1/B3-T2: Single-pass display pipeline — controlled HDR->SDR tone map
+        // and per-monitor ICC conversion run solely on m_displayBase; m_source stays
+        // untouched so pickers, editors, and SafeSaver never see double conversion.
+        m_displayBase = janus::core::convertImageForDisplay(
+            img, m_displayProfile, m_displayColorSettings, m_floatPreview);
+    }
     if (!keepAlphaVerdict) {
         if (!img.hasAlphaChannel()
             || (janus::core::isFloatImageFormat(img.format())
@@ -780,7 +851,7 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
         } else if (knownHasAlpha.has_value()) {
             m_itemHasAlpha = *knownHasAlpha;
         } else {
-            m_itemHasAlpha = janus::core::imageHasNonOpaqueAlpha(m_displayBase);
+            m_itemHasAlpha = janus::core::imageHasNonOpaqueAlpha(deferCpuDisplay ? m_source : m_displayBase);
         }
     }
 }
@@ -791,13 +862,23 @@ void ImageView::setFloatPreviewOptions(const janus::core::FloatPreviewOptions& o
     m_floatPreview = options;
     if (!rerender) return;
     if (!m_source.isNull() && janus::core::isFloatImageFormat(m_source.format())) {
-        m_displayBase = janus::core::convertImageForDisplay(
-            m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
-        m_itemHasAlpha = m_source.hasAlphaChannel()
-            && m_floatPreview.channel == janus::core::PreviewChannel::Rgb
-            && janus::core::imageHasNonOpaqueAlpha(m_displayBase);
-        setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
-        syncRhiCanvas();
+        if (m_rhiColorPipeline && canUseRhiCanvas()) {
+            m_displayBase = m_source;
+            m_displayBaseDeferred = true;
+            m_itemHasAlpha = m_source.hasAlphaChannel()
+                && m_floatPreview.channel == janus::core::PreviewChannel::Rgb
+                && janus::core::imageHasNonOpaqueAlpha(m_source);
+            installRhiSource();
+        } else {
+            m_displayBaseDeferred = false;
+            m_displayBase = janus::core::convertImageForDisplay(
+                m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
+            m_itemHasAlpha = m_source.hasAlphaChannel()
+                && m_floatPreview.channel == janus::core::PreviewChannel::Rgb
+                && janus::core::imageHasNonOpaqueAlpha(m_displayBase);
+            setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+            syncRhiCanvas();
+        }
         if (m_checkerboard) viewport()->update();
         if (!m_compare.beforeSource().isNull()) rebuildCompareBefore();
     }
@@ -821,9 +902,16 @@ void ImageView::applyDisplayColorUpdate() {
         return;
     }
     if (!m_source.isNull()) {
-        m_displayBase = janus::core::convertImageForDisplay(
-            m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
-        setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+        if (m_rhiColorPipeline && canUseRhiCanvas()) {
+            m_displayBase = m_source;
+            m_displayBaseDeferred = true;
+            installRhiSource();
+        } else {
+            m_displayBaseDeferred = false;
+            m_displayBase = janus::core::convertImageForDisplay(
+                m_source, m_displayProfile, m_displayColorSettings, m_floatPreview);
+            setDisplayImage(canUseRhiCanvas() ? m_displayBase : orientedCopy(m_displayBase));
+        }
     }
     if (!m_compare.beforeSource().isNull()) rebuildCompareBefore();
 }
@@ -1365,8 +1453,11 @@ void ImageView::refreshMagnifierSource() {
     const bool has = m_magnifierEnabled && !imageSize().isEmpty();
     // 复核中 3:无图分支显式清空采样源,避免关文档/加载失败后仍驻留上一帧(大图数百 MB)。
     if (has && m_pyramid) m_magnifier->setSourceRegion({}, {}, imageSize());
-    else m_magnifier->setSource(has ? (m_rhiCandidate ? orientedCopy(m_displayBase)
+    else {
+        if (has && m_rhiCandidate) ensureCpuDisplayBase();
+        m_magnifier->setSource(has ? (m_rhiCandidate ? orientedCopy(m_displayBase)
                                     : m_item->pixmap().toImage()) : QImage());
+    }
     m_magnifier->setVisible(has);
     if (has) { positionMagnifier(); m_magnifier->raise(); }
 }
@@ -1863,6 +1954,7 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
     if (m_rhiCandidate && !m_rhiPresented && !m_pyramid) {
+        ensureCpuDisplayBase();
         // Pending initialization still has a complete CPU presentation. Avoid
         // allocating a duplicate full-size pixmap just to discard it on upload.
         p->save();
@@ -2410,7 +2502,8 @@ void ImageView::updateOverlay() {
 
     if (m_overlayThumbDirty && !m_pyramid) {
         m_overlayThumbDirty = false;
-        const QImage base8 = janus::core::isDeepColor(m_displayBase)
+        ensureCpuDisplayBase();
+        const QImage base8 = (janus::core::isDeepColor(m_displayBase) || janus::core::isFloatImageFormat(m_displayBase.format()))
             ? m_displayBase.convertToFormat(QImage::Format_ARGB32)
             : m_displayBase;
         QImage thumb;

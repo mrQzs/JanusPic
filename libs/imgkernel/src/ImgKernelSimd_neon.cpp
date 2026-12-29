@@ -287,6 +287,219 @@ void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int src
     }
 }
 
+namespace {
+
+inline float32x4_t fLabPsNeon(float32x4_t t) noexcept {
+    const float32x4_t eps  = vdupq_n_f32(216.0f / 24389.0f);
+    const float32x4_t kap  = vdupq_n_f32((24389.0f / 27.0f) / 116.0f);
+    const float32x4_t bias = vdupq_n_f32(16.0f / 116.0f);
+    const float32x4_t two  = vdupq_n_f32(2.0f);
+    const float32x4_t tc   = vmaxq_f32(t, eps);
+
+    const float32x4_t uF   = vcvtq_f32_s32(vreinterpretq_s32_f32(tc));
+    const int32x4_t seedBits = vaddq_s32(
+        vcvtq_s32_f32(vmulq_n_f32(uF, 0.33333334f)),
+        vdupq_n_s32(0x2a5137a0));
+    float32x4_t y = vreinterpretq_f32_s32(seedBits);
+    const float32x4_t twoT = vmulq_f32(two, tc);
+    for (int iter = 0; iter < 2; ++iter) {
+        const float32x4_t y3  = vmulq_f32(vmulq_f32(y, y), y);
+        const float32x4_t num = vaddq_f32(y3, twoT);
+        const float32x4_t den = vfmaq_f32(tc, two, y3);
+        y = vmulq_f32(y, vdivq_f32(num, den));
+    }
+    const float32x4_t lin = vfmaq_f32(bias, kap, t);
+    return vbslq_f32(vcgtq_f32(t, eps), y, lin);
+}
+
+inline float32x4_t fLabInvPsNeon(float32x4_t f) noexcept {
+    const float32x4_t eps  = vdupq_n_f32(216.0f / 24389.0f);
+    const float32x4_t c116 = vdupq_n_f32(116.0f / (24389.0f / 27.0f));
+    const float32x4_t nc16 = vdupq_n_f32(-16.0f / (24389.0f / 27.0f));
+    const float32x4_t f3   = vmulq_f32(vmulq_f32(f, f), f);
+    const float32x4_t lin  = vfmaq_f32(nc16, c116, f);
+    return vbslq_f32(vcgtq_f32(f3, eps), f3, lin);
+}
+
+inline std::uint8_t linearToSrgb8ExactNeon(float c,
+                                           const float* thresholds256,
+                                           const std::uint8_t* fine1025,
+                                           const std::uint8_t* coarse4097) noexcept {
+    if (!(c > 0.0f)) return 0;
+    if (c >= 1.0f) return 255;
+    int est = (c < 0.03125f)
+        ? int(fine1025[int(c * 32768.0f)])
+        : int(coarse4097[int(c * 4096.0f)]);
+    if (est < 255 && c >= thresholds256[est]) ++est;
+    else if (est > 0 && c < thresholds256[est - 1]) --est;
+    return static_cast<std::uint8_t>(est);
+}
+
+}  // namespace
+
+void claheQuantizeLRow(const std::uint32_t* sline, const float* srgbToLin256,
+                       std::uint8_t* dstLq, int width) noexcept {
+    int x = 0;
+    const float32x4_t sL = vdupq_n_f32(116.0f * (255.0f / 100.0f));
+    const float32x4_t bL = vdupq_n_f32(-16.0f * (255.0f / 100.0f));
+    for (; x + 3 < width; x += 4) {
+        const std::uint32_t p0 = sline[x + 0], p1 = sline[x + 1];
+        const std::uint32_t p2 = sline[x + 2], p3 = sline[x + 3];
+        const float rArr[4] = {srgbToLin256[(p0 >> 16) & 0xFFu], srgbToLin256[(p1 >> 16) & 0xFFu],
+                               srgbToLin256[(p2 >> 16) & 0xFFu], srgbToLin256[(p3 >> 16) & 0xFFu]};
+        const float gArr[4] = {srgbToLin256[(p0 >> 8) & 0xFFu],  srgbToLin256[(p1 >> 8) & 0xFFu],
+                               srgbToLin256[(p2 >> 8) & 0xFFu],  srgbToLin256[(p3 >> 8) & 0xFFu]};
+        const float bArr[4] = {srgbToLin256[p0 & 0xFFu],         srgbToLin256[p1 & 0xFFu],
+                               srgbToLin256[p2 & 0xFFu],         srgbToLin256[p3 & 0xFFu]};
+        const float32x4_t r = vld1q_f32(rArr);
+        const float32x4_t g = vld1q_f32(gArr);
+        const float32x4_t b = vld1q_f32(bArr);
+        const float32x4_t yLin = vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(b, 0.0721750f), g, 0.7151522f), r, 0.2126729f);
+        const float32x4_t fy   = fLabPsNeon(yLin);
+        const uint32x4_t q32   = roundClampPsNeon(vfmaq_f32(bL, fy, sL), 255.0f);
+        uint32_t qOut[4];
+        vst1q_u32(qOut, q32);
+        for (int k = 0; k < 4; ++k) dstLq[x + k] = static_cast<std::uint8_t>(qOut[k]);
+    }
+    for (; x < width; ++x) {
+        const std::uint32_t p = sline[x];
+        const float r = srgbToLin256[(p >> 16) & 0xFFu];
+        const float g = srgbToLin256[(p >> 8) & 0xFFu];
+        const float b = srgbToLin256[p & 0xFFu];
+        const float t = 0.2126729f * r + 0.7151522f * g + 0.0721750f * b;
+        constexpr float eps = 216.0f / 24389.0f;
+        constexpr float kap = (24389.0f / 27.0f) / 116.0f;
+        const float fy = t > eps ? std::cbrt(t) : (kap * t + 16.0f / 116.0f);
+        dstLq[x] = static_cast<std::uint8_t>(
+            std::clamp(int(std::lround((116.0f * fy - 16.0f) * (255.0f / 100.0f))), 0, 255));
+    }
+}
+
+void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
+                      const float* newFyRow, const float* srgbThresholds256,
+                      const std::uint8_t* fineLut1025, const std::uint8_t* coarseLut4097,
+                      std::uint32_t* dstLine, int width) noexcept {
+    int x = 0;
+    for (; x + 3 < width; x += 4) {
+        const std::uint32_t p0 = sline[x + 0], p1 = sline[x + 1];
+        const std::uint32_t p2 = sline[x + 2], p3 = sline[x + 3];
+        const float rIn[4] = {srgbToLin256[(p0 >> 16) & 0xFFu], srgbToLin256[(p1 >> 16) & 0xFFu],
+                              srgbToLin256[(p2 >> 16) & 0xFFu], srgbToLin256[(p3 >> 16) & 0xFFu]};
+        const float gIn[4] = {srgbToLin256[(p0 >> 8) & 0xFFu],  srgbToLin256[(p1 >> 8) & 0xFFu],
+                              srgbToLin256[(p2 >> 8) & 0xFFu],  srgbToLin256[(p3 >> 8) & 0xFFu]};
+        const float bIn[4] = {srgbToLin256[p0 & 0xFFu],         srgbToLin256[p1 & 0xFFu],
+                              srgbToLin256[p2 & 0xFFu],         srgbToLin256[p3 & 0xFFu]};
+        const float32x4_t r = vld1q_f32(rIn);
+        const float32x4_t g = vld1q_f32(gIn);
+        const float32x4_t b = vld1q_f32(bIn);
+
+        const float32x4_t tx = vmulq_n_f32(
+            vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(b, 0.1804375f), g, 0.3575761f), r, 0.4124564f),
+            1.0f / 0.95047f);
+        const float32x4_t ty =
+            vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(b, 0.0721750f), g, 0.7151522f), r, 0.2126729f);
+        const float32x4_t tz = vmulq_n_f32(
+            vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(b, 0.9503041f), g, 0.1191920f), r, 0.0193339f),
+            1.0f / 1.08883f);
+
+        const float32x4_t fx = fLabPsNeon(tx);
+        const float32x4_t fy = fLabPsNeon(ty);
+        const float32x4_t fz = fLabPsNeon(tz);
+        const float32x4_t fyNew = vld1q_f32(newFyRow + x);
+        const float32x4_t delta = vsubq_f32(fyNew, fy);
+
+        const float32x4_t X = vmulq_n_f32(fLabInvPsNeon(vaddq_f32(fx, delta)), 0.95047f);
+        const float32x4_t Y = fLabInvPsNeon(fyNew);
+        const float32x4_t Z = vmulq_n_f32(fLabInvPsNeon(vaddq_f32(fz, delta)), 1.08883f);
+
+        const float32x4_t lr = vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(Z, -0.4985314f), Y, -1.5371385f), X, 3.2404542f);
+        const float32x4_t lg = vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(Z,  0.0415560f), Y,  1.8760108f), X, -0.9692660f);
+        const float32x4_t lb = vfmaq_n_f32(vfmaq_n_f32(vmulq_n_f32(Z,  1.0572252f), Y, -0.2040259f), X,  0.0556434f);
+
+        float rOut[4], gOut[4], bOut[4];
+        vst1q_f32(rOut, lr);
+        vst1q_f32(gOut, lg);
+        vst1q_f32(bOut, lb);
+        for (int k = 0; k < 4; ++k) {
+            const std::uint32_t ro = linearToSrgb8ExactNeon(rOut[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            const std::uint32_t go = linearToSrgb8ExactNeon(gOut[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            const std::uint32_t bo = linearToSrgb8ExactNeon(bOut[k], srgbThresholds256, fineLut1025, coarseLut4097);
+            dstLine[x + k] = (sline[x + k] & 0xFF000000u) | (ro << 16) | (go << 8) | bo;
+        }
+    }
+    for (; x < width; ++x) {
+        const std::uint32_t p = sline[x];
+        const float r = srgbToLin256[(p >> 16) & 0xFFu];
+        const float g = srgbToLin256[(p >> 8) & 0xFFu];
+        const float b = srgbToLin256[p & 0xFFu];
+        constexpr float eps = 216.0f / 24389.0f;
+        constexpr float kap = 24389.0f / 27.0f;
+        auto fLabS = [](float t) noexcept { return t > eps ? std::cbrt(t) : (kap * t + 16.0f) / 116.0f; };
+        auto fInvS = [](float f) noexcept { const float f3 = f * f * f; return f3 > eps ? f3 : (116.0f * f - 16.0f) / kap; };
+        const float fx = fLabS((0.4124564f * r + 0.3575761f * g + 0.1804375f * b) / 0.95047f);
+        const float fy = fLabS(0.2126729f * r + 0.7151522f * g + 0.0721750f * b);
+        const float fz = fLabS((0.0193339f * r + 0.1191920f * g + 0.9503041f * b) / 1.08883f);
+        const float fyNew = newFyRow[x];
+        const float delta = fyNew - fy;
+        const float X = fInvS(fx + delta) * 0.95047f;
+        const float Y = fInvS(fyNew);
+        const float Z = fInvS(fz + delta) * 1.08883f;
+        const float lr =  3.2404542f * X - 1.5371385f * Y - 0.4985314f * Z;
+        const float lg = -0.9692660f * X + 1.8760108f * Y + 0.0415560f * Z;
+        const float lb =  0.0556434f * X - 0.2040259f * Y + 1.0572252f * Z;
+        const std::uint32_t ro = linearToSrgb8ExactNeon(lr, srgbThresholds256, fineLut1025, coarseLut4097);
+        const std::uint32_t go = linearToSrgb8ExactNeon(lg, srgbThresholds256, fineLut1025, coarseLut4097);
+        const std::uint32_t bo = linearToSrgb8ExactNeon(lb, srgbThresholds256, fineLut1025, coarseLut4097);
+        dstLine[x] = (p & 0xFF000000u) | (ro << 16) | (go << 8) | bo;
+    }
+}
+
+void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
+                        int width, float& ioMin, float& ioMax) noexcept {
+    int x = 0;
+    float32x4_t vMin = vdupq_n_f32(ioMin);
+    float32x4_t vMax = vdupq_n_f32(ioMax);
+    const float32x4_t one  = vdupq_n_f32(1.0f);
+    const float32x4_t ln2  = vdupq_n_f32(0.69314718056f);
+    const float32x4_t c0   = vdupq_n_f32(2.0f);
+    const float32x4_t c1   = vdupq_n_f32(0.666666687f);
+    const float32x4_t c2   = vdupq_n_f32(0.400000006f);
+    const float32x4_t c3   = vdupq_n_f32(0.285714298f);
+    const int32x4_t bias   = vdupq_n_s32(0x004afb0d);
+    const int32x4_t c127   = vdupq_n_s32(127);
+
+    for (; x + 3 < width; x += 4) {
+        const float32x4_t f = vld1q_f32(origPlus1 + x);
+        const float32x4_t b = vmaxq_f32(vld1q_f32(blurred + x), one);
+        const float32x4_t r = vdivq_f32(f, b);
+        const int32x4_t   u = vreinterpretq_s32_f32(r);
+        const int32x4_t   e = vsubq_s32(vshrq_n_s32(vaddq_s32(u, bias), 23), c127);
+        const float32x4_t m = vreinterpretq_f32_s32(vsubq_s32(u, vshlq_n_s32(e, 23)));
+        const float32x4_t t = vdivq_f32(vsubq_f32(m, one), vaddq_f32(m, one));
+        const float32x4_t u2 = vmulq_f32(t, t);
+        float32x4_t poly = vfmaq_f32(c2, u2, c3);
+        poly = vfmaq_f32(c1, u2, poly);
+        poly = vfmaq_f32(c0, u2, poly);
+        const float32x4_t val = vfmaq_f32(vmulq_f32(t, poly), vcvtq_f32_s32(e), ln2);
+        vst1q_f32(dst + x, val);
+        vMin = vminq_f32(vMin, val);
+        vMax = vmaxq_f32(vMax, val);
+    }
+    float minArr[4], maxArr[4];
+    vst1q_f32(minArr, vMin);
+    vst1q_f32(maxArr, vMax);
+    for (int k = 0; k < 4; ++k) {
+        ioMin = std::min(ioMin, minArr[k]);
+        ioMax = std::max(ioMax, maxArr[k]);
+    }
+    for (; x < width; ++x) {
+        const float v = std::log(origPlus1[x] / std::max(blurred[x], 1.0f));
+        dst[x] = v;
+        ioMin = std::min(ioMin, v);
+        ioMax = std::max(ioMax, v);
+    }
+}
+
 }  // namespace janus::imgkernel::simd::neon
 
 #endif

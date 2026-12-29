@@ -21,6 +21,7 @@ set(_public_headers
     include/janus/core/LibraryIndexStore.h
     include/janus/core/XmpSidecar.h
     include/janus/core/DisplayColor.h
+    include/janus/core/DisplayColorLut3D.h
     include/janus/core/DuplicateFinder.h
     include/janus/core/ExrDisplay.h
     include/janus/core/ImageFilterSimd.h
@@ -76,6 +77,7 @@ set(_sources
     src/ImageFilterSimd.cpp
     src/Precision.cpp
     src/DisplayColor.cpp
+    src/DisplayColorLut3D.cpp
     src/DuplicateFinder.cpp
     src/ExrDisplay.cpp
     src/PsdImageSource.cpp
@@ -140,7 +142,7 @@ if(JANUS_HAS_LIBJXL)
     endif()
 endif()
 
-# F21(规划P44)片1/片2:压缩包直读纯核心抽取器 + 会话(libarchive 封装)。
+# F21(规划P44)片1/片2:压缩包直读纯核心抽取器 + 会话(libarchive 封装 + ZIP EOCD 零重命名快路)。
 if(JANUS_HAS_LIBARCHIVE)
     list(APPEND _sources
         src/ArchiveExtractor.cpp
@@ -150,9 +152,13 @@ if(JANUS_HAS_LIBARCHIVE)
     )
 endif()
 
-# F21 浏览器工作台 片1:导出浏览会话(无条件编入;无 libarchive 时走文内 stub,
+# F21 浏览器工作台 片1:导出浏览会话与 ZIP EOCD 接口(无条件编入;无三方库时走文内 stub,
 # 导出面恒在,消费方免条件编译)。
-list(APPEND _sources src/ArchiveBrowseSession.cpp)
+list(APPEND _sources
+    src/ArchiveBrowseSession.cpp
+    src/ZipCentralDirectory.cpp
+    src/ZipCentralDirectory.h
+)
 
 if(WIN32)
     list(APPEND _sources
@@ -268,7 +274,7 @@ endif()
 # svgz 限界解压需 zlib(gzip inflate;qUncompress 只认 Qt 私有 zlib 头,不可用)。
 # 得到则启用 svgz,否则优雅降级为仅 svg。
 if(JANUS_HAS_ZLIB)
-    target_compile_definitions(janus-core PRIVATE JANUS_SVG_HAS_ZLIB=1)
+    target_compile_definitions(janus-core PRIVATE JANUS_SVG_HAS_ZLIB=1 JANUS_HAS_ZLIB=1)
     target_link_libraries(janus-core PRIVATE janus::zlib)
     if(WIN32 AND JANUS_ZLIB_RUNTIME_DLLS)
         add_custom_command(TARGET janus-core POST_BUILD

@@ -14,6 +14,7 @@
 
 #include "ParallelFor.h"   // T12:internal 决策缝直测(src 私有头,不进公共面)
 
+#include "janus/base/SimdDispatch.h"
 #include "janus/imgkernel/Clahe.h"
 #include "janus/imgkernel/Kmeans.h"
 #include "janus/imgkernel/Resample.h"
@@ -98,6 +99,7 @@ private slots:
     void warpBoundaryAndNegativeMatrix();
     void claheBoundaryAndNegativeMatrix();
     void ssrBoundaryAndNegativeMatrix();
+    void claheAndRetinexMultiIsaParityAndUnalignedStride();
     void kmeansBoundaryAndNegativeMatrix();
 };
 
@@ -1072,6 +1074,71 @@ void ImgKernelTest::ssrBoundaryAndNegativeMatrix() {
                 for (int x = 0; x < sz.width(); ++x)
                     QCOMPARE(qAlpha(out.pixel(x, y)), 145);
         }
+    }
+}
+
+void ImgKernelTest::claheAndRetinexMultiIsaParityAndUnalignedStride() {
+    using janus::base::SimdIsa;
+    using janus::base::ScopedSimdIsaOverride;
+    using janus::base::isSimdIsaSupported;
+    using janus::imgkernel::claheLab;
+    using janus::imgkernel::ssr;
+
+    // FM-10: Odd dimensions (131x97) + custom padded bytesPerLine (+28 bytes)
+    // verified across every supported SIMD ISA tier on the host CPU.
+    constexpr int w = 131;
+    constexpr int h = 97;
+    constexpr int customBpl = w * 4 + 28;
+    std::vector<uchar> rawBuf(size_t(customBpl) * h, 0xCCu);
+    QImage paddedSrc(rawBuf.data(), w, h, customBpl, QImage::Format_ARGB32);
+    quint32 rng = 0x13572468u;
+    for (int y = 0; y < h; ++y) {
+        auto* row = reinterpret_cast<QRgb*>(paddedSrc.scanLine(y));
+        for (int x = 0; x < w; ++x) {
+            rng = rng * 1664525u + 1013904223u;
+            const int r = int((rng >> 16) & 0xFFu);
+            const int g = int((rng >> 8) & 0xFFu);
+            const int b = int(rng & 0xFFu);
+            const int a = int(((x * 17 + y * 31) % 240) + 15);
+            row[x] = qRgba(r, g, b, a);
+        }
+    }
+
+    QImage claheScalar;
+    QImage ssrScalar;
+    {
+        ScopedSimdIsaOverride forceScalar(SimdIsa::Scalar);
+        claheScalar = claheLab(paddedSrc, 2.5, QSize(7, 5));
+        ssrScalar   = ssr(paddedSrc, 11.0);
+    }
+    QCOMPARE(claheScalar.size(), QSize(w, h));
+    QCOMPARE(ssrScalar.size(), QSize(w, h));
+
+    auto verifyCloseToScalar = [&](const QImage& cand, const QImage& ref, const char* tag) {
+        QCOMPARE(cand.size(), ref.size());
+        QCOMPARE(cand.format(), ref.format());
+        int maxDiff = 0;
+        for (int y = 0; y < h; ++y) {
+            const auto* cr = reinterpret_cast<const QRgb*>(cand.constScanLine(y));
+            const auto* rr = reinterpret_cast<const QRgb*>(ref.constScanLine(y));
+            const auto* sr = reinterpret_cast<const QRgb*>(paddedSrc.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                QCOMPARE(qAlpha(cr[x]), qAlpha(sr[x]));
+                maxDiff = std::max(maxDiff, std::abs(qRed(cr[x]) - qRed(rr[x])));
+                maxDiff = std::max(maxDiff, std::abs(qGreen(cr[x]) - qGreen(rr[x])));
+                maxDiff = std::max(maxDiff, std::abs(qBlue(cr[x]) - qBlue(rr[x])));
+            }
+        }
+        QVERIFY2(maxDiff <= 1, qPrintable(QStringLiteral("%1 maxDiff=%2").arg(QLatin1String(tag)).arg(maxDiff)));
+    };
+
+    for (const SimdIsa tier : {SimdIsa::Sse42, SimdIsa::Avx2Fma, SimdIsa::Neon}) {
+        if (!isSimdIsaSupported(tier)) continue;
+        ScopedSimdIsaOverride guard(tier);
+        const QImage claheSimd = claheLab(paddedSrc, 2.5, QSize(7, 5));
+        const QImage ssrSimd   = ssr(paddedSrc, 11.0);
+        verifyCloseToScalar(claheSimd, claheScalar, janus::base::simdIsaName(tier));
+        verifyCloseToScalar(ssrSimd, ssrScalar, janus::base::simdIsaName(tier));
     }
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "janus/base/ParallelStrips.h"
 #include "janus/base/ThreadPoolTuning.h"
 
 // janus::imgkernel — 行块并行基建(T12,设计 §2.1/§2.4/§3)。
@@ -64,23 +65,15 @@ void parallelForRows(int rows, int chunks, Fn&& fn) {
         fn(0, 0, rows);
         return;
     }
-    std::vector<std::thread> pool;
-    pool.reserve(size_t(k - 1));
-    struct Joiner {
-        std::vector<std::thread>& t;
-        ~Joiner() {
-            for (auto& th : t)
-                if (th.joinable()) th.join();
+    const int base = rows / k;
+    const int rem  = rows % k;
+    janus::base::parallelForStrips(k, k, [&](int c0, int c1) noexcept {
+        for (int i = c0; i < c1; ++i) {
+            const int yStart = i * base + std::min(i, rem);
+            const int len    = base + (i < rem ? 1 : 0);
+            fn(i, yStart, yStart + len);
         }
-    } joiner{pool};
-    const int base = rows / k, rem = rows % k;
-    int y = 0;
-    for (int i = 0; i < k - 1; ++i) {
-        const int len = base + (i < rem ? 1 : 0);
-        pool.emplace_back(fn, i, y, y + len);
-        y += len;
-    }
-    fn(k - 1, y, rows);   // 末份在调用线程,前台等待型语义占满全部核(§2.4)
+    });
 }
 
 }  // namespace janus::imgkernel::internal

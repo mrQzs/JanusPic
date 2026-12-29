@@ -561,6 +561,25 @@ private slots:
         QVERIFY(!img.isNull());
         QCOMPARE(img.size(), QSize(64, 64));
     }
+
+    void readFrameScaledPreservesColorSpaceAndDeepColor() {
+        core::HeifImageSource src;
+        auto stream = src.open(fixturePath("rainbow-451x461.heic"));
+        QVERIFY(stream != nullptr);
+        const QImage scaled = stream->readFrameScaled(0, QSize(128, 128));
+        QVERIFY(!scaled.isNull());
+        QVERIFY(scaled.width() <= 128 && scaled.height() <= 128);
+        QVERIFY2(scaled.colorSpace().isValid(), "Scaled HEIC must preserve ICC colorSpace");
+        QVERIFY(stream->readFrameScaled(1, QSize(64, 64)).isNull());
+
+        auto deepStream = src.open(fixturePath("uncompressed_comp_B16R16G16.heif"));
+        QVERIFY(deepStream != nullptr);
+        const QSize fullSz = deepStream->size();
+        const QImage deepScaled = deepStream->readFrameScaled(
+            0, QSize(std::max(1, fullSz.width() / 2), std::max(1, fullSz.height() / 2)));
+        QVERIFY(!deepScaled.isNull());
+        QVERIFY(core::isDeepColor(deepScaled));
+    }
 };
 
 QTEST_GUILESS_MAIN(HeifImageSourceTest)

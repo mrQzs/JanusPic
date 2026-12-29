@@ -1,11 +1,13 @@
 #pragma once
 
 #include "ColorAdjustEngine.h"
+#include "janus/uikit/IGpuGradingPreviewService.h"
 
 #include <QDialog>
 #include <QImage>
 
 #include <functional>
+#include <memory>
 
 class HistogramWidget;
 class QComboBox;
@@ -36,7 +38,8 @@ public:
 
     ColorAdjustDialog(const QImage& source,
                       PresetSaver saver, PresetLoader lister, PresetReader reader,
-                      QWidget* parent = nullptr);
+                      QWidget* parent = nullptr,
+                      janus::uikit::IGpuGradingPreviewService* gpuService = nullptr);
 
     color_adjust::Params params() const;
     void setParams(const color_adjust::Params& p);   // 预设/内置 chips 共用
@@ -51,7 +54,9 @@ private:
     using Format = std::function<QString(int)>;
 
     void resetAll();
-    void schedulePreview();   // 200ms 防抖
+    void schedulePreview();   // 200ms 防抖 CPU 结算 + 0ms 120Hz GPU 实时推送
+    void pushLiveGpuPreview();
+    void syncGpuPreviewGeometry();
     void updatePreview();
     void updateSummaries();   // 标题行「已调 N 项」与各节读数
     void reloadPresets();
@@ -125,4 +130,6 @@ private:
     PresetSaver  m_save;
     PresetLoader m_list;
     PresetReader m_read;
+    std::unique_ptr<janus::uikit::IGpuGradingPreviewCanvas> m_gpuPreview;
+    QSize        m_gpuSourceSize;
 };

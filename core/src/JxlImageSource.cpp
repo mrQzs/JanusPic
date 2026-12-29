@@ -418,11 +418,123 @@ QImage decodeFirstFrame(const QByteArray& bytes) {
                            info.alpha_premultiplied != 0, cs, needConvert);
 }
 
+// Embedded JXL preview fast path (JXL_DEC_PREVIEW_IMAGE): decodes only the
+// codestream preview frame when have_preview is true and preview dimensions
+// cover targetSize, preserving exact TARGET_DATA ICC / grayscale color rules.
+// Returns null QImage on any mismatch/corruption so readFrameScaled falls back
+// cleanly to decodeFirstFrame (FM-07).
+QImage tryDecodePreviewFrame(const QByteArray& bytes, const QSize& targetSize) {
+    DecPtr dec(JxlDecoderCreate(nullptr));
+    if (!dec) return {};
+    if (JxlDecoderSubscribeEvents(
+            dec.get(),
+            JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING | JXL_DEC_PREVIEW_IMAGE) !=
+        JXL_DEC_SUCCESS) {
+        return {};
+    }
+    if (JxlDecoderSetInput(dec.get(),
+                           reinterpret_cast<const uint8_t*>(bytes.constData()),
+                           size_t(bytes.size())) != JXL_DEC_SUCCESS) {
+        return {};
+    }
+    JxlDecoderCloseInput(dec.get());
+
+    JxlBasicInfo info{};
+    JxlOutputPlan plan{};
+    QImage img;
+    std::vector<uint8_t> inter;
+    size_t interStride = 0;
+    QColorSpace cs;
+    JxlGrayColorOutcome grayOutcome = JxlGrayColorOutcome::Fail;
+    bool bufferSet = false;
+
+    for (;;) {
+        const JxlDecoderStatus st = JxlDecoderProcessInput(dec.get());
+        if (st == JXL_DEC_BASIC_INFO) {
+            if (JxlDecoderGetBasicInfo(dec.get(), &info) != JXL_DEC_SUCCESS) return {};
+            if (!info.have_preview ||
+                int(info.preview.xsize) < targetSize.width() ||
+                int(info.preview.ysize) < targetSize.height() ||
+                !jxlWithinPixelLimit(info.preview.xsize, info.preview.ysize, bytes.size())) {
+                return {};
+            }
+            plan = jxlSelectOutputPlan(
+                info.bits_per_sample, info.exponent_bits_per_sample,
+                info.num_color_channels, info.alpha_bits,
+                info.alpha_exponent_bits, info.alpha_premultiplied != 0);
+        } else if (st == JXL_DEC_COLOR_ENCODING) {
+            const QByteArray icc = readTargetDataIcc(dec.get());
+            cs = icc.isEmpty() ? QColorSpace() : QColorSpace::fromIccProfile(icc);
+            if (info.num_color_channels == 1) {
+                const JxlGrayEncoded encodedGray =
+                    cs.isValid() ? JxlGrayEncoded::Unavailable
+                                 : classifyEncodedGray(dec.get());
+                grayOutcome = jxlGrayColorDecision(cs.isValid(), encodedGray);
+                if (grayOutcome == JxlGrayColorOutcome::Fail) return {};
+            }
+        } else if (st == JXL_DEC_NEED_PREVIEW_OUT_BUFFER) {
+            if (bufferSet || !info.have_preview) return {};
+            bufferSet = true;
+            const JxlPixelFormat fmt{plan.numChannels,
+                                     plan.sixteenBit ? JXL_TYPE_UINT16 : JXL_TYPE_UINT8,
+                                     JXL_NATIVE_ENDIAN, /*align=*/4};
+            size_t need = 0;
+            if (JxlDecoderPreviewOutBufferSize(dec.get(), &fmt, &need) != JXL_DEC_SUCCESS)
+                return {};
+            const size_t rowBytes = size_t(info.preview.xsize) * plan.numChannels *
+                                    (plan.sixteenBit ? 2 : 1);
+            const size_t stride = (rowBytes + 3) & ~size_t(3);
+            const size_t full = stride * info.preview.ysize;
+            if (need > full || need < full - stride + rowBytes) return {};
+            if (plan.route == JxlOutputRoute::DirectQImage) {
+                img = QImage(int(info.preview.xsize), int(info.preview.ysize), plan.format);
+                if (img.isNull() || size_t(img.bytesPerLine()) != stride ||
+                    size_t(img.sizeInBytes()) < need) {
+                    return {};
+                }
+                if (JxlDecoderSetPreviewOutBuffer(
+                        dec.get(), &fmt, img.bits(), size_t(img.sizeInBytes())) !=
+                    JXL_DEC_SUCCESS) {
+                    return {};
+                }
+            } else {
+                inter.resize(full);
+                interStride = stride;
+                if (JxlDecoderSetPreviewOutBuffer(dec.get(), &fmt, inter.data(), full) !=
+                    JXL_DEC_SUCCESS) {
+                    return {};
+                }
+            }
+        } else if (st == JXL_DEC_PREVIEW_IMAGE) {
+            if (!bufferSet) return {};
+            break;
+        } else {
+            return {};
+        }
+    }
+
+    const int pw = int(info.preview.xsize);
+    const int ph = int(info.preview.ysize);
+    if (info.num_color_channels != 1) {
+        if (cs.isValid()) img.setColorSpace(cs);
+        return img;
+    }
+    if (grayOutcome == JxlGrayColorOutcome::Fail) return {};
+    if (plan.route == JxlOutputRoute::DirectQImage) {
+        if (grayOutcome == JxlGrayColorOutcome::UseIcc) img.setColorSpace(cs);
+        return img;
+    }
+    const bool needConvert =
+        grayOutcome == JxlGrayColorOutcome::UseIcc && !isSrgbEquivalentGray(cs);
+    return expandGrayAlpha(inter, pw, ph, interStride, plan,
+                           info.alpha_premultiplied != 0, cs, needConvert);
+}
+
 // 流:open 时仅探针 BASIC_INFO(轻),readFrame 才全解;字节由本流持有。
 class JxlStream final : public IImageStream {
 public:
-    JxlStream(QByteArray bytes, QSize size)
-        : m_bytes(std::move(bytes)), m_size(size) {}
+    JxlStream(QByteArray bytes, QSize size, bool hasPreview)
+        : m_bytes(std::move(bytes)), m_size(size), m_hasPreview(hasPreview) {}
 
     QSize  size() const noexcept override { return m_size; }
     int    frameCount() const noexcept override { return 1; }  // 动画仅首帧
@@ -439,9 +551,36 @@ public:
         }
     }
 
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        if (index != 0) return {};
+        if (targetSize.isEmpty() ||
+            (m_size.width() <= targetSize.width() && m_size.height() <= targetSize.height())) {
+            return readFrame(0);
+        }
+        janus::base::HeavyWorkPermit permit;
+        try {
+            if (m_hasPreview) {
+                QImage preview = tryDecodePreviewFrame(m_bytes, targetSize);
+                if (!preview.isNull()) {
+                    if (preview.size() == targetSize) return preview;
+                    return preview.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                }
+            }
+            QImage full = decodeFirstFrame(m_bytes);
+            if (full.isNull() ||
+                (full.width() <= targetSize.width() && full.height() <= targetSize.height())) {
+                return full;
+            }
+            return full.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        } catch (const std::bad_alloc&) {
+            return {};
+        }
+    }
+
 private:
     QByteArray m_bytes;
     QSize      m_size;
+    bool       m_hasPreview = false;
 };
 
 }  // namespace
@@ -472,7 +611,7 @@ std::unique_ptr<IImageStream> JxlImageSource::open(const QString& filePath) {
     if (!jxlWithinPixelLimit(info.xsize, info.ysize, bytes.size())) return nullptr;
     // 门禁通过 ⇒ 两维 ≤1e6,可无损转 int(设计 §3.1)。
     const QSize size(int(info.xsize), int(info.ysize));
-    return std::make_unique<JxlStream>(std::move(bytes), size);
+    return std::make_unique<JxlStream>(std::move(bytes), size, info.have_preview != 0);
 }
 
 QStringList JxlImageSource::supportedExtensions() const {

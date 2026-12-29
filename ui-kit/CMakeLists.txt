@@ -6,6 +6,7 @@ set(_public_headers
     include/janus/uikit/JanusSlider.h
     include/janus/uikit/IconRepository.h
     include/janus/uikit/IEditOperation.h
+    include/janus/uikit/IGpuGradingPreviewService.h
     include/janus/uikit/IImageEditUiService.h
     include/janus/uikit/IDocumentChangeUiService.h
     include/janus/uikit/IThumbnailStripUiService.h

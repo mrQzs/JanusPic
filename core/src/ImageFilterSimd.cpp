@@ -1,5 +1,6 @@
 #include "janus/core/ImageFilterSimd.h"
 #include "CoreSimd.h"
+#include "janus/base/ParallelStrips.h"
 #include "janus/base/SimdDispatch.h"
 #include "janus/base/ThreadPoolTuning.h"
 
@@ -10,7 +11,6 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <thread>
 #include <vector>
 
 namespace janus::core {
@@ -25,33 +25,8 @@ inline int plannedFilterChunks(int w, int h) noexcept {
 }
 
 template <typename Fn>
-void runParallelBands(int total, int chunks, Fn&& fn) {
-    if (total < 1) return;
-    const int k = std::clamp(chunks, 1, total);
-    if (k == 1) {
-        fn(0, total);
-        return;
-    }
-    std::vector<std::thread> pool;
-    pool.reserve(std::size_t(k - 1));
-    struct Joiner {
-        std::vector<std::thread>& threads;
-        ~Joiner() {
-            for (auto& th : threads) {
-                if (th.joinable()) th.join();
-            }
-        }
-    } joiner{pool};
-
-    const int base = total / k;
-    const int rem  = total % k;
-    int pos = 0;
-    for (int i = 0; i < k - 1; ++i) {
-        const int len = base + (i < rem ? 1 : 0);
-        pool.emplace_back(fn, pos, pos + len);
-        pos += len;
-    }
-    fn(pos, total);
+void runParallelBands(int total, int chunks, Fn&& fn, int minGrain = 16) noexcept {
+    janus::base::parallelForStrips(total, chunks, std::forward<Fn>(fn), minGrain);
 }
 
 inline std::uint32_t evalExactDiv(std::uint32_t sum, const simd::ExactDivU32& div) noexcept {
@@ -331,7 +306,12 @@ QImage boxBlurRgb3Pass(const QImage& src, int radius) {
                     simd::boxBlurHRow16(inRow, outRow, w, radius, div);
                 }
             });
-            runParallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, div, sumsPtr](int x0, int x1) noexcept {
+            constexpr int kColAlign16 = 16; // 128-byte aligned column blocks prevent cache-line false sharing
+            const int colBlocks16 = (w + kColAlign16 - 1) / kColAlign16;
+            runParallelBands(colBlocks16, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, h, radius, div, sumsPtr](int b0, int b1) noexcept {
+                const int x0 = b0 * kColAlign16;
+                const int x1 = std::min(w, b1 * kColAlign16);
+                if (x0 >= x1) return;
                 std::memset(sumsPtr + std::size_t(x0) * 4u, 0, std::size_t(x1 - x0) * 4u * sizeof(std::uint32_t));
                 for (int y = -radius; y <= radius; ++y) {
                     const auto* row = reinterpret_cast<const std::uint16_t*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
@@ -358,7 +338,12 @@ QImage boxBlurRgb3Pass(const QImage& src, int radius) {
                     simd::boxBlurHRow8(inRow, outRow, w, radius, div);
                 }
             });
-            runParallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, div, sumsPtr](int x0, int x1) noexcept {
+            constexpr int kColAlign8 = 16; // 64-byte cache-line aligned column blocks
+            const int colBlocks8 = (w + kColAlign8 - 1) / kColAlign8;
+            runParallelBands(colBlocks8, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, h, radius, div, sumsPtr](int b0, int b1) noexcept {
+                const int x0 = b0 * kColAlign8;
+                const int x1 = std::min(w, b1 * kColAlign8);
+                if (x0 >= x1) return;
                 std::memset(sumsPtr + std::size_t(x0) * 4u, 0, std::size_t(x1 - x0) * 4u * sizeof(std::uint32_t));
                 for (int y = -radius; y <= radius; ++y) {
                     const auto* row = reinterpret_cast<const std::uint32_t*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
@@ -481,6 +466,120 @@ void lerpRgbInPlace(QImage& base, const QImage& target, double mix) {
 
 void applyTrilinearLut3DRow(const float* nodesRgbaF32, int lutSize, float strength, float* rowRgba, int width) noexcept {
     simd::trilinearLut3DRow(nodesRgbaF32, lutSize, strength, rowRgba, width);
+}
+
+void boxBlurStrip3Pass16(std::uint16_t* ioStrip,
+                         std::uint16_t* tmpStrip,
+                         std::uint32_t* colSumsScratch,
+                         int width,
+                         int imageHeight,
+                         int globalY0,
+                         int& ioValidTop,
+                         int& ioValidBottom,
+                         int radius) noexcept {
+    if (radius < 1 || width < 1 || imageHeight < 1 || ioValidTop >= ioValidBottom) return;
+    const simd::ExactDivU32 div = simd::makeExactDivU32(static_cast<std::uint32_t>(2 * radius + 1));
+    const std::size_t rowElems = std::size_t(width) * 4u;
+    const int rImgTop = -globalY0;
+    const int rImgLast = imageHeight - 1 - globalY0;
+
+    for (int pass = 0; pass < 3; ++pass) {
+        const int lo = std::max(ioValidTop, rImgTop);
+        const int hi = std::min(ioValidBottom - 1, rImgLast);
+        if (lo > hi) return;
+
+        for (int r = lo; r <= hi; ++r) {
+            simd::boxBlurHRow16(ioStrip + std::size_t(r) * rowElems,
+                                tmpStrip + std::size_t(r) * rowElems,
+                                width, radius, div);
+        }
+
+        const int rawNextTop = ioValidTop + radius;
+        const int rawNextBottom = ioValidBottom - radius;
+        const int nextTop = std::max(rawNextTop, rImgTop);
+        const int nextLast = std::min(rawNextBottom - 1, rImgLast);
+        if (nextTop > nextLast) {
+            ioValidTop = rawNextTop;
+            ioValidBottom = rawNextBottom;
+            return;
+        }
+
+        std::memset(colSumsScratch, 0, rowElems * sizeof(std::uint32_t));
+        for (int dy = -radius; dy <= radius; ++dy) {
+            const int sr = std::clamp(nextTop + dy, lo, hi);
+            const std::uint16_t* row = tmpStrip + std::size_t(sr) * rowElems;
+            for (std::size_t i = 0; i < rowElems; ++i) {
+                colSumsScratch[i] += row[i];
+            }
+        }
+        for (int r = nextTop; r <= nextLast; ++r) {
+            std::uint16_t* outRow = ioStrip + std::size_t(r) * rowElems;
+            const std::uint16_t* addRow = tmpStrip + std::size_t(std::clamp(r + radius + 1, lo, hi)) * rowElems;
+            const std::uint16_t* subRow = tmpStrip + std::size_t(std::clamp(r - radius, lo, hi)) * rowElems;
+            simd::boxBlurVStep16(colSumsScratch, addRow, subRow, outRow, 0, width, div);
+        }
+        ioValidTop = rawNextTop;
+        ioValidBottom = rawNextBottom;
+    }
+}
+
+void boxBlurStrip3Pass8(std::uint32_t* ioStrip,
+                        std::uint32_t* tmpStrip,
+                        std::uint32_t* colSumsScratch,
+                        int width,
+                        int imageHeight,
+                        int globalY0,
+                        int& ioValidTop,
+                        int& ioValidBottom,
+                        int radius) noexcept {
+    if (radius < 1 || width < 1 || imageHeight < 1 || ioValidTop >= ioValidBottom) return;
+    const simd::ExactDivU32 div = simd::makeExactDivU32(static_cast<std::uint32_t>(2 * radius + 1));
+    const int rImgTop = -globalY0;
+    const int rImgLast = imageHeight - 1 - globalY0;
+
+    for (int pass = 0; pass < 3; ++pass) {
+        const int lo = std::max(ioValidTop, rImgTop);
+        const int hi = std::min(ioValidBottom - 1, rImgLast);
+        if (lo > hi) return;
+
+        for (int r = lo; r <= hi; ++r) {
+            simd::boxBlurHRow8(ioStrip + std::size_t(r) * std::size_t(width),
+                               tmpStrip + std::size_t(r) * std::size_t(width),
+                               width, radius, div);
+        }
+
+        const int rawNextTop = ioValidTop + radius;
+        const int rawNextBottom = ioValidBottom - radius;
+        const int nextTop = std::max(rawNextTop, rImgTop);
+        const int nextLast = std::min(rawNextBottom - 1, rImgLast);
+        if (nextTop > nextLast) {
+            ioValidTop = rawNextTop;
+            ioValidBottom = rawNextBottom;
+            return;
+        }
+
+        std::memset(colSumsScratch, 0, std::size_t(width) * 4u * sizeof(std::uint32_t));
+        for (int dy = -radius; dy <= radius; ++dy) {
+            const int sr = std::clamp(nextTop + dy, lo, hi);
+            const std::uint32_t* row = tmpStrip + std::size_t(sr) * std::size_t(width);
+            for (int x = 0; x < width; ++x) {
+                const std::uint32_t p = row[x];
+                std::uint32_t* s = colSumsScratch + std::size_t(x) * 4u;
+                s[0] += p & 0xFFu;
+                s[1] += (p >> 8) & 0xFFu;
+                s[2] += (p >> 16) & 0xFFu;
+                s[3] += (p >> 24) & 0xFFu;
+            }
+        }
+        for (int r = nextTop; r <= nextLast; ++r) {
+            std::uint32_t* outRow = ioStrip + std::size_t(r) * std::size_t(width);
+            const std::uint32_t* addRow = tmpStrip + std::size_t(std::clamp(r + radius + 1, lo, hi)) * std::size_t(width);
+            const std::uint32_t* subRow = tmpStrip + std::size_t(std::clamp(r - radius, lo, hi)) * std::size_t(width);
+            simd::boxBlurVStep8(colSumsScratch, addRow, subRow, outRow, 0, width, div);
+        }
+        ioValidTop = rawNextTop;
+        ioValidBottom = rawNextBottom;
+    }
 }
 
 }  // namespace janus::core

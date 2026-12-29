@@ -30,11 +30,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -94,6 +101,7 @@ struct Request {
     QString providerLibraryPath;
     QString providerLibrarySha256;
     QString modelCacheDir;
+    QString ortGraphCacheDir;
 };
 
 // ORT 失败时的原文(DirectML 的 HRESULT 在里面),作为 detail 带回宿主,只用于诊断信息。
@@ -222,6 +230,16 @@ Request readRequest(const QString& path, int& responseProtocol) {
         if (!request.modelCacheDir.isEmpty()) {
             require(!request.modelCacheDir.contains(QChar(u'\0'))
                     && QFileInfo(request.modelCacheDir).isAbsolute(),
+                    "invalid_cache_path");
+        }
+    }
+    const auto ortCacheValue = object.value(QStringLiteral("ortGraphCacheDir"));
+    if (!ortCacheValue.isUndefined()) {
+        require(ortCacheValue.isString(), "invalid_cache_path");
+        request.ortGraphCacheDir = ortCacheValue.toString();
+        if (!request.ortGraphCacheDir.isEmpty()) {
+            require(!request.ortGraphCacheDir.contains(QChar(u'\0'))
+                    && QFileInfo(request.ortGraphCacheDir).isAbsolute(),
                     "invalid_cache_path");
         }
     }
@@ -652,6 +670,38 @@ public:
 
         auto options = makeSessionOptions(true, true);
 
+        const QString writableOrtCacheDir = [&]() -> QString {
+            if (request.ortGraphCacheDir.isEmpty() || request.provider == QStringLiteral("coreml"))
+                return {};
+            const QFileInfo existing(request.ortGraphCacheDir);
+            if (existing.exists() && (!existing.isDir() || existing.isSymLink()))
+                return {};
+            if (!QDir().mkpath(request.ortGraphCacheDir))
+                return {};
+            const QString probePath = QDir(request.ortGraphCacheDir).filePath(
+                QStringLiteral(".janus-ort-probe-%1").arg(QCoreApplication::applicationPid()));
+            QFile probe(probePath);
+            if (!probe.open(QIODevice::WriteOnly))
+                return {};
+            const bool wrote = (probe.write("1", 1) == 1) && probe.flush();
+            probe.close();
+            QFile::remove(probePath);
+            return wrote ? QDir::cleanPath(request.ortGraphCacheDir) : QString{};
+        }();
+
+        const QString ortCacheFile = writableOrtCacheDir.isEmpty()
+            ? QString{}
+            : QDir(writableOrtCacheDir).filePath(
+                  QStringLiteral("%1-%2-rt%3-ort%4-%5-dev%6-p%7-g%8.ort")
+                      .arg(request.modelId,
+                           request.modelSha256.left(16).toLower(),
+                           request.runtimeSha256.left(12).toLower())
+                      .arg(runtime.version)
+                      .arg(request.provider)
+                      .arg(request.deviceId)
+                      .arg(request.protocol)
+                      .arg(static_cast<int>(profile.graphLevel)));
+
         // An in-memory model has no path from which to resolve ONNX external data.
         // The approved artifacts are single-file models; ancillary initializers or
         // custom operator libraries are deliberately unsupported.
@@ -660,34 +710,116 @@ public:
         janus::base::PerfScope stage("ai.ort_create_session", {}, model.size());
         optimizerObserver.start(stage.context());
         const auto stopOptimizerObservation = qScopeGuard([&] { optimizerObserver.stop(); });
-        OrtStatus* createStatus = api->CreateSessionFromArray(
-            environment.get(), model.constData(), static_cast<size_t>(model.size()),
-            options.get(), &rawSession);
-        // FM-07: If a corrupt precompiled CoreML cache entry or MLProgram compilation
-        // fails session initialization, purge the cache directory and retry clean CoreML.
-        if (createStatus && request.provider == QStringLiteral("coreml")
-            && (usedCoreMlCache || usedCoreMlProgram)) {
-            api->ReleaseStatus(createStatus);
-            createStatus = nullptr;
-            if (usedCoreMlCache && !request.modelCacheDir.isEmpty()) {
-                QDir cacheDir(request.modelCacheDir);
-                for (const QFileInfo& entry : cacheDir.entryInfoList(
-                         QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden)) {
-                    if (entry.isDir() && !entry.isSymLink())
-                        QDir(entry.absoluteFilePath()).removeRecursively();
-                    else
-                        QFile::remove(entry.absoluteFilePath());
+
+        bool loadedFromOrtCache = false;
+        if (!ortCacheFile.isEmpty()) {
+            QFile cachedFile(ortCacheFile);
+            const QFileInfo cachedInfo(ortCacheFile);
+            if (!cachedInfo.isSymLink() && cachedFile.open(QIODevice::ReadOnly)) {
+                const qint64 csz = cachedFile.size();
+                if (csz > 0 && csz <= kMaxModelBytes) {
+                    const QByteArray cachedBytes = cachedFile.read(csz);
+                    cachedFile.close();
+                    if (cachedBytes.size() == csz) {
+                        auto fastOpts = makeSessionOptions(false, false);
+                        // Pre-optimized graph already baked Level-3 fusions; skip redundant re-optimization.
+                        if (OrtStatus* stLvl = api->SetSessionGraphOptimizationLevel(fastOpts.get(), ORT_ENABLE_BASIC))
+                            api->ReleaseStatus(stLvl);
+                        OrtStatus* cacheSt = api->CreateSessionFromArray(
+                            environment.get(), cachedBytes.constData(),
+                            static_cast<size_t>(cachedBytes.size()), fastOpts.get(), &rawSession);
+                        if (!cacheSt && rawSession) {
+                            loadedFromOrtCache = true;
+                            janus::base::perfCounter("ai.ort_cache.hit", 1);
+                        } else {
+                            // FM-09: Corrupt or incompatible .ort cache -> self-heal delete and fall back to verified .onnx.
+                            if (cacheSt) api->ReleaseStatus(cacheSt);
+                            rawSession = nullptr;
+                            QFile::remove(ortCacheFile);
+                            janus::base::perfCounter("ai.ort_cache.recovery_retry", 1);
+                        }
+                    } else {
+                        QFile::remove(ortCacheFile);
+                    }
+                } else {
+                    cachedFile.close();
+                    QFile::remove(ortCacheFile);
                 }
             }
-            janus::base::perfCounter("ai.coreml.cache_recovery_retry", 1);
-            usedCoreMlCache = false;
-            usedCoreMlProgram = false;
-            options = makeSessionOptions(false, false);
-            createStatus = api->CreateSessionFromArray(
+        }
+
+        if (!loadedFromOrtCache) {
+            static std::atomic<uint64_t> s_ortTmpSeq{0};
+            QString tmpOrtPath;
+            if (!ortCacheFile.isEmpty() && api->SetOptimizedModelFilePath) {
+                tmpOrtPath = QStringLiteral("%1.tmp.%2.%3")
+                    .arg(ortCacheFile)
+                    .arg(QCoreApplication::applicationPid())
+                    .arg(++s_ortTmpSeq);
+                if (OrtStatus* fmtSt = api->AddSessionConfigEntry(options.get(), "session.save_model_format", "ONNX"))
+                    api->ReleaseStatus(fmtSt);
+#ifdef _WIN32
+                const std::wstring wTmp = tmpOrtPath.toStdWString();
+                if (OrtStatus* optPathSt = api->SetOptimizedModelFilePath(options.get(), wTmp.c_str())) {
+                    api->ReleaseStatus(optPathSt);
+                    tmpOrtPath.clear();
+                }
+#else
+                const QByteArray uTmp = QFile::encodeName(tmpOrtPath);
+                if (OrtStatus* optPathSt = api->SetOptimizedModelFilePath(options.get(), uTmp.constData())) {
+                    api->ReleaseStatus(optPathSt);
+                    tmpOrtPath.clear();
+                }
+#endif
+            }
+
+            OrtStatus* createStatus = api->CreateSessionFromArray(
                 environment.get(), model.constData(), static_cast<size_t>(model.size()),
                 options.get(), &rawSession);
+            if (createStatus && !tmpOrtPath.isEmpty()) {
+                api->ReleaseStatus(createStatus);
+                createStatus = nullptr;
+                QFile::remove(tmpOrtPath);
+                tmpOrtPath.clear();
+                options = makeSessionOptions(true, true);
+                createStatus = api->CreateSessionFromArray(
+                    environment.get(), model.constData(), static_cast<size_t>(model.size()),
+                    options.get(), &rawSession);
+            }
+            // FM-07: If a corrupt precompiled CoreML cache entry or MLProgram compilation
+            // fails session initialization, purge the cache directory and retry clean CoreML.
+            if (createStatus && request.provider == QStringLiteral("coreml")
+                && (usedCoreMlCache || usedCoreMlProgram)) {
+                api->ReleaseStatus(createStatus);
+                createStatus = nullptr;
+                if (usedCoreMlCache && !request.modelCacheDir.isEmpty()) {
+                    QDir cacheDir(request.modelCacheDir);
+                    for (const QFileInfo& entry : cacheDir.entryInfoList(
+                             QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden)) {
+                        if (entry.isDir() && !entry.isSymLink())
+                            QDir(entry.absoluteFilePath()).removeRecursively();
+                        else
+                            QFile::remove(entry.absoluteFilePath());
+                    }
+                }
+                janus::base::perfCounter("ai.coreml.cache_recovery_retry", 1);
+                usedCoreMlCache = false;
+                usedCoreMlProgram = false;
+                options = makeSessionOptions(false, false);
+                createStatus = api->CreateSessionFromArray(
+                    environment.get(), model.constData(), static_cast<size_t>(model.size()),
+                    options.get(), &rawSession);
+            }
+            if (!tmpOrtPath.isEmpty()) {
+                if (!createStatus && QFileInfo(tmpOrtPath).size() > 0) {
+                    if (!QFile::rename(tmpOrtPath, ortCacheFile))
+                        QFile::remove(tmpOrtPath);
+                } else {
+                    QFile::remove(tmpOrtPath);
+                }
+            }
+            runtime.checked(createStatus, "model_load_failed");
         }
-        runtime.checked(createStatus, "model_load_failed");
         }
         session = own(rawSession, api->ReleaseSession);
         model.clear();
@@ -792,9 +924,7 @@ public:
     std::array<int64_t, 4> maskShape{};
 };
 
-QImage infer(const Request& request, const QImage& source, QByteArray model) {
-    janus::base::PerfScope trace("ai.matte_pipeline", {}, source.sizeInBytes());
-    Session session(request, std::move(model));
+QImage inferWithSession(const Request& request, const QImage& source, Session& session) {
     const QSize size = modelSize(request, source, session.inputShape);
 
     const QImage resized = source.scaled(size, Qt::IgnoreAspectRatio,
@@ -837,6 +967,12 @@ QImage infer(const Request& request, const QImage& source, QByteArray model) {
         }
     }
     return alpha;
+}
+
+QImage infer(const Request& request, const QImage& source, QByteArray model) {
+    janus::base::PerfScope trace("ai.matte_pipeline", {}, source.sizeInBytes());
+    Session session(request, std::move(model));
+    return inferWithSession(request, source, session);
 }
 
 void emitJson(const QJsonObject& object) {
@@ -923,9 +1059,7 @@ void copyUpscaleTile(const Request& request, const QImage& source, const QRect& 
         });
 }
 
-QImage upscale(const Request& request, const QImage& source, QByteArray model) {
-    janus::base::PerfScope trace("ai.upscale_pipeline", {}, source.sizeInBytes());
-    Session session(request, std::move(model));
+QImage upscaleWithSession(const Request& request, const QImage& source, Session& session) {
     require(session.inputShape == std::array<int64_t, 4>{1, 3, -1, -1}, "invalid_model_input");
     QImage destination(source.width() * request.scale, source.height() * request.scale, source.format());
     require(!destination.isNull(), "allocation_failed");
@@ -973,9 +1107,13 @@ QImage upscale(const Request& request, const QImage& source, QByteArray model) {
     return destination;
 }
 
-QImage inpaint(const Request& request, const QImage& source, const QImage& mask, QByteArray model) {
-    janus::base::PerfScope trace("ai.inpaint_pipeline", {}, source.sizeInBytes() + mask.sizeInBytes());
+QImage upscale(const Request& request, const QImage& source, QByteArray model) {
+    janus::base::PerfScope trace("ai.upscale_pipeline", {}, source.sizeInBytes());
     Session session(request, std::move(model));
+    return upscaleWithSession(request, source, session);
+}
+
+QImage inpaintWithSession(const Request& request, const QImage& source, const QImage& mask, Session& session) {
     require((session.inputShape[0] == 1 || session.inputShape[0] == -1)
             && session.inputShape[1] == 3 && session.inputShape[2] == 512 && session.inputShape[3] == 512,
             "invalid_model_input");
@@ -1034,6 +1172,12 @@ QImage inpaint(const Request& request, const QImage& source, const QImage& mask,
         }
     }
     return destination;
+}
+
+QImage inpaint(const Request& request, const QImage& source, const QImage& mask, QByteArray model) {
+    janus::base::PerfScope trace("ai.inpaint_pipeline", {}, source.sizeInBytes() + mask.sizeInBytes());
+    Session session(request, std::move(model));
+    return inpaintWithSession(request, source, mask, session);
 }
 
 void writeResult(const QImage& alpha, const QString& path) {
@@ -1429,6 +1573,186 @@ bool loadProviderLibrary(const Request& request, QLibrary& providerLibOut) {
 #endif
 }
 
+struct DaemonSessionKey {
+    int protocol = 0;
+    QString modelId;
+    QString modelPath;
+    QString modelSha256;
+    QString runtimePath;
+    QString runtimeSha256;
+    QString provider;
+    int deviceId = 0;
+    QString providerLibraryPath;
+    QString providerLibrarySha256;
+    int threads = 1;
+    qint64 modelFileSize = -1;
+    qint64 modelMtimeMs = -1;
+    qint64 runtimeFileSize = -1;
+    qint64 runtimeMtimeMs = -1;
+
+    bool operator==(const DaemonSessionKey&) const = default;
+};
+
+struct DaemonSessionSlot {
+    DaemonSessionKey key;
+    QLibrary providerLibrary;
+    std::unique_ptr<Session> session;
+
+    void clear() noexcept {
+        session.reset();
+        key = {};
+    }
+};
+
+class StdinLineQueue final {
+public:
+    StdinLineQueue() {
+        m_reader = std::thread([this]() noexcept {
+            char buf[8192];
+            while (std::fgets(buf, sizeof(buf), stdin) != nullptr) {
+                QByteArray line(buf);
+                while (!line.isEmpty() && (line.endsWith('\n') || line.endsWith('\r')))
+                    line.chop(1);
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    m_lines.push_back(std::move(line));
+                }
+                m_cv.notify_one();
+            }
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_eof = true;
+            }
+            m_cv.notify_one();
+        });
+        m_reader.detach();
+    }
+
+    bool popLine(int timeoutMs, QByteArray& outLine) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        const bool ready = m_cv.wait_for(
+            lock, std::chrono::milliseconds(timeoutMs),
+            [this]() { return !m_lines.empty() || m_eof; });
+        if (!ready || m_lines.empty()) return false;
+        outLine = std::move(m_lines.front());
+        m_lines.pop_front();
+        return true;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::deque<QByteArray> m_lines;
+    bool m_eof = false;
+    std::thread m_reader;
+};
+
+[[noreturn]] void runDaemonMode(int idleTimeoutMs) {
+    StdinLineQueue queue;
+    QByteArray gate;
+    if (!queue.popLine(std::min(idleTimeoutMs, 15000), gate) || gate != "GO") {
+        respond(1, false, "handshake_failed");
+        std::_Exit(1);
+    }
+
+    DaemonSessionSlot slot;
+    for (;;) {
+        QByteArray cmd;
+        if (!queue.popLine(idleTimeoutMs, cmd)) {
+            slot.clear();
+            std::fflush(stdout);
+            std::_Exit(0);
+        }
+        if (cmd == "QUIT") {
+            slot.clear();
+            std::fflush(stdout);
+            std::_Exit(0);
+        }
+
+        int responseProtocol = 1;
+        g_ortDetail.clear();
+        try {
+            require(cmd.startsWith("RUN ") && cmd.size() > 4, "invalid_arguments");
+            const QString reqPath = QString::fromUtf8(cmd.constData() + 4, cmd.size() - 4).trimmed();
+            const Request request = readRequest(reqPath, responseProtocol);
+
+            if (request.protocol == 4) {
+                // Dual-model OCR releases any cached single-model session first so
+                // two model families never coexist inside the Job memory ceiling.
+                slot.clear();
+                QByteArray detModel = readVerifiedModel(request);
+                verifyAsset(request.runtimePath, request.runtimeSha256, kMaxRuntimeBytes);
+                QByteArray recModel = readVerifiedBytes(request.recModelPath, request.recModelSha256, kMaxModelBytes);
+                const QImage image = readOcrInput(request.inputPath);
+                runOcrPipeline(request, image, std::move(detModel), std::move(recModel));
+            } else {
+                const QFileInfo mInfo(request.modelPath);
+                const QFileInfo rInfo(request.runtimePath);
+                DaemonSessionKey desired{
+                    request.protocol,
+                    request.modelId,
+                    request.modelPath,
+                    request.modelSha256.toLower(),
+                    request.runtimePath,
+                    request.runtimeSha256.toLower(),
+                    request.provider,
+                    request.deviceId,
+                    request.providerLibraryPath,
+                    request.providerLibrarySha256.toLower(),
+                    request.threads,
+                    mInfo.exists() ? mInfo.size() : -1,
+                    mInfo.exists() ? mInfo.lastModified().toMSecsSinceEpoch() : -1,
+                    rInfo.exists() ? rInfo.size() : -1,
+                    rInfo.exists() ? rInfo.lastModified().toMSecsSinceEpoch() : -1,
+                };
+
+                if (!slot.session || !(slot.key == desired) || desired.modelFileSize <= 0 || desired.runtimeFileSize <= 0) {
+                    // Release previous OrtSession BEFORE allocating the next one (FM-08).
+                    slot.clear();
+                    QByteArray model = readVerifiedModel(request);
+                    verifyAsset(request.runtimePath, request.runtimeSha256, kMaxRuntimeBytes);
+                    if (!request.providerLibraryPath.isEmpty()) {
+                        require(loadProviderLibrary(request, slot.providerLibrary), "gpu_unavailable");
+                    }
+                    const QFileInfo mVerified(request.modelPath);
+                    const QFileInfo rVerified(request.runtimePath);
+                    desired.modelFileSize = mVerified.size();
+                    desired.modelMtimeMs = mVerified.lastModified().toMSecsSinceEpoch();
+                    desired.runtimeFileSize = rVerified.size();
+                    desired.runtimeMtimeMs = rVerified.lastModified().toMSecsSinceEpoch();
+                    slot.session = std::make_unique<Session>(request, std::move(model));
+                    slot.key = std::move(desired);
+                }
+
+                if (request.protocol == 3) {
+                    const QImage image = readRgbaInput(request);
+                    const QImage mask = readInpaintingMask(request);
+                    writeResult(inpaintWithSession(request, image, mask, *slot.session), request.outputPath);
+                } else if (request.protocol == 2) {
+                    const QImage image = readRgbaInput(request);
+                    writeResult(upscaleWithSession(request, image, *slot.session), request.outputPath);
+                } else {
+                    const QImage image = readInput(request.inputPath);
+                    writeResult(inferWithSession(request, image, *slot.session), request.outputPath);
+                }
+            }
+            respond(responseProtocol, true);
+        } catch (const Failure& failure) {
+            if (std::strcmp(failure.what(), "memory_limit_exceeded") == 0 ||
+                std::strcmp(failure.what(), "allocation_failed") == 0) {
+                slot.clear();
+            }
+            respond(responseProtocol, false, failure.what());
+        } catch (const std::bad_alloc&) {
+            slot.clear();
+            respond(responseProtocol, false, "allocation_failed");
+        } catch (...) {
+            slot.clear();
+            respond(responseProtocol, false, "worker_failed");
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -1447,6 +1771,23 @@ int main(int argc, char* argv[]) {
 #endif
     QCoreApplication application(argc, argv);
     startup.qcoreReady();
+    const auto arguments = application.arguments();
+    if (arguments.size() >= 2 && arguments[1] == QStringLiteral("--daemon")) {
+        int idleTimeoutMs = 60000;
+        if (arguments.size() == 4 && arguments[2] == QStringLiteral("--idle-timeout-ms")) {
+            bool ok = false;
+            const int parsed = arguments[3].toInt(&ok);
+            if (!ok || parsed < 50 || parsed > 300000) {
+                respond(1, false, "invalid_arguments");
+                return 1;
+            }
+            idleTimeoutMs = parsed;
+        } else if (arguments.size() != 2) {
+            respond(1, false, "invalid_arguments");
+            return 1;
+        }
+        runDaemonMode(idleTimeoutMs);
+    }
     janus::base::PerfSession diagnostics("ai-worker");
     startup.perfReady();
     janus::base::PerfScope trace("ai.worker_main", janus::base::perfNewContext());
@@ -1454,7 +1795,6 @@ int main(int argc, char* argv[]) {
     trace.outcome("failed");
     int responseProtocol = 1;
     try {
-        const auto arguments = application.arguments();
         require(arguments.size() == 3 && arguments[1] == QStringLiteral("--request"),
                 "invalid_arguments");
         // Parent sends GO only after binding the child to a memory-limited job.

@@ -120,6 +120,7 @@ private slots:
     void locateWrongDisplayPathRefusedStateUnchanged();
     void locateOutOfRangeAndNonArchiveRefused();
     void locateAcceptsBackslashExpected();
+    void largeArchiveConcurrentSwitchCancelsAndCleansTempDir();
 };
 
 // ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
@@ -453,6 +454,39 @@ void ArchiveNavigatorTest::locateAcceptsBackslashExpected() {
     QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
     QVERIFY(h.nav.setCurrentArchiveEntry(1, u"ch1\\002.jpg"_s));
     QCOMPARE(h.nav.index(), 1);
+}
+
+// FM-06: Switching away while a 120-page parallel CBZ extraction is running on
+// the real background pool cancels cleanly and leaves zero leaked temp folders.
+void ArchiveNavigatorTest::largeArchiveConcurrentSwitchCancelsAndCleansTempDir() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    QVector<ZipItem> bigItems;
+    bigItems.reserve(120);
+    for (int i = 1; i <= 120; ++i) {
+        bigItems.append({QStringLiteral("%1.jpg").arg(i, 3, 10, QLatin1Char('0')).toUtf8(),
+                         QByteArray(8192, char('a' + (i % 26)))});
+    }
+    const QString bigCbz = makeCbz(tmp, u"big120.cbz"_s, bigItems);
+    const QString smallCbz = makeCbz(tmp, u"small2.cbz"_s, {
+        {QByteArray("a.png"), QByteArray("alpha")},
+        {QByteArray("b.png"), QByteArray("beta")},
+    });
+    QVERIFY(!bigCbz.isEmpty() && !smallCbz.isEmpty());
+
+    ImgRegistry registry;
+    plugin::EventBus bus;
+    core::DirectoryNavigator nav(&registry, &bus);
+
+    QVERIFY(nav.setCurrent(bigCbz));
+    const auto firstLeaseWeak = std::weak_ptr<void>(nav.archiveSessionHandle());
+    QVERIFY(!firstLeaseWeak.expired());
+
+    // Immediately switch to smallCbz while big120.cbz is mid-flight.
+    QVERIFY(nav.setCurrent(smallCbz));
+    QTRY_VERIFY_WITH_TIMEOUT(!nav.isScanning(), 8000);
+    QCOMPARE(nav.archiveDisplayName(), u"small2.cbz"_s);
+    QCOMPARE(nav.count(), 2);
+    QTRY_VERIFY_WITH_TIMEOUT(firstLeaseWeak.expired(), 5000);
 }
 
 #include "SuiteRunner.h"

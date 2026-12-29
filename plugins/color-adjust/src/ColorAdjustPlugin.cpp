@@ -10,6 +10,7 @@
 #include "janus/plugin/IPlugin.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/uikit/IEditOperation.h"
+#include "janus/uikit/IGpuGradingPreviewService.h"
 #include "janus/uikit/IImageEditUiService.h"
 #include "janus/uikit/PluginDialogHost.h"
 #include <QImage>
@@ -45,12 +46,16 @@ public:
         if (!m_edit) return false;
         // B7-T4:调色记成可重调的一步;「调整…」用同一个对话框(带插件的预设读写)。
         m_op.setDialogFactory([this](const QImage& source, QWidget* parent) -> QDialog* {
+            auto* gpuSvc = (m_ctx && m_ctx->services())
+                ? m_ctx->services()->get<janus::uikit::IGpuGradingPreviewService>()
+                : nullptr;
             return new ColorAdjustDialog(
                 source,
                 [this](const QString& name, const QString& json) { savePreset(name, json); },
                 [this]() { return listPresets(); },
                 [this](const QString& name) { return readPreset(name); },
-                parent);
+                parent,
+                gpuSvc);
         });
         m_registry = m_ctx->services()->get<janus::uikit::IEditOperationRegistry>();
         if (m_registry && !m_registry->registerOperation(&m_op)) m_registry = nullptr;
@@ -115,12 +120,16 @@ private:
         // Versioned commit also rejects same-path reopen and intervening edits.
         const auto version = snapshot.version;
         m_dialogHost.open(m_ctx, opts, [this, source, version](QWidget* parent) {
+            auto* gpuSvc = (m_ctx && m_ctx->services())
+                ? m_ctx->services()->get<janus::uikit::IGpuGradingPreviewService>()
+                : nullptr;
             auto* dlg = new ColorAdjustDialog(
                 source,
                 [this](const QString& name, const QString& json) { savePreset(name, json); },
                 [this]() { return listPresets(); },
                 [this](const QString& name) { return readPreset(name); },
-                parent);
+                parent,
+                gpuSvc);
             QObject::connect(dlg, &QDialog::accepted, dlg,
                              [this, dlg, source, version]() {
                 if (!m_edit || !m_ctx) return;

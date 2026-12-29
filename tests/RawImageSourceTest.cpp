@@ -93,6 +93,7 @@ private slots:
     void fullDecodeModeRejectsCorruptToo();   // A6:完整解码模式回退链
     void rejectsEmptyMissingZeroByteAndResourcePaths();
     void decodesQtResourceAndSearchPathVirtualDng();
+    void readFrameScaledUsesHalfSizeAndPreservesDeepColor();
     void realRawPreviewOpensViaRegistry();    // 5DS CR2 回归(JANUS_REAL_RAW_DIR 门控)
 };
 
@@ -408,6 +409,43 @@ void RawImageSourceTest::decodesQtResourceAndSearchPathVirtualDng() {
         QVERIFY2(!ctx.imageSources()->open(badPath), qPrintable(badPath));
         QVERIFY2(core::decodeRaw(badPath, {}, false).isNull(), qPrintable(badPath));
     }
+}
+
+void RawImageSourceTest::readFrameScaledUsesHalfSizeAndPreservesDeepColor() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString dngPath = QDir(tmp.path()).absoluteFilePath(QStringLiteral("scaled_probe.dng"));
+
+    QImage src(64, 48, QImage::Format_RGBA64);
+    src.fill(QColor::fromRgba64(0x1800, 0x1800, 0x1800));
+    for (int y = 0; y < 48; ++y) {
+        for (int x = 32; x < 64; ++x) {
+            src.setPixelColor(x, y, QColor::fromRgba64(0xB000, 0xA000, 0x8000));
+        }
+    }
+    QVERIFY(test::writeLinearDng(dngPath, src));
+
+    base::ConfigStore cfg(QStringLiteral("JanusPicTest"), QStringLiteral("RawScaledDecode"));
+    cfg.set(QStringLiteral("perf/rawFullDecode"), true);
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+
+    auto stream = ctx.imageSources()->open(dngPath);
+    QVERIFY(stream != nullptr);
+    QCOMPARE(stream->size(), QSize(64, 48));
+
+    // FM-07: Linear DNG has no embedded thumb -> readFrameScaled automatically
+    // falls back to LibRaw half_size=1 fast path and preserves 16-bit RGBA64.
+    const QImage scaled = stream->readFrameScaled(0, QSize(24, 18));
+    QCOMPARE(scaled.size(), QSize(24, 18));
+    QCOMPARE(scaled.format(), QImage::Format_RGBA64);
+    QVERIFY(scaled.pixelColor(18, 9).green() > scaled.pixelColor(4, 9).green());
+
+    // Invalid frame index returns null cleanly; target >= full returns full 64x48.
+    QVERIFY(stream->readFrameScaled(1, QSize(24, 18)).isNull());
+    const QImage fullViaScaled = stream->readFrameScaled(0, QSize(128, 96));
+    QCOMPARE(fullViaScaled.size(), QSize(64, 48));
+    QCOMPARE(fullViaScaled.format(), QImage::Format_RGBA64);
 }
 
 int main(int argc, char** argv) {

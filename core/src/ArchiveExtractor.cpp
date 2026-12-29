@@ -1,6 +1,7 @@
 #include "ArchiveExtractor.h"
 
 #include "CodecFileAdapters.h"
+#include "ZipCentralDirectory.h"
 #include "janus/core/CorePlatformRegistry.h"
 
 #include <QCollator>
@@ -160,6 +161,24 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
                                          : QStorageInfo(destDir).bytesAvailable();
     if (freeB >= 0 && quint64(freeB) < m_budget.minFreeDiskBytes)
         return ArchiveOpenStatus::DiskFull;
+
+    // Batch 3 (P1-A): Standard Store/Deflate ZIP/CBZ fast path — <1 ms EOCD
+    // index + upfront natural sort + multi-core direct materialization (zero
+    // _raw_<N> intermediates and zero QFile::rename syscalls). Encrypted,
+    // non-Store/Deflate (LZMA/BZip2/Zstd), 7z/RAR, or truncated archives
+    // seamlessly fall back to the authoritative libarchive path below.
+    {
+        ArchiveScanSummary zipSummary;
+        ArchiveOpenStatus zipStatus = ArchiveOpenStatus::Ok;
+        if (ZipCentralDirectory::tryExtractAll(
+                archivePath, destDir, m_imageExts, m_budget, hooks, startMs,
+                outEntries, zipSummary, zipStatus) == ZipExtractOutcome::Handled) {
+            m_summary = zipSummary;
+            return zipStatus;
+        }
+        outEntries.clear();
+        m_summary = {};
+    }
 
     struct ArchiveFileStream {
         QFile file;
@@ -346,9 +365,12 @@ ArchiveOpenStatus ArchiveExtractor::extractAll(const QString& archivePath,
         f.close();
         if (!entryOk) { f.remove(); break; }   // 半档不发布(设计 §6.6),删之
 
+        QString normalizedSortKey = displayPath;
+        normalizedSortKey.replace(QLatin1Char('\\'), QLatin1Char('/'));
+
         ArchiveEntry ent;
         ent.displayPath  = displayPath;
-        ent.sortKey      = displayPath;
+        ent.sortKey      = std::move(normalizedSortKey);
         ent.suffix       = suffix;
         ent.declaredSize = declared;
         ent.actualSize   = entryEnd;

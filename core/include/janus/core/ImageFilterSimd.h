@@ -31,4 +31,30 @@ JANUS_CORE_API void applyTrilinearLut3DRow(const float* nodesRgbaF32,
                                            float* rowRgba,
                                            int width) noexcept;
 
+// L2/L3-cache-resident single-thread 3-pass separable box blur over a horizontal strip
+// buffer (`totalStripRows` rows of `width` tightly packed pixels, where strip row `r`
+// maps to global image row `globalY0 + r` inside `[0, imageHeight)`).
+// Shrinks the active valid strip window `[ioValidTop, ioValidBottom)` by `3 * radius`
+// on non-boundary edges while clamping exact boundary edges (`y == 0` and `y == imageHeight - 1`)
+// identically to full-frame `boxBlurRgb3Pass` (0-ULP bit-exact).
+JANUS_CORE_API void boxBlurStrip3Pass16(std::uint16_t* ioStrip,
+                                        std::uint16_t* tmpStrip,
+                                        std::uint32_t* colSumsScratch,
+                                        int width,
+                                        int imageHeight,
+                                        int globalY0,
+                                        int& ioValidTop,
+                                        int& ioValidBottom,
+                                        int radius) noexcept;
+
+JANUS_CORE_API void boxBlurStrip3Pass8(std::uint32_t* ioStrip,
+                                       std::uint32_t* tmpStrip,
+                                       std::uint32_t* colSumsScratch,
+                                       int width,
+                                       int imageHeight,
+                                       int globalY0,
+                                       int& ioValidTop,
+                                       int& ioValidBottom,
+                                       int radius) noexcept;
+
 }  // namespace janus::core

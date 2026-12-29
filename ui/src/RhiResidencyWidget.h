@@ -7,6 +7,8 @@
 #include <QString>
 #include <memory>
 
+#include "janus/core/DisplayColorLut3D.h"
+#include "janus/uikit/IGpuGradingPreviewService.h"
 #include "janus/ui/janus_ui_export.h"
 
 namespace janus::ui {
@@ -131,7 +133,20 @@ public:
 
     ResidencyState residencyState() const noexcept;
     bool isZeroCopyUmaTextureResident() const noexcept;
+    bool isUnifiedMemoryAdapter() const noexcept;
     quint64 generation() const noexcept;
+
+    // v1.1.0 P0-A: High-depth (RGBA16F) source upload + GPU 33^3 3D-LUT display color
+    // & 120Hz real-time parametric grading pipeline. Source texture stays untouched for
+    // exact readback; transforms run purely in residency.frag.
+    void setHighDepthEnabled(bool enabled);
+    bool highDepthEnabled() const noexcept;
+    bool supportsGpuColorPipeline() const noexcept;
+    void setDisplayLut3D(const core::DisplayLut3DPayload &lut);
+    void clearDisplayLut3D();
+    quint64 activeDisplayLutToken() const noexcept;
+    void setLiveGradingParams(const uikit::GpuLiveGradingParams &params);
+    void clearLiveGradingParams();
 
 signals:
     void residencyStateChanged(ResidencyState state);

@@ -12,6 +12,12 @@ layout(std140, binding = 0) uniform Transform {
     vec4 options;
     vec4 checkerOrigin;
     vec4 textureTransform;
+    vec4 gradingFlags;
+    vec4 exposureWb;
+    vec4 toneWeights;
+    vec4 contrastSatVib;
+    vec4 splitOptions;
+    vec4 gradingReserved;
 } transform;
 void main()
 {

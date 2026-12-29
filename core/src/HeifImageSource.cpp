@@ -15,6 +15,7 @@
 #include <QtEndian>
 
 #include <cstring>
+#include <limits>
 #include <memory>
 
 namespace janus::core {
@@ -324,6 +325,73 @@ public:
         if (index != 0 || !m_handle) return {};
         janus::base::HeavyWorkPermit permit;
         return decodePrimary(m_handle.get(), m_bytes.size());
+    }
+
+    QImage readFrameScaled(int index, const QSize& targetSize) override {
+        if (index != 0 || !m_handle) return {};
+        if (targetSize.isEmpty() ||
+            (m_size.width() <= targetSize.width() && m_size.height() <= targetSize.height())) {
+            return readFrame(0);
+        }
+        janus::base::HeavyWorkPermit permit;
+
+        // Tier 1: Probe embedded HEIF hardware thumbnail items >= targetSize.
+        const int nThumbs = heif_image_handle_get_number_of_thumbnails(m_handle.get());
+        if (nThumbs > 0) {
+            constexpr int kMaxThumbs = 16;
+            heif_item_id ids[kMaxThumbs]{};
+            const int got = heif_image_handle_get_list_of_thumbnail_IDs(
+                m_handle.get(), ids, std::min(nThumbs, kMaxThumbs));
+            HandlePtr bestThumb;
+            qint64 bestPixels = (std::numeric_limits<qint64>::max)();
+            for (int i = 0; i < got; ++i) {
+                heif_image_handle* rawTh = nullptr;
+                if (heif_image_handle_get_thumbnail(m_handle.get(), ids[i], &rawTh).code !=
+                        heif_error_Ok || !rawTh) {
+                    continue;
+                }
+                HandlePtr th(rawTh);
+                if (!primaryDecodable(m_ctx.get(), th.get())) continue;
+                const int tw = heif_image_handle_get_width(th.get());
+                const int thH = heif_image_handle_get_height(th.get());
+                if (tw >= targetSize.width() && thH >= targetSize.height()) {
+                    const qint64 px = qint64(tw) * thH;
+                    if (px < bestPixels) {
+                        bestPixels = px;
+                        bestThumb = std::move(th);
+                    }
+                }
+            }
+            if (bestThumb) {
+                QImage thumbImg = decodePrimary(bestThumb.get(), m_bytes.size());
+                if (!thumbImg.isNull() &&
+                    thumbImg.width() >= targetSize.width() &&
+                    thumbImg.height() >= targetSize.height()) {
+                    // Inherit primary wide-gamut ICC/DisplayP3 tag if thumbnail box omitted colr.
+                    if (!thumbImg.colorSpace().isValid()) {
+                        const QColorSpace primaryIcc = readIccColorSpace(m_handle.get());
+                        if (primaryIcc.isValid()) {
+                            thumbImg.setColorSpace(primaryIcc);
+                        }
+#if LIBHEIF_NUMERIC_VERSION >= 0x01150000
+                        else if (nclxWhitelistHit(m_handle.get())) {
+                            thumbImg.setColorSpace(QColorSpace(QColorSpace::DisplayP3));
+                        }
+#endif
+                    }
+                    if (thumbImg.size() == targetSize) return thumbImg;
+                    return thumbImg.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                }
+            }
+        }
+
+        // Tier 2 (FM-07 fallback): Primary decode + smooth downscale.
+        QImage full = decodePrimary(m_handle.get(), m_bytes.size());
+        if (full.isNull() ||
+            (full.width() <= targetSize.width() && full.height() <= targetSize.height())) {
+            return full;
+        }
+        return full.scaled(targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
 
 private:

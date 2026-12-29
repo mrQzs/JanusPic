@@ -1,4 +1,5 @@
 #include "janus/base/SimdDispatch.h"
+#include "janus/base/ParallelStrips.h"
 #include "janus/core/IImagePyramid.h"
 #include "janus/core/ImageFilterSimd.h"
 #include "janus/core/Precision.h"
@@ -460,6 +461,43 @@ private slots:
             for (int i = 0; i < 59 * 4; ++i) {
                 QVERIFY(std::fabs(simdRow[size_t(i)] - refRow[size_t(i)]) <= 1e-6f);
             }
+        }
+    }
+
+    // FM-03: Zero/negative rows, 1-row boundary, 3-level nested reentrancy, and work-stealing coverage.
+    void parallelForStripsHandlesBoundariesAndNestedReentrancy() {
+        std::atomic<int> zeroHits{0};
+        janus::base::parallelForStrips(0, 8, [&](int, int) noexcept { zeroHits.fetch_add(1); });
+        janus::base::parallelForStrips(-5, 8, [&](int, int) noexcept { zeroHits.fetch_add(1); });
+        QCOMPARE(zeroHits.load(), 0);
+
+        int singleHit = 0;
+        janus::base::parallelForStrips(1, 8, [&](int b, int e) noexcept {
+            if (b == 0 && e == 1) ++singleHit;
+        });
+        QCOMPARE(singleHit, 1);
+
+        constexpr int kOuter = 513;
+        constexpr int kMid   = 11;
+        constexpr int kInner = 7;
+        std::vector<std::atomic<int>> visits(kOuter);
+        for (auto& v : visits) v.store(0, std::memory_order_relaxed);
+
+        janus::base::parallelForStrips(kOuter, 16, [&](int y0, int y1) noexcept {
+            for (int y = y0; y < y1; ++y) {
+                janus::base::parallelForStrips(kMid, 8, [&](int m0, int m1) noexcept {
+                    for (int m = m0; m < m1; ++m) {
+                        (void)m;
+                        janus::base::parallelForStrips(kInner, 4, [&](int i0, int i1) noexcept {
+                            visits[size_t(y)].fetch_add(i1 - i0, std::memory_order_relaxed);
+                        }, 1);
+                    }
+                }, 1);
+            }
+        }, 4);
+
+        for (int y = 0; y < kOuter; ++y) {
+            QCOMPARE(visits[size_t(y)].load(), kMid * kInner);
         }
     }
 };

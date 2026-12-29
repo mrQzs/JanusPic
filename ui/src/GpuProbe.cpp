@@ -1,4 +1,5 @@
 #include "janus/ui/GpuProbe.h"
+#include "UmaImageAllocator.h"
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -37,6 +38,7 @@ QRhi::Flags defaultRhiFlags() {
 struct ProbeOutcome {
     bool supported = false;
     QString adapterName;
+    bool unifiedMemory = false;
 };
 
 ProbeOutcome probeD3D11Once() {
@@ -53,7 +55,9 @@ ProbeOutcome probeD3D11Once() {
         }
         if (!device)
             return {};
-        return {true, QString::fromUtf8(device->driverInfo().deviceName)};
+        const auto driver = device->driverInfo();
+        const bool uma = probeRhiUnifiedMemory(device.get());
+        return {true, QString::fromUtf8(driver.deviceName), uma};
 #else
         return {};
 #endif
@@ -77,7 +81,12 @@ ProbeOutcome probeMetalOnce() {
             || (!name.isEmpty() && isSoftwareRendererName(name));
         if (isSoftware && !preferSoftwareRhi())
             return {};
-        return {true, name};
+#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+        constexpr bool kMetalUma = true;
+#else
+        const bool kMetalUma = (driver.deviceType == QRhiDriverInfo::IntegratedDevice);
+#endif
+        return {true, name, kMetalUma};
 #else
         return {};
 #endif
@@ -324,6 +333,17 @@ QString rhiAdapterName() {
     return probeOutcomeFor(backend).adapterName;
 #else
     return {};
+#endif
+}
+
+bool isUnifiedMemoryArchitecture() {
+#ifdef JANUS_ENABLE_QRHI_WIDGET
+    const RhiBackend backend = preferredRhiBackend();
+    if (backend == RhiBackend::Null)
+        return false;
+    return probeOutcomeFor(backend).unifiedMemory;
+#else
+    return false;
 #endif
 }
 

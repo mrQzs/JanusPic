@@ -8,6 +8,7 @@
 #include "janus/uikit/JanusSlider.h"
 #include <QButtonGroup>
 #include <QEvent>
+#include <QFloat16>
 #include <QMouseEvent>
 #include <QComboBox>
 #include <QHash>
@@ -88,7 +89,8 @@ bool trivialCurve(const color_adjust::CurvePoints& pts) {
 
 ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
                                      PresetSaver saver, PresetLoader lister,
-                                     PresetReader reader, QWidget* parent)
+                                     PresetReader reader, QWidget* parent,
+                                     janus::uikit::IGpuGradingPreviewService* gpuService)
     : QDialog(parent), m_source(source),
       m_save(std::move(saver)), m_list(std::move(lister)), m_read(std::move(reader)) {
     setObjectName(QStringLiteral("colorAdjustDialog"));
@@ -126,12 +128,24 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);   // 不让预览图撑大窗口
     m_preview->setAlignment(Qt::AlignCenter);
     stageLay->addWidget(m_preview, 1);
-    m_preview->installEventFilter(this);   // 白平衡吸管取样
+    m_preview->installEventFilter(this);   // 白平衡吸管取样 + GPU 预览几何同步
+    if (gpuService && gpuService->isGpuGradingAvailable() && !source.isNull()) {
+        m_gpuPreview = gpuService->createPreviewCanvas(m_preview);
+        if (m_gpuPreview) {
+            const QImage gpuBase = (source.width() > 2560 || source.height() > 1600)
+                ? source.scaled(2560, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                : source;
+            m_gpuSourceSize = gpuBase.size();
+            m_gpuPreview->setSourceImage(gpuBase);
+            m_gpuPreview->widget()->hide();
+        }
+    }
     m_compare = new janus::uikit::CompareSegment(
         {QStringLiteral("caViewBefore"), QStringLiteral("caViewCompare"),
          QStringLiteral("caViewAfter")}, stage);
     connect(m_compare, &janus::uikit::CompareSegment::currentChanged, this, [this](int i) {
         m_viewMode = i;
+        pushLiveGpuPreview();
         updatePreview();
     });
     body->addWidget(stage, 1);
@@ -538,6 +552,9 @@ bool ColorAdjustDialog::eventFilter(QObject* watched, QEvent* event) {
     // 白平衡吸管:点击预览取样 → 反推色温/色调补偿。取样恒读
     // m_previewBase 原始像素——三态视图(原图/对比/结果)显示内容不同,
     // 白平衡语义是"指认原图中的中性灰",不随视图态漂移(Codex 片10a 中级项)。
+    if (watched == m_preview && event->type() == QEvent::Resize) {
+        syncGpuPreviewGeometry();
+    }
     if (watched == m_preview && m_pickArmed
         && event->type() == QEvent::MouseButtonPress) {
         auto* me = static_cast<QMouseEvent*>(event);
@@ -569,7 +586,77 @@ void ColorAdjustDialog::resetAll() {
 }
 
 void ColorAdjustDialog::schedulePreview() {
-    if (m_debounce) m_debounce->start();   // 重复触发自动续期 = 防抖
+    pushLiveGpuPreview();
+    if (m_debounce) m_debounce->start();   // 重复触发自动续期 = 200ms CPU 统计/撤销快照结算
+}
+
+void ColorAdjustDialog::syncGpuPreviewGeometry() {
+    if (!m_gpuPreview || !m_preview || m_gpuSourceSize.isEmpty()) return;
+    const QSize box = m_preview->size();
+    if (box.isEmpty()) return;
+    const QSize fitted = m_gpuSourceSize.scaled(box.boundedTo(m_previewBase.isNull() ? box : box),
+                                                Qt::KeepAspectRatio);
+    const QSize targetSize = (m_gpuSourceSize.width() <= box.width() && m_gpuSourceSize.height() <= box.height())
+        ? m_gpuSourceSize
+        : fitted;
+    const QRect targetRect((box.width() - targetSize.width()) / 2,
+                           (box.height() - targetSize.height()) / 2,
+                           targetSize.width(), targetSize.height());
+    if (m_gpuPreview->widget()->geometry() != targetRect)
+        m_gpuPreview->widget()->setGeometry(targetRect);
+}
+
+void ColorAdjustDialog::pushLiveGpuPreview() {
+    if (!m_gpuPreview || !m_gpuPreview->isHardwareReady() || !m_preview) return;
+    const color_adjust::Params p = params();
+    const bool hasSpatial = (p.clarity != 0 || p.sharpen != 0 || p.denoise != 0);
+    const bool hasHsl = std::any_of(p.hsl.begin(), p.hsl.end(),
+                                    [](const color_adjust::HslShift& s) { return !s.isZero(); });
+    if (hasSpatial || hasHsl) {
+        m_gpuPreview->widget()->hide();
+        return;
+    }
+    janus::uikit::GpuLiveGradingParams gp;
+    gp.enabled        = true;
+    gp.viewMode       = m_viewMode;
+    gp.splitRatio     = 0.5f;
+    gp.clipOverlay    = m_clipToggle && m_clipToggle->isChecked();
+    gp.rGain          = float(1.0 + p.temperature / 200.0);
+    gp.gGain          = float(1.0 + p.tint / 200.0);
+    gp.bGain          = float(1.0 - p.temperature / 200.0);
+    gp.brightnessBias = float(p.brightness / 100.0);
+    gp.highlights     = float(p.highlights / 100.0);
+    gp.shadows        = float(p.shadows / 100.0);
+    gp.whites         = float(p.whites / 100.0);
+    gp.blacks         = float(p.blacks / 100.0);
+    gp.contrast       = float(p.contrast);
+    gp.saturation     = float(p.saturation);
+    gp.vibrance       = float(p.vibrance / 100.0);
+    gp.invGamma       = float(1.0 / std::max(0.05, p.gamma));
+
+    const bool hasCurve = !p.curveRgb.isEmpty() || !p.curveR.isEmpty()
+                       || !p.curveG.isEmpty() || !p.curveB.isEmpty();
+    gp.curveEnabled = hasCurve;
+    if (hasCurve) {
+        uchar mainLut[256], rLut[256], gLut[256], bLut[256];
+        color_adjust::sampleCurve(p.curveRgb, mainLut);
+        color_adjust::sampleCurve(p.curveR,   rLut);
+        color_adjust::sampleCurve(p.curveG,   gLut);
+        color_adjust::sampleCurve(p.curveB,   bLut);
+        gp.curveRgba16f.resize(256 * 4 * qsizetype(sizeof(qfloat16)));
+        auto* dst = reinterpret_cast<qfloat16*>(gp.curveRgba16f.data());
+        for (int i = 0; i < 256; ++i) {
+            const uchar m = mainLut[i];
+            dst[i * 4 + 0] = qfloat16(float(rLut[m]) / 255.0f);
+            dst[i * 4 + 1] = qfloat16(float(gLut[m]) / 255.0f);
+            dst[i * 4 + 2] = qfloat16(float(bLut[m]) / 255.0f);
+            dst[i * 4 + 3] = qfloat16(1.0f);
+        }
+    }
+    syncGpuPreviewGeometry();
+    m_gpuPreview->setGradingParams(gp);
+    if (!m_gpuPreview->widget()->isVisible())
+        m_gpuPreview->widget()->show();
 }
 
 void ColorAdjustDialog::updatePreview() {
@@ -630,6 +717,7 @@ void ColorAdjustDialog::updatePreview() {
         // 直方图恒统计调色结果(对比/原图态下仍反映当前参数)。
         if (m_histogram) m_histogram->setImage(stat);
     }
+    pushLiveGpuPreview();
     if (m_compare) {
         if (m_viewMode == 1)
             m_compare->setNote(qtTrId("左原图 · 右结果"));

@@ -1,5 +1,6 @@
 #include "janus/core/DisplayColor.h"
 
+#include "janus/base/ParallelStrips.h"
 #include "janus/core/Precision.h"
 
 #include <QCoreApplication>
@@ -9,10 +10,13 @@
 // QGuiApplication removed: core is decoupled from GUI screen objects
 #include <QRgb>
 #include <QRgba64>
+#include <QThread>
 // QScreen removed: core uses DisplayScreenDescriptor + CorePlatformRegistry
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <vector>
 
 #include "janus/core/CorePlatformRegistry.h"
 
@@ -97,6 +101,59 @@ inline quint8 linearToSrgb8(float c) noexcept {
     return quint8(std::clamp(int(std::lround(enc * 255.0f)), 0, 255));
 }
 
+struct HdrFastTables {
+    std::array<float, 256> pq8Linear{};
+    std::array<float, 256> hlg8Linear{};
+    std::vector<float> pq16Linear;    // 65,536 floats (256 KiB, allocated lazily once)
+    std::vector<float> hlg16Linear;   // 65,536 floats (256 KiB, allocated lazily once)
+    std::array<float, 256> srgbThresholds{};
+    std::array<quint8, 1025> fineSrgb{};
+    std::array<quint8, 4097> coarseSrgb{};
+};
+
+const HdrFastTables& hdrFastTables() {
+    static const HdrFastTables kTab = []() {
+        HdrFastTables t{};
+        for (int i = 0; i < 256; ++i) {
+            const float n = float(i) / 255.0f;
+            t.pq8Linear[size_t(i)]  = pqToLinearSdrRef(n);
+            t.hlg8Linear[size_t(i)] = hlgToLinearSdrRef(n);
+        }
+        t.pq16Linear.resize(65536);
+        t.hlg16Linear.resize(65536);
+        for (int i = 0; i < 65536; ++i) {
+            const float n = float(i) / 65535.0f;
+            t.pq16Linear[size_t(i)]  = pqToLinearSdrRef(n);
+            t.hlg16Linear[size_t(i)] = hlgToLinearSdrRef(n);
+        }
+        for (int k = 0; k < 255; ++k) {
+            const double s = (double(k) + 0.5) / 255.0;
+            const double lin = (s <= 0.04045) ? (s / 12.92) : std::pow((s + 0.055) / 1.055, 2.4);
+            t.srgbThresholds[size_t(k)] = float(lin);
+        }
+        t.srgbThresholds[255] = 2.0f;
+        for (int i = 0; i <= 1024; ++i) {
+            t.fineSrgb[size_t(i)] = linearToSrgb8(float(i) / 32768.0f);
+        }
+        for (int i = 0; i <= 4096; ++i) {
+            t.coarseSrgb[size_t(i)] = linearToSrgb8(float(i) / 4096.0f);
+        }
+        return t;
+    }();
+    return kTab;
+}
+
+inline quint8 linearToSrgb8Fast(float c, const HdrFastTables& tab) noexcept {
+    if (!(c > 0.0f)) return 0;
+    if (c >= 1.0f) return 255;
+    int est = (c < 0.03125f)
+        ? int(tab.fineSrgb[size_t(int(c * 32768.0f))])
+        : int(tab.coarseSrgb[size_t(int(c * 4096.0f))]);
+    if (est < 255 && c >= tab.srgbThresholds[size_t(est)]) ++est;
+    else if (est > 0 && c < tab.srgbThresholds[size_t(est - 1)]) --est;
+    return quint8(est);
+}
+
 QImage renderPqOrHlgToSrgb8(const QImage& source, HdrTransfer transfer,
                             const DisplayColorSettings& settings) {
     const QImage work = isDeepColor(source)
@@ -127,37 +184,89 @@ QImage renderPqOrHlgToSrgb8(const QImage& source, HdrTransfer transfer,
     const ToneMapMode tm = settings.hdrToneMapToSdr
         ? settings.hdrToneMapMode : ToneMapMode::Linear;
     const bool deep = (work.format() == QImage::Format_RGBA64);
+    const HdrFastTables& tab = hdrFastTables();
+    const float* lin16 = (transfer == HdrTransfer::Pq) ? tab.pq16Linear.data() : tab.hlg16Linear.data();
+    const float* lin8  = (transfer == HdrTransfer::Pq) ? tab.pq8Linear.data()  : tab.hlg8Linear.data();
 
-    for (int y = 0; y < h; ++y) {
-        auto* dst = reinterpret_cast<QRgb*>(out.scanLine(y));
-        const auto* src64 = deep ? reinterpret_cast<const QRgba64*>(work.constScanLine(y)) : nullptr;
-        const auto* src32 = deep ? nullptr : reinterpret_cast<const QRgb*>(work.constScanLine(y));
-        for (int x = 0; x < w; ++x) {
-            float nr = 0.0f, ng = 0.0f, nb = 0.0f;
-            quint8 ao = 255;
-            if (deep) {
-                const QRgba64 px = src64[x];
-                nr = px.red()   / 65535.0f;
-                ng = px.green() / 65535.0f;
-                nb = px.blue()  / 65535.0f;
-                ao = quint8((int(px.alpha()) * 255 + 32767) / 65535);
-            } else {
-                const QRgb px = src32[x];
-                nr = qRed(px)   / 255.0f;
-                ng = qGreen(px) / 255.0f;
-                nb = qBlue(px)  / 255.0f;
-                ao = quint8(qAlpha(px));
-            }
-            float lr = transfer == HdrTransfer::Pq ? pqToLinearSdrRef(nr) : hlgToLinearSdrRef(nr);
-            float lg = transfer == HdrTransfer::Pq ? pqToLinearSdrRef(ng) : hlgToLinearSdrRef(ng);
-            float lb = transfer == HdrTransfer::Pq ? pqToLinearSdrRef(nb) : hlgToLinearSdrRef(nb);
-            if (isBt2020) bt2020ToRec709(lr, lg, lb);
-            dst[x] = qRgba(linearToSrgb8(toneMapValue(lr, tm)),
-                           linearToSrgb8(toneMapValue(lg, tm)),
-                           linearToSrgb8(toneMapValue(lb, tm)),
-                           ao);
+    const uchar* srcBase = work.constBits();
+    const qsizetype srcBpl = work.bytesPerLine();
+    uchar* dstBase = out.bits();
+    const qsizetype dstBpl = out.bytesPerLine();
+    const int workers = (qint64(w) * h >= (1 << 16))
+        ? std::clamp(QThread::idealThreadCount(), 1, 16)
+        : 1;
+
+    if (!isBt2020) {
+        // Channel-separable fast path: pre-bake 1D EOTF + toneMap + sRGB8 LUT!
+        if (deep) {
+            std::vector<quint8> lut16(65536);
+            for (int i = 0; i < 65536; ++i)
+                lut16[size_t(i)] = linearToSrgb8Fast(toneMapValue(lin16[i], tm), tab);
+            janus::base::parallelForStrips(h, workers, [&](int y0, int y1) noexcept {
+                const quint8* l = lut16.data();
+                for (int y = y0; y < y1; ++y) {
+                    const auto* src64 = reinterpret_cast<const QRgba64*>(srcBase + size_t(y) * size_t(srcBpl));
+                    auto* dst = reinterpret_cast<QRgb*>(dstBase + size_t(y) * size_t(dstBpl));
+                    for (int x = 0; x < w; ++x) {
+                        const QRgba64 px = src64[x];
+                        const quint8 ao = quint8((int(px.alpha()) * 255 + 32767) / 65535);
+                        dst[x] = qRgba(l[px.red()], l[px.green()], l[px.blue()], ao);
+                    }
+                }
+            });
+        } else {
+            std::array<quint8, 256> lut8{};
+            for (int i = 0; i < 256; ++i)
+                lut8[size_t(i)] = linearToSrgb8Fast(toneMapValue(lin8[i], tm), tab);
+            janus::base::parallelForStrips(h, workers, [&](int y0, int y1) noexcept {
+                const quint8* l = lut8.data();
+                for (int y = y0; y < y1; ++y) {
+                    const auto* src32 = reinterpret_cast<const QRgb*>(srcBase + size_t(y) * size_t(srcBpl));
+                    auto* dst = reinterpret_cast<QRgb*>(dstBase + size_t(y) * size_t(dstBpl));
+                    for (int x = 0; x < w; ++x) {
+                        const QRgb px = src32[x];
+                        dst[x] = qRgba(l[qRed(px)], l[qGreen(px)], l[qBlue(px)], qAlpha(px));
+                    }
+                }
+            });
         }
+        return out;
     }
+
+    // BT.2020 -> Rec.709 coupled 3x3 matrix path (zero pow/exp per pixel via EOTF & sRGB8 LUTs).
+    janus::base::parallelForStrips(h, workers, [&](int y0, int y1) noexcept {
+        for (int y = y0; y < y1; ++y) {
+            auto* dst = reinterpret_cast<QRgb*>(dstBase + size_t(y) * size_t(dstBpl));
+            if (deep) {
+                const auto* src64 = reinterpret_cast<const QRgba64*>(srcBase + size_t(y) * size_t(srcBpl));
+                for (int x = 0; x < w; ++x) {
+                    const QRgba64 px = src64[x];
+                    float lr = lin16[px.red()];
+                    float lg = lin16[px.green()];
+                    float lb = lin16[px.blue()];
+                    bt2020ToRec709(lr, lg, lb);
+                    const quint8 ao = quint8((int(px.alpha()) * 255 + 32767) / 65535);
+                    dst[x] = qRgba(linearToSrgb8Fast(toneMapValue(lr, tm), tab),
+                                   linearToSrgb8Fast(toneMapValue(lg, tm), tab),
+                                   linearToSrgb8Fast(toneMapValue(lb, tm), tab),
+                                   ao);
+                }
+            } else {
+                const auto* src32 = reinterpret_cast<const QRgb*>(srcBase + size_t(y) * size_t(srcBpl));
+                for (int x = 0; x < w; ++x) {
+                    const QRgb px = src32[x];
+                    float lr = lin8[qRed(px)];
+                    float lg = lin8[qGreen(px)];
+                    float lb = lin8[qBlue(px)];
+                    bt2020ToRec709(lr, lg, lb);
+                    dst[x] = qRgba(linearToSrgb8Fast(toneMapValue(lr, tm), tab),
+                                   linearToSrgb8Fast(toneMapValue(lg, tm), tab),
+                                   linearToSrgb8Fast(toneMapValue(lb, tm), tab),
+                                   qAlpha(px));
+                }
+            }
+        }
+    });
     return out;
 }
 

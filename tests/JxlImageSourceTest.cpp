@@ -480,6 +480,26 @@ private slots:
         QCOMPARE(stream->readFrame(0).pixelColor(1, 1),
                  QColor(255, 255, 255));
     }
+
+    void readFrameScaledPreservesIccAndDeepColor() {
+        core::JxlImageSource src;
+        auto iccStream = src.open(fixturePath("icc_passthrough_lossless.jxl"));
+        QVERIFY(iccStream != nullptr);
+        const QSize iccFull = iccStream->size();
+        const QImage iccScaled = iccStream->readFrameScaled(
+            0, QSize(std::max(1, iccFull.width() / 2), std::max(1, iccFull.height() / 2)));
+        QVERIFY(!iccScaled.isNull());
+        QVERIFY(iccScaled.colorSpace().isValid());
+        QVERIFY(iccStream->readFrameScaled(1, QSize(1, 1)).isNull());
+
+        auto deepStream = src.open(fixturePath("rgb16_grad_lossless.jxl"));
+        QVERIFY(deepStream != nullptr);
+        const QSize deepFull = deepStream->size();
+        const QImage deepScaled = deepStream->readFrameScaled(
+            0, QSize(std::max(1, deepFull.width() / 2), std::max(1, deepFull.height() / 2)));
+        QVERIFY(!deepScaled.isNull());
+        QCOMPARE(deepScaled.format(), QImage::Format_RGBA64);
+    }
 };
 
 QTEST_GUILESS_MAIN(JxlImageSourceTest)

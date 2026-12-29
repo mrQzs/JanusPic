@@ -250,6 +250,10 @@ MainWindow::MainWindow(janus::core::ICoreContext* ctx,
     if (gpuCanvas && ImageView::rhiCanvasSupported()) {
         d->m_view = new ImageView(this);
         d->m_view->setRhiCanvasEnabled(true);
+        const bool gpuColor = d->m_ctx->config()->get(
+            QStringLiteral("perf/gpuColorPipeline"), false).toBool();
+        if (gpuColor)
+            d->m_view->setRhiColorPipelineEnabled(true);
     } else {
         const bool glCanvas = gpuCanvas && !GpuProbe::usesDirect3D11Platform()
             && !GpuProbe::isSoftwareBackendOverride() && GpuProbe::supported();

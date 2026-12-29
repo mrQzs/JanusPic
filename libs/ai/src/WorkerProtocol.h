@@ -18,6 +18,7 @@ public:
                             TileProgress progress = {});
     QString append(const QByteArray& chunk);
     Result finish(int exitCode) const;
+    bool isResponseComplete() const noexcept;
     int completedTiles() const { return m_completed; }
 
 private:

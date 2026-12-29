@@ -1,15 +1,16 @@
 #include "janus/core/RawDevelop.h"
 
 #include "CodecFileAdapters.h"
+#include "janus/base/ParallelStrips.h"
+#include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/DecodePolicy.h"
 #include "janus/core/ImageAttributes.h"
 
 #include <QFileInfo>
-#include <QtConcurrentMap>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <numeric>
 #include <vector>
 
 #if JANUS_HAS_LIBRAW
@@ -49,9 +50,30 @@ void kelvinToLinear(double kelvin, double* rgb) {
 
 template <typename Fn>
 void parallelFor(int count, Fn&& fn) {
-    std::vector<int> items(size_t(std::max(count, 0)));
-    std::iota(items.begin(), items.end(), 0);
-    QtConcurrent::blockingMap(items, fn);
+    if (count <= 0) return;
+    const int hw = std::clamp(janus::base::nestedWorkerLimit(), 1, 64);
+    janus::base::parallelForStrips(count, hw, [&](int b, int e) noexcept {
+        for (int i = b; i < e; ++i) fn(i);
+    }, 1);
+}
+
+const std::array<float, 65536>& srgb16ToLinearTable() {
+    static const auto table = [] {
+        std::array<float, 65536> t{};
+        for (int i = 0; i < 65536; ++i) t[size_t(i)] = srgbToLinear(i / 65535.0f);
+        return t;
+    }();
+    return table;
+}
+
+const std::array<quint16, 65536>& linearToSrgb16Table() {
+    static const auto table = [] {
+        std::array<quint16, 65536> t{};
+        for (int i = 0; i < 65536; ++i)
+            t[size_t(i)] = quint16(std::lround(linearToSrgb(float(i) / 65535.0f) * 65535.0f));
+        return t;
+    }();
+    return table;
 }
 
 // 单平面方框模糊(半径 r,边缘复制),两遍可分离,O(1) / 像素。
@@ -111,12 +133,19 @@ QImage toRgba64(const libraw_processed_image_t& img) {
     if (qsizetype(img.width) * img.height * 6 > qsizetype(img.data_size)) return {};
     QImage out(img.width, img.height, QImage::Format_RGBA64);
     if (out.isNull()) return {};
+    uchar* outBase = out.bits();
+    const qsizetype outBpl = out.bytesPerLine();
     const auto* src = reinterpret_cast<const quint16*>(img.data);
-    for (int y = 0; y < int(img.height); ++y) {
-        auto* dst = reinterpret_cast<QRgba64*>(out.scanLine(y));
-        const quint16* row = src + qsizetype(y) * img.width * 3;
-        for (int x = 0; x < int(img.width); ++x) dst[x] = qRgba64(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 0xFFFF);
-    }
+    const int w = int(img.width), h = int(img.height);
+    const int hw = std::clamp(janus::base::nestedWorkerLimit(), 1, 64);
+    janus::base::parallelForStrips(h, hw, [outBase, outBpl, src, w](int y0, int y1) noexcept {
+        for (int y = y0; y < y1; ++y) {
+            auto* dst = reinterpret_cast<QRgba64*>(outBase + qsizetype(y) * outBpl);
+            const quint16* row = src + qsizetype(y) * w * 3;
+            for (int x = 0; x < w; ++x)
+                dst[x] = qRgba64(row[x * 3], row[x * 3 + 1], row[x * 3 + 2], 0xFFFF);
+        }
+    }, 16);
     return out;
 }
 #endif
@@ -228,12 +257,9 @@ QImage developDecoded(const QImage& decoded, const RawDevelopParams& p, double p
     const float knee = 1.0f - 0.5f * strength;
     const bool pointwise = exposure != 1.0 || strength > 0 || gains[0] != 1 || gains[1] != 1 || gains[2] != 1;
     if (pointwise) {
-        std::vector<float> toLinear(65536);
-        for (int i = 0; i < 65536; ++i) toLinear[size_t(i)] = srgbToLinear(i / 65535.0f);
+        const auto& toLinear = srgb16ToLinearTable();
         constexpr int kSteps = 65535;
-        std::vector<quint16> toEncoded(kSteps + 1);
-        for (int i = 0; i <= kSteps; ++i)
-            toEncoded[size_t(i)] = quint16(std::lround(linearToSrgb(float(i) / kSteps) * 65535.0f));
+        const auto& toEncoded = linearToSrgb16Table();
         const float k[3] = {float(gains[0] * exposure), float(gains[1] * exposure), float(gains[2] * exposure)};
         // 高光:膝点以上渐近地压向 1,而不是一刀切掉(曝光加上去的亮部细节留得住)。
         const auto tone = [&](float v) {
@@ -241,9 +267,11 @@ QImage developDecoded(const QImage& decoded, const RawDevelopParams& p, double p
             const float span = 1.0f - knee;
             return knee + span * (1.0f - std::exp(-(v - knee) / span));
         };
+        uchar* outBase = out.bits();
+        const qsizetype outBpl = out.bytesPerLine();
         parallelFor(h, [&](int y) {
             if (stopped(cancel)) return;
-            auto* row = reinterpret_cast<QRgba64*>(out.scanLine(y));
+            auto* row = reinterpret_cast<QRgba64*>(outBase + qsizetype(y) * outBpl);
             for (int x = 0; x < w; ++x) {
                 const QRgba64 px = row[x];
                 const quint16 c[3] = {px.red(), px.green(), px.blue()};
@@ -290,8 +318,10 @@ QImage developDecoded(const QImage& decoded, const RawDevelopParams& p, double p
         const float amount = p.sharpen / 100.0f * 1.2f;
         for (size_t i = 0; i < luma.size(); ++i) luma[i] += amount * (luma[i] - blurred[i]);
     }
+    uchar* outBase = out.bits();
+    const qsizetype outBpl = out.bytesPerLine();
     parallelFor(h, [&](int y) {
-        auto* row = reinterpret_cast<QRgba64*>(out.scanLine(y));
+        auto* row = reinterpret_cast<QRgba64*>(outBase + qsizetype(y) * outBpl);
         const float* before = y0.data() + size_t(y) * w;
         const float* after = luma.data() + size_t(y) * w;
         for (int x = 0; x < w; ++x) {

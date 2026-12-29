@@ -5,7 +5,7 @@ if(APPLE AND (NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TA
 endif()
 
 project(JanusPic
-    VERSION      1.0.1
+    VERSION      1.1.0
     DESCRIPTION  "JanusPic Viewer — micro-kernel + plugin-based image viewer"
     LANGUAGES    C CXX
 )

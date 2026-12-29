@@ -1196,6 +1196,84 @@ private slots:
         nativeWidget.setTile(QImage());
         QVERIFY(!nativeWidget.isZeroCopyUmaTextureResident());
     }
+
+    void gpuHighDepthLut3dAndGradingPreserveExactSourceReadback()
+    {
+        // FM-01: Null/disabled backend cleanly handles high-depth & LUT setter calls without crash.
+        {
+            Widget nullWidget;
+            nullWidget.setHighDepthEnabled(true);
+            QVERIFY(nullWidget.highDepthEnabled());
+            QImage deepSrc(32, 24, QImage::Format_RGBA64);
+            deepSrc.fill(QColor(200, 80, 40, 255));
+            nullWidget.setTile(deepSrc);
+            QCOMPARE(nullWidget.cpuTile().format(), QImage::Format_RGBA16FPx4);
+        }
+
+        if (!nativeReadbackEnabled())
+            return;
+
+        // FM-02: Active 33^3 Display 3D-LUT + live parametric grading transform rendered output
+        // while keeping the underlying RGBA16F GPU source texture 100% untouched on readback.
+        Widget w;
+        QVERIFY(w.setBackend(nativeReadbackBackend()));
+        w.setHighDepthEnabled(true);
+        QImage deepSrc(64, 48, QImage::Format_RGBA16FPx4);
+        deepSrc.fill(QColor(240, 30, 30, 255));
+        deepSrc.setColorSpace(QColorSpace(QColorSpace::SRgb));
+        const QByteArray expectedBytes(reinterpret_cast<const char *>(deepSrc.constBits()),
+                                       deepSrc.sizeInBytes());
+
+        const auto p3Mon = janus::core::loadDisplayProfileFromBytes(
+            QColorSpace(QColorSpace::DisplayP3).iccProfile(), QStringLiteral("P3"));
+        const auto lut = janus::core::bakeDisplayColorLut3D(
+            QColorSpace(QColorSpace::SRgb), janus::core::HdrTransfer::Sdr,
+            {true, true, janus::core::ToneMapMode::Aces}, p3Mon);
+        QVERIFY(!lut.isIdentity);
+
+        janus::uikit::GpuLiveGradingParams grading;
+        grading.enabled = true;
+        grading.brightnessBias = 0.25f;
+        grading.contrast = 1.15f;
+
+        w.setDisplayLut3D(lut);
+        w.setLiveGradingParams(grading);
+        w.setTile(deepSrc);
+        w.resize(128, 96);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        QTRY_COMPARE_WITH_TIMEOUT(w.residencyState(), Widget::ResidencyState::TextureResident, 5000);
+        QCOMPARE(w.sourceTextureBytes(), qint64(64) * 48 * 8);
+        QCOMPARE(w.activeDisplayLutToken(), lut.cacheToken);
+
+        const QImage renderedGraded = w.grabRenderedImage();
+        QVERIFY(!renderedGraded.isNull());
+        const QColor centerGraded = renderedGraded.pixelColor(renderedGraded.width() / 2,
+                                                              renderedGraded.height() / 2);
+
+        w.clearLiveGradingParams();
+        w.clearDisplayLut3D();
+        QTest::qWait(60);
+        const QImage renderedRaw = w.grabRenderedImage();
+        QVERIFY(!renderedRaw.isNull());
+        const QColor centerRaw = renderedRaw.pixelColor(renderedRaw.width() / 2,
+                                                        renderedRaw.height() / 2);
+        QVERIFY(centerGraded != centerRaw);
+
+        // Exact GPU source texture readback while LUT + grading are re-enabled:
+        w.setDisplayLut3D(lut);
+        w.setLiveGradingParams(grading);
+        QSignalSpy completed(&w, &Widget::readbackFinished);
+        const quint64 reqId = w.requestReadback();
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+        const Result res = resultFor(completed, reqId);
+        QVERIFY(res.succeeded());
+        QCOMPARE(res.source, Widget::ReadbackSource::RhiTexture);
+        QCOMPARE(res.image.format(), QImage::Format_RGBA16FPx4);
+        QCOMPARE(QByteArray(reinterpret_cast<const char *>(res.image.constBits()),
+                            res.image.sizeInBytes()),
+                 expectedBytes);
+    }
 };
 
 #include "SuiteRunner.h"

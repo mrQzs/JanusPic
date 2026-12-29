@@ -261,6 +261,7 @@ set(_sources
 if(WIN32)
     list(APPEND _sources
         src/platform/win/Win32ApartmentSupport.h
+        src/platform/win/D3d11UmaProbe_win.cpp
         src/platform/win/UiShellBackend_win.cpp
         src/platform/win/PaintDiagnostics_win.cpp
         src/platform/win/FileAssociation_win.cpp

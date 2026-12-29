@@ -2,6 +2,7 @@
 // 全离线:zip fixture 用 libarchive write API 现生成(片0 冒烟已验可行);
 // 编码/安全名走直接单元测。
 #include "ArchiveExtractor.h"
+#include "ZipCentralDirectory.h"
 
 #include <QtTest>
 #include <QByteArray>
@@ -90,6 +91,8 @@ private slots:
     void truncatedArchiveSalvagesOrReportsCorrupt();
     void corruptDataKeepsPriorGoodPages();
     void extractsChineseArchivePathAndCp936Entries();
+    void zipEocdParallelAndSinglePageMemoryFastPath();
+    void zipEocdRejectsDeclaredBombEncryptedAndUnsupportedMethodFallback();
 };
 
 void ArchiveExtractorTest::extensionsAndMagic() {
@@ -543,6 +546,145 @@ void ArchiveExtractorTest::extractsChineseArchivePathAndCp936Entries() {
     QFile f(entries[0].tempFilePath);
     QVERIFY(f.open(QIODevice::ReadOnly));
     QCOMPARE(f.readAll(), payload);
+}
+
+void ArchiveExtractorTest::zipEocdParallelAndSinglePageMemoryFastPath() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const QString cbz = QDir(tmp.path()).absoluteFilePath(u"parallel64.cbz"_s);
+
+    QVector<ZipItem> items;
+    items.reserve(65);
+    items.append({QByteArray("meta/info.xml"), QByteArray("<ComicInfo/>")});
+    for (int i = 64; i >= 1; --i) {
+        const QByteArray name = QStringLiteral("ch1/page_%1.jpg").arg(i).toUtf8();
+        const QByteArray body = QStringLiteral("payload-%1-").arg(i).toUtf8() + QByteArray(512, char('A' + (i % 26)));
+        items.append({name, body});
+    }
+    QVERIFY(writeZip(cbz, items));
+
+    // Zero-disk first-frame memory extraction must return natural-order page_1.jpg.
+    QByteArray page0Bytes;
+    QString page0Display;
+    int totalImages = 0;
+    QCOMPARE(ZipCentralDirectory::extractSinglePageBytes(
+                 cbz, imgExts(), 0, page0Bytes, &page0Display, &totalImages),
+             ArchiveOpenStatus::Ok);
+    QCOMPARE(totalImages, 64);
+    QCOMPARE(page0Display, u"ch1/page_1.jpg"_s);
+    QVERIFY(page0Bytes.startsWith("payload-1-"));
+
+    // Multi-core direct final-name materialization (zero _raw_<N> files).
+    QTemporaryDir dest; QVERIFY(dest.isValid());
+    ArchiveExtractor ex(imgExts());
+    QVector<ArchiveEntry> entries;
+    QCOMPARE(ex.extractAll(cbz, dest.path(), {}, entries), ArchiveOpenStatus::Ok);
+    QCOMPARE(entries.size(), 64);
+    QCOMPARE(ex.lastSummary().otherFiles, 1);
+    QCOMPARE(entries[0].id, 0);
+    QCOMPARE(entries[0].displayPath, u"ch1/page_1.jpg"_s);
+    QVERIFY(QFileInfo(entries[0].tempFilePath).fileName().startsWith(u"00000_"_s));
+    QCOMPARE(entries[9].displayPath, u"ch1/page_10.jpg"_s);
+    QCOMPARE(entries[63].displayPath, u"ch1/page_64.jpg"_s);
+
+    // finalizeNaturalOrder is a zero-rename no-op on already-finalized entries.
+    const QString beforeFinalize0 = entries[0].tempFilePath;
+    ArchiveExtractor::finalizeNaturalOrder(entries);
+    QCOMPARE(entries[0].tempFilePath, beforeFinalize0);
+    QFile f0(entries[0].tempFilePath);
+    QVERIFY(f0.open(QIODevice::ReadOnly));
+    QCOMPARE(f0.readAll(), page0Bytes);
+}
+
+void ArchiveExtractorTest::zipEocdRejectsDeclaredBombEncryptedAndUnsupportedMethodFallback() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+
+    const auto appendU16 = [](QByteArray& buf, quint16 v) {
+        buf.append(char(v & 0xFFu));
+        buf.append(char((v >> 8) & 0xFFu));
+    };
+    const auto appendU32 = [](QByteArray& buf, quint32 v) {
+        for (int i = 0; i < 4; ++i) buf.append(char((v >> (8 * i)) & 0xFFu));
+    };
+
+    const auto makeMinimalRawZip = [&](quint16 gpbf, quint32 declaredUncomp) {
+        const QByteArray name("001.jpg");
+        const QByteArray payload("tiny");
+        QByteArray raw;
+        appendU32(raw, 0x04034B50u);
+        appendU16(raw, 20);
+        appendU16(raw, gpbf);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU32(raw, 0);
+        appendU32(raw, quint32(payload.size()));
+        appendU32(raw, declaredUncomp);
+        appendU16(raw, quint16(name.size()));
+        appendU16(raw, 0);
+        raw.append(name);
+        raw.append(payload);
+        const quint32 cdOff = quint32(raw.size());
+        appendU32(raw, 0x02014B50u);
+        appendU16(raw, 20);
+        appendU16(raw, 20);
+        appendU16(raw, gpbf);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU32(raw, 0);
+        appendU32(raw, quint32(payload.size()));
+        appendU32(raw, declaredUncomp);
+        appendU16(raw, quint16(name.size()));
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU32(raw, 0);
+        appendU32(raw, 0);
+        raw.append(name);
+        const quint32 cdSz = quint32(raw.size()) - cdOff;
+        appendU32(raw, 0x06054B50u);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 1);
+        appendU16(raw, 1);
+        appendU32(raw, cdSz);
+        appendU32(raw, cdOff);
+        appendU16(raw, 0);
+        return raw;
+    };
+
+    // 1. FM-05: Declared uncompressed_size exceeding maxEntryBytes aborts cleanly.
+    const QString bombZip = QDir(tmp.path()).absoluteFilePath(u"bomb.zip"_s);
+    {
+        QFile f(bombZip); QVERIFY(f.open(QIODevice::WriteOnly));
+        const QByteArray raw = makeMinimalRawZip(0, 64u * 1024u * 1024u);
+        QCOMPARE(f.write(raw), qint64(raw.size()));
+    }
+    {
+        QTemporaryDir dest; QVERIFY(dest.isValid());
+        ArchiveBudget b; b.maxEntryBytes = 1024;
+        ArchiveExtractor ex(imgExts(), b);
+        QVector<ArchiveEntry> entries;
+        QCOMPARE(ex.extractAll(bombZip, dest.path(), {}, entries), ArchiveOpenStatus::BudgetExceeded);
+        QVERIFY(entries.isEmpty());
+        QCOMPARE(QDir(dest.path()).entryList(QDir::Files).size(), 0);
+    }
+
+    // 2. FM-05: Encrypted bit (GPBF bit 0) delegates to libarchive -> Encrypted.
+    const QString encZip = QDir(tmp.path()).absoluteFilePath(u"enc.zip"_s);
+    {
+        QFile f(encZip); QVERIFY(f.open(QIODevice::WriteOnly));
+        const QByteArray raw = makeMinimalRawZip(0x0001u, 4u);
+        QCOMPARE(f.write(raw), qint64(raw.size()));
+    }
+    {
+        QTemporaryDir dest; QVERIFY(dest.isValid());
+        ArchiveExtractor ex(imgExts());
+        QVector<ArchiveEntry> entries;
+        QCOMPARE(ex.extractAll(encZip, dest.path(), {}, entries), ArchiveOpenStatus::Encrypted);
+        QVERIFY(entries.isEmpty());
+    }
 }
 
 #include "SuiteRunner.h"

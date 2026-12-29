@@ -1,4 +1,5 @@
 #include "janus/core/DisplayColor.h"
+#include "janus/core/DisplayColorLut3D.h"
 #include "janus/core/CoreContext.h"
 #include "janus/uikit/DisplayScreenBridge.h"
 #include "janus/base/ConfigStore.h"
@@ -101,6 +102,7 @@ private slots:
     void mainWindowStatusBarAndSettingsIntegration();
     void displayProfileUpdateSharesZeroCopyBitsWhenIdentity();
     void crossPlatformHdrRejectionAndCowGuard();
+    void lut3dMatchesCpuDisplayPipelineAndCaches();
 };
 
 void DisplayColorTest::hdrInspectionDistinguishesTrueHdrFrom16BitSdr() {
@@ -459,6 +461,59 @@ void DisplayColorTest::crossPlatformHdrRejectionAndCowGuard() {
         QVERIFY(qGreen(c) > qBlue(c));
     }
     Q_UNUSED(exrBytes);
+}
+
+void DisplayColorTest::lut3dMatchesCpuDisplayPipelineAndCaches() {
+    const auto srgbMon = core::detectMonitorProfile(QString());
+    const auto p3Mon = core::loadDisplayProfileFromBytes(
+        QColorSpace(QColorSpace::DisplayP3).iccProfile(), QStringLiteral("P3"));
+    QVERIFY(!p3Mon.fallback && p3Mon.customIcc);
+    const core::DisplayColorSettings onSettings{true, true, core::ToneMapMode::Aces};
+
+    // Identity sRGB -> sRGB allocates 0 bytes and marks isIdentity=true.
+    const auto ident = core::bakeDisplayColorLut3D(
+        QColorSpace(QColorSpace::SRgb), core::HdrTransfer::Sdr, onSettings, srgbMon);
+    QVERIFY(ident.isIdentity);
+    QVERIFY(ident.rgba16fBytes.isEmpty());
+
+    // sRGB -> DisplayP3 monitor ICC bakes 1155x33 RGBA16F strip and caches deterministically.
+    const auto p3Lut = core::bakeDisplayColorLut3D(
+        QColorSpace(QColorSpace::SRgb), core::HdrTransfer::Sdr, onSettings, p3Mon);
+    QVERIFY(!p3Lut.isIdentity);
+    QCOMPARE(p3Lut.stripTextureSize(), QSize(1155, 33));
+    QCOMPARE(p3Lut.rgba16fBytes.size(), 1155 * 33 * 8);
+    const auto p3LutCached = core::bakeDisplayColorLut3D(
+        QColorSpace(QColorSpace::SRgb), core::HdrTransfer::Sdr, onSettings, p3Mon);
+    QCOMPARE(p3LutCached.cacheToken, p3Lut.cacheToken);
+    QCOMPARE(p3LutCached.rgba16fBytes.constData(), p3Lut.rgba16fBytes.constData());
+
+    // Trilinear evaluation agrees closely with CPU convertImageForDisplay across gamut samples.
+    const QColor samples[] = {
+        QColor(255, 0, 0), QColor(0, 230, 60), QColor(20, 80, 245),
+        QColor(180, 110, 65), QColor(240, 240, 240)
+    };
+    for (const QColor& c : samples) {
+        QImage px(1, 1, QImage::Format_RGBA64);
+        px.setColorSpace(QColorSpace::SRgb);
+        px.setPixelColor(0, 0, c);
+        const QColor cpuCol = core::convertImageForDisplay(px, p3Mon, onSettings).pixelColor(0, 0);
+        float lr = 0.0f, lg = 0.0f, lb = 0.0f;
+        core::evalDisplayLut3DTrilinear(p3Lut, float(c.redF()), float(c.greenF()), float(c.blueF()),
+                                        &lr, &lg, &lb);
+        QVERIFY(std::abs(int(std::lround(lr * 255.0f)) - cpuCol.red()) <= 2);
+        QVERIFY(std::abs(int(std::lround(lg * 255.0f)) - cpuCol.green()) <= 2);
+        QVERIFY(std::abs(int(std::lround(lb * 255.0f)) - cpuCol.blue()) <= 2);
+    }
+
+    // HDR PQ -> sRGB 3D LUT matches CPU tone-mapped PQ monotonically.
+    const auto pqLut = core::bakeDisplayColorLut3D(
+        QColorSpace(QColorSpace::Bt2100Pq), core::HdrTransfer::Pq, onSettings, srgbMon);
+    QVERIFY(!pqLut.isIdentity);
+    float rLow = 0.0f, rMid = 0.0f, rHigh = 0.0f, dummy = 0.0f;
+    core::evalDisplayLut3DTrilinear(pqLut, 0.55f, 0.55f, 0.55f, &rLow, &dummy, &dummy);
+    core::evalDisplayLut3DTrilinear(pqLut, 0.72f, 0.72f, 0.72f, &rMid, &dummy, &dummy);
+    core::evalDisplayLut3DTrilinear(pqLut, 0.90f, 0.90f, 0.90f, &rHigh, &dummy, &dummy);
+    QVERIFY(rMid > rLow && rHigh > rMid);
 }
 
 #include "SuiteRunner.h"

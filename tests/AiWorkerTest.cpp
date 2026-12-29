@@ -154,6 +154,8 @@ private slots:
     void rejectsCorruptModelOrContractWithRealOrt();
     void rejectsUnknownProviderAndAllowsMultiEpValidation();
     void coreMlModelCacheValidationAndCorruptOrReadOnlyFallback();
+    void ortGraphCacheCreationReuseAndCorruptFallback();
+    void daemonModeWarmSessionReuseModelSwitchAndIdleExit();
     void spawnManagedWorkerReturnsLivePidAndExecutes();
 };
 
@@ -955,6 +957,181 @@ void AiWorkerTest::coreMlModelCacheValidationAndCorruptOrReadOnlyFallback() {
         directory);
     QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("gpu_unavailable"));
 #endif
+}
+
+void AiWorkerTest::ortGraphCacheCreationReuseAndCorruptFallback() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    // Relative or non-string ortGraphCacheDir is rejected at request boundary.
+    {
+        auto bad = baseRequest(directory);
+        bad[QStringLiteral("ortGraphCacheDir")] = QStringLiteral("relative/ort-cache");
+        const auto resp = runFailure(QJsonDocument(bad).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+    {
+        auto bad = baseRequest(directory);
+        bad[QStringLiteral("ortGraphCacheDir")] = 42;
+        const auto resp = runFailure(QJsonDocument(bad).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    QImage input(32, 32, QImage::Format_RGB888);
+    input.fill(Qt::black);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = input.scanLine(y);
+        for (int x = 16; x < 32; ++x) {
+            row[x * 3 + 0] = 255;
+            row[x * 3 + 1] = 255;
+            row[x * 3 + 2] = 255;
+        }
+    }
+    QVERIFY(input.save(directory.filePath(QStringLiteral("input.png")), "PNG"));
+
+    const QString cacheDir = directory.filePath(QStringLiteral("ort-graph-cache"));
+    auto makeOrtCachedReq = [&](const QString& outName) {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("modelPath")] = modelPath;
+        req[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modelPath);
+        req[QStringLiteral("runtimePath")] = runtimePath;
+        req[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+        req[QStringLiteral("outputPath")] = directory.filePath(outName);
+        req[QStringLiteral("ortGraphCacheDir")] = cacheDir;
+        return req;
+    };
+
+    // Pass 1: Cold run populates atomic .ort graph cache file.
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    auto lines = runSuccessLines(makeOrtCachedReq(QStringLiteral("ort-pass-0.png")),
+                                 directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(lines.size(), 1);
+    QVERIFY(lines.first().value(QStringLiteral("ok")).toBool());
+
+    const QFileInfoList ortFiles = QDir(cacheDir).entryInfoList(
+        {QStringLiteral("*.ort")}, QDir::Files | QDir::NoSymLinks);
+    QCOMPARE(ortFiles.size(), 1);
+    QVERIFY(ortFiles.first().size() > 0);
+
+    // Pass 2: Warm cache hit produces identical output.
+    lines = runSuccessLines(makeOrtCachedReq(QStringLiteral("ort-pass-1.png")),
+                            directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QVERIFY(lines.first().value(QStringLiteral("ok")).toBool());
+    QCOMPARE(QImage(directory.filePath(QStringLiteral("ort-pass-0.png"))),
+             QImage(directory.filePath(QStringLiteral("ort-pass-1.png"))));
+
+    // FM-09: Corrupt/truncated .ort file on disk is deleted and self-healed via verified .onnx fallback.
+    QVERIFY(writeFile(ortFiles.first().absoluteFilePath(), "TRUNCATED_CORRUPT_ORT_GRAPH"));
+    lines = runSuccessLines(makeOrtCachedReq(QStringLiteral("ort-pass-corrupt.png")),
+                            directory, exitCode, exitStatus);
+    QCOMPARE(exitStatus, QProcess::NormalExit);
+    QCOMPARE(exitCode, 0);
+    QVERIFY(lines.first().value(QStringLiteral("ok")).toBool());
+    QCOMPARE(QImage(directory.filePath(QStringLiteral("ort-pass-corrupt.png"))),
+             QImage(directory.filePath(QStringLiteral("ort-pass-0.png"))));
+}
+
+void AiWorkerTest::daemonModeWarmSessionReuseModelSwitchAndIdleExit() {
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    QImage input(32, 32, QImage::Format_RGB888);
+    input.fill(Qt::black);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = input.scanLine(y);
+        for (int x = 16; x < 32; ++x) {
+            row[x * 3 + 0] = 255;
+            row[x * 3 + 1] = 255;
+            row[x * 3 + 2] = 255;
+        }
+    }
+    QVERIFY(input.save(directory.filePath(QStringLiteral("input.png")), "PNG"));
+
+    QProcess daemon;
+    daemon.start(workerPath(), {QStringLiteral("--daemon"),
+                                QStringLiteral("--idle-timeout-ms"),
+                                QStringLiteral("450")});
+    QVERIFY(daemon.waitForStarted(5000));
+    const qint64 daemonPid = daemon.processId();
+    QVERIFY(daemonPid > 0);
+    QCOMPARE(daemon.write("GO\n"), qint64(3));
+    QVERIFY(daemon.waitForBytesWritten(2000));
+
+    auto sendRunAndReadJson = [&](const QString& reqPath) -> QJsonObject {
+        const QByteArray cmd = QByteArrayLiteral("RUN ") + reqPath.toUtf8() + '\n';
+        if (daemon.write(cmd) != cmd.size() || !daemon.waitForBytesWritten(2000))
+            return {};
+        QByteArray buf;
+        QElapsedTimer wait;
+        wait.start();
+        while (!buf.endsWith('\n') && wait.elapsed() < 15000) {
+            daemon.waitForReadyRead(50);
+            buf += daemon.readAllStandardOutput();
+            if (daemon.state() == QProcess::NotRunning && !buf.endsWith('\n'))
+                break;
+        }
+        return QJsonDocument::fromJson(buf.trimmed()).object();
+    };
+
+    const QString modelSha = janus::ai::test::sha256Hex(modelPath);
+    const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+    auto writeDaemonReq = [&](const QString& reqName, const QString& outName, int threads) {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("modelPath")] = modelPath;
+        req[QStringLiteral("modelSha256")] = modelSha;
+        req[QStringLiteral("runtimePath")] = runtimePath;
+        req[QStringLiteral("runtimeSha256")] = runtimeSha;
+        req[QStringLiteral("outputPath")] = directory.filePath(outName);
+        req[QStringLiteral("threads")] = threads;
+        const QString p = directory.filePath(reqName);
+        writeFile(p, QJsonDocument(req).toJson(QJsonDocument::Compact));
+        return p;
+    };
+
+    // 1. Cold stroke + warm stroke on identical session key inside the SAME live daemon PID.
+    const QJsonObject r1 = sendRunAndReadJson(
+        writeDaemonReq(QStringLiteral("req1.json"), QStringLiteral("d-out1.png"), 2));
+    QVERIFY(r1.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(daemon.state(), QProcess::Running);
+    QCOMPARE(daemon.processId(), daemonPid);
+
+    const QJsonObject r2 = sendRunAndReadJson(
+        writeDaemonReq(QStringLiteral("req2.json"), QStringLiteral("d-out2.png"), 2));
+    QVERIFY(r2.value(QStringLiteral("ok")).toBool());
+    QCOMPARE(daemon.processId(), daemonPid);
+    QCOMPARE(QImage(directory.filePath(QStringLiteral("d-out1.png"))),
+             QImage(directory.filePath(QStringLiteral("d-out2.png"))));
+
+    // 2. FM-08: Malformed request in daemon mode returns structured error without crashing daemon.
+    const QString badReqPath = directory.filePath(QStringLiteral("bad-req.json"));
+    QVERIFY(writeFile(badReqPath, "{corrupt_json"));
+    const QJsonObject rBad = sendRunAndReadJson(badReqPath);
+    QCOMPARE(rBad.value(QStringLiteral("ok")).toBool(true), false);
+    QCOMPARE(rBad.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_request"));
+    QCOMPARE(daemon.state(), QProcess::Running);
+
+    // 3. FM-08: Session key switch releases old slot and initializes new session cleanly.
+    const QJsonObject r3 = sendRunAndReadJson(
+        writeDaemonReq(QStringLiteral("req3.json"), QStringLiteral("d-out3.png"), 1));
+    QVERIFY(r3.value(QStringLiteral("ok")).toBool());
+
+    // 4. Idle TTL auto-exit (+0 MiB idle memory overhead guarantee).
+    QVERIFY(daemon.waitForFinished(4000));
+    QCOMPARE(daemon.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(daemon.exitCode(), 0);
 }
 
 void AiWorkerTest::spawnManagedWorkerReturnsLivePidAndExecutes() {

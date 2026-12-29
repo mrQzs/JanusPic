@@ -432,6 +432,53 @@ void prepareForEncodeEightBitTiff16StillUpscales() {
         QVERIFY(!isRawFile(QStringLiteral("x.jpg")));
         QVERIFY(!isRawFile(QStringLiteral("x.png")));
     }
+
+    // FM-04: Strip-fused multi-stage spatial pipeline must match sequential stage-by-stage
+    // full-frame evaluation with 0-ULP bit-exactness across strip seam heights (47, 48, 49, 131).
+    void stripFusionBitExactAcrossSeamHeights() {
+        DevelopParams full;
+        full.temperature = 6100; full.tint = -12; full.exposure = 22;
+        full.contrast = 18; full.highlights = -45; full.shadows = 35;
+        full.whites = 12; full.blacks = -10; full.dehaze = 14;
+        full.vibrance = 24; full.saturation = 10;
+        full.clarity = 28; full.texture = 32; full.sharpen = 45;
+        full.lumaNR = 40; full.chromaNR = 35;
+
+        DevelopParams sToneClarity = full;
+        sToneClarity.texture = 0; sToneClarity.sharpen = 0;
+        sToneClarity.lumaNR = 0;  sToneClarity.chromaNR = 0;
+
+        DevelopParams sTex;   sTex.texture = full.texture;
+        DevelopParams sShp;   sShp.sharpen = full.sharpen;
+        DevelopParams sNr;    sNr.lumaNR = full.lumaNR; sNr.chromaNR = full.chromaNR;
+
+        for (int h : {1, 3, 17, 47, 48, 49, 97, 131}) {
+            const int w = 73;
+            QImage img16(w, h, QImage::Format_RGBA64);
+            QImage img8(w, h, QImage::Format_ARGB32);
+            quint32 seed = 0x13579BDFu ^ quint32(h * 257);
+            for (int y = 0; y < h; ++y) {
+                auto* r16 = reinterpret_cast<QRgba64*>(img16.scanLine(y));
+                auto* r8  = reinterpret_cast<QRgb*>(img8.scanLine(y));
+                for (int x = 0; x < w; ++x) {
+                    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                    const quint16 cr = quint16(seed & 0xFFFF);
+                    const quint16 cg = quint16((seed >> 8) & 0xFFFF);
+                    const quint16 cb = quint16(((seed >> 16) ^ (x * 977 + y * 521)) & 0xFFFF);
+                    r16[x] = qRgba64(cr, cg, cb, quint16(40000 + (x & 0xFF)));
+                    r8[x]  = qRgba(cr >> 8, cg >> 8, cb >> 8, 180 + (x & 0x3F));
+                }
+            }
+
+            const QImage fused16 = develop(img16, full);
+            const QImage ref16   = develop(develop(develop(develop(img16, sToneClarity), sTex), sShp), sNr);
+            QCOMPARE(fused16, ref16);
+
+            const QImage fused8 = develop(img8, full);
+            const QImage ref8   = develop(develop(develop(develop(img8, sToneClarity), sTex), sShp), sNr);
+            QCOMPARE(fused8, ref8);
+        }
+    }
 };
 
 #include "SuiteRunner.h"

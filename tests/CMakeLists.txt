@@ -924,6 +924,8 @@ add_executable(tUiDialogs
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/SegmentedControl.h
     ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.cpp
+    ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.h
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.cpp
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateChecker.h
     ${CMAKE_SOURCE_DIR}/ui/src/UpdateInstaller.cpp
@@ -993,7 +995,8 @@ if(WIN32)
         ${CMAKE_SOURCE_DIR}/ui/src/platform/win/FileAssociation_win.cpp
         ${CMAKE_SOURCE_DIR}/ui/src/platform/win/HostShellService_win.cpp
         ${CMAKE_SOURCE_DIR}/ui/src/platform/win/PrinterStatusService_win.cpp
-        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/AppUpdateService_win.cpp)
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/AppUpdateService_win.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/platform/win/D3d11UmaProbe_win.cpp)
 elseif(APPLE)
     target_sources(tUiDialogs PRIVATE
         ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/UiShellBackend_mac.mm
@@ -3011,7 +3014,10 @@ foreach(_canvas_target IN LISTS _canvas_targets)
             ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.cpp
             ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.h
             ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp)
-        if(APPLE)
+        if(WIN32)
+            target_sources(${_canvas_target} PRIVATE
+                ${CMAKE_SOURCE_DIR}/ui/src/platform/win/D3d11UmaProbe_win.cpp)
+        elseif(APPLE)
             target_sources(${_canvas_target} PRIVATE
                 ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/MetalUmaTextureBridge_mac.mm)
             target_link_libraries(${_canvas_target} PRIVATE "-framework Metal")

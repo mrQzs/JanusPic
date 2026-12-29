@@ -202,4 +202,17 @@ bool tryBindMetalUmaTexture(QRhi *,
 #endif
 #endif
 
+#if defined(JANUS_ENABLE_QRHI_WIDGET) && !defined(Q_OS_WIN)
+bool probeRhiUnifiedMemory(QRhi *rhi) noexcept
+{
+    if (!rhi) return false;
+    const auto driver = rhi->driverInfo();
+    if (driver.deviceType == QRhiDriverInfo::CpuDevice) return false;
+#if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
+    if (rhi->backend() == QRhi::Metal) return true;
+#endif
+    return driver.deviceType == QRhiDriverInfo::IntegratedDevice;
+}
+#endif
+
 } // namespace janus::ui

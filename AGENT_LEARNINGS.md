@@ -445,3 +445,23 @@
 - **错误**:使用 Windows PowerShell 5.1 `@' ... '@ | ssh host "bash -s"` 管道投递脚本时，PowerShell 5.1 默认在标准输入首字节插入 UTF-8 BOM（`\xEF\xBB\xBF`），导致首行 `set -euo pipefail` 解析失败；同时远端 macOS 非登录 SSH 会话未加载交互 shell `PATH`，裸调 `cmake` 报 `command not found` 而回退到旧二进制。
 - **反模式**:假设 PowerShell 5.1 管道为无 BOM UTF-8，或在远端已有构建目录时盲猜交互终端 `PATH` 中的 `cmake` 位置。
 - **更优**:通过无 BOM 文件（`scp` / Python `utf-8` 写入）投递远端脚本，或从既有构建目录 `CMakeCache.txt` 的 `CMAKE_COMMAND:INTERNAL=` 直接提取精确 `cmake` 可执行路径，并对编译产物执行版本号断言（`--version` == 预期版本）。
+
+### #90 手动创建 GitHub Release 时遗漏 `latest.json` 在线更新清单资产
+- **错误**:使用 `gh release create` 手动上传 `.zip` / `.dmg` 与 `SHA256SUMS.txt` 时未附带 `latest.json`，导致客户端 `UpdateChecker` 请求 `https://github.com/mrQzs/JanusPic/releases/latest/download/latest.json` 经 GitHub 302 重定向至当前 Release 后返回 `HTTP 404`。
+- **反模式**:仅上传人类下载的二进制压缩包与校验文件，忽略软件内置更新检查器依赖的机器可读清单资产 `latest.json`。
+- **更优**:每次发布 GitHub Release（`vX.Y.Z`）时必须同步生成并上传兼容 `UpdateChecker` 的无 BOM UTF-8 `latest.json`，并用 `curl -fsSL .../releases/latest/download/latest.json` 验证端到端 `HTTP 200` 闭环。
+
+### #91 C++ Most Vexing Parse：`std::vector<T> buf(size_t(n))` 被解析为函数声明
+- **错误**:在局部作用域编写 `std::vector<float> origRow(size_t(w));` 时，C++ 语法将带括号的函数式转型形参 `size_t(w)` 解析为形参声明 `size_t w`，从而使整行退化为局部函数声明而非容器构造，导致后续 `origRow[i]` 与 `origRow.data()` 报 `C2109`/`C2660` 编译错误。
+- **反模式**:在直接初始化（`T var(...)`）的单参数构造中使用函数式类型转换 `Type(ident)`。
+- **更优**:容器构造传参统一使用 `static_cast<size_t>(w)`，从语法上彻底消除函数声明歧义。
+
+### #92 `QCollator` 跨平台标点权重差异导致混合路径分隔符（`\` vs `/`）自然排序顺序反转
+- **错误**:压缩包内同时存在 `"ch\\001.jpg"` 与 `"ch/002.jpg"` 时，直接将未归一化的原始路径作为 `QCollator` 排序键：Windows Win32 `CompareStringEx` 标点权重表将 `\` 排在 `/` 之前，而 macOS CoreFoundation / Linux ICU 按码位标点序将 `/`（`0x2F`）排在 `\`（`0x5C`）之前，导致 macOS 上 `"ch/002.jpg"` 反超 `"ch\\001.jpg"`。
+- **反模式**:在不做分隔符归一化的原始归档路径字符串上直接调用 `QCollator::compare` 进行目录层级自然排序。
+- **更优**:保留 `displayPath` 原始解码值不变，而在生成 `sortKey` 时统一将 `\` 归一化为 `/`，配合 `std::stable_sort` 保证 Windows / macOS / Linux 三端自然序 100% 一致。
+
+### #93 栈上 `WorkBatch` 内置完成 `std::mutex` 与无锁 `pendingWorkers == 0` 快路引发 ARM64 析构竞态
+- **错误**:线程池分派器在调用方栈上构造 `WorkBatch { atomic<int> pendingWorkers; mutex doneMutex; condition_variable doneCv; }`，工人线程在 `pendingWorkers.fetch_sub(1) == 1` 后加锁 `job->doneMutex` 并 `notify_one()`，而调用方线程用无锁 `if (batch.pendingWorkers.load() > 0)` 快路跳过等待并直接从函数返回，在 Apple Silicon ARM64 弱内存序下导致栈上 `pthread_mutex_t` 先于工人 `scoped_lock(job->doneMutex)` 被析构，抛出 `std::system_error: mutex lock failed: Invalid argument`。
+- **反模式**:在允许无锁原子快路退出的栈帧结构体中放置工人线程在原子递减后仍需访问的 `std::mutex` / `std::condition_variable`。
+- **更优**:将 `pendingWorkers`、`doneMutex` 与 `doneCv` 提升至生命周期长于所有工人的池对象成员中，确保工人执行完 `job->runChunk()` 后不再解引用任何调用方栈指针。

@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "ConvertEngine.h"
+#include "janus/base/ParallelStrips.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ImageAttributes.h"
 #include "janus/core/ImageFilterSimd.h"
@@ -20,10 +21,19 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSet>
+#include <QThread>
 #include <algorithm>
 #include <cmath>
-#include <thread>
+#include <cstring>
 #include <vector>
+
+#if defined(_MSC_VER)
+#define JANUS_RESTRICT __restrict
+#elif defined(__GNUC__) || defined(__clang__)
+#define JANUS_RESTRICT __restrict__
+#else
+#define JANUS_RESTRICT
+#endif
 
 namespace convert_engine {
 
@@ -43,39 +53,32 @@ inline float lumaOfF(float r, float g, float b) noexcept {
     return 0.2126f * r + 0.7152f * g + 0.0722f * b;
 }
 
+inline float clamp01Fast(float v) noexcept {
+    return std::min(std::max(v, 0.0f), 1.0f);
+}
+
+inline float smoothstepFast(float a, float invSpan, float x) noexcept {
+    const float t = clamp01Fast((x - a) * invSpan);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 inline int plannedConvertChunks(int w, int h) noexcept {
     if (w < 1 || h < 1) return 1;
-    const int hw = std::clamp(janus::base::nestedWorkerLimit(), 1, 64);
+    // Nested inside a background decode permit: honor nestedWorkerLimit() (<= 4);
+    // standalone foreground develop: size to physical cores (~8-10) so all per-thread
+    // strip scratch buffers fit simultaneously inside L3 cache without DRAM thrashing.
+    const int ideal = std::max(1, QThread::idealThreadCount());
+    const int fgCores = std::clamp((ideal >= 16) ? (ideal / 2) : (ideal - 1), 1, 12);
+    const int hw = janus::base::currentThreadOwnsHeavyWorkPermit()
+        ? std::clamp(janus::base::nestedWorkerLimit(), 1, 64)
+        : fgCores;
     if (hw <= 1 || qint64(w) * h < (qint64(1) << 18)) return 1;
     return std::clamp(std::min(hw, std::max(w, h) / 16), 1, hw);
 }
 
 template <typename Fn>
-void parallelBands(int total, int chunks, Fn&& fn) {
-    if (total < 1) return;
-    const int k = std::clamp(chunks, 1, total);
-    if (k == 1) {
-        fn(0, total);
-        return;
-    }
-    std::vector<std::thread> pool;
-    pool.reserve(size_t(k - 1));
-    struct Joiner {
-        std::vector<std::thread>& t;
-        ~Joiner() {
-            for (auto& th : t)
-                if (th.joinable()) th.join();
-        }
-    } joiner{pool};
-    const int base = total / k;
-    const int rem  = total % k;
-    int pos = 0;
-    for (int i = 0; i < k - 1; ++i) {
-        const int len = base + (i < rem ? 1 : 0);
-        pool.emplace_back(fn, pos, pos + len);
-        pos += len;
-    }
-    fn(pos, total);
+void parallelBands(int total, int chunks, Fn&& fn) noexcept {
+    janus::base::parallelForStrips(total, chunks, std::forward<Fn>(fn), 16);
 }
 
 // 位深分派:统一委托 janus::core::boxBlurRgb3Pass(行主序条带并行 + 精确倒数无除法 SIMD,
@@ -272,169 +275,445 @@ QImage develop(const QImage& src, const DevelopParams& params) {
 
     const int w = img.width(), h = img.height();
     const bool deep = (img.format() == QImage::Format_RGBA64);
-    uchar* imgBase = img.bits();
-    const qsizetype imgBpl = img.bytesPerLine();
     const int chunks = plannedConvertChunks(w, h);
 
-    // 7 阶段共享 float 核（D3 唯一浮点核：8/16 共用同一算子，位深适配仅在两端）。
+    const bool hasToneCurve = !qFuzzyIsNull(hiK) || !qFuzzyIsNull(shK)
+                           || !qFuzzyIsNull(whK) || !qFuzzyIsNull(blK);
+    const bool hasContrast = !qFuzzyCompare(contrastF, 1.0f);
+    const bool hasSatVib   = !qFuzzyCompare(satBase, 1.0f) || !qFuzzyIsNull(vib);
+    const bool hasGain     = !qFuzzyCompare(rMul, 1.0f) || !qFuzzyCompare(gMul, 1.0f)
+                           || !qFuzzyCompare(bMul, 1.0f);
+    const bool anyPointTone = hasGain || hasDehaze || hasToneCurve || hasContrast || hasSatVib || mono;
+
+    // 7 阶段共享 float 核（无 NaN 分支内联 clamp01Fast，编译器可直接生成 AVX2/NEON 向量指令）。
     const auto processPixel = [=](float& r, float& g, float& b) noexcept {
-        // 1+2. 白平衡 + 曝光
-        r *= rMul; g *= gMul; b *= bMul;
-        // 3. 去雾黑点
+        if (hasGain) { r *= rMul; g *= gMul; b *= bMul; }
         if (hasDehaze) {
             r = (r - dzOff) * dzInv;
             g = (g - dzOff) * dzInv;
             b = (b - dzOff) * dzInv;
         }
-        // 4. 影调还原（按亮度权重整体平移，保色相）
-        const float luma = clamp01f(lumaOfF(r, g, b));
-        const float hiW = smoothstepf(0.45f, 2.0f, luma);
-        const float shW = 1.0f - smoothstepf(0.05f, 2.0f, luma);
-        const float whW = luma * luma * luma;
-        const float invL = 1.0f - luma;
-        const float blW = invL * invL * invL;
-        const float delta = hiK * hiW + shK * shW + whK * whW + blK * blW;
-        r += delta; g += delta; b += delta;
-        // 5. 对比度（围绕中灰）
-        r = r * contrastF + contrastBias;
-        g = g * contrastF + contrastBias;
-        b = b * contrastF + contrastBias;
-        // 6. 饱和度 / 自然饱和度（低饱和像素受 vibrance 加权更强）
-        const float l2 = lumaOfF(r, g, b);
-        const float maxC = std::max(r, std::max(g, b));
-        const float minC = std::min(r, std::min(g, b));
-        const float satLevel = clamp01f(maxC - minC);
-        const float f = satBase * std::max(0.0f, 1.0f + vib * (1.0f - satLevel));
-        r = l2 + (r - l2) * f;
-        g = l2 + (g - l2) * f;
-        b = l2 + (b - l2) * f;
-        // 7. 单色（相机配置）
+        if (hasToneCurve) {
+            const float luma = clamp01Fast(lumaOfF(r, g, b));
+            const float hiW = smoothstepFast(0.45f, 2.0f, luma);
+            const float shW = 1.0f - smoothstepFast(0.05f, 2.0f, luma);
+            const float whW = luma * luma * luma;
+            const float invL = 1.0f - luma;
+            const float blW = invL * invL * invL;
+            const float delta = hiK * hiW + shK * shW + whK * whW + blK * blW;
+            r += delta; g += delta; b += delta;
+        }
+        if (hasContrast) {
+            r = r * contrastF + contrastBias;
+            g = g * contrastF + contrastBias;
+            b = b * contrastF + contrastBias;
+        }
+        if (hasSatVib) {
+            const float l2 = lumaOfF(r, g, b);
+            const float maxC = std::max(r, std::max(g, b));
+            const float minC = std::min(r, std::min(g, b));
+            const float satLevel = clamp01Fast(maxC - minC);
+            const float f = satBase * std::max(0.0f, 1.0f + vib * (1.0f - satLevel));
+            r = l2 + (r - l2) * f;
+            g = l2 + (g - l2) * f;
+            b = l2 + (b - l2) * f;
+        }
         if (mono) { const float m = lumaOfF(r, g, b); r = g = b = m; }
     };
 
-    parallelBands(h, chunks, [imgBase, imgBpl, w, deep, processPixel](int y0, int y1) noexcept {
-        constexpr float kInv8  = 1.0f / 255.0f;
-        constexpr float kInv16 = 1.0f / 65535.0f;
-        for (int y = y0; y < y1; ++y) {
-            if (deep) {
-                auto* row = reinterpret_cast<QRgba64*>(imgBase + qsizetype(y) * imgBpl);
-                for (int x = 0; x < w; ++x) {
-                    const QRgba64 px = row[x];
-                    float r = px.red() * kInv16, g = px.green() * kInv16, b = px.blue() * kInv16;
-                    processPixel(r, g, b);
-                    row[x] = qRgba64(quint16(clamp01f(r) * 65535.0f + 0.5f),
-                                     quint16(clamp01f(g) * 65535.0f + 0.5f),
-                                     quint16(clamp01f(b) * 65535.0f + 0.5f),
-                                     px.alpha());
-                }
-            } else {
-                auto* row = reinterpret_cast<QRgb*>(imgBase + qsizetype(y) * imgBpl);
-                for (int x = 0; x < w; ++x) {
-                    const QRgb px = row[x];
-                    float r = qRed(px) * kInv8, g = qGreen(px) * kInv8, b = qBlue(px) * kInv8;
-                    processPixel(r, g, b);
-                    row[x] = qRgba(int(clamp01f(r) * 255.0f + 0.5f),
-                                   int(clamp01f(g) * 255.0f + 0.5f),
-                                   int(clamp01f(b) * 255.0f + 0.5f),
-                                   qAlpha(px));
-                }
-            }
+    const auto evalRowTone16 = [w, anyPointTone, processPixel](const QRgba64* srcRow, QRgba64* dstRow) noexcept {
+        if (!anyPointTone) {
+            if (srcRow != dstRow) std::memcpy(dstRow, srcRow, std::size_t(w) * sizeof(QRgba64));
+            return;
         }
-    });
+        constexpr float kInv16 = 1.0f / 65535.0f;
+        const auto* sp = reinterpret_cast<const std::uint16_t*>(srcRow);
+        auto* dp = reinterpret_cast<std::uint16_t*>(dstRow);
+        for (int x = 0; x < w; ++x) {
+            const std::size_t off = std::size_t(x) * 4u;
+            float r = float(sp[off + 0]) * kInv16;
+            float g = float(sp[off + 1]) * kInv16;
+            float b = float(sp[off + 2]) * kInv16;
+            const std::uint16_t a = sp[off + 3];
+            processPixel(r, g, b);
+            dp[off + 0] = std::uint16_t(clamp01Fast(r) * 65535.0f + 0.5f);
+            dp[off + 1] = std::uint16_t(clamp01Fast(g) * 65535.0f + 0.5f);
+            dp[off + 2] = std::uint16_t(clamp01Fast(b) * 65535.0f + 0.5f);
+            dp[off + 3] = a;
+        }
+    };
 
-    // 细节多趟（参数非零才做，避免无谓卷积）。
+    const auto evalRowTone8 = [w, anyPointTone, processPixel](const QRgb* srcRow, QRgb* dstRow) noexcept {
+        if (!anyPointTone) {
+            if (srcRow != dstRow) std::memcpy(dstRow, srcRow, std::size_t(w) * sizeof(QRgb));
+            return;
+        }
+        constexpr float kInv8 = 1.0f / 255.0f;
+        for (int x = 0; x < w; ++x) {
+            const std::uint32_t px = srcRow[x];
+            float r = float((px >> 16) & 0xFFu) * kInv8;
+            float g = float((px >> 8) & 0xFFu)  * kInv8;
+            float b = float(px & 0xFFu)         * kInv8;
+            processPixel(r, g, b);
+            const std::uint32_t ro = std::uint32_t(clamp01Fast(r) * 255.0f + 0.5f);
+            const std::uint32_t go = std::uint32_t(clamp01Fast(g) * 255.0f + 0.5f);
+            const std::uint32_t bo = std::uint32_t(clamp01Fast(b) * 255.0f + 0.5f);
+            dstRow[x] = (px & 0xFF000000u) | (ro << 16) | (go << 8) | bo;
+        }
+    };
+
     const int clarityR = std::max(2, std::min(w, h) / 48);
-    if (!qFuzzyIsNull(p.clarity))
-        unsharpInPlace(img, clarityR, p.clarity / 100.0 * 0.55);
-    if (!qFuzzyIsNull(p.texture))
-        unsharpInPlace(img, 2, p.texture / 100.0 * 0.45);
-    if (p.sharpen > 0.0)
-        unsharpInPlace(img, 1, p.sharpen / 100.0 * 0.8);
-    if (p.lumaNR > 0.0 || p.chromaNR > 0.0) {
-        // 降噪：往模糊图回混。明度/色度分离的简化实现——明度用小半径、
-        // 色度用大半径分别混合。8/16 共用同一 float 核并行混合。
-        const QImage soft1 = blurFor(img, 1);
-        const QImage soft2 = (p.chromaNR > 0.0) ? blurFor(img, 3) : QImage();
-        const float lm = float(p.lumaNR / 100.0 * 0.6);
-        const float cm = float(p.chromaNR / 100.0 * 0.8);
-        const bool hasLuma = lm > 0.0f;
-        const bool hasChroma = !soft2.isNull() && cm > 0.0f;
-        uchar* dstBase = img.bits();
-        const uchar* s1Base = soft1.constBits();
-        const uchar* s2Base = hasChroma ? soft2.constBits() : nullptr;
-        const qsizetype dstBpl = img.bytesPerLine();
-        const qsizetype s1Bpl = soft1.bytesPerLine();
-        const qsizetype s2Bpl = hasChroma ? soft2.bytesPerLine() : 0;
+    const bool hasClarity = !qFuzzyIsNull(p.clarity);
+    const bool hasTexture = !qFuzzyIsNull(p.texture);
+    const bool hasSharpen = (p.sharpen > 0.0);
+    const bool hasNr      = (p.lumaNR > 0.0 || p.chromaNR > 0.0);
+    const bool hasLocalSpatial = hasTexture || hasSharpen || hasNr;
 
-        parallelBands(h, chunks, [dstBase, s1Base, s2Base, dstBpl, s1Bpl, s2Bpl, w, deep, lm, cm, hasLuma, hasChroma](int y0, int y1) noexcept {
-            constexpr float kInv8  = 1.0f / 255.0f;
-            constexpr float kInv16 = 1.0f / 65535.0f;
-            const auto blendNr = [lm, cm, hasLuma, hasChroma](
-                float& r, float& g, float& b,
-                float s1r, float s1g, float s1b,
-                float s2r, float s2g, float s2b) noexcept {
-                if (hasLuma) {
-                    const float ln = lumaOfF(s1r, s1g, s1b);
-                    const float lc = lumaOfF(r, g, b);
-                    const float dl = (ln - lc) * lm;
-                    r += dl; g += dl; b += dl;
-                }
-                if (hasChroma) {
-                    const float lc = lumaOfF(r, g, b);
-                    const float l2s = lumaOfF(s2r, s2g, s2b);
-                    const float nr = s2r - l2s;
-                    const float ng = s2g - l2s;
-                    const float nb = s2b - l2s;
-                    const float keep = 1.0f - cm;
-                    r = lc + ((r - lc) * keep + nr * cm);
-                    g = lc + ((g - lc) * keep + ng * cm);
-                    b = lc + ((b - lc) * keep + nb * cm);
-                }
-            };
+    // Fast Path 1: Tone-only or Clarity-involved base pass (only detach img.bits() when mutating img!)
+    if (!hasLocalSpatial || hasClarity) {
+        uchar* imgBase = img.bits();
+        const qsizetype imgBpl = img.bytesPerLine();
+        parallelBands(h, chunks, [imgBase, imgBpl, deep, evalRowTone16, evalRowTone8](int y0, int y1) noexcept {
             for (int y = y0; y < y1; ++y) {
-                if (deep) {
-                    auto* dst = reinterpret_cast<QRgba64*>(dstBase + qsizetype(y) * dstBpl);
-                    const auto* s1 = reinterpret_cast<const QRgba64*>(s1Base + qsizetype(y) * s1Bpl);
-                    const auto* s2 = hasChroma ? reinterpret_cast<const QRgba64*>(s2Base + qsizetype(y) * s2Bpl) : nullptr;
+                uchar* ptr = imgBase + qsizetype(y) * imgBpl;
+                if (deep) evalRowTone16(reinterpret_cast<const QRgba64*>(ptr), reinterpret_cast<QRgba64*>(ptr));
+                else      evalRowTone8(reinterpret_cast<const QRgb*>(ptr), reinterpret_cast<QRgb*>(ptr));
+            }
+        });
+        if (hasClarity)
+            unsharpInPlace(img, clarityR, p.clarity / 100.0 * 0.55);
+        if (!hasLocalSpatial)
+            return img;
+    }
+
+    // Fast Path 2: L2/L3 Cache-Resident Halo Strip Fusion for Texture (r=2) + Sharpen (r=1) + Luma/Chroma NR (r=1/3).
+    // Replaces up to 4 full-frame QImage allocations and 14 full-frame DRAM sweeps with 1 single strip-parallel pass!
+    const float texAmt = float(p.texture / 100.0 * 0.45);
+    const float shpAmt = float(p.sharpen / 100.0 * 0.8);
+    const float lm = float(p.lumaNR / 100.0 * 0.6);
+    const float cm = float(p.chromaNR / 100.0 * 0.8);
+    const bool hasLuma = lm > 0.0f;
+    const bool wantSoft2 = (p.chromaNR > 0.0);
+    const bool hasChroma = wantSoft2 && cm > 0.0f;
+
+    const int totalHalo = (hasTexture ? 6 : 0)
+                        + (hasSharpen ? 3 : 0)
+                        + (hasNr ? (wantSoft2 ? 9 : 3) : 0);
+
+    QImage out(w, h, img.format());
+    if (out.isNull()) return {};
+    out.setColorSpace(img.colorSpace());
+    out.setDotsPerMeterX(img.dotsPerMeterX());
+    out.setDotsPerMeterY(img.dotsPerMeterY());
+    out.setDevicePixelRatio(img.devicePixelRatio());
+
+    const uchar* srcBase = img.constBits();
+    const qsizetype srcBpl = img.bytesPerLine();
+    uchar* dstBase = out.bits();
+    const qsizetype dstBpl = out.bytesPerLine();
+    const bool toneAlreadyBaked = hasClarity;
+
+    // 24 output rows + 18 halo rows = 42 rows (~1.34 MiB/buffer on 12.6MP RGBA64),
+    // keeping active blur pair (2.68 MiB/thread * 8-10 physical cores) 100% L3-resident!
+    const int kSubStripH = 24;
+
+    const auto blendNrPixel = [lm, cm, hasLuma, hasChroma](
+        float& r, float& g, float& b,
+        float s1r, float s1g, float s1b,
+        float s2r, float s2g, float s2b) noexcept {
+        if (hasLuma) {
+            const float ln = lumaOfF(s1r, s1g, s1b);
+            const float lc = lumaOfF(r, g, b);
+            const float dl = (ln - lc) * lm;
+            r += dl; g += dl; b += dl;
+        }
+        if (hasChroma) {
+            const float lc = lumaOfF(r, g, b);
+            const float l2s = lumaOfF(s2r, s2g, s2b);
+            const float nr = s2r - l2s;
+            const float ng = s2g - l2s;
+            const float nb = s2b - l2s;
+            const float keep = 1.0f - cm;
+            r = lc + ((r - lc) * keep + nr * cm);
+            g = lc + ((g - lc) * keep + ng * cm);
+            b = lc + ((b - lc) * keep + nb * cm);
+        }
+    };
+
+    janus::base::parallelForStrips(h, chunks, [&](int yBegin, int yEnd) noexcept {
+        const int maxRows = std::min(kSubStripH, yEnd - yBegin) + 2 * totalHalo;
+        std::vector<std::uint32_t> colSums(std::size_t(w) * 4u);
+
+        if (deep) {
+            const std::size_t rowU16 = std::size_t(w) * 4u;
+            std::vector<std::uint16_t> bufCur(std::size_t(maxRows) * rowU16);
+            std::vector<std::uint16_t> bufBlr(std::size_t(maxRows) * rowU16);
+            std::vector<std::uint16_t> bufTmp(std::size_t(maxRows) * rowU16);
+            std::vector<std::uint16_t> bufSoft2(wantSoft2 ? std::size_t(maxRows) * rowU16 : 0u);
+            constexpr float kInv16 = 1.0f / 65535.0f;
+
+            const auto applyUsmRows16 = [&](int rLo, int rHi, float amt) noexcept {
+                for (int r = rLo; r <= rHi; ++r) {
+                    auto* dst = reinterpret_cast<QRgba64*>(bufCur.data() + std::size_t(r) * rowU16);
+                    const auto* blr = reinterpret_cast<const QRgba64*>(bufBlr.data() + std::size_t(r) * rowU16);
                     for (int x = 0; x < w; ++x) {
                         const QRgba64 px = dst[x];
-                        const QRgba64 p1 = s1[x];
-                        float r = px.red() * kInv16, g = px.green() * kInv16, b = px.blue() * kInv16;
-                        float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
-                        if (s2) {
-                            const QRgba64 p2 = s2[x];
-                            s2r = p2.red() * kInv16; s2g = p2.green() * kInv16; s2b = p2.blue() * kInv16;
-                        }
-                        blendNr(r, g, b, p1.red() * kInv16, p1.green() * kInv16, p1.blue() * kInv16, s2r, s2g, s2b);
-                        dst[x] = qRgba64(quint16(clamp01f(r) * 65535.0f + 0.5f),
-                                         quint16(clamp01f(g) * 65535.0f + 0.5f),
-                                         quint16(clamp01f(b) * 65535.0f + 0.5f),
+                        const QRgba64 qx = blr[x];
+                        const float pr = px.red()   * kInv16, qr = qx.red()   * kInv16;
+                        const float pg = px.green() * kInv16, qg = qx.green() * kInv16;
+                        const float pb = px.blue()  * kInv16, qb = qx.blue()  * kInv16;
+                        dst[x] = qRgba64(quint16(clamp01f(pr + (pr - qr) * amt) * 65535.0f + 0.5f),
+                                         quint16(clamp01f(pg + (pg - qg) * amt) * 65535.0f + 0.5f),
+                                         quint16(clamp01f(pb + (pb - qb) * amt) * 65535.0f + 0.5f),
                                          px.alpha());
                     }
+                }
+            };
+
+            for (int sy0 = yBegin; sy0 < yEnd; sy0 += kSubStripH) {
+                const int sy1 = std::min(yEnd, sy0 + kSubStripH);
+                const int outH = sy1 - sy0;
+                const int totalRows = outH + 2 * totalHalo;
+                const int globalY0 = sy0 - totalHalo;
+                const int rImgTop = std::max(0, -globalY0);
+                const int rImgLast = std::min(totalRows - 1, h - 1 - globalY0);
+
+                for (int r = rImgTop; r <= rImgLast; ++r) {
+                    const int gy = globalY0 + r;
+                    const auto* sRow = reinterpret_cast<const QRgba64*>(srcBase + qsizetype(gy) * srcBpl);
+                    auto* dRow = reinterpret_cast<QRgba64*>(bufCur.data() + std::size_t(r) * rowU16);
+                    if (toneAlreadyBaked) std::memcpy(dRow, sRow, std::size_t(w) * sizeof(QRgba64));
+                    else                  evalRowTone16(sRow, dRow);
+                }
+
+                int validTop = 0;
+                int validBottom = totalRows;
+
+                if (hasTexture) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    if (lo <= hi) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo) * rowU16,
+                                    bufCur.data() + std::size_t(lo) * rowU16,
+                                    std::size_t(hi - lo + 1) * rowU16 * sizeof(std::uint16_t));
+                    }
+                    janus::core::boxBlurStrip3Pass16(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                     w, h, globalY0, validTop, validBottom, 2);
+                    const int nLo = std::max(validTop, rImgTop);
+                    const int nHi = std::min(validBottom - 1, rImgLast);
+                    if (nLo <= nHi) applyUsmRows16(nLo, nHi, texAmt);
+                }
+
+                if (hasSharpen) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    if (lo <= hi) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo) * rowU16,
+                                    bufCur.data() + std::size_t(lo) * rowU16,
+                                    std::size_t(hi - lo + 1) * rowU16 * sizeof(std::uint16_t));
+                    }
+                    janus::core::boxBlurStrip3Pass16(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                     w, h, globalY0, validTop, validBottom, 1);
+                    const int nLo = std::max(validTop, rImgTop);
+                    const int nHi = std::min(validBottom - 1, rImgLast);
+                    if (nLo <= nHi) applyUsmRows16(nLo, nHi, shpAmt);
+                }
+
+                if (hasNr) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    // soft1 (r=1, 3 passes) only requires 3 halo rows around [totalHalo .. totalHalo+outH),
+                    // avoiding unnecessary blur work on the outer 6 chroma-NR halo rows on each side!
+                    int vt1 = std::max(validTop, totalHalo - 3);
+                    int vb1 = std::min(validBottom, totalHalo + outH + 3);
+                    const int lo1 = std::max(vt1, rImgTop);
+                    const int hi1 = std::min(vb1 - 1, rImgLast);
+                    if (lo1 <= hi1) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo1) * rowU16,
+                                    bufCur.data() + std::size_t(lo1) * rowU16,
+                                    std::size_t(hi1 - lo1 + 1) * rowU16 * sizeof(std::uint16_t));
+                    }
+                    if (wantSoft2 && lo <= hi) {
+                        std::memcpy(bufSoft2.data() + std::size_t(lo) * rowU16,
+                                    bufCur.data() + std::size_t(lo) * rowU16,
+                                    std::size_t(hi - lo + 1) * rowU16 * sizeof(std::uint16_t));
+                    }
+                    janus::core::boxBlurStrip3Pass16(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                     w, h, globalY0, vt1, vb1, 1);
+                    if (wantSoft2) {
+                        int vt2 = validTop, vb2 = validBottom;
+                        janus::core::boxBlurStrip3Pass16(bufSoft2.data(), bufTmp.data(), colSums.data(),
+                                                         w, h, globalY0, vt2, vb2, 3);
+                    }
+                    for (int dy = 0; dy < outH; ++dy) {
+                        const int r = totalHalo + dy;
+                        auto* JANUS_RESTRICT outRow = reinterpret_cast<std::uint16_t*>(dstBase + qsizetype(sy0 + dy) * dstBpl);
+                        const std::uint16_t* JANUS_RESTRICT curRow = bufCur.data() + std::size_t(r) * rowU16;
+                        const std::uint16_t* JANUS_RESTRICT s1Row  = bufBlr.data() + std::size_t(r) * rowU16;
+                        const std::uint16_t* JANUS_RESTRICT s2Row  = hasChroma ? (bufSoft2.data() + std::size_t(r) * rowU16) : nullptr;
+                        for (int x = 0; x < w; ++x) {
+                            const std::size_t off = std::size_t(x) * 4u;
+                            float cr = float(curRow[off + 0]) * kInv16;
+                            float cg = float(curRow[off + 1]) * kInv16;
+                            float cb = float(curRow[off + 2]) * kInv16;
+                            const float s1r = float(s1Row[off + 0]) * kInv16;
+                            const float s1g = float(s1Row[off + 1]) * kInv16;
+                            const float s1b = float(s1Row[off + 2]) * kInv16;
+                            float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
+                            if (s2Row) {
+                                s2r = float(s2Row[off + 0]) * kInv16;
+                                s2g = float(s2Row[off + 1]) * kInv16;
+                                s2b = float(s2Row[off + 2]) * kInv16;
+                            }
+                            blendNrPixel(cr, cg, cb, s1r, s1g, s1b, s2r, s2g, s2b);
+                            outRow[off + 0] = std::uint16_t(clamp01Fast(cr) * 65535.0f + 0.5f);
+                            outRow[off + 1] = std::uint16_t(clamp01Fast(cg) * 65535.0f + 0.5f);
+                            outRow[off + 2] = std::uint16_t(clamp01Fast(cb) * 65535.0f + 0.5f);
+                            outRow[off + 3] = curRow[off + 3];
+                        }
+                    }
                 } else {
-                    auto* dst = reinterpret_cast<QRgb*>(dstBase + qsizetype(y) * dstBpl);
-                    const auto* s1 = reinterpret_cast<const QRgb*>(s1Base + qsizetype(y) * s1Bpl);
-                    const auto* s2 = hasChroma ? reinterpret_cast<const QRgb*>(s2Base + qsizetype(y) * s2Bpl) : nullptr;
+                    for (int dy = 0; dy < outH; ++dy) {
+                        const int r = totalHalo + dy;
+                        std::memcpy(dstBase + qsizetype(sy0 + dy) * dstBpl,
+                                    bufCur.data() + std::size_t(r) * rowU16,
+                                    std::size_t(w) * sizeof(QRgba64));
+                    }
+                }
+            }
+        } else {
+            const std::size_t rowU32 = std::size_t(w);
+            std::vector<std::uint32_t> bufCur(std::size_t(maxRows) * rowU32);
+            std::vector<std::uint32_t> bufBlr(std::size_t(maxRows) * rowU32);
+            std::vector<std::uint32_t> bufTmp(std::size_t(maxRows) * rowU32);
+            std::vector<std::uint32_t> bufSoft2(wantSoft2 ? std::size_t(maxRows) * rowU32 : 0u);
+            constexpr float kInv8 = 1.0f / 255.0f;
+
+            const auto applyUsmRows8 = [&](int rLo, int rHi, float amt) noexcept {
+                for (int r = rLo; r <= rHi; ++r) {
+                    auto* dst = reinterpret_cast<QRgb*>(bufCur.data() + std::size_t(r) * rowU32);
+                    const auto* blr = reinterpret_cast<const QRgb*>(bufBlr.data() + std::size_t(r) * rowU32);
                     for (int x = 0; x < w; ++x) {
                         const QRgb px = dst[x];
-                        const QRgb p1 = s1[x];
-                        float r = qRed(px) * kInv8, g = qGreen(px) * kInv8, b = qBlue(px) * kInv8;
-                        float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
-                        if (s2) {
-                            const QRgb p2 = s2[x];
-                            s2r = qRed(p2) * kInv8; s2g = qGreen(p2) * kInv8; s2b = qBlue(p2) * kInv8;
-                        }
-                        blendNr(r, g, b, qRed(p1) * kInv8, qGreen(p1) * kInv8, qBlue(p1) * kInv8, s2r, s2g, s2b);
-                        dst[x] = qRgba(int(clamp01f(r) * 255.0f + 0.5f),
-                                       int(clamp01f(g) * 255.0f + 0.5f),
-                                       int(clamp01f(b) * 255.0f + 0.5f),
+                        const QRgb qx = blr[x];
+                        const float pr = qRed(px)   * kInv8, qr = qRed(qx)   * kInv8;
+                        const float pg = qGreen(px) * kInv8, qg = qGreen(qx) * kInv8;
+                        const float pb = qBlue(px)  * kInv8, qb = qBlue(qx)  * kInv8;
+                        dst[x] = qRgba(int(clamp01f(pr + (pr - qr) * amt) * 255.0f + 0.5f),
+                                       int(clamp01f(pg + (pg - qg) * amt) * 255.0f + 0.5f),
+                                       int(clamp01f(pb + (pb - qb) * amt) * 255.0f + 0.5f),
                                        qAlpha(px));
                     }
                 }
+            };
+
+            for (int sy0 = yBegin; sy0 < yEnd; sy0 += kSubStripH) {
+                const int sy1 = std::min(yEnd, sy0 + kSubStripH);
+                const int outH = sy1 - sy0;
+                const int totalRows = outH + 2 * totalHalo;
+                const int globalY0 = sy0 - totalHalo;
+                const int rImgTop = std::max(0, -globalY0);
+                const int rImgLast = std::min(totalRows - 1, h - 1 - globalY0);
+
+                for (int r = rImgTop; r <= rImgLast; ++r) {
+                    const int gy = globalY0 + r;
+                    const auto* sRow = reinterpret_cast<const QRgb*>(srcBase + qsizetype(gy) * srcBpl);
+                    auto* dRow = reinterpret_cast<QRgb*>(bufCur.data() + std::size_t(r) * rowU32);
+                    if (toneAlreadyBaked) std::memcpy(dRow, sRow, std::size_t(w) * sizeof(QRgb));
+                    else                  evalRowTone8(sRow, dRow);
+                }
+
+                int validTop = 0;
+                int validBottom = totalRows;
+
+                if (hasTexture) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    if (lo <= hi) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo) * rowU32,
+                                    bufCur.data() + std::size_t(lo) * rowU32,
+                                    std::size_t(hi - lo + 1) * rowU32 * sizeof(std::uint32_t));
+                    }
+                    janus::core::boxBlurStrip3Pass8(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                    w, h, globalY0, validTop, validBottom, 2);
+                    const int nLo = std::max(validTop, rImgTop);
+                    const int nHi = std::min(validBottom - 1, rImgLast);
+                    if (nLo <= nHi) applyUsmRows8(nLo, nHi, texAmt);
+                }
+
+                if (hasSharpen) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    if (lo <= hi) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo) * rowU32,
+                                    bufCur.data() + std::size_t(lo) * rowU32,
+                                    std::size_t(hi - lo + 1) * rowU32 * sizeof(std::uint32_t));
+                    }
+                    janus::core::boxBlurStrip3Pass8(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                    w, h, globalY0, validTop, validBottom, 1);
+                    const int nLo = std::max(validTop, rImgTop);
+                    const int nHi = std::min(validBottom - 1, rImgLast);
+                    if (nLo <= nHi) applyUsmRows8(nLo, nHi, shpAmt);
+                }
+
+                if (hasNr) {
+                    const int lo = std::max(validTop, rImgTop);
+                    const int hi = std::min(validBottom - 1, rImgLast);
+                    if (lo <= hi) {
+                        std::memcpy(bufBlr.data() + std::size_t(lo) * rowU32,
+                                    bufCur.data() + std::size_t(lo) * rowU32,
+                                    std::size_t(hi - lo + 1) * rowU32 * sizeof(std::uint32_t));
+                        if (wantSoft2) {
+                            std::memcpy(bufSoft2.data() + std::size_t(lo) * rowU32,
+                                        bufCur.data() + std::size_t(lo) * rowU32,
+                                        std::size_t(hi - lo + 1) * rowU32 * sizeof(std::uint32_t));
+                        }
+                    }
+                    int vt1 = validTop, vb1 = validBottom;
+                    janus::core::boxBlurStrip3Pass8(bufBlr.data(), bufTmp.data(), colSums.data(),
+                                                    w, h, globalY0, vt1, vb1, 1);
+                    if (wantSoft2) {
+                        int vt2 = validTop, vb2 = validBottom;
+                        janus::core::boxBlurStrip3Pass8(bufSoft2.data(), bufTmp.data(), colSums.data(),
+                                                        w, h, globalY0, vt2, vb2, 3);
+                    }
+                    for (int dy = 0; dy < outH; ++dy) {
+                        const int r = totalHalo + dy;
+                        auto* outRow = reinterpret_cast<QRgb*>(dstBase + qsizetype(sy0 + dy) * dstBpl);
+                        const auto* curRow = reinterpret_cast<const QRgb*>(bufCur.data() + std::size_t(r) * rowU32);
+                        const auto* s1Row  = reinterpret_cast<const QRgb*>(bufBlr.data() + std::size_t(r) * rowU32);
+                        const auto* s2Row  = hasChroma
+                            ? reinterpret_cast<const QRgb*>(bufSoft2.data() + std::size_t(r) * rowU32)
+                            : nullptr;
+                        for (int x = 0; x < w; ++x) {
+                            const QRgb px = curRow[x];
+                            const QRgb p1 = s1Row[x];
+                            float cr = qRed(px) * kInv8, cg = qGreen(px) * kInv8, cb = qBlue(px) * kInv8;
+                            float s2r = 0.0f, s2g = 0.0f, s2b = 0.0f;
+                            if (s2Row) {
+                                const QRgb p2 = s2Row[x];
+                                s2r = qRed(p2) * kInv8; s2g = qGreen(p2) * kInv8; s2b = qBlue(p2) * kInv8;
+                            }
+                            blendNrPixel(cr, cg, cb, qRed(p1) * kInv8, qGreen(p1) * kInv8, qBlue(p1) * kInv8,
+                                         s2r, s2g, s2b);
+                            outRow[x] = qRgba(int(clamp01f(cr) * 255.0f + 0.5f),
+                                              int(clamp01f(cg) * 255.0f + 0.5f),
+                                              int(clamp01f(cb) * 255.0f + 0.5f),
+                                              qAlpha(px));
+                        }
+                    }
+                } else {
+                    for (int dy = 0; dy < outH; ++dy) {
+                        const int r = totalHalo + dy;
+                        std::memcpy(dstBase + qsizetype(sy0 + dy) * dstBpl,
+                                    bufCur.data() + std::size_t(r) * rowU32,
+                                    std::size_t(w) * sizeof(QRgb));
+                    }
+                }
             }
-        });
-    }
-    return img;
+        }
+    }, 16);
+    return out;
 }
 
 bool isRawFile(const QString& path) {

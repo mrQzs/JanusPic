@@ -92,4 +92,11 @@ Result WorkerResponse::finish(int exitCode) const {
     return outcome(response, exitCode);
 }
 
+bool WorkerResponse::isResponseComplete() const noexcept {
+    if (!m_error.isEmpty()) return true;
+    if (m_protocol == WorkerProtocol::SuperResolution)
+        return m_receivedResult && m_pending.isEmpty();
+    return !m_pending.isEmpty() && m_pending.endsWith('\n');
+}
+
 } // namespace janus::ai::detail
