@@ -1,6 +1,8 @@
 #include "janus/imgkernel/Warp.h"
 #include "janus/base/PerfTrace.h"
+#include "janus/base/SimdDispatch.h"
 
+#include "ImgKernelSimd.h"
 #include "KernelMath.h"
 #include "ParallelFor.h"
 
@@ -59,10 +61,52 @@ QImage warpRotateT(const QImage& src, const QSize& dsize, const InverseMap& m,
     const int chunks = internal::plannedChunks(
         h2, w2, workers, internal::hardwareWorkers(),
         internal::CostClass::Smooth);
-    internal::parallelForRows(h2, chunks, [&, sbase, sbpl, obase, obpl](
+    const janus::base::SimdIsa isa = janus::base::activeSimdIsa();
+    internal::parallelForRows(h2, chunks, [&, sbase, sbpl, obase, obpl, isa](
                                               int, int yBegin, int yEnd) noexcept {
     for (int dy = yBegin; dy < yEnd; ++dy) {
         auto* oline = reinterpret_cast<Pixel*>(obase + dy * obpl);
+        if constexpr (sizeof(Pixel) == 4) {
+            if (isa == janus::base::SimdIsa::Avx2Fma) {
+#if defined(__x86_64__) || defined(_M_X64)
+                simd::avx2::warpRotateRow8(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                           tab.data(), reinterpret_cast<std::uint32_t*>(oline));
+                continue;
+#endif
+            } else if (isa == janus::base::SimdIsa::Sse42) {
+#if defined(__x86_64__) || defined(_M_X64)
+                simd::sse42::warpRotateRow8(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                            tab.data(), reinterpret_cast<std::uint32_t*>(oline));
+                continue;
+#endif
+            } else if (isa == janus::base::SimdIsa::Neon) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+                simd::neon::warpRotateRow8(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                           tab.data(), reinterpret_cast<std::uint32_t*>(oline));
+                continue;
+#endif
+            }
+        } else {
+            if (isa == janus::base::SimdIsa::Avx2Fma) {
+#if defined(__x86_64__) || defined(_M_X64)
+                simd::avx2::warpRotateRow16(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                            tab.data(), reinterpret_cast<std::uint16_t*>(oline));
+                continue;
+#endif
+            } else if (isa == janus::base::SimdIsa::Sse42) {
+#if defined(__x86_64__) || defined(_M_X64)
+                simd::sse42::warpRotateRow16(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                             tab.data(), reinterpret_cast<std::uint16_t*>(oline));
+                continue;
+#endif
+            } else if (isa == janus::base::SimdIsa::Neon) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+                simd::neon::warpRotateRow16(sbase, sbpl, w1, h1, w2, dy, m.c, m.s, m.ox, m.oy, m.cx, m.cy,
+                                            tab.data(), reinterpret_cast<std::uint16_t*>(oline));
+                continue;
+#endif
+            }
+        }
         for (int dx = 0; dx < w2; ++dx) {
             const double ux = dx - m.ox, uy = dy - m.oy;
             const double rx = m.c * ux + m.s * uy + m.cx;

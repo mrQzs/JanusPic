@@ -93,7 +93,13 @@ QJsonObject workerRequest(ModelId model, const QString& root, int protocol,
             request.insert(QStringLiteral("runtimeSha256"), hashOf(gpuRuntimeSpec(), ortLib));
             request.insert(QStringLiteral("providerLibraryPath"), gpuDir + QStringLiteral("/DirectML.dll"));
             request.insert(QStringLiteral("providerLibrarySha256"), hashOf(gpuRuntimeSpec(), QStringLiteral("DirectML.dll")));
-        } request.insert(QStringLiteral("provider"), provider); request.insert(QStringLiteral("deviceId"), plan.adapter.index); request.insert(QStringLiteral("deviceName"), plan.adapter.name);
+        }
+        if (provider == QLatin1String("coreml")) {
+            const QString storeDir = root.isEmpty() ? modelRoot() : QDir(root).absolutePath();
+            request.insert(QStringLiteral("modelCacheDir"),
+                           QDir(storeDir).filePath(QStringLiteral("coreml-cache-") + runtimeSpec().version));
+        }
+        request.insert(QStringLiteral("provider"), provider); request.insert(QStringLiteral("deviceId"), plan.adapter.index); request.insert(QStringLiteral("deviceName"), plan.adapter.name);
     } return request;
 }
 

@@ -1,4 +1,5 @@
 #include "janus/core/IImagePyramid.h"
+#include "CoreSimd.h"
 #include "PyramidSampling.h"
 #include "janus/core/ExactImageBackingProof.h"
 #include "janus/core/ImageAttributes.h"
@@ -118,6 +119,12 @@ public:
             // Keep the global footprint and accumulation order identical across
             // whole images and independent tile requests, including odd sizes.
             const auto columns = detail::computeHorizontalFootprints(region.x(), region.width(), m_image.width(), m_sizes[level].width());
+            bool simdOk = false;
+            if (simd::tryAreaRegionSimd(m_image, output, m_sizes[level], region, columns.constData(), cancel, simdOk)) {
+                QImage result = (!cancelled(cancel) && simdOk) ? std::move(output) : QImage{};
+                trace.outcome(cancelled(cancel) ? "cancelled" : result.isNull() ? "failed" : "ok");
+                return result;
+            }
             QImage result = detail::dispatchPyramidFormat(sourceFormat, [&]<QImage::Format Format>() {
                 return areaRegion<Format>(m_image, std::move(output), m_sizes[level], region, columns, cancel);
             });

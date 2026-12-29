@@ -2394,7 +2394,7 @@ if(JANUS_ENABLE_QRHI_WIDGET)
     add_test(NAME RhiResidencyWidget COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget)
     janus_configure_test_env(RhiResidencyWidget OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
     if(WIN32)
-        add_test(NAME RhiResidencyWidgetD3D11 COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget nullResourceLifecycleLocksBackend d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement d3d11PyramidHalosRotationAndDpr)
+        add_test(NAME RhiResidencyWidgetD3D11 COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget nullResourceLifecycleLocksBackend d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement d3d11PyramidHalosRotationAndDpr umaBridgeRejectsUnalignedQImageAndFallsBackCleanly umaZeroCopySurvivesConcurrentCpuQImageMutationViaCow)
         janus_configure_test_env(RhiResidencyWidgetD3D11 WIN32_NATIVE_QPA NATIVE_RHI STDERR_LOGGING RUN_SERIAL TIMEOUT 90 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS "QtWidgetsHost;Win32Only;D3D11")
     endif()
 endif()
@@ -2527,12 +2527,13 @@ add_executable(tCoreSuite
     DocumentSessionPyramidTest.cpp
     ImageAttributesTest.cpp
     ImgKernelTest.cpp
+    SimdDispatchTest.cpp
     CoreFacadeTest.cpp
     PerfBenchmarkWaitTest.cpp
     PerfBenchmarkWait.h
     TestDng.h
 )
-janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel CoreFacade PerfBenchmarkWait)
+janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel SimdDispatch CoreFacade PerfBenchmarkWait)
 target_include_directories(tCoreSuite PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/libs/imgkernel/src)
 target_compile_definitions(tCoreSuite PRIVATE JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(tCoreSuite PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test Qt6::Gui janus::imgkernel)
@@ -2587,6 +2588,8 @@ add_test(NAME RawDevelop COMMAND tCoreSuite --suite RawDevelop)
 janus_configure_test_env(RawDevelop OFFSCREEN LABELS CoreEngine)
 add_test(NAME ImgKernel COMMAND tCoreSuite --suite ImgKernel)
 janus_configure_test_env(ImgKernel OFFSCREEN LABELS CoreEngine)
+add_test(NAME SimdDispatch COMMAND tCoreSuite --suite SimdDispatch)
+janus_configure_test_env(SimdDispatch OFFSCREEN LABELS CoreEngine)
 add_test(NAME ApngDecoder COMMAND tCoreSuite --suite ApngDecoder)
 janus_configure_test_env(ApngDecoder OFFSCREEN LABELS CoreEngine)
 add_test(NAME Precision COMMAND tCoreSuite --suite Precision)
@@ -3005,7 +3008,14 @@ foreach(_canvas_target IN LISTS _canvas_targets)
         target_sources(${_canvas_target} PRIVATE
             ${CMAKE_SOURCE_DIR}/ui/src/RhiResidencyWidget.cpp
             ${CMAKE_SOURCE_DIR}/ui/src/RhiResidencyWidget.h
+            ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.cpp
+            ${CMAKE_SOURCE_DIR}/ui/src/UmaImageAllocator.h
             ${CMAKE_SOURCE_DIR}/ui/src/GpuProbe.cpp)
+        if(APPLE)
+            target_sources(${_canvas_target} PRIVATE
+                ${CMAKE_SOURCE_DIR}/ui/src/platform/macos/MetalUmaTextureBridge_mac.mm)
+            target_link_libraries(${_canvas_target} PRIVATE "-framework Metal")
+        endif()
         if(JANUS_ENABLE_QRHI_WIDGET)
             target_compile_definitions(${_canvas_target} PRIVATE JANUS_ENABLE_QRHI_WIDGET=1)
             target_link_libraries(${_canvas_target} PRIVATE Qt6::GuiPrivate)

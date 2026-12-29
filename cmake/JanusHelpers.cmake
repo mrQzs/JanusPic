@@ -172,3 +172,64 @@ function(janus_add_plugin_engine target)
         target_link_libraries(${target} PRIVATE Threads::Threads)
     endif()
 endfunction()
+
+# Attach ISA-specific translation units to a target so higher-ISA instructions
+# (SSE4.2 / AVX2+FMA / ARM64 NEON) stay isolated to their dedicated TUs and
+# never leak into baseline headers or non-AVX2 code paths.
+#
+#   janus_target_simd_sources(<target>
+#       [SSE42 <files...>]
+#       [AVX2  <files...>]
+#       [NEON  <files...>])
+function(janus_target_simd_sources target)
+    set(options)
+    set(oneValue)
+    set(multiValue SSE42 AVX2 NEON)
+    cmake_parse_arguments(SIMD "${options}" "${oneValue}" "${multiValue}" ${ARGN})
+
+    set(_arch "${CMAKE_SYSTEM_PROCESSOR}")
+    if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+        list(LENGTH CMAKE_OSX_ARCHITECTURES _osx_arch_count)
+        if(_osx_arch_count EQUAL 1)
+            list(GET CMAKE_OSX_ARCHITECTURES 0 _arch)
+        else()
+            # Universal binary builds are not used; fall back to scalar if multi-arch.
+            set(_arch "universal")
+        endif()
+    endif()
+    string(TOLOWER "${_arch}" _arch_lower)
+
+    if(_arch_lower MATCHES "^(x86_64|amd64)$")
+        if(SIMD_SSE42)
+            target_sources(${target} PRIVATE ${SIMD_SSE42})
+            if(MSVC)
+                set_source_files_properties(${SIMD_SSE42} PROPERTIES
+                    COMPILE_OPTIONS "/fp:precise")
+            elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+                set_source_files_properties(${SIMD_SSE42} PROPERTIES
+                    COMPILE_OPTIONS "-msse4.2;-ffp-contract=off")
+            endif()
+        endif()
+        if(SIMD_AVX2)
+            target_sources(${target} PRIVATE ${SIMD_AVX2})
+            if(MSVC)
+                set_source_files_properties(${SIMD_AVX2} PROPERTIES
+                    COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
+            elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+                set_source_files_properties(${SIMD_AVX2} PROPERTIES
+                    COMPILE_OPTIONS "-mavx2;-mfma;-ffp-contract=off")
+            endif()
+        endif()
+    elseif(_arch_lower MATCHES "^(arm64|aarch64)$")
+        if(SIMD_NEON)
+            target_sources(${target} PRIVATE ${SIMD_NEON})
+            if(MSVC)
+                set_source_files_properties(${SIMD_NEON} PROPERTIES
+                    COMPILE_OPTIONS "/fp:precise")
+            elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+                set_source_files_properties(${SIMD_NEON} PROPERTIES
+                    COMPILE_OPTIONS "-ffp-contract=off")
+            endif()
+        endif()
+    endif()
+endfunction()

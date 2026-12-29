@@ -17,7 +17,7 @@
 #include <QThread>
 
 #ifndef JANUS_MARKET_HOST_VERSION
-#define JANUS_MARKET_HOST_VERSION "1.0.0"
+#define JANUS_MARKET_HOST_VERSION "1.0.1"
 #endif
 #ifndef JANUS_MARKET_BUILD_TYPE
 #define JANUS_MARKET_BUILD_TYPE "Release"

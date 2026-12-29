@@ -93,6 +93,7 @@ struct Request {
     int deviceId = 0;
     QString providerLibraryPath;
     QString providerLibrarySha256;
+    QString modelCacheDir;
 };
 
 // ORT 失败时的原文(DirectML 的 HRESULT 在里面),作为 detail 带回宿主,只用于诊断信息。
@@ -212,6 +213,16 @@ Request readRequest(const QString& path, int& responseProtocol) {
                     && QFileInfo(request.providerLibraryPath).isAbsolute()
                     && QFileInfo(request.providerLibraryPath).dir() == QFileInfo(request.runtimePath).dir(),
                     "invalid_asset_path");
+        }
+    }
+    const auto cacheDirValue = object.value(QStringLiteral("modelCacheDir"));
+    if (!cacheDirValue.isUndefined()) {
+        require(provider == QStringLiteral("coreml") && cacheDirValue.isString(), "invalid_cache_path");
+        request.modelCacheDir = cacheDirValue.toString();
+        if (!request.modelCacheDir.isEmpty()) {
+            require(!request.modelCacheDir.contains(QChar(u'\0'))
+                    && QFileInfo(request.modelCacheDir).isAbsolute(),
+                    "invalid_cache_path");
         }
     }
     return request;
@@ -481,24 +492,15 @@ public:
                                        &rawEnvironment), "runtime_initialization_failed");
         environment = own(rawEnvironment, api->ReleaseEnv);
         runtime.checked(api->DisableTelemetryEvents(environment.get()), "runtime_configuration_failed");
-        OrtSessionOptions* rawOptions = nullptr;
-        runtime.checked(api->CreateSessionOptions(&rawOptions), "runtime_configuration_failed");
-        auto options = own(rawOptions, api->ReleaseSessionOptions);
         const bool inpaintDiagnostics = request.protocol == 3 && janus::base::perfEnabled();
         const auto profile = janus::ai::detail::selectInpaintSessionProfile(
             request.protocol, inpaintDiagnostics,
             inpaintDiagnostics ? qgetenv(janus::ai::detail::kInpaintSessionProfileEnvironment) : QByteArray{});
-        runtime.checked(api->SetSessionExecutionMode(options.get(), profile.executionMode), "runtime_configuration_failed");
         if (!profile.valid()) {
             janus::base::PerfScope invalidProfile("ai.inpaint.session_configuration");
             invalidProfile.outcome("invalid_profile");
             janus::base::perfCounter("ai.inpaint.session_profile_invalid", 1);
             throw Failure("runtime_configuration_failed");
-        }
-        runtime.checked(api->SetSessionGraphOptimizationLevel(options.get(), profile.graphLevel), "runtime_configuration_failed");
-        if (profile.disablePrepacking) {
-            runtime.checked(api->AddSessionConfigEntry(options.get(), "session.disable_prepacking", "1"),
-                            "runtime_configuration_failed");
         }
         if (inpaintDiagnostics) {
             janus::base::perfCounter("ai.inpaint.session_profile", static_cast<int>(profile.profile));
@@ -509,74 +511,146 @@ public:
             janus::base::perfCounter("ai.inpaint.execution_mode", static_cast<int>(profile.executionMode));
             janus::base::perfCounter("ai.inpaint.inter_op_threads", profile.interOpThreads);
         }
-        // Avoid retaining BiRefNet intermediates or the varying edge-tile sizes of
-        // super resolution. Ordinary allocations keep peak commit predictable.
-        runtime.checked(api->DisableCpuMemArena(options.get()), "runtime_configuration_failed");
-        runtime.checked(api->DisableMemPattern(options.get()), "runtime_configuration_failed");
-        runtime.checked(api->SetIntraOpNumThreads(options.get(), request.threads), "runtime_configuration_failed");
-        runtime.checked(api->SetInterOpNumThreads(options.get(), profile.interOpThreads), "runtime_configuration_failed");
-        if (request.provider == QStringLiteral("dml")) {
-            // DirectML 要求顺序执行、不用内存模式(后者上面已关)。
-            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
-            const OrtDmlApiPrefix* dml = nullptr;
-            runtime.checked(api->GetExecutionProviderApi("DML", runtime.version, reinterpret_cast<const void**>(&dml)),
-                            "gpu_unavailable");
-            require(dml != nullptr && dml->appendDml != nullptr, "gpu_unavailable");
-            runtime.checked(dml->appendDml(options.get(), request.deviceId), "gpu_unavailable");
-        } else if (request.provider == QStringLiteral("coreml")) {
-            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
-            const char* keys[] = {"EnableOnSubgraphs", "MLComputeUnits"};
-            const char* values[] = {"1", "ALL"};
-            OrtStatus* coremlStatus = api->SessionOptionsAppendExecutionProvider
-                ? api->SessionOptionsAppendExecutionProvider(options.get(), "CoreML", keys, values, 2)
-                : nullptr;
-            if (!api->SessionOptionsAppendExecutionProvider || coremlStatus) {
-                if (coremlStatus) api->ReleaseStatus(coremlStatus);
-                using CoreMlAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*, uint32_t);
-                const auto appendCoreMl = reinterpret_cast<CoreMlAppendFn>(
-                    runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_CoreML"));
-                require(appendCoreMl != nullptr, "gpu_unavailable");
-                runtime.checked(appendCoreMl(options.get(), 0x002u), "gpu_unavailable");
-            }
-        } else if (request.provider == QStringLiteral("cuda")) {
-            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
-            OrtCUDAProviderOptions cudaOpts{};
-            cudaOpts.device_id = request.deviceId;
-            runtime.checked(api->SessionOptionsAppendExecutionProvider_CUDA(options.get(), &cudaOpts), "gpu_unavailable");
-        } else if (request.provider == QStringLiteral("openvino")) {
-            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
-            const char* keys[] = {"device_type"};
-            const char* values[] = {"GPU"};
-            if (api->SessionOptionsAppendExecutionProvider_OpenVINO_V2) {
-                runtime.checked(api->SessionOptionsAppendExecutionProvider_OpenVINO_V2(options.get(), keys, values, 1),
-                                "gpu_unavailable");
-            } else if (api->SessionOptionsAppendExecutionProvider) {
-                runtime.checked(api->SessionOptionsAppendExecutionProvider(options.get(), "OpenVINO", keys, values, 1),
-                                "gpu_unavailable");
-            } else {
-                require(false, "gpu_unavailable");
-            }
-        } else if (request.provider == QStringLiteral("nnrt")) {
-            runtime.checked(api->SetSessionExecutionMode(options.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
-            using NnrtAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*);
-            const auto appendNnrt = reinterpret_cast<NnrtAppendFn>(
-                runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_Nnrt"));
-            if (appendNnrt) {
-                runtime.checked(appendNnrt(options.get()), "gpu_unavailable");
-            } else if (api->SessionOptionsAppendExecutionProvider) {
-                runtime.checked(api->SessionOptionsAppendExecutionProvider(options.get(), "NNRt", nullptr, nullptr, 0),
-                                "gpu_unavailable");
-            } else {
-                require(false, "gpu_unavailable");
-            }
-        }
-        runtime.checked(api->AddSessionConfigEntry(options.get(), "session.intra_op.allow_spinning", "0"), "runtime_configuration_failed");
-        runtime.checked(api->AddSessionConfigEntry(options.get(), "session.inter_op.allow_spinning", "0"), "runtime_configuration_failed");
+
+        const QByteArray writableCoreMlCache = [&]() -> QByteArray {
+            if (request.provider != QStringLiteral("coreml") || request.modelCacheDir.isEmpty())
+                return {};
+            const QFileInfo existing(request.modelCacheDir);
+            if (existing.exists() && (!existing.isDir() || existing.isSymLink()))
+                return {};
+            if (!QDir().mkpath(request.modelCacheDir))
+                return {};
+            const QString probePath = QDir(request.modelCacheDir).filePath(
+                QStringLiteral(".janus-cache-probe-%1").arg(QCoreApplication::applicationPid()));
+            QFile probe(probePath);
+            if (!probe.open(QIODevice::WriteOnly))
+                return {};
+            const bool wrote = (probe.write("1", 1) == 1) && probe.flush();
+            probe.close();
+            QFile::remove(probePath);
+            return wrote ? QDir::cleanPath(request.modelCacheDir).toUtf8() : QByteArray{};
+        }();
 
         const auto optimizerFlag = inpaintDiagnostics
             ? qgetenv(janus::ai::detail::kInpaintOptimizerLogEnvironment) : QByteArray{};
-        optimizerObserver.configure(api, options.get(), janus::ai::detail::optimizerObservationEnabled(
-            request.protocol, inpaintDiagnostics, {optimizerFlag.constData(), size_t(optimizerFlag.size())}));
+        const bool observeOptimizer = janus::ai::detail::optimizerObservationEnabled(
+            request.protocol, inpaintDiagnostics,
+            {optimizerFlag.constData(), size_t(optimizerFlag.size())});
+
+        bool usedCoreMlCache = false;
+        bool usedCoreMlProgram = false;
+        auto makeSessionOptions = [&](bool allowCoreMlCache, bool allowCoreMlProgram) {
+            OrtSessionOptions* rawOptions = nullptr;
+            runtime.checked(api->CreateSessionOptions(&rawOptions), "runtime_configuration_failed");
+            auto opts = own(rawOptions, api->ReleaseSessionOptions);
+            runtime.checked(api->SetSessionExecutionMode(opts.get(), profile.executionMode), "runtime_configuration_failed");
+            runtime.checked(api->SetSessionGraphOptimizationLevel(opts.get(), profile.graphLevel), "runtime_configuration_failed");
+            if (profile.disablePrepacking) {
+                runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.disable_prepacking", "1"),
+                                "runtime_configuration_failed");
+            }
+            // Avoid retaining BiRefNet intermediates or the varying edge-tile sizes of
+            // super resolution. Ordinary allocations keep peak commit predictable.
+            runtime.checked(api->DisableCpuMemArena(opts.get()), "runtime_configuration_failed");
+            runtime.checked(api->DisableMemPattern(opts.get()), "runtime_configuration_failed");
+            runtime.checked(api->SetIntraOpNumThreads(opts.get(), request.threads), "runtime_configuration_failed");
+            runtime.checked(api->SetInterOpNumThreads(opts.get(), profile.interOpThreads), "runtime_configuration_failed");
+
+            if (request.provider == QStringLiteral("dml")) {
+                // DirectML 要求顺序执行、不用内存模式(后者上面已关)。
+                runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+                const OrtDmlApiPrefix* dml = nullptr;
+                runtime.checked(api->GetExecutionProviderApi("DML", runtime.version, reinterpret_cast<const void**>(&dml)),
+                                "gpu_unavailable");
+                require(dml != nullptr && dml->appendDml != nullptr, "gpu_unavailable");
+                runtime.checked(dml->appendDml(opts.get(), request.deviceId), "gpu_unavailable");
+            } else if (request.provider == QStringLiteral("coreml")) {
+                runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+                bool appended = false;
+                if (api->SessionOptionsAppendExecutionProvider) {
+                    auto tryAppendCoreMl = [&](bool withCache, bool withMlProgram) -> bool {
+                        std::vector<const char*> keys{"EnableOnSubgraphs", "MLComputeUnits"};
+                        std::vector<const char*> values{"1", "ALL"};
+                        if (withMlProgram) {
+                            keys.push_back("ModelFormat");
+                            values.push_back("MLProgram");
+                        }
+                        if (withCache && !writableCoreMlCache.isEmpty()) {
+                            keys.push_back("ModelCacheDirectory");
+                            values.push_back(writableCoreMlCache.constData());
+                        }
+                        OrtStatus* st = api->SessionOptionsAppendExecutionProvider(
+                            opts.get(), "CoreML", keys.data(), values.data(), keys.size());
+                        if (!st) {
+                            usedCoreMlCache = withCache && !writableCoreMlCache.isEmpty();
+                            usedCoreMlProgram = withMlProgram;
+                            return true;
+                        }
+                        api->ReleaseStatus(st);
+                        return false;
+                    };
+#if defined(__aarch64__) || defined(__arm64__)
+                    const bool wantMlProgram = allowCoreMlProgram;
+#else
+                    Q_UNUSED(allowCoreMlProgram);
+                    const bool wantMlProgram = false;
+#endif
+                    const bool wantCache = allowCoreMlCache && !writableCoreMlCache.isEmpty();
+                    if (wantCache && wantMlProgram)
+                        appended = tryAppendCoreMl(true, true);
+                    if (!appended && wantCache)
+                        appended = tryAppendCoreMl(true, false);
+                    if (!appended && wantMlProgram)
+                        appended = tryAppendCoreMl(false, true);
+                    if (!appended)
+                        appended = tryAppendCoreMl(false, false);
+                }
+                if (!appended) {
+                    using CoreMlAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*, uint32_t);
+                    const auto appendCoreMl = reinterpret_cast<CoreMlAppendFn>(
+                        runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_CoreML"));
+                    require(appendCoreMl != nullptr, "gpu_unavailable");
+                    runtime.checked(appendCoreMl(opts.get(), 0x002u), "gpu_unavailable");
+                }
+            } else if (request.provider == QStringLiteral("cuda")) {
+                runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+                OrtCUDAProviderOptions cudaOpts{};
+                cudaOpts.device_id = request.deviceId;
+                runtime.checked(api->SessionOptionsAppendExecutionProvider_CUDA(opts.get(), &cudaOpts), "gpu_unavailable");
+            } else if (request.provider == QStringLiteral("openvino")) {
+                runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+                const char* keys[] = {"device_type"};
+                const char* values[] = {"GPU"};
+                if (api->SessionOptionsAppendExecutionProvider_OpenVINO_V2) {
+                    runtime.checked(api->SessionOptionsAppendExecutionProvider_OpenVINO_V2(opts.get(), keys, values, 1),
+                                    "gpu_unavailable");
+                } else if (api->SessionOptionsAppendExecutionProvider) {
+                    runtime.checked(api->SessionOptionsAppendExecutionProvider(opts.get(), "OpenVINO", keys, values, 1),
+                                    "gpu_unavailable");
+                } else {
+                    require(false, "gpu_unavailable");
+                }
+            } else if (request.provider == QStringLiteral("nnrt")) {
+                runtime.checked(api->SetSessionExecutionMode(opts.get(), ORT_SEQUENTIAL), "gpu_configuration_failed");
+                using NnrtAppendFn = OrtStatusPtr(ORT_API_CALL*)(OrtSessionOptions*);
+                const auto appendNnrt = reinterpret_cast<NnrtAppendFn>(
+                    runtime.library.resolve("OrtSessionOptionsAppendExecutionProvider_Nnrt"));
+                if (appendNnrt) {
+                    runtime.checked(appendNnrt(opts.get()), "gpu_unavailable");
+                } else if (api->SessionOptionsAppendExecutionProvider) {
+                    runtime.checked(api->SessionOptionsAppendExecutionProvider(opts.get(), "NNRt", nullptr, nullptr, 0),
+                                    "gpu_unavailable");
+                } else {
+                    require(false, "gpu_unavailable");
+                }
+            }
+            runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.intra_op.allow_spinning", "0"), "runtime_configuration_failed");
+            runtime.checked(api->AddSessionConfigEntry(opts.get(), "session.inter_op.allow_spinning", "0"), "runtime_configuration_failed");
+            optimizerObserver.configure(api, opts.get(), observeOptimizer);
+            return opts;
+        };
+
+        auto options = makeSessionOptions(true, true);
 
         // An in-memory model has no path from which to resolve ONNX external data.
         // The approved artifacts are single-file models; ancillary initializers or
@@ -586,9 +660,34 @@ public:
         janus::base::PerfScope stage("ai.ort_create_session", {}, model.size());
         optimizerObserver.start(stage.context());
         const auto stopOptimizerObservation = qScopeGuard([&] { optimizerObserver.stop(); });
-        runtime.checked(api->CreateSessionFromArray(environment.get(), model.constData(),
-                                                    static_cast<size_t>(model.size()),
-                                                    options.get(), &rawSession), "model_load_failed");
+        OrtStatus* createStatus = api->CreateSessionFromArray(
+            environment.get(), model.constData(), static_cast<size_t>(model.size()),
+            options.get(), &rawSession);
+        // FM-07: If a corrupt precompiled CoreML cache entry or MLProgram compilation
+        // fails session initialization, purge the cache directory and retry clean CoreML.
+        if (createStatus && request.provider == QStringLiteral("coreml")
+            && (usedCoreMlCache || usedCoreMlProgram)) {
+            api->ReleaseStatus(createStatus);
+            createStatus = nullptr;
+            if (usedCoreMlCache && !request.modelCacheDir.isEmpty()) {
+                QDir cacheDir(request.modelCacheDir);
+                for (const QFileInfo& entry : cacheDir.entryInfoList(
+                         QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden)) {
+                    if (entry.isDir() && !entry.isSymLink())
+                        QDir(entry.absoluteFilePath()).removeRecursively();
+                    else
+                        QFile::remove(entry.absoluteFilePath());
+                }
+            }
+            janus::base::perfCounter("ai.coreml.cache_recovery_retry", 1);
+            usedCoreMlCache = false;
+            usedCoreMlProgram = false;
+            options = makeSessionOptions(false, false);
+            createStatus = api->CreateSessionFromArray(
+                environment.get(), model.constData(), static_cast<size_t>(model.size()),
+                options.get(), &rawSession);
+        }
+        runtime.checked(createStatus, "model_load_failed");
         }
         session = own(rawSession, api->ReleaseSession);
         model.clear();

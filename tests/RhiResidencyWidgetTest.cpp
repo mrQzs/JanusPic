@@ -1,6 +1,7 @@
 #include "RhiResidencyWidget.h"
 #include "ImageView.h"
 #include "PyramidRenderer.h"
+#include "UmaImageAllocator.h"
 #include "janus/ui/GpuProbe.h"
 #include "NativeWindowCapture.h"
 
@@ -16,6 +17,7 @@
 #include <QTimer>
 #include <qrhiwidget.h>
 #include <limits>
+#include <vector>
 
 using Widget = janus::ui::RhiResidencyWidget;
 using Result = Widget::ReadbackResult;
@@ -1040,6 +1042,159 @@ private slots:
             QCOMPARE(res.image.format(), QImage::Format_RGBA8888_Premultiplied);
             QCOMPARE(res.image, rgbaPremul);
         }
+    }
+
+    void umaBridgeRejectsUnalignedQImageAndFallsBackCleanly()
+    {
+        using janus::ui::UmaAllocationInfo;
+        using janus::ui::UmaImageAllocator;
+
+        // Invalid dimensions and null pointer boundary checks (FM-05).
+        QVERIFY(UmaImageAllocator::allocate(QSize(0, 32), QImage::Format_ARGB32).isNull());
+        QVERIFY(UmaImageAllocator::allocate(QSize(32, -1), QImage::Format_ARGB32).isNull());
+        QVERIFY(!UmaImageAllocator::lookupAllocation(nullptr));
+
+        // Unaligned external buffer + non-256-byte row stride must never be treated as UMA.
+        constexpr int w = 33;
+        constexpr int h = 24;
+        constexpr int oddStride = w * 4 + 12;
+        std::vector<uchar> rawStorage(static_cast<size_t>(oddStride * h + 128), 0);
+        uchar *unalignedPtr = rawStorage.data() + 64;
+        if ((reinterpret_cast<uintptr_t>(unalignedPtr) % 4096u) == 0u)
+            unalignedPtr += 64;
+
+        QImage unalignedView(unalignedPtr, w, h, oddStride, QImage::Format_RGBA8888);
+        unalignedView.fill(QColor(35, 145, 215, 255));
+        unalignedView.setPixelColor(w - 1, h - 1, QColor(240, 90, 40, 180));
+        QVERIFY(!UmaImageAllocator::lookupAllocation(unalignedView.constBits()));
+
+        // Offset pointer inside a genuine UMA buffer (e.g. sub-rect view) must also be rejected.
+        QImage genuine = UmaImageAllocator::allocate(QSize(128, 128), QImage::Format_RGBA8888);
+        QVERIFY(!genuine.isNull());
+        QVERIFY(!UmaImageAllocator::lookupAllocation(genuine.constBits() + 64));
+
+        Widget nullWidget;
+        nullWidget.setTile(unalignedView);
+        QCOMPARE(nullWidget.residencyState(), Widget::ResidencyState::UploadPending);
+        QVERIFY(!nullWidget.isZeroCopyUmaTextureResident());
+        const Result cpuRb = nullWidget.readbackTile();
+        QVERIFY(cpuRb.succeeded());
+        QCOMPARE(cpuRb.image.pixelColor(0, 0), QColor(35, 145, 215, 255));
+        QCOMPARE(cpuRb.image.pixelColor(w - 1, h - 1), QColor(240, 90, 40, 180));
+
+        if (!nativeReadbackEnabled())
+            return;
+
+        Widget nativeWidget;
+        QVERIFY(nativeWidget.setBackend(nativeReadbackBackend()));
+        nativeWidget.setTile(unalignedView);
+        nativeWidget.resize(64, 48);
+        nativeWidget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&nativeWidget));
+        QTRY_COMPARE_WITH_TIMEOUT(nativeWidget.residencyState(),
+                                  Widget::ResidencyState::TextureResident, 5000);
+        QVERIFY(!nativeWidget.isZeroCopyUmaTextureResident());
+
+        QSignalSpy completed(&nativeWidget, &Widget::readbackFinished);
+        const quint64 reqId = nativeWidget.requestReadback();
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+        const Result res = resultFor(completed, reqId);
+        QVERIFY(res.succeeded());
+        QCOMPARE(res.source, Widget::ReadbackSource::RhiTexture);
+        QCOMPARE(res.image.size(), QSize(w, h));
+        QCOMPARE(res.image.pixelColor(0, 0), QColor(35, 145, 215, 255));
+        QCOMPARE(res.image.pixelColor(w - 1, h - 1), QColor(240, 90, 40, 180));
+    }
+
+    void umaZeroCopySurvivesConcurrentCpuQImageMutationViaCow()
+    {
+        using janus::ui::UmaAllocationInfo;
+        using janus::ui::UmaImageAllocator;
+
+        // 500x300 exercises non-power-of-two width (2000 B payload vs 2048 B aligned row stride)
+        // and non-multiple-of-page total payload (614,400 B rounded up to 16 KiB pages).
+        const QSize testSize(500, 300);
+        const QColor fillCol(42, 168, 224, 255);
+        const QColor cornerCol(250, 80, 30, 192);
+
+        QImage umaImg = UmaImageAllocator::allocate(testSize, QImage::Format_ARGB32);
+        QVERIFY(!umaImg.isNull());
+        umaImg.fill(fillCol);
+        umaImg.setPixelColor(testSize.width() - 1, testSize.height() - 1, cornerCol);
+        const QImage expectedSnapshot = umaImg.copy();
+        const uchar *originalBits = umaImg.constBits();
+
+#if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
+        QVERIFY(UmaImageAllocator::isSupportedOnHost());
+        UmaAllocationInfo info{};
+        QVERIFY(UmaImageAllocator::lookupAllocation(originalBits, &info));
+        QCOMPARE(reinterpret_cast<uintptr_t>(originalBits) % UmaImageAllocator::hostPageSize(),
+                 uintptr_t(0));
+        QCOMPARE(umaImg.bytesPerLine() % UmaImageAllocator::kRowAlignmentBytes, 0);
+        QCOMPARE(info.allocatedBytes % UmaImageAllocator::hostPageSize(), size_t(0));
+        QVERIFY(info.allocatedBytes >= size_t(umaImg.bytesPerLine()) * size_t(umaImg.height()));
+
+        // Already-UMA image is not reallocated; plain large QImage is promoted cleanly.
+        const QImage idempotent = UmaImageAllocator::promoteIfEligible(umaImg);
+        QCOMPARE(idempotent.constBits(), originalBits);
+        QImage plain(testSize, QImage::Format_ARGB32);
+        plain.fill(fillCol);
+        const QImage promoted = UmaImageAllocator::promoteIfEligible(plain);
+        QVERIFY(UmaImageAllocator::lookupAllocation(promoted.constBits()));
+#else
+        QVERIFY(!UmaImageAllocator::isSupportedOnHost());
+        QVERIFY(!UmaImageAllocator::lookupAllocation(originalBits));
+#endif
+
+        // Offscreen Null backend COW check.
+        {
+            QImage callerCopy = umaImg;
+            Widget nullWidget;
+            nullWidget.setTile(callerCopy);
+            QCOMPARE(nullWidget.cpuTile().constBits(), originalBits);
+            callerCopy.fill(QColor(255, 0, 255, 255));
+            QVERIFY(callerCopy.constBits() != originalBits);
+            QCOMPARE(nullWidget.cpuTile().pixelColor(0, 0), fillCol);
+            QCOMPARE(nullWidget.cpuTile().pixelColor(testSize.width() - 1, testSize.height() - 1),
+                     cornerCol);
+        }
+
+        if (!nativeReadbackEnabled())
+            return;
+
+        Widget nativeWidget;
+        QVERIFY(nativeWidget.setBackend(nativeReadbackBackend()));
+        nativeWidget.setTile(umaImg);
+        nativeWidget.resize(128, 96);
+        nativeWidget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&nativeWidget));
+        QTRY_COMPARE_WITH_TIMEOUT(nativeWidget.residencyState(),
+                                  Widget::ResidencyState::TextureResident, 5000);
+
+#if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
+        QVERIFY(nativeWidget.isZeroCopyUmaTextureResident());
+#else
+        QVERIFY(!nativeWidget.isZeroCopyUmaTextureResident());
+#endif
+
+        // FM-06: Mutate the caller's QImage on the CPU while the GPU texture is resident.
+        // Qt COW must detach umaImg onto a new buffer while Metal keeps reading originalBits.
+        umaImg.fill(QColor(255, 0, 255, 255));
+        umaImg.scanLine(0)[0] = 0x11;
+        QVERIFY(umaImg.constBits() != originalBits);
+        QCOMPARE(nativeWidget.cpuTile().constBits(), originalBits);
+
+        QSignalSpy completed(&nativeWidget, &Widget::readbackFinished);
+        const quint64 reqId = nativeWidget.requestReadback();
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 5000);
+        const Result res = resultFor(completed, reqId);
+        QVERIFY(res.succeeded());
+        QCOMPARE(res.source, Widget::ReadbackSource::RhiTexture);
+        QCOMPARE(res.image, expectedSnapshot);
+
+        // Release widget texture + remaining CPU holders and confirm registry cleanup.
+        nativeWidget.setTile(QImage());
+        QVERIFY(!nativeWidget.isZeroCopyUmaTextureResident());
     }
 };
 

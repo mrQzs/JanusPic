@@ -2,6 +2,7 @@
 #include "ConvertEngine.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ImageAttributes.h"
+#include "janus/core/ImageFilterSimd.h"
 #include "janus/core/Precision.h"   // 16f:位深分派 + 行级归一化读写
 
 #if JANUS_CONVERT_HAS_LIBRAW
@@ -77,152 +78,12 @@ void parallelBands(int total, int chunks, Fn&& fn) {
     fn(pos, total);
 }
 
-// 单趟水平 + 垂直滑动窗口盒式模糊；重复三次近似高斯。radius<1 原样返回。
-// 垂直阶段改为按列条带行主序遍历 + 预分配累加行，消除 12.6MP 跨行跳跃缓存抖动，
-// 与原逐列实现逐位一致。
-QImage boxBlur(const QImage& src, int radius) {
-    if (radius < 1 || src.isNull()) return src;
-    QImage img = src.convertToFormat(QImage::Format_ARGB32);
-    const int w = img.width(), h = img.height();
-    QImage tmp(w, h, QImage::Format_ARGB32);
-    uchar* imgBase = img.bits();
-    uchar* tmpBase = tmp.bits();
-    const qsizetype imgBpl = img.bytesPerLine();
-    const qsizetype tmpBpl = tmp.bytesPerLine();
-    const int chunks = plannedConvertChunks(w, h);
-    const quint32 win = quint32(2 * radius + 1);
-    std::vector<quint32> sums(size_t(w) * 3);
-
-    for (int pass = 0; pass < 3; ++pass) {
-        // 水平：按行条带并行
-        parallelBands(h, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, radius, win](int y0, int y1) noexcept {
-            for (int y = y0; y < y1; ++y) {
-                const QRgb* in = reinterpret_cast<const QRgb*>(imgBase + qsizetype(y) * imgBpl);
-                QRgb* out = reinterpret_cast<QRgb*>(tmpBase + qsizetype(y) * tmpBpl);
-                quint32 sr = 0, sg = 0, sb = 0;
-                for (int x = -radius; x <= radius; ++x) {
-                    const QRgb p = in[std::clamp(x, 0, w - 1)];
-                    sr += quint32(qRed(p)); sg += quint32(qGreen(p)); sb += quint32(qBlue(p));
-                }
-                for (int x = 0; x < w; ++x) {
-                    out[x] = qRgb(int(sr / win), int(sg / win), int(sb / win));
-                    const QRgb add = in[std::clamp(x + radius + 1, 0, w - 1)];
-                    const QRgb sub = in[std::clamp(x - radius, 0, w - 1)];
-                    sr += quint32(qRed(add))   - quint32(qRed(sub));
-                    sg += quint32(qGreen(add)) - quint32(qGreen(sub));
-                    sb += quint32(qBlue(add))  - quint32(qBlue(sub));
-                }
-            }
-        });
-        // 垂直：按列条带并行，条带内行主序顺序访问（L1/L2 友好）
-        quint32* sumR = sums.data();
-        quint32* sumG = sumR + w;
-        quint32* sumB = sumG + w;
-        parallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, win, sumR, sumG, sumB](int x0, int x1) noexcept {
-            for (int x = x0; x < x1; ++x) { sumR[x] = 0; sumG[x] = 0; sumB[x] = 0; }
-            for (int y = -radius; y <= radius; ++y) {
-                const QRgb* row = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
-                for (int x = x0; x < x1; ++x) {
-                    const QRgb p = row[x];
-                    sumR[x] += quint32(qRed(p));
-                    sumG[x] += quint32(qGreen(p));
-                    sumB[x] += quint32(qBlue(p));
-                }
-            }
-            for (int y = 0; y < h; ++y) {
-                QRgb* out = reinterpret_cast<QRgb*>(imgBase + qsizetype(y) * imgBpl);
-                const QRgb* addRow = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y + radius + 1, 0, h - 1)) * tmpBpl);
-                const QRgb* subRow = reinterpret_cast<const QRgb*>(tmpBase + qsizetype(std::clamp(y - radius, 0, h - 1)) * tmpBpl);
-                for (int x = x0; x < x1; ++x) {
-                    out[x] = qRgb(int(sumR[x] / win), int(sumG[x] / win), int(sumB[x] / win));
-                    const QRgb add = addRow[x];
-                    const QRgb sub = subRow[x];
-                    sumR[x] += quint32(qRed(add))   - quint32(qRed(sub));
-                    sumG[x] += quint32(qGreen(add)) - quint32(qGreen(sub));
-                    sumB[x] += quint32(qBlue(add))  - quint32(qBlue(sub));
-                }
-            }
-        });
-    }
-    return img;
-}
-
-// 16f:16-bit 盒式模糊(与 8-bit 版逐行同构;QRgba64 通道 quint32 累加,
-// 窗口 2r+1 有限,65535×win 远离 2^32;无符号差值经模运算自洽)。
-// 注意:结果为 RGB-only 临时图(alpha 恒 65535),仅供 USM/降噪读 RGB 差值,
-// 最终 alpha 从原像素回写;勿当完整图使用。
-QImage boxBlurDeep(const QImage& src, int radius) {
-    if (radius < 1 || src.isNull()) return src;
-    QImage img = src;
-    const int w = img.width(), h = img.height();
-    QImage tmp(w, h, QImage::Format_RGBA64);
-    uchar* imgBase = img.bits();
-    uchar* tmpBase = tmp.bits();
-    const qsizetype imgBpl = img.bytesPerLine();
-    const qsizetype tmpBpl = tmp.bytesPerLine();
-    const int chunks = plannedConvertChunks(w, h);
-    const quint32 win = quint32(2 * radius + 1);
-    std::vector<quint32> sums(size_t(w) * 3);
-
-    for (int pass = 0; pass < 3; ++pass) {
-        parallelBands(h, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, w, radius, win](int y0, int y1) noexcept {
-            for (int y = y0; y < y1; ++y) {
-                const auto* in = reinterpret_cast<const QRgba64*>(imgBase + qsizetype(y) * imgBpl);
-                auto* out = reinterpret_cast<QRgba64*>(tmpBase + qsizetype(y) * tmpBpl);
-                quint32 sr = 0, sg = 0, sb = 0;
-                for (int x = -radius; x <= radius; ++x) {
-                    const QRgba64 p = in[std::clamp(x, 0, w - 1)];
-                    sr += p.red(); sg += p.green(); sb += p.blue();
-                }
-                for (int x = 0; x < w; ++x) {
-                    out[x] = qRgba64(quint16(sr / win), quint16(sg / win),
-                                     quint16(sb / win), 65535);
-                    const QRgba64 add = in[std::clamp(x + radius + 1, 0, w - 1)];
-                    const QRgba64 sub = in[std::clamp(x - radius, 0, w - 1)];
-                    sr += add.red()   - sub.red();
-                    sg += add.green() - sub.green();
-                    sb += add.blue()  - sub.blue();
-                }
-            }
-        });
-        quint32* sumR = sums.data();
-        quint32* sumG = sumR + w;
-        quint32* sumB = sumG + w;
-        parallelBands(w, chunks, [imgBase, tmpBase, imgBpl, tmpBpl, h, radius, win, sumR, sumG, sumB](int x0, int x1) noexcept {
-            for (int x = x0; x < x1; ++x) { sumR[x] = 0; sumG[x] = 0; sumB[x] = 0; }
-            for (int y = -radius; y <= radius; ++y) {
-                const auto* row = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y, 0, h - 1)) * tmpBpl);
-                for (int x = x0; x < x1; ++x) {
-                    const QRgba64 p = row[x];
-                    sumR[x] += p.red();
-                    sumG[x] += p.green();
-                    sumB[x] += p.blue();
-                }
-            }
-            for (int y = 0; y < h; ++y) {
-                auto* out = reinterpret_cast<QRgba64*>(imgBase + qsizetype(y) * imgBpl);
-                const auto* addRow = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y + radius + 1, 0, h - 1)) * tmpBpl);
-                const auto* subRow = reinterpret_cast<const QRgba64*>(tmpBase + qsizetype(std::clamp(y - radius, 0, h - 1)) * tmpBpl);
-                for (int x = x0; x < x1; ++x) {
-                    out[x] = qRgba64(quint16(sumR[x] / win), quint16(sumG[x] / win),
-                                     quint16(sumB[x] / win), 65535);
-                    const QRgba64 add = addRow[x];
-                    const QRgba64 sub = subRow[x];
-                    sumR[x] += add.red()   - sub.red();
-                    sumG[x] += add.green() - sub.green();
-                    sumB[x] += add.blue()  - sub.blue();
-                }
-            }
-        });
-    }
-    return img;
-}
-
-// 位深分派:deep 走 16-bit 模糊(8-bit 版入口会 convertToFormat(ARGB32)
-// 杀位深),8-bit 走原实现。
+// 位深分派:统一委托 janus::core::boxBlurRgb3Pass(行主序条带并行 + 精确倒数无除法 SIMD,
+// 与原逐行/逐列整数实现 100% 逐位一致)。
 QImage blurFor(const QImage& src, int radius) {
-    return janus::core::isDeepColor(src) ? boxBlurDeep(src, radius)
-                                         : boxBlur(src, radius);
+    return janus::core::boxBlurRgb3Pass(
+        janus::core::isDeepColor(src) ? src : src.convertToFormat(QImage::Format_ARGB32),
+        radius);
 }
 
 // USM：out = base + (base − blur(base, radius)) × amount。amount 可负（柔化）。

@@ -2,6 +2,7 @@
 #include "ImageView.h"
 #include "PyramidRenderer.h"
 #include "RhiResidencyWidget.h"
+#include "UmaImageAllocator.h"
 #include "UiPerf.h"
 #include "AerialOverlay.h"
 #include "GestureOverlay.h"      // F35 片5:手势反馈层
@@ -605,11 +606,15 @@ void ImageView::installRhiSource() {
             }
         }
         m_rhiExpectedGeneration = m_rhiCanvas->generation();
-    } else if (m_rhiSourceKey != m_displayBase.cacheKey()) {
-        m_rhiPresented = false;
-        m_rhiSourceKey = m_displayBase.cacheKey();
-        m_rhiCanvas->setTile(m_displayBase);
-        m_rhiExpectedGeneration = m_rhiCanvas->generation();
+    } else {
+        if (m_displayBase.constBits() != m_source.constBits())
+            m_displayBase = UmaImageAllocator::promoteIfEligible(m_displayBase);
+        if (m_rhiSourceKey != m_displayBase.cacheKey()) {
+            m_rhiPresented = false;
+            m_rhiSourceKey = m_displayBase.cacheKey();
+            m_rhiCanvas->setTile(m_displayBase);
+            m_rhiExpectedGeneration = m_rhiCanvas->generation();
+        }
     }
     syncRhiCanvas();
 }

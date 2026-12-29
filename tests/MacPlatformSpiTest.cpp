@@ -3,6 +3,7 @@
 #include "janus/base/Logger.h"
 #include "janus/base/TranslationManager.h"
 #include "janus/core/CoreContext.h"
+#include "janus/core/SystemThumbnailer.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/spi/UiShellPlatformSpi.h"
@@ -52,6 +53,7 @@ private slots:
     void macWindowChromeHandlesOffscreenWinIdSafely();
     void multiTabMainWindowPreservesCocoaFullSizeChrome();
     void fileBrowserToolbarClearsTrafficLightsWithoutHeightBloat();
+    void corruptImageAndUnsupportedFormatFallbackSafely();
 #endif
 };
 
@@ -366,6 +368,40 @@ void MacPlatformSpiTest::fileBrowserToolbarClearsTrafficLightsWithoutHeightBloat
     QVERIFY2(tb->height() <= 68,
              qPrintable(QStringLiteral("after theme change fbToolbar height=%1").arg(tb->height())));
     assertCocoaFullSizeChrome(fb);
+}
+
+void MacPlatformSpiTest::corruptImageAndUnsupportedFormatFallbackSafely() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    // Valid translucent RGBA PNG exercises ImageIO in-process decode + Accelerate vImage un-premultiply.
+    const QString alphaPng = QDir(tmp.path()).absoluteFilePath(QStringLiteral("translucent.png"));
+    {
+        QImage src(96, 64, QImage::Format_RGBA8888);
+        src.fill(QColor(200, 100, 40, 128));
+        QVERIFY(src.save(alphaPng, "PNG"));
+    }
+    const QImage thumb = janus::core::SystemThumbnailer::load(alphaPng, 64);
+    QVERIFY(!thumb.isNull());
+    QVERIFY(thumb.width() > 0 && thumb.width() <= 64);
+    QVERIFY(thumb.height() > 0 && thumb.height() <= 64);
+    const QColor center = thumb.pixelColor(thumb.width() / 2, thumb.height() / 2);
+    QVERIFY2(qAbs(center.alpha() - 128) <= 3, qPrintable(QString::number(center.alpha())));
+    // Must be straight (un-premultiplied) RGB ~(200, 100, 40), not premultiplied ~(100, 50, 20).
+    QVERIFY2(qAbs(center.red() - 200) <= 5, qPrintable(QString::number(center.red())));
+    QVERIFY2(qAbs(center.green() - 100) <= 5, qPrintable(QString::number(center.green())));
+    QVERIFY2(qAbs(center.blue() - 40) <= 5, qPrintable(QString::number(center.blue())));
+
+    // FM-08: Corrupt JPEG/HEIC headers and spoofed unknown extension return null QImage cleanly.
+    for (const QString& badName : {QStringLiteral("bad.jpg"), QStringLiteral("bad.heic"),
+                                   QStringLiteral("fake.unknownext")}) {
+        const QString badPath = QDir(tmp.path()).absoluteFilePath(badName);
+        QFile f(badPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("\xFF\xD8\x00\x00corrupt-header-payload", 26);
+        f.close();
+        QVERIFY(janus::core::SystemThumbnailer::load(badPath, 128).isNull());
+    }
 }
 #endif
 

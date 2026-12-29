@@ -1,5 +1,6 @@
 #include "RhiResidencyWidget.h"
 #include "PyramidRenderer.h"
+#include "UmaImageAllocator.h"
 #include "janus/ui/GpuProbe.h"
 
 #include <QColorSpace>
@@ -515,6 +516,10 @@ public:
     }
     int pendingReadbackCount() const noexcept { return m_requests.size(); }
     ResidencyState residencyState() const noexcept { return m_state; }
+    bool isZeroCopyUmaTextureResident() const noexcept
+    {
+        return m_state == ResidencyState::TextureResident && m_umaLease.isActive();
+    }
     quint64 generation() const noexcept { return m_generation; }
 
     QImage grabRenderedImage()
@@ -644,19 +649,21 @@ protected:
             m_verticesPending = false;
         }
         if (m_uploadPending) {
-            if (m_texture->format() == QRhiTexture::RGBA8 && isBgraStorageFormat(m_cpuTile.format())) {
-                const QImage fallbackUpload = convertBgraToRgbaEquivalent(m_cpuTile);
-                if (fallbackUpload.isNull()) {
-                    setState(ResidencyState::CpuFallback);
-                    cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
-                    cb->endPass();
-                    failRequests(QStringLiteral("The image could not be converted to the texture format."));
-                    reportFailure(QStringLiteral("The image could not be converted to the texture format."));
-                    return;
+            if (!m_umaLease.isActive()) {
+                if (m_texture->format() == QRhiTexture::RGBA8 && isBgraStorageFormat(m_cpuTile.format())) {
+                    const QImage fallbackUpload = convertBgraToRgbaEquivalent(m_cpuTile);
+                    if (fallbackUpload.isNull()) {
+                        setState(ResidencyState::CpuFallback);
+                        cb->beginPass(renderTarget(), clearColor(), {1.0f, 0});
+                        cb->endPass();
+                        failRequests(QStringLiteral("The image could not be converted to the texture format."));
+                        reportFailure(QStringLiteral("The image could not be converted to the texture format."));
+                        return;
+                    }
+                    updates->uploadTexture(m_texture.get(), fallbackUpload);
+                } else {
+                    updates->uploadTexture(m_texture.get(), m_cpuTile);
                 }
-                updates->uploadTexture(m_texture.get(), fallbackUpload);
-            } else {
-                updates->uploadTexture(m_texture.get(), m_cpuTile);
             }
             m_uploadPending = false;
             m_gpuGeneration = m_generation;
@@ -1166,6 +1173,7 @@ private:
         m_pipeline.reset();
         m_bindings.reset();
         m_texture.reset();
+        m_umaLease.reset();
         m_sampler.reset();
         m_uniforms.reset();
         m_vertices.reset();
@@ -1182,6 +1190,7 @@ private:
             m_pipeline.reset();
             m_bindings.reset();
             m_texture.reset();
+            m_umaLease.reset();
             m_textureDirty = false;
         }
         if (m_cpuTile.isNull()) {
@@ -1199,14 +1208,22 @@ private:
             m_pipeline.reset();
             m_bindings.reset();
             m_texture.reset();
+            m_umaLease.reset();
         }
         if (!m_texture) {
+            m_umaLease.reset();
             m_texture.reset(rhi()->newTexture(desiredFormat, m_cpuTile.size(), 1,
                                               QRhiTexture::UsedAsTransferSource));
-            if (!m_texture->create()) {
-                m_texture.reset();
-                setState(ResidencyState::CpuFallback);
-                return false;
+            const bool canDirectUma = !(desiredFormat == QRhiTexture::RGBA8
+                                        && isBgraStorageFormat(m_cpuTile.format()));
+            if (!canDirectUma || !tryBindMetalUmaTexture(rhi(), m_cpuTile, desiredFormat,
+                                                         m_texture.get(), m_umaLease)) {
+                m_umaLease.reset();
+                if (!m_texture->create()) {
+                    m_texture.reset();
+                    setState(ResidencyState::CpuFallback);
+                    return false;
+                }
             }
             m_uploadPending = true;
         }
@@ -1274,6 +1291,7 @@ private:
     Widget *m_owner = nullptr;
     QRhi *m_resourceRhi = nullptr;
     std::unique_ptr<QRhiTexture> m_texture;
+    MetalUmaLease m_umaLease;
     std::unique_ptr<QRhiBuffer> m_vertices, m_uniforms;
     std::unique_ptr<QRhiSampler> m_sampler;
     std::unique_ptr<QRhiShaderResourceBindings> m_bindings;
@@ -1354,6 +1372,7 @@ public:
     int pendingReadbackCount() const noexcept { return 0; }
     QImage grabRenderedImage() { return {}; }
     ResidencyState residencyState() const noexcept { return ResidencyState::CpuFallback; }
+    bool isZeroCopyUmaTextureResident() const noexcept { return false; }
     quint64 generation() const noexcept { return m_generation; }
 
 private:
@@ -1411,6 +1430,7 @@ QImage RhiResidencyWidget::grabRenderedImage()
     return m_impl->grabRenderedImage();
 }
 RhiResidencyWidget::ResidencyState RhiResidencyWidget::residencyState() const noexcept { return m_impl->residencyState(); }
+bool RhiResidencyWidget::isZeroCopyUmaTextureResident() const noexcept { return m_impl->isZeroCopyUmaTextureResident(); }
 quint64 RhiResidencyWidget::generation() const noexcept { return m_impl->generation(); }
 
 } // namespace janus::ui

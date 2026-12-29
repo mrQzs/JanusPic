@@ -274,7 +274,7 @@ void NapiCoreHost::hostThreadMain(const std::string& filesDir, const std::string
     if (!appPtr) {
         ownedApp = std::make_unique<QGuiApplication>(s_argc, s_argv);
         QCoreApplication::setApplicationName(QStringLiteral("JanusPic"));
-        QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+        QCoreApplication::setApplicationVersion(QStringLiteral("1.0.1"));
         appPtr = ownedApp.get();
     }
 

@@ -1,6 +1,6 @@
 {
   "name": "libjanus_napi.so",
   "types": "./index.d.ts",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "JanusPic HarmonyOS N-API C++20 core, canvas renderer, plugin, and AI bridge"
 }

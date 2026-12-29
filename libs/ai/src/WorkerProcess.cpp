@@ -146,7 +146,7 @@ Result runWorker(const QJsonObject& request, const QString& temporaryDirectory,
     cpu.insert(QStringLiteral("runtimePath"), request.value(QStringLiteral("cpuRuntimePath")));
     cpu.insert(QStringLiteral("runtimeSha256"), request.value(QStringLiteral("cpuRuntimeSha256")));
     for (const char* key : {"provider", "deviceId", "deviceName", "providerLibraryPath", "providerLibrarySha256",
-                            "cpuRuntimePath", "cpuRuntimeSha256"})
+                            "cpuRuntimePath", "cpuRuntimeSha256", "modelCacheDir"})
         cpu.remove(QLatin1String(key));
     QFile::remove(request.value(QStringLiteral("outputPath")).toString());   // 显卡那次可能留了半截输出
     return runWorkerOnce(cpu, temporaryDirectory, options, cancel);

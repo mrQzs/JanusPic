@@ -165,6 +165,8 @@ set(_sources
     src/ClipboardFileCache.cpp
     src/RhiResidencyWidget.cpp
     src/RhiResidencyWidget.h
+    src/UmaImageAllocator.cpp
+    src/UmaImageAllocator.h
     src/WindowGeometryPolicy.cpp
     ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/ClipboardFileCache.h
     ${PROJECT_SOURCE_DIR}/ui/include/janus/ui/WindowGeometryPolicy.h
@@ -273,6 +275,7 @@ if(WIN32)
 elseif(APPLE)
     list(APPEND _sources
         src/platform/macos/MacHandleSupport.h
+        src/platform/macos/MetalUmaTextureBridge_mac.mm
         src/platform/macos/UiShellBackend_mac.mm
         src/platform/macos/PaintDiagnostics_mac.mm
         src/platform/macos/MacWindowChrome.mm
@@ -355,6 +358,7 @@ elseif(APPLE)
         "-framework AppKit"
         "-framework CoreServices"
         "-framework ApplicationServices"
+        "-framework Metal"
         "-framework Security"
         "${JANUS_CUPS_LIBRARY}")
 elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)

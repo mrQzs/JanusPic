@@ -11,6 +11,7 @@ add_library(janus-imgkernel STATIC
     include/janus/imgkernel/Retinex.h
     include/janus/imgkernel/Warp.h
     src/Clahe.cpp
+    src/ImgKernelSimd.h
     src/KernelMath.h
     src/Kmeans.cpp
     src/Resample.cpp
@@ -28,4 +29,16 @@ target_link_libraries(janus-imgkernel PUBLIC Qt6::Gui janus::janus-base)
 set_target_properties(janus-imgkernel PROPERTIES
     POSITION_INDEPENDENT_CODE ON    # 消费方是 MODULE 插件
     DEBUG_POSTFIX             "d"
+)
+
+if(MSVC)
+    target_compile_options(janus-imgkernel PRIVATE "/fp:precise")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    target_compile_options(janus-imgkernel PRIVATE "-ffp-contract=off")
+endif()
+
+janus_target_simd_sources(janus-imgkernel
+    SSE42 src/ImgKernelSimd_sse42.cpp
+    AVX2  src/ImgKernelSimd_avx2.cpp
+    NEON  src/ImgKernelSimd_neon.cpp
 )

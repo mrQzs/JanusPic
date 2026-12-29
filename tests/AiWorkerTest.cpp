@@ -153,6 +153,7 @@ private slots:
     void rejectsCorruptModelOrContractWithRealOrt_data();
     void rejectsCorruptModelOrContractWithRealOrt();
     void rejectsUnknownProviderAndAllowsMultiEpValidation();
+    void coreMlModelCacheValidationAndCorruptOrReadOnlyFallback();
     void spawnManagedWorkerReturnsLivePidAndExecutes();
 };
 
@@ -826,6 +827,134 @@ void AiWorkerTest::rejectsUnknownProviderAndAllowsMultiEpValidation() {
         const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
         QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("asset_unavailable"));
     }
+}
+
+void AiWorkerTest::coreMlModelCacheValidationAndCorruptOrReadOnlyFallback() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    // FM-07a: Boundary validation rejects relative modelCacheDir or modelCacheDir with non-CoreML provider.
+    {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("provider")] = QStringLiteral("coreml");
+        req[QStringLiteral("modelCacheDir")] = QStringLiteral("relative/coreml-cache");
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+    {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("provider")] = QStringLiteral("cpu");
+        req[QStringLiteral("modelCacheDir")] = directory.filePath(QStringLiteral("cache-for-cpu"));
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+    {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("provider")] = QStringLiteral("coreml");
+        req[QStringLiteral("modelCacheDir")] = 12345;
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+    QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+    auto makeCoreMlRequest = [&](const QString& cachePath, const QString& outName) {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("modelPath")] = modelPath;
+        req[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(modelPath);
+        req[QStringLiteral("runtimePath")] = runtimePath;
+        req[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+        req[QStringLiteral("outputPath")] = directory.filePath(outName);
+        req[QStringLiteral("provider")] = QStringLiteral("coreml");
+        req[QStringLiteral("modelCacheDir")] = cachePath;
+        return req;
+    };
+
+    QImage input(32, 32, QImage::Format_RGB888);
+    input.fill(Qt::black);
+    for (int y = 0; y < 32; ++y) {
+        auto* row = input.scanLine(y);
+        for (int x = 16; x < 32; ++x) {
+            row[x * 3 + 0] = 255;
+            row[x * 3 + 1] = 255;
+            row[x * 3 + 2] = 255;
+        }
+    }
+    QVERIFY(input.save(directory.filePath(QStringLiteral("input.png")), "PNG"));
+
+    const QString validCacheDir = directory.filePath(QStringLiteral("coreml-cache"));
+#ifdef Q_OS_MACOS
+    // Warm cache creation + second-process cache reuse on macOS CoreML EP.
+    for (int pass = 0; pass < 2; ++pass) {
+        int exitCode = -1;
+        QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+        const auto lines = runSuccessLines(
+            makeCoreMlRequest(validCacheDir, QStringLiteral("alpha-pass-%1.png").arg(pass)),
+            directory, exitCode, exitStatus);
+        QCOMPARE(exitStatus, QProcess::NormalExit);
+        QCOMPARE(exitCode, 0);
+        QCOMPARE(lines.size(), 1);
+        QCOMPARE(lines.first().value(QStringLiteral("ok")).toBool(false), true);
+        QVERIFY(QDir(validCacheDir).exists());
+    }
+    const QImage pass0(directory.filePath(QStringLiteral("alpha-pass-0.png")));
+    const QImage pass1(directory.filePath(QStringLiteral("alpha-pass-1.png")));
+    QVERIFY(!pass0.isNull() && !pass1.isNull());
+    QCOMPARE(pass0.size(), pass1.size());
+
+    // FM-07b: Unwritable cache path (blocked by regular file) degrades cleanly without touching the file.
+    const QString fileBlockedCache = directory.filePath(QStringLiteral("readonly-blocker.file"));
+    QVERIFY(writeFile(fileBlockedCache, "immutable-marker"));
+    {
+        int exitCode = -1;
+        QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+        const auto lines = runSuccessLines(
+            makeCoreMlRequest(fileBlockedCache, QStringLiteral("alpha-blocked.png")),
+            directory, exitCode, exitStatus);
+        QCOMPARE(exitStatus, QProcess::NormalExit);
+        QCOMPARE(exitCode, 0);
+        QCOMPARE(lines.size(), 1);
+        QCOMPARE(lines.first().value(QStringLiteral("ok")).toBool(false), true);
+        QFile verifyBlocker(fileBlockedCache);
+        QVERIFY(verifyBlocker.open(QIODevice::ReadOnly));
+        QCOMPARE(verifyBlocker.readAll(), QByteArray("immutable-marker"));
+    }
+
+    // FM-07c: Pre-seeded corrupt entries inside ModelCacheDirectory fall back to clean CoreML inference.
+    const QString corruptCacheDir = directory.filePath(QStringLiteral("corrupt-coreml-cache"));
+    QVERIFY(QDir().mkpath(corruptCacheDir + QStringLiteral("/corrupt.mlmodelc")));
+    QVERIFY(writeFile(corruptCacheDir + QStringLiteral("/corrupt.mlmodelc/model.mil"), "CORRUPT_MIL"));
+    for (const QFileInfo& cachedEntry : QDir(validCacheDir).entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries)) {
+        const QString target = QDir(corruptCacheDir).filePath(cachedEntry.fileName());
+        if (cachedEntry.isDir()) {
+            QVERIFY(QDir().mkpath(target));
+            QVERIFY(writeFile(target + QStringLiteral("/coremldata.bin"), "CORRUPT_COREML_BIN"));
+            QVERIFY(writeFile(target + QStringLiteral("/model.mil"), "CORRUPT_MIL"));
+        } else {
+            QVERIFY(writeFile(target, "CORRUPT_CACHE_BLOB"));
+        }
+    }
+    {
+        int exitCode = -1;
+        QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+        const auto lines = runSuccessLines(
+            makeCoreMlRequest(corruptCacheDir, QStringLiteral("alpha-corrupt-recovered.png")),
+            directory, exitCode, exitStatus);
+        QCOMPARE(exitStatus, QProcess::NormalExit);
+        QCOMPARE(exitCode, 0);
+        QCOMPARE(lines.size(), 1);
+        QCOMPARE(lines.first().value(QStringLiteral("ok")).toBool(false), true);
+        QVERIFY(!QImage(directory.filePath(QStringLiteral("alpha-corrupt-recovered.png"))).isNull());
+    }
+#else
+    // Non-macOS hosts do not ship CoreML EP; worker must propagate explicit gpu_unavailable.
+    const auto resp = runFailure(
+        QJsonDocument(makeCoreMlRequest(validCacheDir, QStringLiteral("alpha-nonmac.png"))).toJson(),
+        directory);
+    QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("gpu_unavailable"));
+#endif
 }
 
 void AiWorkerTest::spawnManagedWorkerReturnsLivePidAndExecutes() {

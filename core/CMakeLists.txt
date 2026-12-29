@@ -23,6 +23,7 @@ set(_public_headers
     include/janus/core/DisplayColor.h
     include/janus/core/DuplicateFinder.h
     include/janus/core/ExrDisplay.h
+    include/janus/core/ImageFilterSimd.h
     include/janus/core/Precision.h
     include/janus/core/QuickSaver.h
     include/janus/core/RecentFiles.h
@@ -71,6 +72,8 @@ set(_sources
     src/XmpSidecar.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
+    src/CoreSimd.h
+    src/ImageFilterSimd.cpp
     src/Precision.cpp
     src/DisplayColor.cpp
     src/DuplicateFinder.cpp
@@ -197,6 +200,12 @@ janus_add_module(janus-core
 
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
+janus_target_simd_sources(janus-core
+    SSE42 src/CoreSimd_sse42.cpp
+    AVX2  src/CoreSimd_avx2.cpp
+    NEON  src/CoreSimd_neon.cpp
+)
+
 # F12/P37:SVG 矢量图预览。Qt6::Svg 为顶层必需组件(UI 已用),常驻无需门控。
 target_link_libraries(janus-core PRIVATE Qt6::Svg Qt6::Concurrent Qt6::Sql)   # B7-T5 RAW 行并行 + B5-T1 图库 SQLite 索引
 
@@ -225,10 +234,12 @@ elseif(APPLE)
     find_package(Iconv REQUIRED)
     target_link_libraries(janus-core PRIVATE
         Iconv::Iconv
+        "-framework Accelerate"
         "-framework CoreGraphics"
         "-framework CoreFoundation"
         "-framework AppKit"
         "-framework Foundation"
+        "-framework ImageIO"
         "-framework QuickLookThumbnailing"
         "-framework AVFoundation"
         "-framework CoreMedia")

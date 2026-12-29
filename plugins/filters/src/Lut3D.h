@@ -23,11 +23,8 @@ public:
     QImage apply(const QImage& src, double strength) const;
 
 private:
-    // 取格点 (r,g,b)（各 0..size-1）的输出色，分量 0..1。
-    void sampleNode(int r, int g, int b, double& outR, double& outG, double& outB) const;
-
     int            m_size = 0;            // LUT_3D_SIZE
-    QVector<float> m_data;                // size^3 * 3，行优先：idx = ((b*size)+g)*size+r
+    QVector<float> m_nodesRgba;           // size^3 * 4 ([R, G, B, 0.0f]), idx = (((b*size)+g)*size+r)*4
 };
 
 }  // namespace filters

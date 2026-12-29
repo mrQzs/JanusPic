@@ -16,6 +16,7 @@ class SystemThumbnailerTest : public QObject {
     Q_OBJECT
 private slots:
     void missingFileFailsGracefully();
+    void corruptAndZeroByteFilesFailSafely();
 #ifdef Q_OS_WIN
     void loadsShellThumbnailWhenAvailable();
 #endif
@@ -29,6 +30,34 @@ private slots:
 
 void SystemThumbnailerTest::missingFileFailsGracefully() {
     QVERIFY(SystemThumbnailer::load(QStringLiteral("Z:/no/such/file.jpg"), 128).isNull());
+}
+
+void SystemThumbnailerTest::corruptAndZeroByteFilesFailSafely() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString emptyJpg = dir.filePath(QStringLiteral("empty.jpg"));
+    {
+        QFile f(emptyJpg);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+    }
+    QVERIFY(SystemThumbnailer::load(emptyJpg, 128).isNull());
+
+    const QString corruptJpg = dir.filePath(QStringLiteral("corrupt.jpg"));
+    {
+        QFile f(corruptJpg);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("\xFF\xD8\xFF\xE0not-a-valid-jpeg-stream", 27);
+    }
+    QVERIFY(SystemThumbnailer::load(corruptJpg, 128).isNull());
+
+    const QString corruptHeic = dir.filePath(QStringLiteral("corrupt.heic"));
+    {
+        QFile f(corruptHeic);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("ftypheic-truncated-invalid-box");
+    }
+    QVERIFY(SystemThumbnailer::load(corruptHeic, 256).isNull());
 }
 
 #ifdef Q_OS_WIN

@@ -424,3 +424,19 @@
 - **错误**:Qt 内置 `qpng` 插件的 `QImageReader::supportedImageFormats()` 只上报 `"png"` 不含 `"apng"`，`QtImageSource` 仅靠 `\x89PNG` 魔数打开 `.apng` 却未在 `supportedExtensions()` 上报 `"apng"`，导致 `DirectoryNavigator` 过滤掉 `.apng`（`nav->count() == 0`）；macOS `FSEvents` 随后异步送达创建文件时的延迟 `directoryChanged` 事件，`MainWindow::onDirectoryChanged()` 见 `stillThere == false` 误判文件已被删除并调用 `doc->close()`，清空当前画布与未保存编辑。
 - **避免**:支持魔数打开的扩展格式未同步登记进 `IImageSource::supportedExtensions()`；或 `onDirectoryChanged()` 在 `stillThere == false` 时不检查磁盘文件是否真实存在及 `m_editorSession->isModified()` 就直接关档/切图。
 - **更优**:`QtImageSource` 在检测到 `"png"` 可用时同步注册 `"apng"`；`MainWindow::onDirectoryChanged()` 在 `stillThere == false` 但当前打开文件仍在磁盘存在或 `m_editorSession->isModified()` 为真时保留当前文档与未保存编辑。
+
+
+### 86. 对大文件使用全量 `write_file` 覆写引入无关函数笔误（`!s.isZero()`）
+- **错误**:在重构 `ColorAdjustEngine.cpp` 盒式模糊与多线程管线时使用了整文件 `write_file` 覆写，导致原本无需修改的 `Params::isIdentity()` 被误写为 `return !s.isZero();`，使 `ColorAdjustEngineTest` 中 3 个恒等参数用例失败。
+- **避免**:在只需修改文件局部函数时对数百行实现文件使用整文件 `write_file` 重写。
+- **更优**:优先使用精确局部 `edit_file` 修改目标函数，保持未涉及逻辑（如 `isIdentity`、预置参数表）零改动，并在每次改动后立即运行对应测试套件验证。
+
+### 87. Python `tarfile.TarInfo(name)` 默认 `mtime=0`（1970-01-01），导致远端增量 Ninja 构建跳过重编译
+- **错误**:使用内存字节流构造 `tarfile.TarInfo(name=rel)` 同步代码到远端 macOS 构建机时未显式设置 `info.mtime`，`tar -xzf` 解出文件的修改时间为 `1970-01-01`，早于既有 `build/macos-arm64-release` 中的产物时间戳，导致 Ninja 跳过重新配置与编译。
+- **避免**:用 `tarfile.TarInfo(name)` 打包内存流同步增量构建目录时省略 `info.mtime`。
+- **更优**:内存构造 `TarInfo` 时显式赋值 `info.mtime = int(time.time())`（或在解包后校验目标测试符号/重新触发 `cmake` 时间戳），确保 Ninja/Make 增量依赖图精确感知所有变更文件。
+
+### 88. AppleClang `arm64` 默认 `-ffp-contract=on` 会将标量基线 `a += w * b` 融合为 `fmadd`，破坏与 `-ffp-contract=off` NEON 算子的逐位一致性
+- **错误**:`janus_target_simd_sources` 为 `ImgKernelSimd_neon.cpp` 显式加了 `-ffp-contract=off`（执行未融合 `vmulq_n_f32` + `vaddq_f32`），但标量参考实现 `Resample.cpp` 未设 `-ffp-contract=off`；在 `x86_64` 基线 SSE2 下无硬件 FMA 故标量也是未融合乘加，但在 `AppleClang arm64` 下基线即含硬件 `fmadd` 且默认 `-ffp-contract=on`，导致标量路径融合而 NEON 路径未融合，在 16-bit 浮点重采样上出现 1 ULP 差异。
+- **避免**:仅给 SIMD 扩展编译单元设置浮点收缩策略（`-ffp-contract=off` / `/fp:precise`），而忽略标量参考编译单元在不同架构下的默认 FMA 收缩差异。
+- **更优**:对要求跨 ISA 逐位一致（`memcmp == 0`）的算法库目标（如 `janus-imgkernel`），在目标级统一施加 `-ffp-contract=off`（GCC/Clang/AppleClang）与 `/fp:precise`（MSVC），使标量与所有 SIMD 档位严格遵循同一 IEEE-754 舍入语义。

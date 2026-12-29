@@ -1,6 +1,8 @@
 #include "janus/imgkernel/Resample.h"
 #include "janus/base/PerfTrace.h"
+#include "janus/base/SimdDispatch.h"
 
+#include "ImgKernelSimd.h"
 #include "KernelMath.h"
 #include "ParallelFor.h"
 
@@ -145,6 +147,7 @@ QImage resampleSmooth8(const QImage& src, const QSize& target, Kernel k,
     const int chunks = internal::plannedChunks(
         h2, w2, workers, internal::hardwareWorkers(),
         internal::CostClass::Smooth);
+    const janus::base::SimdIsa isa = janus::base::activeSimdIsa();
     std::vector<std::vector<qint32>> rings(static_cast<size_t>(chunks));
     std::vector<std::vector<int>> ringRows(static_cast<size_t>(chunks));
     for (int c = 0; c < chunks; ++c) {
@@ -152,52 +155,88 @@ QImage resampleSmooth8(const QImage& src, const QSize& target, Kernel k,
         ringRows[size_t(c)].assign(size_t(tapsY), INT_MIN);
     }
 
-    internal::parallelForRows(h2, chunks, [&](int chunk, int dyBegin,
-                                              int dyEnd) noexcept {
+    internal::parallelForRows(h2, chunks, [&, isa](int chunk, int dyBegin,
+                                                   int dyEnd) noexcept {
     qint32* const ring = rings[size_t(chunk)].data();
     int* const ringRow = ringRows[size_t(chunk)].data();
     for (int dy = dyBegin; dy < dyEnd; ++dy) {
         const int syStart = py.start[size_t(dy)];
+        const qint32* rowPtrs[8] = {};
         for (int i = 0; i < tapsY; ++i) {
             const int row = syStart + i;
             const int slot = slotOf(row);
+            qint32* dstRow = ring + size_t(slot) * w2 * 4;
+            rowPtrs[i] = dstRow;
             if (ringRow[slot] == row) continue;
             const int phys = std::clamp(row, 0, h1 - 1);
             const auto* sline =
                 reinterpret_cast<const quint32*>(sbase + phys * sbpl);
-            qint32* dstRow = ring + size_t(slot) * w2 * 4;
-            for (int dx = 0; dx < w2; ++dx) {
-                qint32 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
-                const int s0 = px.start[size_t(dx)];
-                const int* wRow = px.wFixed.data() + size_t(dx) * tapsX;
-                for (int t = 0; t < tapsX; ++t) {
-                    const quint32 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
-                    const int w = wRow[t];
-                    acc0 += w * int(p >> 24);
-                    acc1 += w * int((p >> 16) & 0xFF);
-                    acc2 += w * int((p >> 8) & 0xFF);
-                    acc3 += w * int(p & 0xFF);
+            switch (isa) {
+#if defined(__x86_64__) || defined(_M_X64)
+            case janus::base::SimdIsa::Avx2Fma:
+                simd::avx2::resampleHPass8(sline, w1, w2, tapsX, px.start.data(), px.wFixed.data(), dstRow);
+                break;
+            case janus::base::SimdIsa::Sse42:
+                simd::sse42::resampleHPass8(sline, w1, w2, tapsX, px.start.data(), px.wFixed.data(), dstRow);
+                break;
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+            case janus::base::SimdIsa::Neon:
+                simd::neon::resampleHPass8(sline, w1, w2, tapsX, px.start.data(), px.wFixed.data(), dstRow);
+                break;
+#endif
+            default:
+                for (int dx = 0; dx < w2; ++dx) {
+                    qint32 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                    const int s0 = px.start[size_t(dx)];
+                    const int* wRow = px.wFixed.data() + size_t(dx) * tapsX;
+                    for (int t = 0; t < tapsX; ++t) {
+                        const quint32 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
+                        const int w = wRow[t];
+                        acc0 += w * int(p & 0xFF);
+                        acc1 += w * int((p >> 8) & 0xFF);
+                        acc2 += w * int((p >> 16) & 0xFF);
+                        acc3 += w * int(p >> 24);
+                    }
+                    qint32* o = dstRow + size_t(dx) * 4;
+                    o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
                 }
-                qint32* o = dstRow + size_t(dx) * 4;
-                o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
+                break;
             }
             ringRow[slot] = row;
         }
         auto* oline = reinterpret_cast<quint32*>(obase + dy * obpl);
         const int* wCol = py.wFixed.data() + size_t(dy) * tapsY;
-        for (int dx = 0; dx < w2; ++dx) {
-            qint64 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
-            for (int t = 0; t < tapsY; ++t) {
-                const qint32* r = ring
-                    + size_t(slotOf(syStart + t)) * w2 * 4 + size_t(dx) * 4;
-                const qint64 w = wCol[t];
-                acc0 += w * r[0]; acc1 += w * r[1];
-                acc2 += w * r[2]; acc3 += w * r[3];
+        switch (isa) {
+#if defined(__x86_64__) || defined(_M_X64)
+        case janus::base::SimdIsa::Avx2Fma:
+            simd::avx2::resampleVPass8(rowPtrs, w2, tapsY, wCol, oline);
+            break;
+        case janus::base::SimdIsa::Sse42:
+            simd::sse42::resampleVPass8(rowPtrs, w2, tapsY, wCol, oline);
+            break;
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+        case janus::base::SimdIsa::Neon:
+            simd::neon::resampleVPass8(rowPtrs, w2, tapsY, wCol, oline);
+            break;
+#endif
+        default:
+            for (int dx = 0; dx < w2; ++dx) {
+                qint64 acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                const size_t off = size_t(dx) * 4;
+                for (int t = 0; t < tapsY; ++t) {
+                    const qint32* r = rowPtrs[t] + off;
+                    const qint64 w = wCol[t];
+                    acc0 += w * r[0]; acc1 += w * r[1];
+                    acc2 += w * r[2]; acc3 += w * r[3];
+                }
+                const auto fin = [](qint64 v) -> quint32 {
+                    return quint32(std::clamp<qint64>((v + kRoundBias) >> kRoundBits, 0, 255));
+                };
+                oline[dx] = (fin(acc3) << 24) | (fin(acc2) << 16) | (fin(acc1) << 8) | fin(acc0);
             }
-            const auto fin = [](qint64 v) -> quint32 {
-                return quint32(std::clamp<qint64>((v + kRoundBias) >> kRoundBits, 0, 255));
-            };
-            oline[dx] = (fin(acc0) << 24) | (fin(acc1) << 16) | (fin(acc2) << 8) | fin(acc3);
+            break;
         }
     }
     });
@@ -224,6 +263,7 @@ QImage resampleSmooth16(const QImage& src, const QSize& target, Kernel k,
     const int chunks = internal::plannedChunks(
         h2, w2, workers, internal::hardwareWorkers(),
         internal::CostClass::Smooth);
+    const janus::base::SimdIsa isa = janus::base::activeSimdIsa();
     std::vector<std::vector<float>> rings(static_cast<size_t>(chunks));
     std::vector<std::vector<int>> ringRows(static_cast<size_t>(chunks));
     for (int c = 0; c < chunks; ++c) {
@@ -231,52 +271,88 @@ QImage resampleSmooth16(const QImage& src, const QSize& target, Kernel k,
         ringRows[size_t(c)].assign(size_t(tapsY), INT_MIN);
     }
 
-    internal::parallelForRows(h2, chunks, [&](int chunk, int dyBegin,
-                                              int dyEnd) noexcept {
+    internal::parallelForRows(h2, chunks, [&, isa](int chunk, int dyBegin,
+                                                   int dyEnd) noexcept {
     float* const ring = rings[size_t(chunk)].data();
     int* const ringRow = ringRows[size_t(chunk)].data();
     for (int dy = dyBegin; dy < dyEnd; ++dy) {
         const int syStart = py.start[size_t(dy)];
+        const float* rowPtrs[8] = {};
         for (int i = 0; i < tapsY; ++i) {
             const int row = syStart + i;
             const int slot = slotOf(row);
+            float* dstRow = ring + size_t(slot) * w2 * 4;
+            rowPtrs[i] = dstRow;
             if (ringRow[slot] == row) continue;
             const int phys = std::clamp(row, 0, h1 - 1);
             const auto* sline =
                 reinterpret_cast<const QRgba64*>(sbase + phys * sbpl);
-            float* dstRow = ring + size_t(slot) * w2 * 4;
-            for (int dx = 0; dx < w2; ++dx) {
-                float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
-                const int s0 = px.start[size_t(dx)];
-                const float* wRow = px.wFloat.data() + size_t(dx) * tapsX;
-                for (int t = 0; t < tapsX; ++t) {
-                    const QRgba64 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
-                    const float w = wRow[t];
-                    acc0 += w * p.red();
-                    acc1 += w * p.green();
-                    acc2 += w * p.blue();
-                    acc3 += w * p.alpha();
+            switch (isa) {
+#if defined(__x86_64__) || defined(_M_X64)
+            case janus::base::SimdIsa::Avx2Fma:
+                simd::avx2::resampleHPass16(reinterpret_cast<const std::uint16_t*>(sline), w1, w2, tapsX, px.start.data(), px.wFloat.data(), dstRow);
+                break;
+            case janus::base::SimdIsa::Sse42:
+                simd::sse42::resampleHPass16(reinterpret_cast<const std::uint16_t*>(sline), w1, w2, tapsX, px.start.data(), px.wFloat.data(), dstRow);
+                break;
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+            case janus::base::SimdIsa::Neon:
+                simd::neon::resampleHPass16(reinterpret_cast<const std::uint16_t*>(sline), w1, w2, tapsX, px.start.data(), px.wFloat.data(), dstRow);
+                break;
+#endif
+            default:
+                for (int dx = 0; dx < w2; ++dx) {
+                    float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                    const int s0 = px.start[size_t(dx)];
+                    const float* wRow = px.wFloat.data() + size_t(dx) * tapsX;
+                    for (int t = 0; t < tapsX; ++t) {
+                        const QRgba64 p = sline[std::clamp(s0 + t, 0, w1 - 1)];
+                        const float w = wRow[t];
+                        acc0 += w * p.red();
+                        acc1 += w * p.green();
+                        acc2 += w * p.blue();
+                        acc3 += w * p.alpha();
+                    }
+                    float* o = dstRow + size_t(dx) * 4;
+                    o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
                 }
-                float* o = dstRow + size_t(dx) * 4;
-                o[0] = acc0; o[1] = acc1; o[2] = acc2; o[3] = acc3;
+                break;
             }
             ringRow[slot] = row;
         }
         auto* oline = reinterpret_cast<QRgba64*>(obase + dy * obpl);
         const float* wCol = py.wFloat.data() + size_t(dy) * tapsY;
-        for (int dx = 0; dx < w2; ++dx) {
-            float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
-            for (int t = 0; t < tapsY; ++t) {
-                const float* r = ring
-                    + size_t(slotOf(syStart + t)) * w2 * 4 + size_t(dx) * 4;
-                const float w = wCol[t];
-                acc0 += w * r[0]; acc1 += w * r[1];
-                acc2 += w * r[2]; acc3 += w * r[3];
+        switch (isa) {
+#if defined(__x86_64__) || defined(_M_X64)
+        case janus::base::SimdIsa::Avx2Fma:
+            simd::avx2::resampleVPass16(rowPtrs, w2, tapsY, wCol, reinterpret_cast<std::uint16_t*>(oline));
+            break;
+        case janus::base::SimdIsa::Sse42:
+            simd::sse42::resampleVPass16(rowPtrs, w2, tapsY, wCol, reinterpret_cast<std::uint16_t*>(oline));
+            break;
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+        case janus::base::SimdIsa::Neon:
+            simd::neon::resampleVPass16(rowPtrs, w2, tapsY, wCol, reinterpret_cast<std::uint16_t*>(oline));
+            break;
+#endif
+        default:
+            for (int dx = 0; dx < w2; ++dx) {
+                float acc0 = 0, acc1 = 0, acc2 = 0, acc3 = 0;
+                const size_t off = size_t(dx) * 4;
+                for (int t = 0; t < tapsY; ++t) {
+                    const float* r = rowPtrs[t] + off;
+                    const float w = wCol[t];
+                    acc0 += w * r[0]; acc1 += w * r[1];
+                    acc2 += w * r[2]; acc3 += w * r[3];
+                }
+                const auto fin = [](float v) -> quint16 {
+                    return quint16(std::clamp<long>(std::lround(v), 0, 65535));
+                };
+                oline[dx] = qRgba64(fin(acc0), fin(acc1), fin(acc2), fin(acc3));
             }
-            const auto fin = [](float v) -> quint16 {
-                return quint16(std::clamp<long>(std::lround(v), 0, 65535));
-            };
-            oline[dx] = qRgba64(fin(acc0), fin(acc1), fin(acc2), fin(acc3));
+            break;
         }
     }
     });

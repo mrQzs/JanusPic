@@ -130,6 +130,7 @@ public:
     QImage grabRenderedImage();
 
     ResidencyState residencyState() const noexcept;
+    bool isZeroCopyUmaTextureResident() const noexcept;
     quint64 generation() const noexcept;
 
 signals:
