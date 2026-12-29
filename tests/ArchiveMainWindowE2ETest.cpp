@@ -130,6 +130,7 @@ void ArchiveMainWindowE2ETest::opensArchiveShowsFirstImageAndGuardsDestructive()
     QCOMPARE(ctx.navigator()->count(), 2);                                  // txt 过滤
 
     // 标题「包名 — 原条目名」,去逻辑索引前缀(片3复审中2:不暴露 00000_ 前缀)。
+    QTRY_VERIFY_WITH_TIMEOUT(window.windowTitle().contains(u"Comic.cbz"_s), 3000);
     QVERIFY2(window.windowTitle().contains(u"Comic.cbz"_s), qPrintable(window.windowTitle()));
     QVERIFY2(window.windowTitle().contains(u"— 001.png"_s), qPrintable(window.windowTitle()));
     QVERIFY2(!window.windowTitle().contains(u"00000_"_s), qPrintable(window.windowTitle()));

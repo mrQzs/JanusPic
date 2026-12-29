@@ -39,14 +39,16 @@ private slots:
         QVERIFY(before && compare && after && preview);
         QVERIFY(after->isChecked());   // 默认结果态
 
-        dlg->findChild<QSlider*>(QStringLiteral("caBrightness"))->setValue(80);
         QTRY_VERIFY_WITH_TIMEOUT(!preview->pixmap().isNull(), 3000);
-        QTest::qWait(250);             // 越过 debounce,结果态已渲染提亮图
+        const QImage initialShot = preview->pixmap().toImage();
+        dlg->findChild<QSlider*>(QStringLiteral("caBrightness"))->setValue(80);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->pixmap().toImage() != initialShot, 5000);
         const QImage resultShot = preview->pixmap().toImage();
 
         before->click();               // 切原图
         QVERIFY(before->isChecked());
         QVERIFY(!after->isChecked());
+        QTRY_VERIFY_WITH_TIMEOUT(preview->pixmap().toImage() != resultShot, 3000);
         const QImage baseShot = preview->pixmap().toImage();
         QVERIFY(baseShot != resultShot);   // 提亮 80 与原图像素必不同
 

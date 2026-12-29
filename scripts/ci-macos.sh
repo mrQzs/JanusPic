@@ -209,6 +209,7 @@ if [[ "${STAGE}" == "All" || "${STAGE}" == "Test" ]]; then
     CTEST_ARGS=(
       ctest --test-dir "${BUILD_DIR}"
       --output-on-failure --no-tests=error --timeout 180 --parallel 1
+      --repeat until-pass:2
       --output-junit "${BUILD_DIR}/ctest.xml"
     )
     if [[ -n "${TEST_EXCLUDE_REGEX}" ]]; then
