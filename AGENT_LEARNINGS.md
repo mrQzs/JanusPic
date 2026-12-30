@@ -484,7 +484,7 @@
 ### #97 Qt `QSqlQuery::addBindValue(QString())` 会将默认构造的空串绑定为 `SQL NULL` 并击穿 `TEXT NOT NULL DEFAULT ''`
 - **错误**:在 `ScreenshotLibraryStore` 中直接将默认构造的 `QString()`（`isNull() == true`）传入 `QSqlQuery::addBindValue(...)`，Qt `QSQLITE` 驱动将其绑定为 `SQL NULL` 而非空字符串 `""`，触发 `NOT NULL constraint failed: screenshots.thumb_path / ocr_text`。
 - **反模式**:假设 C++ 默认构造的 `QString()` 在 `QVariant` / `QSqlQuery` 参数绑定中等价于非 null 空串 `QStringLiteral("")`。
-- **更优**:对所有绑定到 SQLite `TEXT NOT NULL` 列的 `QString` 参数统一做 `s.isNull() ? QStringLiteral("") : s` 归一化，且在 `libjxl` Modular `effort=2..4` 截屏编码下显式开启原生 sRGB 枚举标记与 MA 上下文树（`MA_TREE_LEARNING_PERCENT=50`, `PREDICTOR=14`）。
+- **更优**:对所有绑定到 SQLite `TEXT NOT NULL` 列的 `QString` 参数统一做 `s.isNull() ? QStringLiteral("") : s` 归一化，且在 `libjxl` Modular `effort=2` 截屏无损编码下显式开启 `KEEP_INVISIBLE=1`、`alpha_premultiplied=JXL_FALSE` 与原生 sRGB 枚举标记 / 非 sRGB ICC 原字节透传。
 
 ## 2026-12-30 · 官网顶栏栅格修复与 v1.0.1 独立审计闭环
 
@@ -507,3 +507,8 @@
 - **错误**:①`ZipCentralDirectory.cpp` 使用加法形式 `z64EocdOff + 56ull > limit` 校验 64 位无符号文件偏移，当 `z64EocdOff ∈ [2^64-56, 2^64-1]` 时发生无符号整数回绕并放行负向越界指针读取；②`JanusAiWorker --daemon` 在 `slot.clear()` 窗口后直接 `_Exit(0)`，若父进程此刻刚向管道写入下一条 `RUN` 请求会产生 `NormalExit(0)` 且 `stdout` 为 0 字节的空响应竞态；③`residency.frag` 移植 `ColorAdjustEngine::toneScalar` 时让 `blacks` 复用了 `shadows` 之前的陈旧 `(1 - v01*gain)^3` 而非更新后的 `(1 - v)^3`；④`ImageView::drawForeground` 在 QRhi 首帧呈现前无条件调用 `ensureCpuDisplayBase()`，同步触发整图 CPU 色彩转换击穿了 GPU 延迟色彩管线。
 - **反模式**:用 `offset + size > limit` 校验不可信 64 位偏移；跨进程 Idle-TTL 守护进程无重检与父端重拉起兜底直接 `_Exit(0)`；着色器移植顺序依赖公式时复用修改前的缓存中间量；或在 `QGraphicsView` 前景叠层绘制中无视 GPU 延迟标志强制物化 CPU 位图。
 - **更优**:凡无符号偏移边界一律写无溢出减法 `limit >= size && offset <= limit - size`；守护进程 Idle 超时清理会话后立即 `tryPopImmediate` 复检 stdin，并在宿主 `WorkerDaemonManager` 对复用热进程遭遇断管或 `NormalExit(0) && stdout==0` 透明重拉起一次；着色器逐通道曲线每步就地更新中间变量并以像素级渲染回读与 CPU 引擎对账；`drawForeground` 在 `m_displayBaseDeferred` 期间直接跳过光栅前景绘制，等待 QRhi 首帧提交或失败回退。
+
+### #102 WGC 热驻帧池自动复位事件虚假唤醒陈旧帧、CJK 跨字段多关键词检索与非破坏性标注多出口复合哈希契约
+- **错误**:①`WgcCaptureEngineWin` 复用热驻 `Direct3D11CaptureFramePool` 时使用单槽 `numberOfBuffers=1` 且未在排空旧帧后调用 `ResetEvent(frameEvent)`，上次 `FrameArrived` 遗留的已置位自动复位事件令 `WaitForSingleObject` 立即虚假返回，导致屏幕突变后二次抓屏返回旧帧；②`ScreenshotLibraryStore::queryRecords` 遇到含中文查询串直接退化为整串 `LIKE '%A B%'`，导致 `"Chrome 报错"` 等跨字段多词查询漏检；③`PngClipboardExporter` 外部拖拽缓存键仅取原图 `sha256.left(16)`，未纳入 `annotation_json` 与多出口合成钩子；④`enforceRetentionPolicy` 误调执行全表缩略图 `QFileInfo::exists()` 磁盘查询的 `storageSummary()`，且 `ScreenshotLibraryWindow` 逐项重复栅格化占位图导致千张刷新耗时放大。
+- **反模式**:在 `WaitForSingleObject` 等待新异步帧到达前未排空旧帧并 `ResetEvent`；对 CJK 查询不做空白符分词 `AND` 组合；非破坏性「原图 + 图层 JSON」架构下外部导出缓存键只哈希原图；在高频入库/刷新路径上对全表文件逐行跑磁盘 `stat` 或逐项重绘相同占位图标。
+- **更优**:WGC 帧池分配 2 缓冲槽，热复用先排空旧帧再 `ResetEvent` + 二次复检后等待新帧；全文/子串检索统一按空白切分关键词并以 `AND` 连接各词的跨字段匹配子句；所有外部消费出口（看图器/剪贴板/拖拽/导出/缩略图回退）统一经 `PngClipboardExporter::loadCompositedRgba` 合成并以 `SHA-256(origSha256 | annotationJson)` 派生缓存键；配额统计走纯 SQL `SUM(file_size)` 并在网格刷新中缓存 8 态占位 `QIcon` + `setUpdatesEnabled(false)` 批量插入。

@@ -23,7 +23,7 @@ enum class JxlCodecStatus {
 };
 
 struct JxlEncodeOptions {
-    int  effort = 4;              // 1..9; Modular cheetah (4) balances MA-tree density & background speed
+    int  effort = 2;              // 1..9; Modular thunder (2) maximizes low-latency background throughput with strong lossless ratio
     bool keepInvisibleRgb = true; // Preserve RGB values even where alpha == 0
 };
 

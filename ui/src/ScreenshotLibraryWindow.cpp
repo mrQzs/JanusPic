@@ -53,6 +53,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QScopeGuard>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -62,6 +63,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 namespace janus::ui {
@@ -111,23 +113,7 @@ QImage loadArchivedPreviewImage(const janus::core::ScreenshotRecord& rec) {
         if (!thumb.isNull())
             return thumb;
     }
-    if (rec.origPath.isEmpty() || !QFileInfo::exists(rec.origPath))
-        return {};
-
-    const QFileInfo fi(rec.origPath);
-    if (fi.suffix().compare(QStringLiteral("jxl"), Qt::CaseInsensitive) == 0) {
-        QFile f(rec.origPath);
-        if (f.open(QIODevice::ReadOnly)) {
-            QImage decoded;
-            if (janus::core::JxlLosslessCodec::decodeJxlToRgba(f.readAll(), decoded)
-                == janus::core::JxlCodecStatus::Ok) {
-                return decoded;
-            }
-        }
-    }
-    QImageReader fallbackReader(rec.origPath);
-    fallbackReader.setAutoTransform(true);
-    return fallbackReader.read();
+    return janus::uikit::PngClipboardExporter::loadCompositedRgba(rec.origPath, rec.annotationJson);
 }
 
 void drawBadgePill(QPainter& p, int rightX, int topY, const QString& text,
@@ -439,9 +425,8 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
             &ScreenshotLibraryWindow::updateSelectionActions);
     connect(m_grid, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (!item) return;
-        const QString path = item->data(kRoleOrigPath).toString();
-        if (!path.isEmpty() && QFileInfo::exists(path))
-            emit openImageRequested(path);
+        item->setSelected(true);
+        openSelectedInViewer();
     });
     connect(m_grid, &QWidget::customContextMenuRequested, this,
             &ScreenshotLibraryWindow::showGridContextMenu);
@@ -540,9 +525,13 @@ void ScreenshotLibraryWindow::refreshLibrary() {
     filter.formatUpper = m_formatCombo ? m_formatCombo->currentData().toString() : QString();
     filter.pinnedOnly = m_pinnedOnlyBtn && m_pinnedOnlyBtn->isChecked();
     filter.pinnedFirst = true;
+    filter.limit = std::max(0, m_displayLimit);
 
     m_records = store.queryRecords(filter, &err);
-    const auto summary = store.storageSummary();
+    // F-C4 / F-C5: Skip O(N) per-row filesystem thumb stat on live GUI refresh when library is large.
+    auto summary = store.storageSummary(&err, /*statThumbFiles=*/false);
+    if (summary.totalCount <= 128)
+        summary = store.storageSummary(&err, /*statThumbFiles=*/true);
 
     populateGrid();
     updateSummaryText(summary,
@@ -595,6 +584,23 @@ void ScreenshotLibraryWindow::populateGrid() {
     const bool dark = themeModeOf(this) == janus::plugin::ThemeMode::Dark;
     const QFontMetrics fm(m_grid->font());
     QVector<janus::core::ScreenshotRecord> missingThumbs;
+    missingThumbs.reserve(m_records.size());
+
+    // F-C4: Cache the 8 possible placeholder QIcon states ({JXL,PNG} x {hasAlpha} x {isPinned})
+    // and batch QListWidget updates so populating 1,000+ records takes < 15 ms on the GUI thread.
+    std::array<QIcon, 8> placeholderCache;
+    const auto placeholderFor = [&](const janus::core::ScreenshotRecord& rec) -> const QIcon& {
+        const bool isPng = rec.format.compare(QStringLiteral("PNG"), Qt::CaseInsensitive) == 0;
+        const size_t key = (isPng ? 4u : 0u) | (rec.hasAlpha ? 2u : 0u) | (rec.isPinned ? 1u : 0u);
+        if (placeholderCache[key].isNull()) {
+            placeholderCache[key] = QIcon(QPixmap::fromImage(renderCardPreview(rec, QImage(), dark)));
+        }
+        return placeholderCache[key];
+    };
+
+    m_grid->setUpdatesEnabled(false);
+    QSignalBlocker gridSignalBlocker(m_grid);
+    const auto restoreGridUpdates = qScopeGuard([this] { m_grid->setUpdatesEnabled(true); });
 
     for (const auto& rec : std::as_const(m_records)) {
         const QString headTime = timelinePrefix(rec.createdAt, rec.isPinned);
@@ -638,7 +644,7 @@ void ScreenshotLibraryWindow::populateGrid() {
         if (cachedIt != m_cardCache.constEnd()) {
             item->setIcon(QIcon(QPixmap::fromImage(*cachedIt)));
         } else {
-            item->setIcon(QIcon(QPixmap::fromImage(renderCardPreview(rec, QImage(), dark))));
+            item->setIcon(placeholderFor(rec));
             missingThumbs.push_back(rec);
         }
 
@@ -766,7 +772,19 @@ void ScreenshotLibraryWindow::openSelectedInViewer() {
     const auto sel = selectedRecords();
     if (sel.isEmpty())
         return;
-    const QString path = sel.first().origPath;
+    const auto& rec = sel.first();
+    // F-C3: When non-destructive vector annotations exist and a compositor is registered,
+    // materialize the composited lossless PNG so viewer presentation preserves annotations.
+    if (!rec.annotationJson.trimmed().isEmpty()
+        && janus::uikit::PngClipboardExporter::annotationCompositor() != nullptr) {
+        const QString compositedPath = janus::uikit::PngClipboardExporter::materializePngForExternalDrag(
+            rec.origPath, rec.sha256, rec.annotationJson);
+        if (!compositedPath.isEmpty() && QFileInfo::exists(compositedPath)) {
+            emit openImageRequested(compositedPath);
+            return;
+        }
+    }
+    const QString path = rec.origPath;
     if (!path.isEmpty() && QFileInfo::exists(path))
         emit openImageRequested(path);
 }
@@ -804,21 +822,9 @@ bool ScreenshotLibraryWindow::copySelectedToClipboard() {
         return false;
 
     const auto& rec = sel.first();
-    if (rec.origPath.isEmpty() || !QFileInfo::exists(rec.origPath))
-        return false;
-
-    QFile f(rec.origPath);
-    if (!f.open(QIODevice::ReadOnly))
-        return false;
-    const QByteArray bytes = f.readAll();
-
-    QImage img;
-    const bool isJxl = QFileInfo(rec.origPath).suffix().compare(
-                           QStringLiteral("jxl"), Qt::CaseInsensitive) == 0;
-    const auto st = isJxl
-        ? janus::core::JxlLosslessCodec::decodeJxlToRgba(bytes, img)
-        : janus::core::JxlLosslessCodec::decodePngToRgba(bytes, img);
-    if (st != janus::core::JxlCodecStatus::Ok || img.isNull())
+    const QImage img = janus::uikit::PngClipboardExporter::loadCompositedRgba(
+        rec.origPath, rec.annotationJson);
+    if (img.isNull())
         return false;
 
     return janus::uikit::PngClipboardExporter::copyRgbaImageToClipboard(img);
@@ -867,9 +873,8 @@ int ScreenshotLibraryWindow::exportSelectedAsPngToDir(const QString& targetDir,
             outPath = dir.absoluteFilePath(
                 QStringLiteral("%1 (%2).png").arg(base).arg(suffixNum++));
         }
-        if (janus::core::JxlLosslessCodec::exportArchivedFile(
-                rec.origPath, outPath, "PNG", -1, errorOut)
-            == janus::core::JxlCodecStatus::Ok) {
+        if (janus::uikit::PngClipboardExporter::exportCompositedRecordToFile(
+                rec.origPath, rec.annotationJson, outPath, "PNG", -1, errorOut)) {
             ++exported;
         }
     }
@@ -896,9 +901,8 @@ bool ScreenshotLibraryWindow::exportSingleRecordToFile(qint64 id,
         fmt = "WEBP";
         quality = 92;
     }
-    return janus::core::JxlLosslessCodec::exportArchivedFile(
-               rec->origPath, targetPath, fmt, quality, errorOut)
-        == janus::core::JxlCodecStatus::Ok;
+    return janus::uikit::PngClipboardExporter::exportCompositedRecordToFile(
+        rec->origPath, rec->annotationJson, targetPath, fmt, quality, errorOut);
 }
 
 int ScreenshotLibraryWindow::deleteSelectedRecords(bool removeDiskFiles) {
@@ -962,13 +966,17 @@ std::unique_ptr<QMimeData> ScreenshotLibraryWindow::buildSelectionDragMimeData()
 
     QStringList origPaths;
     QStringList shaList;
+    QStringList annotationList;
     origPaths.reserve(sel.size());
     shaList.reserve(sel.size());
+    annotationList.reserve(sel.size());
     for (const auto& rec : sel) {
         origPaths.push_back(rec.origPath);
         shaList.push_back(rec.sha256);
+        annotationList.push_back(rec.annotationJson);
     }
-    return janus::uikit::PngClipboardExporter::createExternalPngDragMimeData(origPaths, shaList);
+    return janus::uikit::PngClipboardExporter::createExternalPngDragMimeData(
+        origPaths, shaList, annotationList);
 }
 
 void ScreenshotLibraryWindow::updateSelectionActions() {

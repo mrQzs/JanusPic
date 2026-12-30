@@ -119,7 +119,8 @@ public:
     QVector<ScreenshotRecord> queryRecords(const ScreenshotQueryFilter& filter = {},
                                            QString* errorOut = nullptr) const;
     QStringList               distinctSourceApps(QString* errorOut = nullptr) const;
-    ScreenshotStorageSummary  storageSummary(QString* errorOut = nullptr) const;
+    ScreenshotStorageSummary  storageSummary(QString* errorOut = nullptr,
+                                             bool statThumbFiles = true) const;
 
     // Removes records from SQLite (and FTS5), optionally deleting orig_path and thumb_path from disk.
     int deleteRecords(const QVector<qint64>& ids,

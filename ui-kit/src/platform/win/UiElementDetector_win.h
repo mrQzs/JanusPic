@@ -1,5 +1,7 @@
 #pragma once
 
+#include "janus/uikit/janus_uikit_export.h"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -19,7 +21,7 @@ struct NativeElementRectWin {
 
 // Hang-protected UIA + MSAA sub-element hit-tester running COM calls on a dedicated
 // background worker thread with a 40 ms IsHungAppWindow/SendMessageTimeoutW probe.
-class UiElementDetectorWin final {
+class JANUS_UI_KIT_API UiElementDetectorWin final {
 public:
     UiElementDetectorWin();
     ~UiElementDetectorWin();

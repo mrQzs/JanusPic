@@ -79,7 +79,7 @@ struct ArchiveWorkerJob {
     QString                         dbPath;
     janus::core::ScreenshotArchiveFormat preferredFormat =
         janus::core::ScreenshotArchiveFormat::LosslessJxl;
-    int                             jxlEffort = 4;
+    int                             jxlEffort = 2;
     janus::core::ScreenshotRetentionPolicy retention;
     QString                         activeOpenPath;
 };
@@ -230,8 +230,8 @@ void ScreenshotPostPipeline::submit(const QImage& rawBaseImage,
         ? janus::core::ScreenshotArchiveFormat::Png
         : janus::core::ScreenshotArchiveFormat::LosslessJxl;
     job.jxlEffort = cfg
-        ? std::clamp(cfg->get(QStringLiteral("screenshot/library/jxlEffort"), 4).toInt(), 1, 9)
-        : 4;
+        ? std::clamp(cfg->get(QStringLiteral("screenshot/library/jxlEffort"), 2).toInt(), 1, 9)
+        : 2;
 
     if (cfg) {
         job.retention.maxAgeDays = std::max(0, cfg->get(QStringLiteral("screenshot/library/retentionDays"), 0).toInt());

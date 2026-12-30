@@ -348,6 +348,12 @@ bool ScreenshotLibraryStore::rebuildFromArchiveDir(const QString& archiveRootDir
         rec.sha256 = QString::fromLatin1(
             QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
         rec.origPath = filePath;
+        const QString candWebp = normalizePath(root + QStringLiteral("/.thumbs/") + fi.completeBaseName() + QStringLiteral(".webp"));
+        const QString candPng  = normalizePath(root + QStringLiteral("/.thumbs/") + fi.completeBaseName() + QStringLiteral(".png"));
+        if (QFileInfo::exists(candWebp))
+            rec.thumbPath = candWebp;
+        else if (QFileInfo::exists(candPng))
+            rec.thumbPath = candPng;
 
         const QString candidateThumb = root + QStringLiteral("/.thumbs/")
             + fi.completeBaseName() + QStringLiteral(".webp");
@@ -666,33 +672,40 @@ QVector<ScreenshotRecord> ScreenshotLibraryStore::queryRecords(const ScreenshotQ
 
     const QString queryText = filter.queryText.trimmed();
     if (!queryText.isEmpty()) {
-        const QString ftsExpr = m_hasFts5 ? buildFts5MatchExpression(queryText) : QString{};
-        const QString likeVal = QLatin1Char('%') + escapeLikePattern(queryText) + QLatin1Char('%');
+        // F-C2: Tokenize on whitespace into AND-conjoined per-token clauses so mixed ASCII + CJK
+        // cross-field queries (e.g. "Chrome 报错") match source_app AND window_title/ocr_text/tags.
+        static const QRegularExpression kWsRx(QStringLiteral("\\s+"));
+        QStringList rawTokens = queryText.split(kWsRx, Qt::SkipEmptyParts);
+        if (rawTokens.size() > 16)
+            rawTokens.resize(16);
 
-        // Pure ASCII word queries use FTS5 index directly (+ LIKE fallback for mid-word substrings);
-        // CJK queries combine FTS5 and parameterized LIKE so 1-2 character Chinese substrings never miss.
-        if (!ftsExpr.isEmpty() && !containsNonAsciiOrCjk(queryText) && queryText.size() >= 3) {
-            whereClauses.push_back(QStringLiteral(
-                "(s.id IN (SELECT rowid FROM screenshots_fts WHERE screenshots_fts MATCH ?) "
-                " OR s.window_title LIKE ? ESCAPE '\\' "
-                " OR s.source_app LIKE ? ESCAPE '\\' "
-                " OR s.ocr_text LIKE ? ESCAPE '\\' "
-                " OR s.tags LIKE ? ESCAPE '\\')"));
-            bindValues.push_back(ftsExpr);
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
-        } else {
-            whereClauses.push_back(QStringLiteral(
-                "(s.window_title LIKE ? ESCAPE '\\' "
-                " OR s.source_app LIKE ? ESCAPE '\\' "
-                " OR s.ocr_text LIKE ? ESCAPE '\\' "
-                " OR s.tags LIKE ? ESCAPE '\\')"));
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
-            bindValues.push_back(likeVal);
+        for (const QString& tok : std::as_const(rawTokens)) {
+            const QString ftsExpr = m_hasFts5 ? buildFts5MatchExpression(tok) : QString{};
+            const QString likeVal = QLatin1Char('%') + escapeLikePattern(tok) + QLatin1Char('%');
+
+            if (!ftsExpr.isEmpty() && !containsNonAsciiOrCjk(tok) && tok.size() >= 3) {
+                whereClauses.push_back(QStringLiteral(
+                    "(s.id IN (SELECT rowid FROM screenshots_fts WHERE screenshots_fts MATCH ?) "
+                    " OR s.window_title LIKE ? ESCAPE '\\' "
+                    " OR s.source_app LIKE ? ESCAPE '\\' "
+                    " OR s.ocr_text LIKE ? ESCAPE '\\' "
+                    " OR s.tags LIKE ? ESCAPE '\\')"));
+                bindValues.push_back(ftsExpr);
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+            } else {
+                whereClauses.push_back(QStringLiteral(
+                    "(s.window_title LIKE ? ESCAPE '\\' "
+                    " OR s.source_app LIKE ? ESCAPE '\\' "
+                    " OR s.ocr_text LIKE ? ESCAPE '\\' "
+                    " OR s.tags LIKE ? ESCAPE '\\')"));
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+                bindValues.push_back(likeVal);
+            }
         }
     }
 
@@ -740,7 +753,8 @@ QStringList ScreenshotLibraryStore::distinctSourceApps(QString* errorOut) const 
     return apps;
 }
 
-ScreenshotStorageSummary ScreenshotLibraryStore::storageSummary(QString* errorOut) const {
+ScreenshotStorageSummary ScreenshotLibraryStore::storageSummary(QString* errorOut,
+                                                                bool statThumbFiles) const {
     ScreenshotStorageSummary sum;
     if (!m_open)
         return sum;
@@ -763,12 +777,14 @@ ScreenshotStorageSummary ScreenshotLibraryStore::storageSummary(QString* errorOu
     sum.pngCount       = q.value(3).toInt();
     sum.totalOrigBytes = q.value(4).toLongLong();
 
-    QSqlQuery tq(db);
-    if (tq.exec(QStringLiteral("SELECT thumb_path FROM screenshots WHERE thumb_path <> '';"))) {
-        while (tq.next()) {
-            const QFileInfo fi(tq.value(0).toString());
-            if (fi.exists())
-                sum.totalThumbBytes += fi.size();
+    if (statThumbFiles) {
+        QSqlQuery tq(db);
+        if (tq.exec(QStringLiteral("SELECT thumb_path FROM screenshots WHERE thumb_path <> '';"))) {
+            while (tq.next()) {
+                const QFileInfo fi(tq.value(0).toString());
+                if (fi.exists())
+                    sum.totalThumbBytes += fi.size();
+            }
         }
     }
     return sum;
@@ -873,7 +889,8 @@ ScreenshotCleanupResult ScreenshotLibraryStore::enforceRetentionPolicy(
                             normalizePath(q.value(3).toString())});
     }
 
-    qint64 totalBytes = storageSummary().totalOrigBytes;
+    // F-C5: Query totalOrigBytes directly in SQL without per-row filesystem QFileInfo stat calls.
+    qint64 totalBytes = storageSummary(nullptr, /*statThumbFiles=*/false).totalOrigBytes;
     QVector<qint64> idsToPurge;
     qint64 bytesToFree = 0;
 

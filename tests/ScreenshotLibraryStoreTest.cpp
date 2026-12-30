@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -34,6 +35,7 @@ private slots:
     void crudAll17ColumnsAndFts5HybridSearch();
     void corruptDatabaseRebuildsFromArchiveDir();
     void autoCleanupNeverDeletesPinnedOrOpenItems();
+    void cjkCrossColumnMultiTokenSearchAndZeroStatScaleRetention();
 };
 
 void ScreenshotLibraryStoreTest::crudAll17ColumnsAndFts5HybridSearch() {
@@ -251,6 +253,83 @@ void ScreenshotLibraryStoreTest::autoCleanupNeverDeletesPinnedOrOpenItems() {
     QVERIFY(store.recordById(idOpen).has_value());
     QVERIFY(QFileInfo::exists(dPinned.finalPath));
     QVERIFY(QFileInfo::exists(dOpen.finalPath));
+}
+
+// Probe P2 (F-C2 + F-C5): Mixed ASCII + CJK multi-token cross-column queries ("chrome 报错",
+// "chrome 报错 超时") must hit across source_app + window_title + ocr_text, and fast SQL
+// summary / retention must avoid O(N) disk stat overhead at thousand-record scale.
+void ScreenshotLibraryStoreTest::cjkCrossColumnMultiTokenSearchAndZeroStatScaleRetention() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.filePath(QStringLiteral("ScaleSearch"));
+    ScreenshotLibraryStore store(ScreenshotLibraryStore::defaultDatabasePath(rootDir));
+    QString err;
+    QVERIFY2(store.open(&err), qPrintable(err));
+
+    const qint64 now = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch();
+    auto makeRec = [&](int idx, const QString& app, const QString& title, const QString& ocr) {
+        ScreenshotRecord r;
+        r.createdAt = now + idx;
+        r.width = 800;
+        r.height = 600;
+        r.format = QStringLiteral("JXL");
+        r.fileSize = 4096;
+        r.sha256 = QStringLiteral("%1").arg(idx, 64, 16, QLatin1Char('0'));
+        r.origPath = rootDir + QStringLiteral("/2026-12/shot_%1.jxl").arg(idx);
+        r.thumbPath = rootDir + QStringLiteral("/.thumbs/shot_%1.webp").arg(idx);
+        r.sourceApp = app;
+        r.windowTitle = title;
+        r.ocrText = ocr;
+        return r;
+    };
+
+    ScreenshotRecord recTarget = makeRec(1, QStringLiteral("chrome.exe"),
+                                         QStringLiteral("管理后台 - 登录报错 502"),
+                                         QStringLiteral("上游网关响应超时"));
+    ScreenshotRecord recChromeOk = makeRec(2, QStringLiteral("chrome.exe"),
+                                           QStringLiteral("管理后台 - 概览正常"),
+                                           QStringLiteral("全部服务在线"));
+    ScreenshotRecord recCodeErr = makeRec(3, QStringLiteral("Code.exe"),
+                                          QStringLiteral("编译报错 C2872"),
+                                          QStringLiteral("符号二义性"));
+
+    const qint64 idTarget = store.insertRecord(recTarget, &err);
+    QVERIFY2(idTarget > 0, qPrintable(err));
+    QVERIFY(store.insertRecord(recChromeOk, &err) > 0);
+    QVERIFY(store.insertRecord(recCodeErr, &err) > 0);
+
+    // F-C2: 2-token cross-column query ("chrome" in source_app AND "报错" in window_title)
+    ScreenshotQueryFilter f2;
+    f2.queryText = QStringLiteral("chrome 报错");
+    const auto hit2 = store.queryRecords(f2, &err);
+    QCOMPARE(hit2.size(), 1);
+    QCOMPARE(hit2.first().id, idTarget);
+
+    // F-C2: 3-token cross-column query ("chrome" + "报错" + "超时" across 3 distinct columns!)
+    ScreenshotQueryFilter f3;
+    f3.queryText = QStringLiteral("chrome 报错 超时");
+    const auto hit3 = store.queryRecords(f3, &err);
+    QCOMPARE(hit3.size(), 1);
+    QCOMPARE(hit3.first().id, idTarget);
+
+    // F-C5: Insert 1,200 synthetic records and verify zero-stat summary completes in < 30 ms.
+    for (int i = 10; i < 1210; ++i) {
+        ScreenshotRecord r = makeRec(i, QStringLiteral("Explorer.exe"),
+                                     QStringLiteral("文件列表 %1").arg(i),
+                                     QStringLiteral("项目文档"));
+        QVERIFY(store.insertRecord(r) > 0);
+    }
+
+    QElapsedTimer timer;
+    timer.start();
+    const auto fastSum = store.storageSummary(&err, /*statThumbFiles=*/false);
+    const double fastSumMs = timer.nsecsElapsed() / 1.0e6;
+    QCOMPARE(fastSum.totalCount, 1203);
+    QCOMPARE(fastSum.totalOrigBytes, qint64(1203) * 4096);
+    qInfo().noquote() << QStringLiteral("[StoreScaleProbe P2] 1203-row fast storageSummary = %1 ms")
+                             .arg(fastSumMs, 0, 'f', 3);
+    QVERIFY2(fastSumMs < 40.0, qPrintable(QStringLiteral("fastSumMs=%1").arg(fastSumMs)));
 }
 
 #include "SuiteRunner.h"

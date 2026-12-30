@@ -1,9 +1,20 @@
 #include "ScreenshotCapture.h"
 #include "janus/uikit/UiKitPlatformRegistry.h"
 
+#ifdef Q_OS_WIN
+#include "platform/win/UiElementDetector_win.h"
+#include "platform/win/WgcCaptureEngine_win.h"
+#include <dwmapi.h>
+#include <windows.h>
+#endif
+
 #include <QApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QWidget>
 
@@ -64,6 +75,11 @@ private slots:
     void cropPreservesFourChannelRgbaTransparency();
     void instantNonHidingCaptureSkipsDelayAndKeepsOwnerVisible();
     void delayedCountdownCancelsCleanlyWithoutGrabbing();
+#ifdef Q_OS_WIN
+    void wgcWarmSessionCapturesFreshPostMutationDesktopFrame();
+    void hungWindowSubprocessHelper();
+    void uiElementDetectorAbortsHungForeignWindowWithinBudget();
+#endif
 #ifdef Q_OS_MACOS
     void nativeScreenCaptureSmokeDoesNotCrash();
     void permissionDeniedEnvBlocksCapture();
@@ -310,6 +326,195 @@ void ScreenshotCaptureTest::delayedCountdownCancelsCleanlyWithoutGrabbing() {
     QVERIFY(!capture->isActive());
     QCOMPARE(grabCalls, 0);
 }
+
+#ifdef Q_OS_WIN
+namespace {
+
+LRESULT CALLBACK solidMagentaWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_ERASEBKGND) {
+        HDC hdc = reinterpret_cast<HDC>(wParam);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        HBRUSH br = CreateSolidBrush(RGB(255, 0, 255));
+        FillRect(hdc, &rc, br);
+        DeleteObject(br);
+        return 1;
+    }
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        HBRUSH br = CreateSolidBrush(RGB(255, 0, 255));
+        FillRect(hdc, &ps.rcPaint, br);
+        DeleteObject(br);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+HWND createTopmostMagentaProbeWindow(int x, int y, int w, int h) {
+    static bool registered = false;
+    static const wchar_t* kCls = L"JanusWgcFreshFrameProbeWnd";
+    if (!registered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = solidMagentaWndProc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = kCls;
+        RegisterClassExW(&wc);
+        registered = true;
+    }
+    HWND hwnd = CreateWindowExW(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kCls, L"JanusWgcProbe",
+        WS_POPUP,
+        x, y, w, h,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (hwnd) {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        UpdateWindow(hwnd);
+        DwmFlush();
+    }
+    return hwnd;
+}
+
+}  // namespace
+
+// Probe P4 (F-C1 empirical verification): After Shot #1 warms the cached WGC monitor session,
+// popping up a bright #FF00FF topmost window and immediately capturing Shot #2 MUST return
+// the fresh post-mutation frame (not a stale pre-mutation frame from an unreset frameEvent).
+void ScreenshotCaptureTest::wgcWarmSessionCapturesFreshPostMutationDesktopFrame() {
+    janus::uikit::platform::WgcCaptureEngineWin engine;
+    const HMONITOR hmon = MonitorFromPoint(POINT{100, 100}, MONITOR_DEFAULTTOPRIMARY);
+    if (!hmon)
+        QSKIP("No primary HMONITOR available.");
+
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(hmon, &mi))
+        QSKIP("GetMonitorInfoW failed.");
+
+    QElapsedTimer timer;
+    timer.start();
+    const auto first = engine.captureMonitor(reinterpret_cast<uintptr_t>(hmon));
+    const double coldMs = timer.nsecsElapsed() / 1.0e6;
+    if (first.empty())
+        QSKIP("WGC/DXGI desktop capture unavailable in headless/non-interactive session.");
+
+    // Wait 120 ms so at least several VSync FrameArrived signals hit the warm pool while idle.
+    QTest::qSleep(120);
+
+    const int probeX = mi.rcMonitor.left + 140;
+    const int probeY = mi.rcMonitor.top + 140;
+    const int probeW = 220;
+    const int probeH = 220;
+    HWND probeHwnd = createTopmostMagentaProbeWindow(probeX, probeY, probeW, probeH);
+    QVERIFY(probeHwnd != nullptr);
+    const auto destroyProbe = qScopeGuard([&] {
+        if (probeHwnd)
+            DestroyWindow(probeHwnd);
+    });
+
+    // Ensure DWM has composited the bright #FF00FF window onto the desktop surface.
+    DwmFlush();
+    QTest::qSleep(55);
+    DwmFlush();
+
+    timer.restart();
+    const auto second = engine.captureMonitor(reinterpret_cast<uintptr_t>(hmon));
+    const double warmMs = timer.nsecsElapsed() / 1.0e6;
+    QVERIFY(!second.empty());
+    QCOMPARE(second.width, first.width);
+    QCOMPARE(second.height, first.height);
+
+    const int sampleX = 140 + probeW / 2;
+    const int sampleY = 140 + probeH / 2;
+    QVERIFY(sampleX >= 0 && sampleX < int(second.width));
+    QVERIFY(sampleY >= 0 && sampleY < int(second.height));
+    const uint8_t* px = second.bytes.data()
+                      + static_cast<size_t>(sampleY) * second.strideBytes
+                      + static_cast<size_t>(sampleX) * 4u;
+    const int r = px[0];
+    const int g = px[1];
+    const int b = px[2];
+
+    qInfo().noquote()
+        << QStringLiteral("[WgcFreshFrameProbe P4] cold=%1 ms | warm=%2 ms | sampled RGB=(%3,%4,%5)")
+               .arg(coldMs, 0, 'f', 2)
+               .arg(warmMs, 0, 'f', 2)
+               .arg(r).arg(g).arg(b);
+
+    QVERIFY2(r >= 220 && g <= 35 && b >= 220,
+             qPrintable(QStringLiteral("Stale WGC frame detected! Expected #FF00FF magenta, got RGB=(%1,%2,%3)")
+                            .arg(r).arg(g).arg(b)));
+
+    engine.releaseIdleResources();
+    QCOMPARE(engine.idleElapsedMs(), UINT64_MAX);
+}
+
+void ScreenshotCaptureTest::hungWindowSubprocessHelper() {
+    const QString readyFile = qEnvironmentVariable("JANUS_HUNG_HELPER_READY_FILE");
+    if (readyFile.isEmpty())
+        return;
+
+    HWND hwnd = createTopmostMagentaProbeWindow(180, 180, 200, 200);
+    if (!hwnd)
+        return;
+
+    {
+        QFile f(readyFile);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            f.write(QByteArray::number(static_cast<qulonglong>(reinterpret_cast<uintptr_t>(hwnd))));
+            f.flush();
+        }
+    }
+    // Intentionally freeze without pumping the Win32 message queue to simulate a hung target app.
+    Sleep(1400);
+    DestroyWindow(hwnd);
+}
+
+// Probe P3: A genuinely hung foreign-PID topmost window MUST trip the 40 ms SendMessageTimeoutW
+// responsiveness fuse + 2000 ms blacklist without stalling hover queries or ~UiElementDetectorWin().
+void ScreenshotCaptureTest::uiElementDetectorAbortsHungForeignWindowWithinBudget() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString readyPath = tmp.filePath(QStringLiteral("hung_ready.txt"));
+
+    QProcess helper;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("JANUS_HUNG_HELPER_READY_FILE"), readyPath);
+    helper.setProcessEnvironment(env);
+    helper.start(QCoreApplication::applicationFilePath(),
+                 {QStringLiteral("--suite"), QStringLiteral("ScreenshotCapture"),
+                  QStringLiteral("hungWindowSubprocessHelper")});
+    QVERIFY(helper.waitForStarted(3000));
+    const auto reapHelper = qScopeGuard([&] {
+        if (helper.state() != QProcess::NotRunning) {
+            helper.kill();
+            helper.waitForFinished(2000);
+        }
+    });
+
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(readyPath) && QFile(readyPath).size() > 0, 3000);
+    QTest::qSleep(50); // Ensure helper has entered Sleep(1400) message-queue freeze.
+
+    QElapsedTimer timer;
+    timer.start();
+    {
+        janus::uikit::platform::UiElementDetectorWin detector;
+        for (int i = 0; i < 5; ++i) {
+            janus::uikit::platform::NativeElementRectWin out{};
+            const bool hit = detector.queryElementAtPhysicalPoint(260, 260, 0, 35, out);
+            QVERIFY(!hit);
+        }
+    } // ~UiElementDetectorWin() joins COM worker thread here while foreign window is still hung!
+    const double totalMs = timer.nsecsElapsed() / 1.0e6;
+    qInfo().noquote() << QStringLiteral("[UiElementHungProbe P3] 5 probes + destructor join = %1 ms")
+                             .arg(totalMs, 0, 'f', 2);
+    QVERIFY2(totalMs < 260.0,
+             qPrintable(QStringLiteral("Hung window probe stalled for %1 ms (budget < 260 ms)").arg(totalMs)));
+}
+#endif
 
 #ifdef Q_OS_MACOS
 void ScreenshotCaptureTest::nativeScreenCaptureSmokeDoesNotCrash() {

@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <unistd.h>
+#include <unordered_set>
 #include <vector>
 
 namespace janus::uikit::platform {
@@ -43,7 +44,9 @@ janus::spi::PixelBuffer pixelBufferFromCGImage(CGImageRef cgImage) {
     CGColorSpaceRef cs = CGImageGetColorSpace(cgImage);
     bool releaseCs = false;
     if (!cs) {
-        cs = CGColorSpaceCreateDeviceRGB();
+        cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!cs)
+            cs = CGColorSpaceCreateDeviceRGB();
         releaseCs = true;
     }
 
@@ -113,8 +116,10 @@ struct ScCaptureWait {
 };
 
 API_AVAILABLE(macos(14.0))
-std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit() {
+std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
+    const std::unordered_set<uint64_t>& excludedWindowIds) {
     auto state = std::make_shared<ScCaptureWait>();
+    const auto excludedCopy = std::make_shared<std::unordered_set<uint64_t>>(excludedWindowIds);
 
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO
                                                onScreenWindowsOnly:YES
@@ -126,6 +131,15 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit() {
             return;
         }
 
+        NSMutableArray<SCWindow*>* excludedScWindows = [NSMutableArray array];
+        if (!excludedCopy->empty()) {
+            for (SCWindow* w in content.windows) {
+                if (excludedCopy->count(static_cast<uint64_t>(w.windowID)) > 0) {
+                    [excludedScWindows addObject:w];
+                }
+            }
+        }
+
         NSArray<SCDisplay*>* displays = content.displays;
         const size_t total = static_cast<size_t>(displays.count);
         auto remaining = std::make_shared<size_t>(total);
@@ -134,7 +148,8 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit() {
 
         for (size_t idx = 0; idx < total; ++idx) {
             SCDisplay* display = displays[idx];
-            SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
+            SCContentFilter* filter = [[SCContentFilter alloc] initWithDisplay:display
+                                                              excludingWindows:excludedScWindows];
             SCStreamConfiguration* cfg = [[SCStreamConfiguration alloc] init];
 
             double scale = dprForPoint(int32_t(display.frame.origin.x), int32_t(display.frame.origin.y));
@@ -362,6 +377,14 @@ public:
         if (!nsWin) {
             return false;
         }
+        const uint64_t winNum = static_cast<uint64_t>([nsWin windowNumber]);
+        if (winNum != 0) {
+            std::lock_guard<std::mutex> lock(m_excludeMutex);
+            if (excluded)
+                m_excludedWindowIds.insert(winNum);
+            else
+                m_excludedWindowIds.erase(winNum);
+        }
         [nsWin setSharingType:excluded ? NSWindowSharingNone : NSWindowSharingReadOnly];
         return true;
     }
@@ -391,7 +414,12 @@ public:
         }
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
         if (@available(macOS 14.0, *)) {
-            auto frames = captureWithScreenCaptureKit();
+            std::unordered_set<uint64_t> excludedSnapshot;
+            {
+                std::lock_guard<std::mutex> lock(m_excludeMutex);
+                excludedSnapshot = m_excludedWindowIds;
+            }
+            auto frames = captureWithScreenCaptureKit(excludedSnapshot);
             if (!frames.empty()) {
                 return frames;
             }
@@ -399,6 +427,10 @@ public:
 #endif
         return captureWithCoreGraphics();
     }
+
+private:
+    mutable std::mutex m_excludeMutex;
+    std::unordered_set<uint64_t> m_excludedWindowIds;
 };
 
 }  // namespace

@@ -65,6 +65,8 @@ public:
     std::unique_ptr<QMimeData> buildSelectionDragMimeData() const;
 
     void setSkipConfirmForTest(bool skip) noexcept { m_skipConfirm = skip; }
+    void setDisplayLimitForTest(int limit) noexcept { m_displayLimit = limit; }
+    int  displayLimit() const noexcept { return m_displayLimit; }
     bool recoveredFromCorruption() const noexcept { return m_recoveredFromCorruption; }
 
     QLineEdit*   searchEdit() const noexcept { return m_searchEdit; }
@@ -128,6 +130,7 @@ private:
     std::thread m_thumbWorker;
 
     janus::plugin::IEventBus::SubscriptionId m_archivedSub = 0;
+    int  m_displayLimit = 500;
     bool m_applyingTheme = false;
     bool m_updatingFilterCombos = false;
     bool m_skipConfirm = false;

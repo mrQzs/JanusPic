@@ -1,6 +1,7 @@
 #pragma once
 
 #include "janus/spi/SpiTypes.h"
+#include "janus/uikit/janus_uikit_export.h"
 
 #include <cstdint>
 #include <memory>
@@ -14,7 +15,7 @@ struct MonitorHdrInfo {
 
 // Clean-room Apache-2.0 Windows.Graphics.Capture + DXGI Desktop Duplication engine.
 // Supports HDR scRGB (FP16) -> sRGB tonemapping, single-window capture, and 15s idle auto-release.
-class WgcCaptureEngineWin final {
+class JANUS_UI_KIT_API WgcCaptureEngineWin final {
 public:
     WgcCaptureEngineWin();
     ~WgcCaptureEngineWin();

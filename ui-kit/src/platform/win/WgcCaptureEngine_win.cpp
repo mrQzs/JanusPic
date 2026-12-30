@@ -465,6 +465,7 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
                     slot.reset();
                 }
             }
+            const bool isWarmSession = (slot != nullptr);
 
             if (!slot) {
                 auto interop = Impl::getCaptureItemInterop();
@@ -487,8 +488,9 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
                             const auto pixFmt = hdr.isHdr
                                 ? winrt::Windows::Graphics::DirectX::DirectXPixelFormat::R16G16B16A16Float
                                 : winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
+                            // Allocate 2 buffers so holding 1 fallback frame never starves DWM of a free write slot.
                             sessionObj->pool = winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
-                                m_impl->winrtDevice, pixFmt, 1, sz);
+                                m_impl->winrtDevice, pixFmt, 2, sz);
                             HANDLE ev = sessionObj->frameEvent;
                             sessionObj->revoker = sessionObj->pool.FrameArrived(
                                 winrt::auto_revoke,
@@ -505,21 +507,37 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
             }
 
             if (slot && slot->pool) {
-                auto frame = slot->pool.TryGetNextFrame();
-                // Drain a stale buffered frame on warm session reuse and grab a fresh frame if available,
-                // or wait up to 90 ms on cold session startup.
-                if (frame) {
-                    if (auto newer = slot->pool.TryGetNextFrame()) {
-                        frame.Close();
-                        frame = std::move(newer);
-                    } else if (slot->frameEvent && WaitForSingleObject(slot->frameEvent, 22) == WAIT_OBJECT_0) {
-                        if (auto fresh = slot->pool.TryGetNextFrame()) {
-                            frame.Close();
+                winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame frame{nullptr};
+                if (isWarmSession) {
+                    // F-C1: Drain pre-buffered frames from previous seconds while retaining the newest
+                    // as a static-desktop fallback, then explicitly ResetEvent(slot->frameEvent) so an
+                    // unconsumed auto-reset signal from an old FrameArrived never wakes WaitForSingleObject
+                    // spuriously and returns a stale pre-mutation desktop frame.
+                    while (auto queued = slot->pool.TryGetNextFrame()) {
+                        if (frame) frame.Close();
+                        frame = std::move(queued);
+                    }
+                    if (slot->frameEvent)
+                        ResetEvent(slot->frameEvent);
+                    while (auto raced = slot->pool.TryGetNextFrame()) {
+                        if (frame) frame.Close();
+                        frame = std::move(raced);
+                    }
+                    const DWORD waitMs = frame ? 24u : 95u;
+                    if (slot->frameEvent && WaitForSingleObject(slot->frameEvent, waitMs) == WAIT_OBJECT_0) {
+                        while (auto fresh = slot->pool.TryGetNextFrame()) {
+                            if (frame) frame.Close();
                             frame = std::move(fresh);
                         }
                     }
-                } else if (slot->frameEvent && WaitForSingleObject(slot->frameEvent, 95) == WAIT_OBJECT_0) {
+                } else {
                     frame = slot->pool.TryGetNextFrame();
+                    if (!frame && slot->frameEvent && WaitForSingleObject(slot->frameEvent, 95) == WAIT_OBJECT_0) {
+                        while (auto arrived = slot->pool.TryGetNextFrame()) {
+                            if (frame) frame.Close();
+                            frame = std::move(arrived);
+                        }
+                    }
                 }
 
                 if (frame) {

@@ -133,6 +133,7 @@ private slots:
     void displayP3IccAnd16BitRgba64LosslessRoundtrip();
     void pngFallbackAndDiskWriteFailureLeaveZeroOrphanFiles();
     void benchmarkLosslessJxlVsPngCompressionAndLatency();
+    void oddDimensionsAndArgb32InvisibleRgbBitExactRoundtrip();
 };
 
 void JxlLosslessRoundtripTest::rgbaTransparentShadowBitExactRoundtrip() {
@@ -365,6 +366,44 @@ void JxlLosslessRoundtripTest::benchmarkLosslessJxlVsPngCompressionAndLatency() 
                .arg(jxlDecodeMs, 0, 'f', 2)
                .arg(savingsPct, 0, 'f', 1);
     QVERIFY(jxlBytes.size() < pngBytes.size());
+}
+
+// Probe P1: 1x1 & odd 333x197 geometries plus QImage::Format_ARGB32 carrying non-zero RGB
+// under alpha == 0 must round-trip bit-exactly across PNG <-> Modular Lossless JXL.
+void JxlLosslessRoundtripTest::oddDimensionsAndArgb32InvisibleRgbBitExactRoundtrip() {
+    for (const QSize sz : {QSize(1, 1), QSize(333, 197)}) {
+        QImage argb(sz, QImage::Format_ARGB32);
+        for (int y = 0; y < sz.height(); ++y) {
+            auto* row = reinterpret_cast<QRgb*>(argb.scanLine(y));
+            for (int x = 0; x < sz.width(); ++x) {
+                const int a = ((x + y) % 5 == 0) ? 0 : (((x * 13 + y * 7) % 255) + 1);
+                row[x] = qRgba((x * 73 + 213) & 0xFF,
+                               (y * 41 + 77) & 0xFF,
+                               ((x + y) * 97 + 149) & 0xFF,
+                               a);
+            }
+        }
+        const QImage expectedRgba = JxlLosslessCodec::normalizeToStraightRgba(argb);
+        QVERIFY(!expectedRgba.isNull());
+        QCOMPARE(qRed(argb.pixel(0, 0)), 213);
+        QCOMPARE(qAlpha(argb.pixel(0, 0)), 0);
+        QCOMPARE(int(expectedRgba.constScanLine(0)[0]), 213);
+        QCOMPARE(int(expectedRgba.constScanLine(0)[3]), 0);
+
+        QByteArray pngBytes;
+        QCOMPARE(JxlLosslessCodec::encodeLosslessPng(argb, pngBytes, 60), JxlCodecStatus::Ok);
+        QImage fromPng;
+        QCOMPARE(JxlLosslessCodec::decodePngToRgba(pngBytes, fromPng), JxlCodecStatus::Ok);
+        assertImagesBitExact(expectedRgba, fromPng);
+
+        if (JxlLosslessCodec::isJxlEncoderAvailable()) {
+            QByteArray jxlBytes;
+            QCOMPARE(JxlLosslessCodec::encodeLosslessJxl(argb, jxlBytes), JxlCodecStatus::Ok);
+            QImage fromJxl;
+            QCOMPARE(JxlLosslessCodec::decodeJxlToRgba(jxlBytes, fromJxl), JxlCodecStatus::Ok);
+            assertImagesBitExact(expectedRgba, fromJxl);
+        }
+    }
 }
 
 #include "SuiteRunner.h"
