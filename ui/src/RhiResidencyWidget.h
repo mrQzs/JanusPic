@@ -72,6 +72,7 @@ public:
     static qint64 maximumSourceBytes() noexcept;
     int maximumTextureDimension() const noexcept;
     bool supportsSourceSize(const QSize &size) const noexcept;
+    bool supportsSourceImage(const QImage &image) const noexcept;
 
     // Uploads one RGBA8 tile. A CPU copy is retained for resource-loss recovery;
     // GPU-only image ownership and high-depth rendering are later integration.

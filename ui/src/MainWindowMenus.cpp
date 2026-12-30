@@ -971,6 +971,11 @@ void MainWindow::Impl::populateViewMenu() {
     auto* compareAct = m_viewMenu->addAction(qtTrId("对比选片"));
     compareAct->setObjectName(QStringLiteral("actCompare"));
     connect(compareAct, &QAction::triggered, q, &MainWindow::onCompare);
+    auto* screenshotLibAct = m_viewMenu->addAction(qtTrId("截屏专栏…"));
+    screenshotLibAct->setObjectName(QStringLiteral("actScreenshotLibrary"));
+    screenshotLibAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+    connect(screenshotLibAct, &QAction::triggered, q, &MainWindow::onScreenshotLibrary);
+    q->addAction(screenshotLibAct);
     auto* dupCleanerAct = m_viewMenu->addAction(qtTrId("重复与相似图片清理…"));
     dupCleanerAct->setObjectName(QStringLiteral("actDuplicateCleaner"));
     connect(dupCleanerAct, &QAction::triggered, q, &MainWindow::onDuplicateCleaner);
@@ -979,6 +984,7 @@ void MainWindow::Impl::populateViewMenu() {
     connect(dualPageAct, &QAction::triggered, q, &MainWindow::onDualPage);
     // 使用模式的专属工具按键名复用这些动作(UsageModes.h),不另建同快捷键副本。
     m_dailyActions.insert(QStringLiteral("compare"), compareAct);
+    m_dailyActions.insert(QStringLiteral("screenshotLibrary"), screenshotLibAct);
     m_dailyActions.insert(QStringLiteral("duplicates"), dupCleanerAct);
     m_dailyActions.insert(QStringLiteral("dualPage"), dualPageAct);
     m_dailyActions.insert(QStringLiteral("paste"), m_pasteAct);
@@ -1095,7 +1101,7 @@ void MainWindow::Impl::populateViewMenu() {
                               m_beforeAfterAct};
     if (m_thumbDock) viewOrder.append(m_thumbDock->toggleViewAction());
     viewOrder << thumbSizeMenu->menuAction() << nullptr
-              << fsAct << slideshowAct << compareAct << dualPageAct << nullptr
+              << fsAct << slideshowAct << compareAct << screenshotLibAct << dualPageAct << nullptr
               << m_paletteAct << m_themeMenu->menuAction() << restoreAct;
     arrange(m_viewMenu, viewOrder);
 }
@@ -1517,6 +1523,10 @@ void MainWindow::Impl::wireCommandRegistry() {
 
 
 void MainWindow::onPluginCommand(QString commandId) {
+    if (isResident()
+        && commandId != QLatin1String("com.janus.screenshot.capture-region-instant")) {
+        leaveResidencyAndShow();
+    }
     if (d->m_ctx && d->m_ctx->commands()) d->m_ctx->commands()->trigger(commandId);
 }
 

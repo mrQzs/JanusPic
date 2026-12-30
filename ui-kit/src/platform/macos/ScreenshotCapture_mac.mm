@@ -283,6 +283,9 @@ public:
             hr.w = static_cast<int32_t>(std::llround(cgRect.size.width));
             hr.h = static_cast<int32_t>(std::llround(cgRect.size.height));
             hr.scale = dprForPoint(hr.x + hr.w / 2, hr.y + hr.h / 2);
+            if (winNum) {
+                hr.nativeWindowId = [winNum unsignedLongLongValue];
+            }
 
             NSString* title = info[(id)kCGWindowName];
             if ([title isKindOfClass:[NSString class]]) {
@@ -314,6 +317,53 @@ public:
             }
         }
         return false;
+    }
+
+    janus::spi::PixelBuffer captureWindow(uint64_t nativeWindowId,
+                                          bool includeShadow,
+                                          bool /*roundedCorners*/) override {
+        if (nativeWindowId == 0 || !hasCapturePermission() || !isCocoaPlatformActive()) {
+            return {};
+        }
+        using CGWindowListCreateImageFn = CGImageRef (*)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
+        static const auto createWinImage =
+            reinterpret_cast<CGWindowListCreateImageFn>(dlsym(RTLD_DEFAULT, "CGWindowListCreateImage"));
+        if (!createWinImage) {
+            return {};
+        }
+        const CGWindowImageOption imgOpt = includeShadow
+            ? kCGWindowImageDefault
+            : kCGWindowImageBoundsIgnoreFraming;
+        CGImageRef cgImg = createWinImage(
+            CGRectNull,
+            kCGWindowListOptionIncludingWindow,
+            static_cast<CGWindowID>(nativeWindowId),
+            imgOpt);
+        if (!cgImg) {
+            return {};
+        }
+        janus::spi::PixelBuffer out = pixelBufferFromCGImage(cgImg);
+        CGImageRelease(cgImg);
+        return out;
+    }
+
+    bool setWindowExcludedFromCapture(const janus::spi::NativeWindowHandle& window,
+                                      bool excluded) override {
+        if (!isCocoaPlatformActive() || window.handle <= 0x1000ULL) {
+            return false;
+        }
+        id obj = (__bridge id)reinterpret_cast<void*>(static_cast<uintptr_t>(window.handle));
+        NSWindow* nsWin = nil;
+        if ([obj isKindOfClass:[NSWindow class]]) {
+            nsWin = (NSWindow*)obj;
+        } else if ([obj isKindOfClass:[NSView class]]) {
+            nsWin = [(NSView*)obj window];
+        }
+        if (!nsWin) {
+            return false;
+        }
+        [nsWin setSharingType:excluded ? NSWindowSharingNone : NSWindowSharingReadOnly];
+        return true;
     }
 
     janus::spi::PixelBuffer captureDisplayOrPortal(bool interactivePortalPreferred) override {

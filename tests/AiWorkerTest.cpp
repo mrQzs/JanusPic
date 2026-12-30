@@ -154,6 +154,7 @@ private slots:
     void rejectsCorruptModelOrContractWithRealOrt();
     void rejectsUnknownProviderAndAllowsMultiEpValidation();
     void coreMlModelCacheValidationAndCorruptOrReadOnlyFallback();
+    void rejectsCachePathTraversalAndConfinesCoreMlCacheNamespace();
     void ortGraphCacheCreationReuseAndCorruptFallback();
     void daemonModeWarmSessionReuseModelSwitchAndIdleExit();
     void spawnManagedWorkerReturnsLivePidAndExecutes();
@@ -957,6 +958,66 @@ void AiWorkerTest::coreMlModelCacheValidationAndCorruptOrReadOnlyFallback() {
         directory);
     QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("gpu_unavailable"));
 #endif
+}
+
+void AiWorkerTest::rejectsCachePathTraversalAndConfinesCoreMlCacheNamespace() {
+    QTemporaryDir directory;
+    QTemporaryDir victimOutsideDir;
+    QVERIFY(directory.isValid());
+    QVERIFY(victimOutsideDir.isValid());
+
+    // C2: '..' traversal segments in modelCacheDir or ortGraphCacheDir must fail at request boundary.
+    {
+        auto badCoreMl = baseRequest(directory);
+        badCoreMl[QStringLiteral("provider")] = QStringLiteral("coreml");
+        badCoreMl[QStringLiteral("modelCacheDir")] =
+            directory.path() + QStringLiteral("/sub/../coreml-cache");
+        const auto resp = runFailure(QJsonDocument(badCoreMl).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+    {
+        auto badOrt = baseRequest(directory);
+        badOrt[QStringLiteral("ortGraphCacheDir")] =
+            directory.path() + QStringLiteral("/sub/../ort-graph-cache");
+        const auto resp = runFailure(QJsonDocument(badOrt).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("error")).toString(), QStringLiteral("invalid_cache_path"));
+    }
+
+    // C3: Arbitrary writable user directory (and even a 'coreml-cache-*' named folder outside
+    // both jobDirectory and modelStoreRoot) must NEVER have any pre-existing files deleted or modified.
+    const QString victimDataDir = victimOutsideDir.filePath(QStringLiteral("VICTIM_USER_DATA"));
+    const QString outsideNamedCache = victimOutsideDir.filePath(QStringLiteral("coreml-cache-untrusted"));
+    QVERIFY(QDir().mkpath(victimDataDir + QStringLiteral("/nested")));
+    QVERIFY(QDir().mkpath(outsideNamedCache));
+    QVERIFY(writeFile(victimDataDir + QStringLiteral("/doc1.txt"), "USER_DOC_1"));
+    QVERIFY(writeFile(victimDataDir + QStringLiteral("/doc2.txt"), "USER_DOC_2"));
+    QVERIFY(writeFile(victimDataDir + QStringLiteral("/nested/doc3.txt"), "USER_DOC_3"));
+    QVERIFY(writeFile(outsideNamedCache + QStringLiteral("/keep.txt"), "KEEP_OUTSIDE"));
+
+    JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+    const QString corruptModelPath = directory.filePath(QStringLiteral("corrupt-for-cache-guard.onnx"));
+    QVERIFY(writeFile(corruptModelPath, "NOT_A_VALID_ONNX_PROTOBUF_PAYLOAD"));
+
+    QImage input(32, 32, QImage::Format_RGB888);
+    input.fill(Qt::white);
+    QVERIFY(input.save(directory.filePath(QStringLiteral("input.png")), "PNG"));
+
+    for (const QString& candidateCache : {victimDataDir, outsideNamedCache}) {
+        auto req = baseRequest(directory);
+        req[QStringLiteral("modelPath")] = corruptModelPath;
+        req[QStringLiteral("modelSha256")] = janus::ai::test::sha256Hex(corruptModelPath);
+        req[QStringLiteral("runtimePath")] = runtimePath;
+        req[QStringLiteral("runtimeSha256")] = janus::ai::test::sha256Hex(runtimePath);
+        req[QStringLiteral("provider")] = QStringLiteral("coreml");
+        req[QStringLiteral("modelCacheDir")] = candidateCache;
+        const auto resp = runFailure(QJsonDocument(req).toJson(), directory);
+        QCOMPARE(resp.value(QStringLiteral("ok")).toBool(true), false);
+    }
+
+    QVERIFY(QFileInfo::exists(victimDataDir + QStringLiteral("/doc1.txt")));
+    QVERIFY(QFileInfo::exists(victimDataDir + QStringLiteral("/doc2.txt")));
+    QVERIFY(QFileInfo::exists(victimDataDir + QStringLiteral("/nested/doc3.txt")));
+    QVERIFY(QFileInfo::exists(outsideNamedCache + QStringLiteral("/keep.txt")));
 }
 
 void AiWorkerTest::ortGraphCacheCreationReuseAndCorruptFallback() {

@@ -15,7 +15,35 @@
 
 namespace janus::ui {
 namespace {
-constexpr int kHotkeyToggleId = 0x4A50;  // 'JP', application range < 0xC000
+constexpr int kHotkeyToggleId     = 0x4A50;  // 'JP', application range < 0xC000
+constexpr int kHotkeyScreenshotId = 0x4A51;  // 'JQ', zero-flash global capture hotkey
+
+struct HotkeySpec {
+    quint32 vk = 'S';
+    quint32 modifiers = janus::base::GlobalHotkeyManager::Control
+                      | janus::base::GlobalHotkeyManager::Shift;
+    const char* label = "Ctrl+Shift+S";
+};
+
+HotkeySpec parseScreenshotHotkeyPreset(const QString& preset) {
+    const QString key = preset.trimmed().toLower();
+    if (key == QLatin1String("f1")) {
+        return {0x70 /* VK_F1 */, 0, "F1"};
+    }
+    if (key == QLatin1String("alt_a")) {
+        return {'A', janus::base::GlobalHotkeyManager::Alt, "Alt+A"};
+    }
+    if (key == QLatin1String("ctrl_alt_s")) {
+        return {'S',
+                janus::base::GlobalHotkeyManager::Control
+                    | janus::base::GlobalHotkeyManager::Alt,
+                "Ctrl+Alt+S"};
+    }
+    return {'S',
+            janus::base::GlobalHotkeyManager::Control
+                | janus::base::GlobalHotkeyManager::Shift,
+            "Ctrl+Shift+S"};
+}
 }
 
 class ApplicationTray::Private final {
@@ -27,6 +55,20 @@ public:
     bool setting(const char* key, bool fallback) const {
         return config ? config->get(QString::fromLatin1(key), fallback).toBool()
                       : fallback;
+    }
+
+    void triggerInstantScreenshot() {
+        if (!window) return;
+        if (context.commands()
+            && context.commands()->trigger(
+                   QStringLiteral("com.janus.screenshot.capture-region-instant"))) {
+            return;
+        }
+        window->leaveResidencyAndShow();
+        if (context.commands()) {
+            context.commands()->trigger(
+                QStringLiteral("com.janus.screenshot.capture-region"));
+        }
     }
 
     QPointer<MainWindow> window;
@@ -54,12 +96,12 @@ ApplicationTray::ApplicationTray(MainWindow& window,
         d->window->onActionOpen();
     });
     connect(&d->tray, &TrayController::screenshotRequested, this, [this] {
+        d->triggerInstantScreenshot();
+    });
+    connect(&d->tray, &TrayController::screenshotLibraryRequested, this, [this] {
         if (!d->window) return;
-        // Capture must observe a visible owner so its restoration is visible.
         d->window->leaveResidencyAndShow();
-        if (d->context.commands())
-            d->context.commands()->trigger(
-                QStringLiteral("com.janus.screenshot.capture-region"));
+        d->window->onScreenshotLibrary();
     });
     connect(&d->tray, &TrayController::clipboardOpenRequested, this, [this] {
         if (!d->window) return;
@@ -110,6 +152,8 @@ ApplicationTray::ApplicationTray(MainWindow& window,
             this, [this](int id) {
         if (id == kHotkeyToggleId && d->window)
             d->window->toggleMainWindowVisibility();
+        else if (id == kHotkeyScreenshotId)
+            d->triggerInstantScreenshot();
     });
     applyConfig();
 }
@@ -142,6 +186,23 @@ void ApplicationTray::applyConfig() {
             d->context.logger()->warn(
                 "janus.app", QStringLiteral("global hotkey Ctrl+Alt+J denied "
                                             "(in use); tray toggle disabled"));
+    }
+
+    const bool shotHotkeyOn = d->setting("screenshot/globalHotkeyEnabled", true);
+    const QString shotPreset = d->config
+        ? d->config->get(QStringLiteral("screenshot/globalHotkeyPreset"),
+                         QStringLiteral("ctrl_shift_s")).toString()
+        : QStringLiteral("ctrl_shift_s");
+    d->hotkeys.unregisterHotkey(kHotkeyScreenshotId);
+    if (shotHotkeyOn) {
+        const HotkeySpec spec = parseScreenshotHotkeyPreset(shotPreset);
+        const bool ok = d->hotkeys.registerHotkey(kHotkeyScreenshotId, spec.vk, spec.modifiers);
+        if (!ok && d->context.logger()) {
+            d->context.logger()->warn(
+                "janus.app",
+                QStringLiteral("global screenshot hotkey %1 denied (in use)")
+                    .arg(QLatin1String(spec.label)));
+        }
     }
 }
 

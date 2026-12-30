@@ -253,6 +253,7 @@ private:
     QComboBox*     m_usageMode      = nullptr;   // B10-02 当前模式
     QWidget*       m_gpuRestartRow  = nullptr;   // B10-07:改了 GPU 渲染后的附注(立即重启 / 稍后)
     bool           m_gpuInitial     = false;
+    bool           m_gpuColorInitial = false;
     SettingsGroup* m_commonKeysGroup = nullptr;  // B10-08 常用快捷键(只读)
     QToolButton*   m_trayAutostartRetry  = nullptr;   // B10-03:写入失败后重试
     QLabel*        m_trayStatus = nullptr;            // B10-03 状态组:托盘图标此刻的状态胶囊
@@ -276,6 +277,7 @@ private:
     QCheckBox*    m_statusBarVisible = nullptr;
     QSlider*      m_decodeThreads = nullptr;       // A6:解码线程数(重启生效;片7 滑杆)
     QCheckBox*    m_gpuCanvas = nullptr;           // 片8:GPU 画布(重启生效)
+    QCheckBox*    m_gpuColorPipeline = nullptr;    // v1.1.0:GPU 16-bit 色彩与 3D-LUT 管线(重启生效)
     SegmentedControl* m_rawSeg   = nullptr;        // 0=嵌入预览 1=完整解码
     SegmentedControl* m_wheelSeg = nullptr;        // 0=切换图片 1=缩放
     // S-SETTINGS 片2:启动三选(设计 常规·启动时)替代原「恢复上次会话」开关。
@@ -317,6 +319,12 @@ private:
     QLabel*      m_trayAutostartNote  = nullptr;   // 残留/失败提示
     QToolButton* m_trayAutostartClear = nullptr;   // StaleOrForeign「清除」
     std::unique_ptr<janus::base::AutostartManager> m_autostart;
+    QCheckBox*        m_shotGlobalHotkey  = nullptr;
+    QComboBox*        m_shotHotkeyPreset  = nullptr;
+    QCheckBox*        m_shotWindowShadow  = nullptr;
+    SegmentedControl* m_shotArchiveFormat = nullptr;
+    QComboBox*        m_shotRetentionDays = nullptr;
+    QComboBox*        m_shotMaxSpaceGb    = nullptr;
 
     // F35 片4:鼠标手势页。开关/触发键/灵敏度落 ui/gestures/*;映射经
     // GestureMap(即写即 sync),变更发 gestureConfigChanged。

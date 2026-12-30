@@ -180,103 +180,123 @@ public:
             killLocked();
         }
 
-        if (!m_process) {
-            auto proc = std::make_unique<QProcess>();
-            auto job = std::make_unique<platform::WorkerSandboxHandle>();
-            proc->setProgram(desiredProgram);
-            proc->setArguments({
-                QStringLiteral("--daemon"),
-                QStringLiteral("--idle-timeout-ms"),
-                QString::number(desiredIdleMs),
-            });
-            job->configureProcess(*proc, desiredLimitBytes);
-            proc->start();
-            if (!proc->waitForStarted(5000)) {
-                return {qtTrId("无法启动本地模型处理程序。")};
+        // F-B2: If a reused warm daemon races with its own Idle-TTL _Exit(0) right as RUN is
+        // written (broken pipe on write or NormalExit(0) with zero stdout bytes), transparently
+        // respawn a fresh daemon once instead of surfacing an empty-response protocol failure.
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const bool reusedExistingDaemon = (m_process != nullptr);
+            if (!m_process) {
+                auto proc = std::make_unique<QProcess>();
+                auto job = std::make_unique<platform::WorkerSandboxHandle>();
+                proc->setProgram(desiredProgram);
+                proc->setArguments({
+                    QStringLiteral("--daemon"),
+                    QStringLiteral("--idle-timeout-ms"),
+                    QString::number(desiredIdleMs),
+                });
+                job->configureProcess(*proc, desiredLimitBytes);
+                proc->start();
+                if (!proc->waitForStarted(5000)) {
+                    return {qtTrId("无法启动本地模型处理程序。")};
+                }
+                if (!job->attach(proc->processId(), desiredLimitBytes)) {
+                    proc->kill();
+                    proc->waitForFinished(5000);
+                    return {qtTrId("无法为模型处理设置资源限制。")};
+                }
+                if (proc->write("GO\n") != 3 || !proc->waitForBytesWritten(2000)) {
+                    proc->kill();
+                    proc->waitForFinished(5000);
+                    return {qtTrId("模型处理通信失败。")};
+                }
+                m_process = std::move(proc);
+                m_sandbox = std::move(job);
+                m_programPath = desiredProgram;
+                m_memoryLimitBytes = desiredLimitBytes;
+                m_idleTimeoutMs = desiredIdleMs;
             }
-            if (!job->attach(proc->processId(), desiredLimitBytes)) {
-                proc->kill();
-                proc->waitForFinished(5000);
-                return {qtTrId("无法为模型处理设置资源限制。")};
-            }
-            if (proc->write("GO\n") != 3 || !proc->waitForBytesWritten(2000)) {
-                proc->kill();
-                proc->waitForFinished(5000);
+
+            // Drain any residual stderr/stdout bytes before issuing RUN.
+            m_process->readAllStandardError();
+            m_process->readAllStandardOutput();
+
+            const QByteArray runCmd = QByteArrayLiteral("RUN ") + requestPath.toUtf8() + '\n';
+            if (m_process->write(runCmd) != runCmd.size() || !m_process->waitForBytesWritten(2000)) {
+                killLocked();
+                if (reusedExistingDaemon && attempt == 0 && !cancelled(cancel))
+                    continue;
                 return {qtTrId("模型处理通信失败。")};
             }
-            m_process = std::move(proc);
-            m_sandbox = std::move(job);
-            m_programPath = desiredProgram;
-            m_memoryLimitBytes = desiredLimitBytes;
-            m_idleTimeoutMs = desiredIdleMs;
-        }
 
-        // Drain any residual stderr bytes before issuing RUN.
-        m_process->readAllStandardError();
-        m_process->readAllStandardOutput();
+            QElapsedTimer execution, lastProgress;
+            execution.start();
+            lastProgress.start();
+            WorkerResponse response(options.protocol, options.expectedTiles, [&](int completed, int total) {
+                lastProgress.restart();
+                if (options.progress) options.progress(completed, total);
+            });
 
-        const QByteArray runCmd = QByteArrayLiteral("RUN ") + requestPath.toUtf8() + '\n';
-        if (m_process->write(runCmd) != runCmd.size() || !m_process->waitForBytesWritten(2000)) {
-            killLocked();
-            return {qtTrId("模型处理通信失败。")};
-        }
+            qint64 stderrBytes = 0;
+            qint64 stdoutBytes = 0;
+            auto readOutput = [&]() -> QString {
+                const QByteArray chunk = m_process->readAllStandardOutput();
+                stdoutBytes += chunk.size();
+                stderrBytes += m_process->readAllStandardError().size();
+                if (stderrBytes > 65536) return qtTrId("模型处理返回了无效数据。");
+                return chunk.isEmpty() ? QString{} : response.append(chunk);
+            };
 
-        QElapsedTimer execution, lastProgress;
-        execution.start();
-        lastProgress.start();
-        WorkerResponse response(options.protocol, options.expectedTiles, [&](int completed, int total) {
-            lastProgress.restart();
-            if (options.progress) options.progress(completed, total);
-        });
-
-        qint64 stderrBytes = 0;
-        auto readOutput = [&]() -> QString {
-            const QByteArray chunk = m_process->readAllStandardOutput();
-            stderrBytes += m_process->readAllStandardError().size();
-            if (stderrBytes > 65536) return qtTrId("模型处理返回了无效数据。");
-            return chunk.isEmpty() ? QString{} : response.append(chunk);
-        };
-
-        while (!response.isResponseComplete()) {
-            if (m_process->state() == QProcess::NotRunning) {
-                const QString err = readOutput();
-                if (!err.isEmpty()) {
+            bool retryOnIdleExit = false;
+            while (!response.isResponseComplete()) {
+                if (m_process->state() == QProcess::NotRunning) {
+                    const QString err = readOutput();
+                    if (!err.isEmpty()) {
+                        killLocked();
+                        return {err};
+                    }
+                    if (response.isResponseComplete()) break;
+                    const QProcess::ExitStatus es = m_process->exitStatus();
+                    const int ec = m_process->exitCode();
                     killLocked();
-                    return {err};
+                    if (reusedExistingDaemon && attempt == 0 && !cancelled(cancel)
+                        && es == QProcess::NormalExit && ec == 0 && stdoutBytes == 0) {
+                        retryOnIdleExit = true;
+                        break;
+                    }
+                    if (es != QProcess::NormalExit || ec != 0)
+                        return {qtTrId("模型处理程序意外退出，图片未被修改。")};
+                    return response.finish(ec);
                 }
-                if (response.isResponseComplete()) break;
-                const QProcess::ExitStatus es = m_process->exitStatus();
-                const int ec = m_process->exitCode();
-                killLocked();
-                if (es != QProcess::NormalExit || ec != 0)
-                    return {qtTrId("模型处理程序意外退出，图片未被修改。")};
-                return response.finish(ec);
+
+                m_process->waitForReadyRead(50);
+                m_sandbox->sampleRunning();
+                const QString error = readOutput();
+                if (!error.isEmpty()) {
+                    killLocked();
+                    return {error};
+                }
+                if (cancelled(cancel)) {
+                    killLocked();
+                    return {{}, true};
+                }
+                const qint64 elapsed = options.totalDeadline ? options.totalDeadline->elapsed() : execution.elapsed();
+                if (elapsed > options.timeoutMs ||
+                    (options.protocol == WorkerProtocol::SuperResolution && lastProgress.elapsed() > 120000)) {
+                    killLocked();
+                    return {options.timeoutError};
+                }
             }
 
-            m_process->waitForReadyRead(50);
-            m_sandbox->sampleRunning();
-            const QString error = readOutput();
-            if (!error.isEmpty()) {
-                killLocked();
-                return {error};
-            }
+            if (retryOnIdleExit)
+                continue;
+
             if (cancelled(cancel)) {
                 killLocked();
                 return {{}, true};
             }
-            const qint64 elapsed = options.totalDeadline ? options.totalDeadline->elapsed() : execution.elapsed();
-            if (elapsed > options.timeoutMs ||
-                (options.protocol == WorkerProtocol::SuperResolution && lastProgress.elapsed() > 120000)) {
-                killLocked();
-                return {options.timeoutError};
-            }
+            return response.finish(0);
         }
-
-        if (cancelled(cancel)) {
-            killLocked();
-            return {{}, true};
-        }
-        return response.finish(0);
+        return {qtTrId("模型处理通信失败。")};
     }
 
 private:

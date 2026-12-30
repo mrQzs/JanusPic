@@ -826,6 +826,48 @@ private slots:
         QVERIFY2(okRes.succeeded(), qPrintable(okRes.error));
         QVERIFY(QFileInfo::exists(out2));
     }
+
+    // F-B2: Sweeping inter-request sleep directly across the warm daemon Idle-TTL _Exit(0)
+    // deadline must never surface an empty-stdout NormalExit(0) protocol mismatch.
+    void warmDaemonSurvivesIdleTtlBoundaryRaceWithoutEmptyExit0() {
+        JANUS_REQUIRE_ORT_RUNTIME(runtimePath);
+        const QString modelPath = janus::ai::test::fixtureAiPath(QStringLiteral("tiny-modnet.onnx"));
+        QVERIFY2(QFileInfo::exists(modelPath), qPrintable(modelPath));
+
+        ScopedEnvVar tightIdle("JANUS_AI_DAEMON_IDLE_MS", "60");
+        QTemporaryDir job;
+        QVERIFY(job.isValid());
+        const QString inPath = job.filePath(QStringLiteral("in.png"));
+        QImage input(32, 32, QImage::Format_RGB888);
+        input.fill(Qt::white);
+        QVERIFY(input.save(inPath, "PNG"));
+
+        const QString modelSha = janus::ai::test::sha256Hex(modelPath);
+        const QString runtimeSha = janus::ai::test::sha256Hex(runtimePath);
+        const WorkerRunOptions opts{ModelId::PortraitMatting, WorkerProtocol::Matting, 30000,
+                                    QStringLiteral("timeout")};
+
+        for (int i = 0; i < 24; ++i) {
+            if (i > 0)
+                QTest::qSleep(56 + (i % 10)); // 56..65 ms directly straddles the 60 ms Idle-TTL deadline
+            const QString outPath = job.filePath(QStringLiteral("ttl_out_%1.png").arg(i));
+            const QJsonObject req{
+                {QStringLiteral("protocol"), 1},
+                {QStringLiteral("modelId"), QStringLiteral("modnet")},
+                {QStringLiteral("modelPath"), modelPath},
+                {QStringLiteral("modelSha256"), modelSha},
+                {QStringLiteral("runtimePath"), runtimePath},
+                {QStringLiteral("runtimeSha256"), runtimeSha},
+                {QStringLiteral("inputPath"), inPath},
+                {QStringLiteral("outputPath"), outPath},
+                {QStringLiteral("threads"), 2},
+            };
+            const auto res = runWorker(req, job.path(), opts, nullptr);
+            QVERIFY2(res.succeeded(),
+                     qPrintable(QStringLiteral("iter=%1 err=%2").arg(i).arg(res.error)));
+            QVERIFY(QFileInfo::exists(outPath));
+        }
+    }
 };
 
 #include "SuiteRunner.h"

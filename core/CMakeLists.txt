@@ -18,7 +18,9 @@ set(_public_headers
     include/janus/core/ImageMetadata.h
     include/janus/core/MetadataPrivacy.h
     include/janus/core/ImageAttributes.h
+    include/janus/core/JxlLosslessCodec.h
     include/janus/core/LibraryIndexStore.h
+    include/janus/core/ScreenshotLibraryStore.h
     include/janus/core/XmpSidecar.h
     include/janus/core/DisplayColor.h
     include/janus/core/DisplayColorLut3D.h
@@ -69,7 +71,9 @@ set(_sources
     src/BinaryCodecUtils.h
     src/LibExifLoader.h
     src/PyramidSampling.h
+    src/JxlLosslessCodec.cpp
     src/LibraryIndexStore.cpp
+    src/ScreenshotLibraryStore.cpp
     src/XmpSidecar.cpp
     src/ImageSourceRegistry.cpp
     src/ImageSourceRegistry.h
@@ -206,6 +210,12 @@ janus_add_module(janus-core
 
 target_compile_definitions(janus-core PRIVATE JANUS_CORE_BUILD)
 
+if(MSVC)
+    target_compile_options(janus-core PRIVATE "/fp:precise")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
+    target_compile_options(janus-core PRIVATE "-ffp-contract=off")
+endif()
+
 janus_target_simd_sources(janus-core
     SSE42 src/CoreSimd_sse42.cpp
     AVX2  src/CoreSimd_avx2.cpp
@@ -338,11 +348,14 @@ endif()
 if(JANUS_HAS_LIBJXL)
     if(MSVC)
         target_compile_definitions(janus-core PRIVATE
-            "$<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_LIBJXL=1>")
+            "$<$<NOT:$<CONFIG:Debug>>:JANUS_HAS_LIBJXL=1>"
+            "$<$<AND:$<BOOL:${JANUS_HAS_LIBJXL_ENC}>,$<NOT:$<CONFIG:Debug>>>:JANUS_HAS_LIBJXL_ENC=1>")
         target_link_libraries(janus-core PRIVATE
             "$<$<NOT:$<CONFIG:Debug>>:janus::libjxl>")
     else()
-        target_compile_definitions(janus-core PRIVATE JANUS_HAS_LIBJXL=1)
+        target_compile_definitions(janus-core PRIVATE
+            JANUS_HAS_LIBJXL=1
+            "$<$<BOOL:${JANUS_HAS_LIBJXL_ENC}>:JANUS_HAS_LIBJXL_ENC=1>")
         target_link_libraries(janus-core PRIVATE janus::libjxl)
     endif()
 endif()

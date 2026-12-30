@@ -52,6 +52,7 @@ private slots:
     // 16g:16-bit 分支(行级归一化统一)
     void deepInvertKeepsRgba64Precision();
     void deepStrengthBlendsInDeepDomain();
+    void nonFiniteNanAndInfNodesRejected();
 };
 
 void Lut3DTest::deepInvertKeepsRgba64Precision() {
@@ -211,6 +212,22 @@ void Lut3DTest::zeroStrengthReturnsSourceUnchanged() {
     const QImage out = lut.apply(rgb32, 0.0);
     QCOMPARE(out.format(), QImage::Format_RGB32);   // 格式未变
     QCOMPARE(out, rgb32);                            // 像素与格式全等
+}
+
+void Lut3DTest::nonFiniteNanAndInfNodesRejected() {
+    const QString base = QStringLiteral(
+        "LUT_3D_SIZE 2\n"
+        "0 0 0\n1 0 0\n0 1 0\n1 1 0\n"
+        "0 0 1\n1 0 1\n0 1 1\n");
+    for (const QString& badTriplet : {
+             QStringLiteral("nan 1 1\n"),
+             QStringLiteral("1 -nan 1\n"),
+             QStringLiteral("1 1 inf\n"),
+             QStringLiteral("-inf 1 1\n")}) {
+        Lut3D lut;
+        QVERIFY2(!lut.loadFromCubeText(base + badTriplet), qPrintable(badTriplet));
+        QVERIFY(!lut.isValid());
+    }
 }
 
 #include "SuiteRunner.h"

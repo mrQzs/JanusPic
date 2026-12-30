@@ -93,6 +93,7 @@ private slots:
     void extractsChineseArchivePathAndCp936Entries();
     void zipEocdParallelAndSinglePageMemoryFastPath();
     void zipEocdRejectsDeclaredBombEncryptedAndUnsupportedMethodFallback();
+    void malformedZip64LocatorWraparoundOffsetsDoNotCrash();
 };
 
 void ArchiveExtractorTest::extensionsAndMagic() {
@@ -683,6 +684,91 @@ void ArchiveExtractorTest::zipEocdRejectsDeclaredBombEncryptedAndUnsupportedMeth
         ArchiveExtractor ex(imgExts());
         QVector<ArchiveEntry> entries;
         QCOMPARE(ex.extractAll(encZip, dest.path(), {}, entries), ArchiveOpenStatus::Encrypted);
+        QVERIFY(entries.isEmpty());
+    }
+}
+
+void ArchiveExtractorTest::malformedZip64LocatorWraparoundOffsetsDoNotCrash() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+
+    const auto appendU16 = [](QByteArray& buf, quint16 v) {
+        buf.append(char(v & 0xFFu));
+        buf.append(char((v >> 8) & 0xFFu));
+    };
+    const auto appendU32 = [](QByteArray& buf, quint32 v) {
+        for (int i = 0; i < 4; ++i) buf.append(char((v >> (8 * i)) & 0xFFu));
+    };
+    const auto appendU64 = [](QByteArray& buf, quint64 v) {
+        for (int i = 0; i < 8; ++i) buf.append(char((v >> (8 * i)) & 0xFFu));
+    };
+
+    // 98-byte crafted ZIP64 archive: 56 B LFH+payload -> 20 B ZIP64 Locator (pos 56) -> 22 B EOCD (pos 76).
+    // Tests F-B1 64-bit unsigned wraparound domain [2^64 - 56, 2^64 - 1] plus tight upper bound (> locatorPos - 56).
+    const auto makeCraftedZip64Locator = [&](quint64 z64EocdOffset) {
+        const QByteArray name("001.jpg");
+        const QByteArray payload(19, 'A'); // 30 + 7 + 19 = 56 bytes before ZIP64 Locator
+        QByteArray raw;
+        appendU32(raw, 0x04034B50u);
+        appendU16(raw, 45);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU16(raw, 0);
+        appendU32(raw, 0);
+        appendU32(raw, quint32(payload.size()));
+        appendU32(raw, quint32(payload.size()));
+        appendU16(raw, quint16(name.size()));
+        appendU16(raw, 0);
+        raw.append(name);
+        raw.append(payload);
+        // ZIP64 EOCD Locator (20 bytes at offset 56)
+        appendU32(raw, 0x07064B50u);
+        appendU32(raw, 0u);
+        appendU64(raw, z64EocdOffset);
+        appendU32(raw, 1u);
+        // Classic EOCD (22 bytes at offset 76) with 0xFFFF/0xFFFFFFFF sentinels forcing needZip64=true
+        appendU32(raw, 0x06054B50u);
+        appendU16(raw, 0u);
+        appendU16(raw, 0u);
+        appendU16(raw, 0xFFFFu);
+        appendU16(raw, 0xFFFFu);
+        appendU32(raw, 0xFFFFFFFFu);
+        appendU32(raw, 0xFFFFFFFFu);
+        appendU16(raw, 0u);
+        return raw;
+    };
+
+    const quint64 kBadOffsets[] = {
+        std::numeric_limits<quint64>::max() - 55ull, // z64EocdOff + 56 wraps to 0
+        std::numeric_limits<quint64>::max() - 15ull, // z64EocdOff + 56 wraps to 40 (<= locatorPos)
+        std::numeric_limits<quint64>::max(),         // z64EocdOff + 56 wraps to 55 (<= locatorPos)
+        1ull,                                        // locatorPos == 56 -> max valid z64EocdOff is 0
+    };
+
+    for (size_t idx = 0; idx < std::size(kBadOffsets); ++idx) {
+        const QString badZip = QDir(tmp.path()).absoluteFilePath(
+            QStringLiteral("wrap_zip64_%1.cbz").arg(idx));
+        {
+            QFile f(badZip);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const QByteArray raw = makeCraftedZip64Locator(kBadOffsets[idx]);
+            QCOMPARE(raw.size(), 98);
+            QCOMPARE(f.write(raw), qint64(raw.size()));
+        }
+
+        QByteArray pageBytes;
+        QString displayPath;
+        QVERIFY(ZipCentralDirectory::extractSinglePageBytes(
+                    badZip, imgExts(), 0, pageBytes, &displayPath)
+                != ArchiveOpenStatus::Ok);
+        QVERIFY(pageBytes.isEmpty());
+
+        QTemporaryDir dest;
+        QVERIFY(dest.isValid());
+        ArchiveExtractor ex(imgExts());
+        QVector<ArchiveEntry> entries;
+        const ArchiveOpenStatus st = ex.extractAll(badZip, dest.path(), {}, entries);
+        QVERIFY(st != ArchiveOpenStatus::Ok);
         QVERIFY(entries.isEmpty());
     }
 }

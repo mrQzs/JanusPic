@@ -241,8 +241,12 @@ if(_janus_jxl_links)
     endif()
     message(STATUS "JanusPic: libjxl -> ${_janus_jxl_links} (static=${_janus_jxl_is_static})")
     set(JANUS_HAS_LIBJXL ON)
+    set(JANUS_HAS_LIBJXL_ENC ON)
 else()
     find_path(JANUS_LIBJXL_INCLUDE_DIR jxl/decode.h
+        HINTS ${_janus_posix_prefix_hints}
+        PATH_SUFFIXES include)
+    find_path(JANUS_LIBJXL_ENC_INCLUDE_DIR jxl/encode.h
         HINTS ${_janus_posix_prefix_hints}
         PATH_SUFFIXES include)
     find_library(JANUS_LIBJXL_DEC_LIBRARY
@@ -257,7 +261,7 @@ else()
         set(_jxl_fallback_libs "${JANUS_LIBJXL_DEC_LIBRARY};${JANUS_LIBJXL_THREADS_LIBRARY}")
         if(JANUS_LIBJXL_DEC_LIBRARY MATCHES "\\.a$")
             set(_janus_jxl_is_static TRUE)
-            foreach(_dep IN ITEMS hwy brotlidec brotlicommon)
+            foreach(_dep IN ITEMS jxl_cms hwy brotlienc brotlidec brotlicommon)
                 string(TOUPPER "${_dep}" _dep_var)
                 find_library(JANUS_LIBJXL_${_dep_var}_LIBRARY
                     NAMES ${_dep}
@@ -274,10 +278,13 @@ else()
             INTERFACE_LINK_LIBRARIES "${_jxl_fallback_libs}")
         if(_janus_jxl_is_static)
             set_target_properties(janus::libjxl PROPERTIES
-                INTERFACE_COMPILE_DEFINITIONS "JXL_STATIC_DEFINE;JXL_THREADS_STATIC_DEFINE")
+                INTERFACE_COMPILE_DEFINITIONS "JXL_STATIC_DEFINE;JXL_THREADS_STATIC_DEFINE;JXL_CMS_STATIC_DEFINE")
         endif()
         message(STATUS "JanusPic: libjxl -> ${JANUS_LIBJXL_DEC_LIBRARY} (static=${_janus_jxl_is_static})")
         set(JANUS_HAS_LIBJXL ON)
+        if(JANUS_LIBJXL_ENC_INCLUDE_DIR AND NOT JANUS_LIBJXL_DEC_LIBRARY MATCHES "jxl_dec")
+            set(JANUS_HAS_LIBJXL_ENC ON)
+        endif()
     else()
         message(STATUS "JanusPic: libjxl not found — JXL source disabled")
     endif()

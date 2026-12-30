@@ -94,7 +94,9 @@ inline std::vector<ModeTool> modeTools(UsageMode mode) {
             {"screenshot", QT_TRID_NOOP("截图"), "screenshot", nullptr, nullptr, true,
              {{QT_TRID_NOOP("区域截图"), nullptr, "com.janus.screenshot.capture-region"},
               {QT_TRID_NOOP("窗口截图"), nullptr, "com.janus.screenshot.capture-window"},
-              {QT_TRID_NOOP("全屏截图"), nullptr, "com.janus.screenshot.capture-fullscreen"}}},
+              {QT_TRID_NOOP("全屏截图"), nullptr, "com.janus.screenshot.capture-fullscreen"},
+              {nullptr, nullptr, nullptr},
+              {QT_TRID_NOOP("截屏专栏…"), "screenshotLibrary", nullptr}}},
             {"paste", QT_TRID_NOOP("粘贴"), "paste", "paste", nullptr, true, {}},
             {"annotate", QT_TRID_NOOP("标注"), "annotate", nullptr,
              "com.janus.annotation.workbench", true, {}},
@@ -177,6 +179,8 @@ inline std::vector<ModeTool> modeExtraTools(UsageMode mode) {
     switch (mode) {
     case UsageMode::Office:
         return {
+            {"screenshotLibrary", QT_TRID_NOOP("截屏专栏"), "collection", "screenshotLibrary",
+             nullptr, true, {}},
             {"qrcode", QT_TRID_NOOP("识别二维码"), "ocr", nullptr, "com.janus.qrcode.recognize",
              true, {}},
         };

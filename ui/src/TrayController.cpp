@@ -77,6 +77,10 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     m_screenshotAct->setProperty("trayIcon", QStringLiteral("screenshot"));
     connect(m_screenshotAct, &QAction::triggered, this,
             &TrayController::screenshotRequested);
+    auto* shotLibAct = m_menu->addAction(qtTrId("截屏专栏…"));
+    shotLibAct->setProperty("trayIcon", QStringLiteral("collection"));
+    connect(shotLibAct, &QAction::triggered, this,
+            &TrayController::screenshotLibraryRequested);
     auto* openClip = m_menu->addAction(qtTrId("打开剪贴板图片"));
     openClip->setProperty("trayIcon", QStringLiteral("clipboard"));
     connect(openClip, &QAction::triggered, this,
@@ -112,6 +116,8 @@ TrayFlyoutPanel* TrayController::ensureFlyout() {
             &TrayController::openImageRequested);
     connect(m_flyout, &TrayFlyoutPanel::screenshotRequested, this,
             &TrayController::screenshotRequested);
+    connect(m_flyout, &TrayFlyoutPanel::screenshotLibraryRequested, this,
+            &TrayController::screenshotLibraryRequested);
     connect(m_flyout, &TrayFlyoutPanel::clipboardOpenRequested, this,
             &TrayController::clipboardOpenRequested);
     connect(m_flyout, &TrayFlyoutPanel::clipboardAnnotateRequested, this,

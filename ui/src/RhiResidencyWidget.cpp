@@ -327,11 +327,25 @@ public:
     QString adapterName() const { return m_adapterName; }
     bool hardwareAccelerated() const noexcept { return m_hardwareAccelerated; }
     int maximumTextureDimension() const noexcept { return m_maximumDimension; }
-    bool supportsSourceSize(const QSize &size) const noexcept
+    bool supportsSourceSizeWithBpp(const QSize &size, int bytesPerTexel) const noexcept
     {
+        const int bpp = bytesPerTexel >= 8 ? 8 : 4;
         return size.width() > 0 && size.height() > 0
             && size.width() <= m_maximumDimension && size.height() <= m_maximumDimension
-            && qint64(size.width()) * size.height() <= kMaxSourceBytes / 4;
+            && qint64(size.width()) * size.height() <= kMaxSourceBytes / bpp;
+    }
+
+    bool supportsSourceSize(const QSize &size) const noexcept
+    {
+        return supportsSourceSizeWithBpp(size, 4);
+    }
+
+    bool supportsSourceImage(const QImage &image) const noexcept
+    {
+        if (image.isNull())
+            return false;
+        const int bpp = (m_highDepthEnabled && isDeepOrFloatSourceFormat(image.format())) ? 8 : 4;
+        return supportsSourceSizeWithBpp(image.size(), bpp);
     }
 
     void setTile(const QImage &tile)
@@ -348,14 +362,14 @@ public:
         m_framePending = false;
         // Reject before conversion/allocation. Oversized source remains an
         // implicitly shared CPU fallback, never a newly allocated RGBA copy.
-        const bool supported = tile.isNull() || supportsSourceSize(tile.size());
+        const bool supported = tile.isNull() || supportsSourceImage(tile);
         QImage prepared;
         if (!tile.isNull()) {
             if (!supported) {
                 prepared = tile;
             } else if (m_highDepthEnabled && isDeepOrFloatSourceFormat(tile.format())) {
                 if (isHalfFloatTileFormat(tile.format())) {
-                    prepared = tile;
+                    prepared = UmaImageAllocator::promoteIfEligible(tile);
                 } else {
                     const QImage::Format targetFmt =
                         (tile.format() == QImage::Format_RGBX64 || tile.format() == QImage::Format_RGBX32FPx4)
@@ -364,12 +378,12 @@ public:
                            || tile.format() == QImage::Format_RGBA32FPx4_Premultiplied)
                             ? QImage::Format_RGBA16FPx4_Premultiplied
                             : QImage::Format_RGBA16FPx4;
-                    prepared = tile.convertToFormat(targetFmt);
+                    prepared = UmaImageAllocator::promoteIfEligible(tile.convertToFormat(targetFmt));
                 }
             } else if (isZeroCopyCpuTileFormat(tile.format())) {
-                prepared = tile;
+                prepared = UmaImageAllocator::promoteIfEligible(tile);
             } else {
-                prepared = tile.convertToFormat(QImage::Format_RGBA8888);
+                prepared = UmaImageAllocator::promoteIfEligible(tile.convertToFormat(QImage::Format_RGBA8888));
             }
         }
         m_cpuTile = std::move(prepared);
@@ -1348,7 +1362,8 @@ private:
             setState(ResidencyState::CpuFallback);
             return false;
         }
-        if (!supportsSourceSize(m_cpuTile.size())) {
+        const int tileBpp = isHalfFloatTileFormat(m_cpuTile.format()) ? 8 : 4;
+        if (!supportsSourceSizeWithBpp(m_cpuTile.size(), tileBpp)) {
             setState(ResidencyState::CpuFallback);
             return false;
         }
@@ -1650,6 +1665,15 @@ public:
             return false;
         return qint64(size.width()) * size.height() * 4 <= kMaxSourceBytes;
     }
+    bool supportsSourceImage(const QImage &image) const noexcept {
+        if (image.isNull())
+            return false;
+        const qint64 bpp = (m_highDepthEnabled && image.depth() > 32) ? 8 : 4;
+        const QSize size = image.size();
+        return size.width() > 0 && size.height() > 0
+            && size.width() <= kMaxSourceDimension && size.height() <= kMaxSourceDimension
+            && qint64(size.width()) * size.height() * bpp <= kMaxSourceBytes;
+    }
     void setTile(const QImage &tile) {
         ++m_generation;
         m_cpuTile = tile;
@@ -1711,6 +1735,7 @@ bool RhiResidencyWidget::hardwareAccelerated() const noexcept { return m_impl->h
 qint64 RhiResidencyWidget::maximumSourceBytes() noexcept { return kMaxSourceBytes; }
 int RhiResidencyWidget::maximumTextureDimension() const noexcept { return m_impl->maximumTextureDimension(); }
 bool RhiResidencyWidget::supportsSourceSize(const QSize &size) const noexcept { return m_impl->supportsSourceSize(size); }
+bool RhiResidencyWidget::supportsSourceImage(const QImage &image) const noexcept { return m_impl->supportsSourceImage(image); }
 void RhiResidencyWidget::setTile(const QImage &tile) { m_impl->setTile(tile); }
 bool RhiResidencyWidget::setPyramidSource(PyramidRenderer *renderer) { return m_impl->setPyramidSource(renderer); }
 PyramidRenderer *RhiResidencyWidget::pyramidSource() const noexcept { return m_impl->pyramidSource(); }

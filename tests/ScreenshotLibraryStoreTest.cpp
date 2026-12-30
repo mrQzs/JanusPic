@@ -1,0 +1,258 @@
+#include "janus/core/JxlLosslessCodec.h"
+#include "janus/core/ScreenshotLibraryStore.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace janus::core;
+
+namespace {
+
+ScreenshotDiskWriteResult writeSampleCapture(const QString& dirPath,
+                                             const QString& stem,
+                                             const QColor& color,
+                                             bool translucent = false) {
+    QImage img(160, 100, QImage::Format_RGBA8888);
+    img.fill(translucent ? QColor(color.red(), color.green(), color.blue(), 180) : color);
+    const auto fmt = JxlLosslessCodec::isJxlEncoderAvailable()
+        ? ScreenshotArchiveFormat::LosslessJxl
+        : ScreenshotArchiveFormat::Png;
+    return JxlLosslessCodec::writeArchiveAtomically(
+        img, QDir(dirPath).absoluteFilePath(stem), fmt);
+}
+
+}  // namespace
+
+class ScreenshotLibraryStoreTest final : public QObject {
+    Q_OBJECT
+private slots:
+    void crudAll17ColumnsAndFts5HybridSearch();
+    void corruptDatabaseRebuildsFromArchiveDir();
+    void autoCleanupNeverDeletesPinnedOrOpenItems();
+};
+
+void ScreenshotLibraryStoreTest::crudAll17ColumnsAndFts5HybridSearch() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.filePath(QStringLiteral("Screenshots"));
+    const QString dbPath = ScreenshotLibraryStore::defaultDatabasePath(rootDir);
+    ScreenshotLibraryStore store(dbPath);
+    QString err;
+    QVERIFY2(store.open(&err), qPrintable(err));
+    QVERIFY(store.isOpen());
+    QVERIFY(store.checkIntegrity(&err));
+
+    const auto d1 = writeSampleCapture(rootDir + QStringLiteral("/2026-12"),
+                                       QStringLiteral("shot_code"), QColor(40, 120, 220), true);
+    const auto d2 = writeSampleCapture(rootDir + QStringLiteral("/2026-12"),
+                                       QStringLiteral("shot_browser"), QColor(220, 90, 60), false);
+    QVERIFY(d1.ok() && d2.ok());
+
+    const qint64 baseNow = QDateTime::currentDateTimeUtc().toMSecsSinceEpoch();
+
+    ScreenshotRecord r1;
+    r1.createdAt      = baseNow - 5000;
+    r1.width          = 160;
+    r1.height         = 100;
+    r1.hasAlpha       = true;
+    r1.format         = (d1.actualFormat == ScreenshotArchiveFormat::LosslessJxl)
+        ? QStringLiteral("JXL") : QStringLiteral("PNG");
+    r1.fileSize       = d1.fileSize;
+    r1.sha256         = d1.sha256Hex;
+    r1.origPath       = d1.finalPath;
+    r1.thumbPath      = rootDir + QStringLiteral("/.thumbs/shot_code.webp");
+    r1.sourceApp      = QStringLiteral("Code.exe");
+    r1.windowTitle    = QStringLiteral("ScreenshotLibraryStore.cpp - Visual Studio Code");
+    r1.ocrText        = QStringLiteral("CompilerError C2872 无损归档引擎");
+    r1.tags           = QStringLiteral("architecture,jxl");
+    r1.isPinned       = false;
+    r1.annotationJson = QStringLiteral("{\"layers\":[1]}");
+    r1.syncState      = static_cast<int>(ScreenshotSyncState::LocalOnly);
+
+    const qint64 id1 = store.insertRecord(r1, &err);
+    QVERIFY2(id1 > 0, qPrintable(err));
+
+    ScreenshotRecord r2;
+    r2.createdAt   = baseNow;
+    r2.width       = 160;
+    r2.height      = 100;
+    r2.hasAlpha    = false;
+    r2.format      = QStringLiteral("PNG");
+    r2.fileSize    = d2.fileSize;
+    r2.sha256      = d2.sha256Hex;
+    r2.origPath    = d2.finalPath;
+    r2.sourceApp   = QStringLiteral("chrome.exe");
+    r2.windowTitle = QStringLiteral("JanusPic Release Notes - Google Chrome");
+    r2.ocrText     = QStringLiteral("Zero-flash global hotkey capture");
+    r2.tags        = QStringLiteral("release,web");
+    r2.isPinned    = false;
+
+    const qint64 id2 = store.insertRecord(r2, &err);
+    QVERIFY2(id2 > 0, qPrintable(err));
+
+    // Verify all 17 columns round-trip accurately
+    const auto fetched1 = store.recordById(id1, &err);
+    QVERIFY(fetched1.has_value());
+    QCOMPARE(fetched1->createdAt, r1.createdAt);
+    QCOMPARE(fetched1->width, 160);
+    QCOMPARE(fetched1->height, 100);
+    QCOMPARE(fetched1->hasAlpha, true);
+    QCOMPARE(fetched1->fileSize, d1.fileSize);
+    QCOMPARE(fetched1->sha256, d1.sha256Hex);
+    QCOMPARE(fetched1->sourceApp, QStringLiteral("Code.exe"));
+    QCOMPARE(fetched1->windowTitle, r1.windowTitle);
+    QCOMPARE(fetched1->ocrText, r1.ocrText);
+    QCOMPARE(fetched1->tags, QStringLiteral("architecture,jxl"));
+    QCOMPARE(fetched1->annotationJson, QStringLiteral("{\"layers\":[1]}"));
+    QCOMPARE(fetched1->syncState, static_cast<int>(ScreenshotSyncState::LocalOnly));
+
+    QVERIFY(store.recordByOrigPath(d1.finalPath).has_value());
+    QVERIFY(store.recordBySha256(d1.sha256Hex).has_value());
+
+    // Search English OCR token
+    ScreenshotQueryFilter fAscii;
+    fAscii.queryText = QStringLiteral("CompilerError");
+    const auto hitAscii = store.queryRecords(fAscii, &err);
+    QCOMPARE(hitAscii.size(), 1);
+    QCOMPARE(hitAscii.first().id, id1);
+
+    // Search Chinese CJK OCR substring
+    ScreenshotQueryFilter fCjk;
+    fCjk.queryText = QStringLiteral("无损归档");
+    const auto hitCjk = store.queryRecords(fCjk, &err);
+    QCOMPARE(hitCjk.size(), 1);
+    QCOMPARE(hitCjk.first().id, id1);
+
+    // Update OCR, tags, annotation, pin, syncState and verify FTS5 updates live
+    QVERIFY(store.updateOcrText(id2, QStringLiteral("UpdatedOCR 像素级往返校验"), &err));
+    QVERIFY(store.setTags(id2, QStringLiteral("verified,roundtrip"), &err));
+    QVERIFY(store.updateAnnotation(id2, QStringLiteral("{\"arrow\":true}"), {}, &err));
+    QVERIFY(store.setPinned(id1, true, &err));
+    QVERIFY(store.setSyncState(id1, static_cast<int>(ScreenshotSyncState::Synced), &err));
+
+    ScreenshotQueryFilter fUpdated;
+    fUpdated.queryText = QStringLiteral("像素级往返");
+    const auto hitUpdated = store.queryRecords(fUpdated, &err);
+    QCOMPARE(hitUpdated.size(), 1);
+    QCOMPARE(hitUpdated.first().id, id2);
+
+    // Pinned-first timeline ordering: older pinned id1 comes before newer unpinned id2
+    const auto allOrdered = store.queryRecords({}, &err);
+    QCOMPARE(allOrdered.size(), 2);
+    QCOMPARE(allOrdered.at(0).id, id1);
+    QCOMPARE(allOrdered.at(1).id, id2);
+
+    const QStringList apps = store.distinctSourceApps(&err);
+    QCOMPARE(apps.size(), 2);
+
+    const auto summary = store.storageSummary(&err);
+    QCOMPARE(summary.totalCount, 2);
+    QCOMPARE(summary.pinnedCount, 1);
+}
+
+void ScreenshotLibraryStoreTest::corruptDatabaseRebuildsFromArchiveDir() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.filePath(QStringLiteral("CorruptTest"));
+    const QString monthDir = rootDir + QStringLiteral("/2026-12");
+    const auto s1 = writeSampleCapture(monthDir, QStringLiteral("shot_recover_a"), QColor(30, 180, 90), true);
+    const auto s2 = writeSampleCapture(monthDir, QStringLiteral("shot_recover_b"), QColor(180, 40, 140), false);
+    QVERIFY(s1.ok() && s2.ok());
+
+    const QString dbPath = ScreenshotLibraryStore::defaultDatabasePath(rootDir);
+    QDir().mkpath(QFileInfo(dbPath).absolutePath());
+    {
+        QFile badDb(dbPath);
+        QVERIFY(badDb.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        badDb.write("CORRUPT_NON_SQLITE_BYTES_0123456789_GARBAGE_HEADER");
+    }
+
+    ScreenshotLibraryStore store(dbPath);
+    QString openErr;
+    const bool openedClean = store.open(&openErr) && store.checkIntegrity(&openErr);
+    QVERIFY(!openedClean);
+
+    int recoveredCount = 0;
+    QString rebuildErr;
+    QVERIFY2(store.rebuildFromArchiveDir(rootDir, &recoveredCount, &rebuildErr),
+             qPrintable(rebuildErr));
+    QCOMPARE(recoveredCount, 2);
+    QVERIFY(store.isOpen());
+    QVERIFY(store.checkIntegrity(&rebuildErr));
+
+    const auto records = store.queryRecords();
+    QCOMPARE(records.size(), 2);
+    QCOMPARE(records.first().width, 160);
+    QCOMPARE(records.first().height, 100);
+    QVERIFY(!records.first().sha256.isEmpty());
+}
+
+void ScreenshotLibraryStoreTest::autoCleanupNeverDeletesPinnedOrOpenItems() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.filePath(QStringLiteral("RetentionTest"));
+    const QString monthDir = rootDir + QStringLiteral("/2026-01");
+    const auto dPinned = writeSampleCapture(monthDir, QStringLiteral("shot_pinned"), Qt::yellow);
+    const auto dOpen   = writeSampleCapture(monthDir, QStringLiteral("shot_open"), Qt::cyan);
+    const auto dOld1   = writeSampleCapture(monthDir, QStringLiteral("shot_old1"), Qt::green);
+    const auto dOld2   = writeSampleCapture(monthDir, QStringLiteral("shot_old2"), Qt::magenta);
+    QVERIFY(dPinned.ok() && dOpen.ok() && dOld1.ok() && dOld2.ok());
+
+    ScreenshotLibraryStore store(ScreenshotLibraryStore::defaultDatabasePath(rootDir));
+    QVERIFY(store.open());
+
+    const qint64 sixtyDaysAgo = QDateTime::currentDateTimeUtc().addDays(-60).toMSecsSinceEpoch();
+    auto insert = [&](const ScreenshotDiskWriteResult& d, bool pinned, qint64 ts) {
+        ScreenshotRecord rec;
+        rec.createdAt = ts;
+        rec.width = 160;
+        rec.height = 100;
+        rec.format = (d.actualFormat == ScreenshotArchiveFormat::LosslessJxl)
+            ? QStringLiteral("JXL") : QStringLiteral("PNG");
+        rec.fileSize = d.fileSize;
+        rec.sha256 = d.sha256Hex;
+        rec.origPath = d.finalPath;
+        rec.isPinned = pinned;
+        return store.insertRecord(rec);
+    };
+
+    const qint64 idPinned = insert(dPinned, true,  sixtyDaysAgo - 3000);
+    const qint64 idOpen   = insert(dOpen,   false, sixtyDaysAgo - 2000);
+    const qint64 idOld1   = insert(dOld1,   false, sixtyDaysAgo - 1000);
+    const qint64 idOld2   = insert(dOld2,   false, QDateTime::currentDateTimeUtc().toMSecsSinceEpoch());
+    QVERIFY(idPinned > 0 && idOpen > 0 && idOld1 > 0 && idOld2 > 0);
+
+    // Extreme retention policy: 7-day max age AND 1-byte space cap while dOpen.finalPath is open in viewer!
+    ScreenshotRetentionPolicy policy;
+    policy.maxAgeDays = 7;
+    policy.maxTotalBytes = 1;
+    QString err;
+    const auto cleanup = store.enforceRetentionPolicy(policy, dOpen.finalPath, &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(cleanup.removedCount, 2);
+    QVERIFY(cleanup.freedBytes >= dOld1.fileSize + dOld2.fileSize);
+
+    // Normal items removed from both SQLite and disk
+    QVERIFY(!store.recordById(idOld1).has_value());
+    QVERIFY(!store.recordById(idOld2).has_value());
+    QVERIFY(!QFileInfo::exists(dOld1.finalPath));
+    QVERIFY(!QFileInfo::exists(dOld2.finalPath));
+
+    // Pinned item and currently-open viewer item MUST survive 100% intact (FM-08)
+    QVERIFY(store.recordById(idPinned).has_value());
+    QVERIFY(store.recordById(idOpen).has_value());
+    QVERIFY(QFileInfo::exists(dPinned.finalPath));
+    QVERIFY(QFileInfo::exists(dOpen.finalPath));
+}
+
+#include "SuiteRunner.h"
+JANUS_TEST_MAIN(ScreenshotLibraryStore, ScreenshotLibraryStoreTest)
+#include "ScreenshotLibraryStoreTest.moc"

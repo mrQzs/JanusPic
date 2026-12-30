@@ -61,6 +61,7 @@ signals:
     void openMainRequested();
     void openImageRequested();
     void screenshotRequested();
+    void screenshotLibraryRequested();
     void clipboardOpenRequested();
     void clipboardAnnotateRequested();
     void clipboardSaveAsRequested();

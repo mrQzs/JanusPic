@@ -43,6 +43,7 @@
 #include "janus/core/QuickSaver.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/uikit/IconRepository.h"
+#include "janus/uikit/ScreenshotPostPipeline.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/EventBus.h"
 #include "janus/plugin/IFavoritesService.h"   // B1:star 收藏角标数据源
@@ -393,6 +394,11 @@ void rebuildStyleSheet(QWidget* window, janus::core::ICoreContext* ctx) {
         "#fbKwPanel QTreeWidget::item:selected { background:%9; color:%8; font-weight:500; }"
         "#fbKwPanel QToolButton { border:none; border-radius:5px; padding:2px 6px; color:%5; }"
         "#fbKwPanel QToolButton:hover { background:%3; color:%7; }"
+        "#fbScreenshotSidebarWrap { background:%10; border:1px solid %2; border-bottom:0; }"
+        "QPushButton#fbScreenshotLibraryBtn {"
+        " background:%9; color:%8; border:1px solid %2; border-radius:6px;"
+        " padding:5px 10px; font-weight:600; text-align:left; }"
+        "QPushButton#fbScreenshotLibraryBtn:hover { background:%3; color:%7; }"
         "#fbLibraryFilterBar { background:%1; border-bottom:1px solid %2; }"
         // F21 片4(设计 #arcbar/.crumb 归档段/虚拟目录树):归档模式件套。
         "#fbArcBar { background:%1; border-bottom:1px solid %2; }"
@@ -783,6 +789,14 @@ void FileBrowserWindow::Impl::setupMenus() {
             }
         });
         win->show();
+    });
+    QAction* shotLibAct = fileMenu->addAction(qtTrId("截屏专栏…"));
+    shotLibAct->setObjectName(QStringLiteral("fbScreenshotLibrary"));
+    QObject::connect(shotLibAct, &QAction::triggered, q, [this] {
+        if (ctx && ctx->eventBus()) {
+            ctx->eventBus()->publish(
+                QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotLibraryOpen), {});
+        }
     });
     fileMenu->addSeparator();
 
@@ -1474,6 +1488,29 @@ void FileBrowserWindow::Impl::setupCentralLayout() {
         auto* sideLay = new QVBoxLayout(diskSidebar);
         sideLay->setContentsMargins(0, 0, 0, 0);
         sideLay->setSpacing(0);
+
+        auto* shotWrap = new QWidget(diskSidebar);
+        shotWrap->setObjectName(QStringLiteral("fbScreenshotSidebarWrap"));
+        shotWrap->setAttribute(Qt::WA_StyledBackground, true);
+        auto* shotLay = new QHBoxLayout(shotWrap);
+        shotLay->setContentsMargins(8, 8, 8, 4);
+        shotLay->setSpacing(0);
+        auto* shotBtn = new QPushButton(qtTrId("截屏专栏"), shotWrap);
+        shotBtn->setObjectName(QStringLiteral("fbScreenshotLibraryBtn"));
+        shotBtn->setAccessibleName(qtTrId("打开截屏专栏"));
+        shotBtn->setCursor(Qt::PointingHandCursor);
+        shotBtn->setAutoDefault(false);
+        shotBtn->setIcon(janus::uikit::IconRepository::icon(
+            QStringLiteral("screenshot"), QColor(64, 132, 214), 15));
+        QObject::connect(shotBtn, &QPushButton::clicked, q, [this] {
+            if (ctx && ctx->eventBus()) {
+                ctx->eventBus()->publish(
+                    QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotLibraryOpen), {});
+            }
+        });
+        shotLay->addWidget(shotBtn, 1);
+
+        sideLay->addWidget(shotWrap, 0);
         sideLay->addWidget(libPanel, 0);
         sideLay->addWidget(kwPanel, 0);
         sideLay->addWidget(tree, 1);

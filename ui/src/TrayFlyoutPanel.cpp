@@ -206,16 +206,26 @@ TrayFlyoutPanel::TrayFlyoutPanel(QWidget* parent)
         b->setCursor(Qt::PointingHandCursor);
         return b;
     };
+    auto* shotLibBtn = footBtn(qtTrId("截屏专栏"), "flyScreenshotLibBtn");
+    auto* footSep0 = new QFrame(footer);
+    footSep0->setProperty("flyRule", true);
+    footSep0->setFixedSize(1, 14);
     auto* settingsBtn = footBtn(qtTrId("设置"), "flySettingsBtn");
     auto* quitBtn = footBtn(qtTrId("退出"), "flyQuitBtn");
     auto* footSep = new QFrame(footer);
     footSep->setProperty("flyRule", true);
     footSep->setFixedSize(1, 14);
+    foot->addWidget(shotLibBtn);
+    foot->addWidget(footSep0);
     foot->addWidget(settingsBtn);
     foot->addWidget(footSep);
     foot->addWidget(quitBtn);
     foot->addStretch(1);
     lay->addWidget(footer);
+    connect(shotLibBtn, &QToolButton::clicked, this, [this]() {
+        hideSuppressed();
+        emit screenshotLibraryRequested();
+    });
     connect(settingsBtn, &QToolButton::clicked, this, [this]() {
         hideSuppressed();
         emit settingsRequested();

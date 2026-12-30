@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include "MainWindowImpl.h"
 #include "janus/uikit/IHostUiService.h"
+#include "janus/uikit/ScreenshotPostPipeline.h"
 #include "janus/uikit/ICanvasViewportService.h"
 #include "janus/ui/WindowGeometryPolicy.h"
 #include "WallpaperSetter.h"
@@ -580,6 +581,36 @@ void MainWindow::Impl::wireBusSubscriptions() {
                        if (!self) return;
                        QMetaObject::invokeMethod(self.data(), [self, payload] {
                            if (self) self->onDirectoryScanCompleted(payload);
+                       }, Qt::QueuedConnection);
+                   });
+
+    // F-B6: Present Page 0 decoded from EOCD mmap in < 15 ms while background extraction runs.
+    bus->subscribe(QString::fromUtf8(janus::core::topics::kArchiveFirstPageReady),
+                   [self](const QVariantMap& payload) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self, payload] {
+                           if (!self || !self->d->m_ctx) return;
+                           auto* nav = self->d->m_ctx->navigator();
+                           auto* doc = self->d->m_ctx->document();
+                           if (!nav || !nav->isArchiveContext() || !nav->isScanning()) return;
+                           if (self->d->m_pendingArchiveLocateId >= 0) return;
+                           if ((doc && doc->isOpen()) || self->d->m_seedClosesInFlight > 0) return;
+                           const QImage img = payload.value(QStringLiteral("image")).value<QImage>();
+                           if (img.isNull() || !self->d->m_view) return;
+                           if (self->d->m_stateView) self->d->m_stateView->clear();
+                           self->d->m_view->setImage(img, /*fullResolution=*/true);
+                           janus::base::perfInstant("archive.first_page_presented");
+                       }, Qt::QueuedConnection);
+                   });
+
+    bus->subscribe(QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotLibraryOpen),
+                   [self](const QVariantMap&) {
+                       if (!self) return;
+                       QMetaObject::invokeMethod(self.data(), [self] {
+                           if (!self) return;
+                           if (self->isResident())
+                               self->leaveResidencyAndShow();
+                           self->onScreenshotLibrary();
                        }, Qt::QueuedConnection);
                    });
 

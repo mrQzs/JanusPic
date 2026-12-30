@@ -8,6 +8,7 @@
 #if JANUS_HAS_LIBARCHIVE
 #include "ArchiveExtractor.h"
 #include "ArchiveSession.h"
+#include "ZipCentralDirectory.h"
 #endif
 
 #include <QAbstractEventDispatcher>
@@ -17,6 +18,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFileInfoList>
+#include <QImage>
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <algorithm>
@@ -472,6 +474,45 @@ void DirectoryNavigator::startArchiveScan() {
     auto task = [this, gen, session, imageExts]() {
         // 开跑软取消:代际已进(新 setCurrent/refresh/析构)则不白抽。
         if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+
+        // F-B6: Zero-disk EOCD fast path — decode natural Page 0 from mmap in < 5 ms
+        // and publish kArchiveFirstPageReady immediately before full 300-page extraction.
+        if (m_bus) {
+            const QString ext = QFileInfo(session->archivePath()).suffix().toLower();
+            if (ext == QLatin1String("cbz") || ext == QLatin1String("zip")) {
+                QStringList lowerExts;
+                lowerExts.reserve(imageExts.size());
+                for (const QString& e : imageExts) lowerExts.append(e.toLower());
+                QByteArray firstBytes;
+                QString firstDisplayPath;
+                int totalImages = 0;
+                if (ZipCentralDirectory::extractSinglePageBytes(
+                        session->archivePath(), lowerExts, 0, firstBytes,
+                        &firstDisplayPath, &totalImages) == ArchiveOpenStatus::Ok
+                    && !firstBytes.isEmpty()
+                    && gen == m_scanGeneration.load(std::memory_order_relaxed)) {
+                    QImage firstImg = QImage::fromData(firstBytes);
+                    if (!firstImg.isNull()) {
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this, gen, session, firstImg = std::move(firstImg),
+                             firstDisplayPath = std::move(firstDisplayPath), totalImages]() {
+                                if (gen != m_scanGeneration.load(std::memory_order_relaxed)) return;
+                                if (session != m_archiveSession || !m_scanning || !m_bus) return;
+                                QVariantMap payload;
+                                payload.insert(QStringLiteral("archivePath"), session->archivePath());
+                                payload.insert(QStringLiteral("archiveDisplayName"), session->displayName());
+                                payload.insert(QStringLiteral("displayPath"), firstDisplayPath);
+                                payload.insert(QStringLiteral("totalImages"), totalImages);
+                                payload.insert(QStringLiteral("image"), QVariant::fromValue(firstImg));
+                                m_bus->publish(QString::fromUtf8(topics::kArchiveFirstPageReady), payload);
+                            },
+                            Qt::QueuedConnection);
+                    }
+                }
+            }
+        }
+
         ArchiveExtractor ex(imageExts, {});
         ExtractHooks hooks;
         hooks.shouldCancel = [this, gen]() {

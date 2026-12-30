@@ -37,7 +37,8 @@ float applyChannelTone(float v01, float gain)
     v += transform.toneWeights.y * inv * inv * 0.5;
     v += transform.toneWeights.x * v * v * 0.5;
     v += transform.toneWeights.z * v * v * v * 0.25;
-    v += transform.toneWeights.w * inv * inv * inv * 0.25;
+    float invBlacks = 1.0 - v;
+    v += transform.toneWeights.w * invBlacks * invBlacks * invBlacks * 0.25;
     v += transform.exposureWb.w * 0.5;
     v = (v - 0.5) * transform.contrastSatVib.x + 0.5;
     v = clamp(v, 0.0, 1.0);

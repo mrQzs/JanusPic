@@ -76,6 +76,7 @@
 #include "SlideshowWindow.h"
 #include "CompareWindow.h"
 #include "DuplicateCleanerWindow.h"
+#include "janus/ui/ScreenshotLibraryWindow.h"
 #include "MetadataPrivacyDialog.h"
 #include "ViewerTabBar.h"
 #include "ViewerTabModel.h"
@@ -1477,6 +1478,32 @@ void MainWindow::onDuplicateCleaner() {
         activateWindow();
     });
     d->m_duplicateCleaner->show();
+}
+
+
+void MainWindow::onScreenshotLibrary() {
+    if (d->m_quitting) return;
+    if (d->m_screenshotLibrary) {
+        d->m_screenshotLibrary->refreshLibrary();
+        d->m_screenshotLibrary->raise();
+        d->m_screenshotLibrary->activateWindow();
+        return;
+    }
+
+    d->m_screenshotLibrary = new ScreenshotLibraryWindow(d->m_ctx, {}, this);
+    d->m_screenshotLibrary->setAttribute(Qt::WA_DeleteOnClose);
+    ScreenshotLibraryWindow* created = d->m_screenshotLibrary;
+    connect(created, &QObject::destroyed, this, [this, created] {
+        if (d->m_screenshotLibrary == created)
+            d->m_screenshotLibrary = nullptr;
+    });
+    connect(created, &ScreenshotLibraryWindow::openImageRequested, this,
+            [this](const QString& path) {
+        openImage(path);
+        raise();
+        activateWindow();
+    });
+    d->m_screenshotLibrary->show();
 }
 
 

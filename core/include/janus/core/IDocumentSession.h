@@ -103,6 +103,11 @@ inline constexpr auto kDirectoryChanged = "directory.changed";
 // "seedWasDirectory": bool}(目录 seed 完成后由 MainWindow 开首图)。
 inline constexpr auto kDirectoryScanCompleted = "directory.scanCompleted";
 
+// v1.1.0 EOCD instant archive first-page preview: published on the GUI thread
+// while full archive extraction is still running in the background so the
+// viewer can present Page 0 in < 15 ms without waiting for full disk extraction.
+inline constexpr auto kArchiveFirstPageReady = "directory.archiveFirstPageReady";
+
 // 请求全屏放映指定路径列表(收藏夹「放映收藏」/浏览器「放映选中」等
 // 跨层入口发布,MainWindow 订阅并起 SlideshowWindow)。
 // payload: {"paths": QStringList, "startIndex": int(可选,默认 0)}

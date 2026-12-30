@@ -1,6 +1,9 @@
 #include <QCoreApplication>
 
 #include "janus/uikit/ScreenshotSession.h"
+#include "janus/uikit/PngClipboardExporter.h"
+#include "janus/uikit/ScreenshotPostPipeline.h"
+#include "janus/base/ConfigStore.h"
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDirectoryNavigator.h"
@@ -28,17 +31,22 @@
 #include <QTimer>
 #include <QtConcurrentRun>
 
+#include <memory>
 #include <utility>
 
 namespace {
 
 using janus::uikit::ScreenshotAction;
+using janus::uikit::ScreenshotArchiveMetadata;
+using janus::uikit::ScreenshotCaptureOptions;
 using janus::uikit::ScreenshotSession;
 using janus::uikit::ScreenshotMode;
 
 constexpr auto kRegionCommand = "com.janus.screenshot.capture-region";
 constexpr auto kWindowCommand = "com.janus.screenshot.capture-window";
 constexpr auto kFullCommand = "com.janus.screenshot.capture-fullscreen";
+constexpr auto kInstantRegionCommand = "com.janus.screenshot.capture-region-instant";
+constexpr auto kLibraryCommand = "com.janus.screenshot.library";
 constexpr auto kAnnotationCommand = "com.janus.annotation.workbench";
 
 struct StoreResult {
@@ -100,16 +108,27 @@ public:
 
         const bool region = registerCommand(
             QString::fromLatin1(kRegionCommand), qtTrId("区域截图"),
-            QStringLiteral("Ctrl+Shift+S"), ScreenshotMode::Region);
+            QStringLiteral("Ctrl+Shift+S"), ScreenshotMode::Region, true,
+            QStringLiteral("main_menu/plugins/tools"));
         const bool window = registerCommand(
             QString::fromLatin1(kWindowCommand), qtTrId("窗口截图"), {},
-            ScreenshotMode::Window);
+            ScreenshotMode::Window, true,
+            QStringLiteral("main_menu/plugins/tools"));
         const bool full = registerCommand(
             QString::fromLatin1(kFullCommand), qtTrId("全屏截图"), {},
-            ScreenshotMode::FullScreen);
-        if (region && window && full) return true;
+            ScreenshotMode::FullScreen, true,
+            QStringLiteral("main_menu/plugins/tools"));
+        const bool instant = registerCommand(
+            QString::fromLatin1(kInstantRegionCommand), qtTrId("快速区域截图"), {},
+            ScreenshotMode::Region, false, QString());
+        const bool library = registerLibraryCommand();
+        if (region && window && full && instant && library) {
+            m_postPipeline = std::make_unique<janus::uikit::ScreenshotPostPipeline>(m_context);
+            return true;
+        }
 
         unregisterCommands();
+        m_postPipeline.reset();
         m_context = nullptr;
         return false;
     }
@@ -118,12 +137,17 @@ public:
         cancelPendingAnnotation();
         destroyCapture();
         destroyStoreTask();
+        if (m_postPipeline) m_postPipeline->waitForIdle();
     }
 
     void shutdown() override {
         cancelPendingAnnotation();
         destroyCapture();
         destroyStoreTask();
+        if (m_postPipeline) {
+            m_postPipeline->waitForIdle();
+            m_postPipeline.reset();
+        }
         unregisterCommands();
         m_context = nullptr;
     }
@@ -136,16 +160,51 @@ private:
             : nullptr;
     }
     bool registerCommand(const QString& id, const QString& title,
-                         const QString& shortcut, ScreenshotMode mode) {
+                         const QString& shortcut, ScreenshotMode mode,
+                         bool hideOwnerWindow, const QString& anchor) {
         janus::plugin::Command command;
         command.id = id;
         command.title = title;
-        command.anchor = QStringLiteral("main_menu/plugins/tools");
+        command.anchor = anchor;
         command.shortcut = shortcut;
-        command.trigger = [this, mode] { beginCapture(mode); };
+        command.trigger = [this, mode, hideOwnerWindow] { beginCapture(mode, hideOwnerWindow); };
         if (!m_context->commands()->registerCommand(command)) return false;
         m_commandIds.push_back(id);
         return true;
+    }
+    bool registerLibraryCommand() {
+        janus::plugin::Command command;
+        command.id = QString::fromLatin1(kLibraryCommand);
+        command.title = qtTrId("截屏专栏…");
+        command.anchor = QStringLiteral("main_menu/plugins/tools");
+        command.trigger = [this] {
+            if (m_context && m_context->eventBus()) {
+                m_context->eventBus()->publish(
+                    QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotLibraryOpen), {});
+            }
+        };
+        if (!m_context->commands()->registerCommand(command)) return false;
+        m_commandIds.push_back(command.id);
+        return true;
+    }
+    bool shouldArchiveToLibrary() const {
+        if (!m_context) return false;
+        const auto* cfg = m_context->config();
+        if (cfg && !cfg->get(QStringLiteral("screenshot/library/enabled"), true).toBool())
+            return false;
+        const bool explicitDir = cfg
+            && !cfg->get(QStringLiteral("screenshot/library/dir"), QString()).toString().trimmed().isEmpty();
+        return explicitDir || (m_context->imageSources() != nullptr);
+    }
+    ScreenshotArchiveMetadata currentOutcomeMetadata() const {
+        ScreenshotArchiveMetadata meta;
+        if (m_capture) {
+            const auto& out = m_capture->lastOutcome();
+            meta.sourceApp = out.sourceApp;
+            meta.windowTitle = out.windowTitle;
+            meta.captureLatencyMs = out.captureLatencyMs;
+        }
+        return meta;
     }
 
     void unregisterCommands() {
@@ -257,7 +316,7 @@ private:
         m_annotationTimeout->start(15000);
     }
 
-    void beginCapture(ScreenshotMode mode) {
+    void beginCapture(ScreenshotMode mode, bool hideOwnerWindow = true) {
         if (!m_context) return;
         auto* host = hostUi();
         QWidget* owner = host ? host->hostWindow() : nullptr;
@@ -282,12 +341,18 @@ private:
                              [this, owner](const QImage& image) {
                                  importCapture(owner, image);
                              });
-            // B4-01 选区工具条:「复制」只进剪贴板;「保存…」另存到用户选的位置。
+            // B4-01 选区工具条:「复制」只进剪贴板(+后台入库截屏专栏);「保存…」另存到用户选的位置。
             // 两者都不切换当前图片。
             QObject::connect(capture, &ScreenshotSession::captureRequested, owner,
                              [this, owner](const QImage& image, ScreenshotAction action) {
                                  if (action == ScreenshotAction::Copy) {
-                                     QGuiApplication::clipboard()->setImage(image);
+                                     janus::uikit::PngClipboardExporter::copyRgbaImageToClipboard(image);
+                                     if (m_postPipeline && shouldArchiveToLibrary()) {
+                                         m_postPipeline->submit(image, image,
+                                                                currentOutcomeMetadata(),
+                                                                /*copyToClipboard=*/false,
+                                                                /*archiveToLibrary=*/true);
+                                     }
                                      if (auto* h = hostUi())
                                          h->showStatusMessage(qtTrId("截图已复制到剪贴板"), 3000);
                                  } else {
@@ -300,7 +365,15 @@ private:
                                                       message);
                              });
         }
-        m_capture->begin(mode);
+
+        ScreenshotCaptureOptions opts;
+        opts.mode = mode;
+        opts.hideOwnerWindow = hideOwnerWindow;
+        if (const auto* cfg = m_context->config()) {
+            opts.windowIncludeShadow =
+                cfg->get(QStringLiteral("screenshot/windowShadow"), true).toBool();
+        }
+        m_capture->beginWithOptions(opts);
     }
 
     void saveCaptureAs(QWidget* owner, const QImage& image) {
@@ -345,7 +418,12 @@ private:
         // Clipboard feedback is immediate. PNG compression can be expensive at
         // 4K/8K, so persist it under the shared process heavy-work budget rather
         // than freezing the GUI before the document pipeline can start.
-        QGuiApplication::clipboard()->setImage(image);
+        janus::uikit::PngClipboardExporter::copyRgbaImageToClipboard(image);
+        if (m_postPipeline && shouldArchiveToLibrary()) {
+            m_postPipeline->submit(image, image, currentOutcomeMetadata(),
+                                   /*copyToClipboard=*/false,
+                                   /*archiveToLibrary=*/true);
+        }
         auto* watcher = new QFutureWatcher<StoreResult>;
         m_storeWatcher = watcher;
         m_storeResultConsumed = false;
@@ -426,6 +504,7 @@ private:
     janus::plugin::IEventBus::SubscriptionId m_errorSubscription = 0;
     QString m_pendingAnnotationPath;
     QPointer<QTimer> m_annotationTimeout;
+    std::unique_ptr<janus::uikit::ScreenshotPostPipeline> m_postPipeline;
 };
 
 }  // namespace

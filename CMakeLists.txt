@@ -282,6 +282,12 @@ if(NOT JANUS_HEADLESS_CORE_ONLY)
         LUPDATE_TARGET janus_update_translations
         LRELEASE_TARGET release_translations_januspic
         LUPDATE_OPTIONS -no-obsolete)
+elseif(TARGET tTranslationManager)
+    qt_add_translations(
+        TARGETS tTranslationManager
+        TS_FILES "${CMAKE_CURRENT_SOURCE_DIR}/translations/januspic_en_US.ts"
+        RESOURCE_PREFIX "/i18n"
+        LRELEASE_TARGET release_translations_januspic)
 endif()
 
 # Validate the complete target graph after every module/plugin has been added.

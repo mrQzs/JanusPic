@@ -25,6 +25,8 @@ JANUS_CORE_API void lerpRgbInPlace(QImage& base, const QImage& target, double mi
 // Vectorized 3D LUT trilinear interpolation + strength blend over a normalized
 // RGBA float32 row (`width * 4` floats; alpha in lane 3 is preserved unchanged).
 // `nodesRgbaF32` has layout `((b * lutSize + g) * lutSize + r) * 4` ([R, G, B, 0]).
+// Note: AVX2 and NEON tiers use hardware FMA (`_mm256_fmadd_ps` / `vfmaq_n_f32`),
+// guaranteeing cross-ISA tolerance <= 1e-6f (< 0.002 code units at 16-bit) rather than bit-exactness.
 JANUS_CORE_API void applyTrilinearLut3DRow(const float* nodesRgbaF32,
                                            int lutSize,
                                            float strength,

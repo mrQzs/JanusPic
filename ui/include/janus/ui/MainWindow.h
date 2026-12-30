@@ -157,6 +157,7 @@ public slots:
     void onActionFullScreen();
     void openSettingsPage(const QString& pageTitle);   // F34 片4:定页打开设置
     void onSlideshow();         // F5：启动全屏幻灯片放映
+    void onScreenshotLibrary(); // 截屏专栏窗口
     void onPasteClipboard();    // 片F3：Ctrl+V 粘贴打开（位图/文件/目录/网络URL）
     void onPluginCommand(QString commandId);                  // queued from any thread
     void onDocumentEvent(QString topic, QVariantMap payload); // queued from any thread

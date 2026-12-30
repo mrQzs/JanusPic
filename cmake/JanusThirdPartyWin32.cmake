@@ -245,6 +245,9 @@ set(_libjxl_root "${JANUS_3RDPARTY_DIR}/libjxl")
 find_path(JANUS_LIBJXL_INCLUDE_DIR jxl/decode.h
     HINTS "${_libjxl_root}/include"
     NO_DEFAULT_PATH)
+find_path(JANUS_LIBJXL_ENC_INCLUDE_DIR jxl/encode.h
+    HINTS "${_libjxl_root}/include"
+    NO_DEFAULT_PATH)
 set(_jxl_libs_ok ON)
 foreach(_jxl_name IN ITEMS jxl_dec jxl_threads hwy brotlicommon brotlidec)
     string(TOUPPER "${_jxl_name}" _jxl_var)
@@ -256,20 +259,43 @@ foreach(_jxl_name IN ITEMS jxl_dec jxl_threads hwy brotlicommon brotlidec)
         set(_jxl_libs_ok OFF)
     endif()
 endforeach()
-if(JANUS_LIBJXL_INCLUDE_DIR AND _jxl_libs_ok)
+set(_jxl_enc_libs_ok ON)
+foreach(_jxl_enc_name IN ITEMS jxl jxl_cms brotlienc)
+    string(TOUPPER "${_jxl_enc_name}" _jxl_enc_var)
+    find_library(JANUS_LIBJXL_${_jxl_enc_var}_LIBRARY
+        NAMES ${_jxl_enc_name}
+        HINTS "${_libjxl_root}/lib"
+        NO_DEFAULT_PATH)
+    if(NOT JANUS_LIBJXL_${_jxl_enc_var}_LIBRARY)
+        set(_jxl_enc_libs_ok OFF)
+    endif()
+endforeach()
+if(JANUS_LIBJXL_INCLUDE_DIR AND JANUS_LIBJXL_ENC_INCLUDE_DIR AND _jxl_libs_ok AND _jxl_enc_libs_ok)
+    add_library(janus::libjxl INTERFACE IMPORTED)
+    set_target_properties(janus::libjxl PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBJXL_INCLUDE_DIR}"
+        INTERFACE_COMPILE_DEFINITIONS "JXL_STATIC_DEFINE;JXL_THREADS_STATIC_DEFINE;JXL_CMS_STATIC_DEFINE"
+        INTERFACE_LINK_LIBRARIES
+            "${JANUS_LIBJXL_JXL_LIBRARY};${JANUS_LIBJXL_JXL_CMS_LIBRARY};${JANUS_LIBJXL_JXL_THREADS_LIBRARY};${JANUS_LIBJXL_HWY_LIBRARY};${JANUS_LIBJXL_BROTLIENC_LIBRARY};${JANUS_LIBJXL_BROTLIDEC_LIBRARY};${JANUS_LIBJXL_BROTLICOMMON_LIBRARY}")
+    message(STATUS "JanusPic: libjxl -> ${JANUS_LIBJXL_JXL_LIBRARY} (static decode+encode)")
+    set(JANUS_HAS_LIBJXL ON)
+    set(JANUS_HAS_LIBJXL_ENC ON)
+elseif(JANUS_LIBJXL_INCLUDE_DIR AND _jxl_libs_ok)
     add_library(janus::libjxl INTERFACE IMPORTED)
     set_target_properties(janus::libjxl PROPERTIES
         INTERFACE_INCLUDE_DIRECTORIES "${JANUS_LIBJXL_INCLUDE_DIR}"
         INTERFACE_COMPILE_DEFINITIONS "JXL_STATIC_DEFINE;JXL_THREADS_STATIC_DEFINE"
         INTERFACE_LINK_LIBRARIES
             "${JANUS_LIBJXL_JXL_DEC_LIBRARY};${JANUS_LIBJXL_JXL_THREADS_LIBRARY};${JANUS_LIBJXL_HWY_LIBRARY};${JANUS_LIBJXL_BROTLICOMMON_LIBRARY};${JANUS_LIBJXL_BROTLIDEC_LIBRARY}")
-    message(STATUS "JanusPic: libjxl -> ${JANUS_LIBJXL_JXL_DEC_LIBRARY} (static)")
+    message(STATUS "JanusPic: libjxl -> ${JANUS_LIBJXL_JXL_DEC_LIBRARY} (static decode-only)")
     set(JANUS_HAS_LIBJXL ON)
+    set(JANUS_HAS_LIBJXL_ENC OFF)
 else()
     message(STATUS "JanusPic: libjxl static libs (jxl_dec/jxl_threads/hwy/"
                    "brotlicommon/brotlidec) not found under ${_libjxl_root} "
                    "— JXL source disabled.")
     set(JANUS_HAS_LIBJXL OFF)
+    set(JANUS_HAS_LIBJXL_ENC OFF)
 endif()
 
 # ----- libexif (headers + exif.lib/exif-12.dll) --------------------------

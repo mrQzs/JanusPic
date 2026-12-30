@@ -74,6 +74,7 @@ class CullStore;
 class DockToggleHandle;
 class DualPageWindow;
 class DuplicateCleanerWindow;
+class ScreenshotLibraryWindow;
 class EditHistory;
 class EditHistoryPanel;
 class FindBar;
@@ -748,6 +749,7 @@ struct MainWindow::Impl {
     PluginHubWindow*                          m_pluginHub     = nullptr;   // 插件中心（惰性，WA_DeleteOnClose）
     DualPageWindow*                           m_dualPage      = nullptr;   // 双页阅读（惰性，WA_DeleteOnClose）
     DuplicateCleanerWindow*                   m_duplicateCleaner = nullptr; // F29：重复与相似图片清理（惰性，WA_DeleteOnClose）
+    ScreenshotLibraryWindow*                  m_screenshotLibrary = nullptr; // 截屏专栏（惰性，WA_DeleteOnClose）
     // F21(片3复审高3):从 archive 上下文启动的多图窗口(放映/对比/双页)持一份
     // archive 会话 lease(shared_ptr<void>),令临时目录存活至窗口关闭——主 navigator
     // 切走后派生窗口的临时路径不悬空(设计 §3.2/§6.5)。键=窗口对象,destroyed 时移除。

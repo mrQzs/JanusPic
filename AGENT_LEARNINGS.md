@@ -465,3 +465,45 @@
 - **错误**:线程池分派器在调用方栈上构造 `WorkBatch { atomic<int> pendingWorkers; mutex doneMutex; condition_variable doneCv; }`，工人线程在 `pendingWorkers.fetch_sub(1) == 1` 后加锁 `job->doneMutex` 并 `notify_one()`，而调用方线程用无锁 `if (batch.pendingWorkers.load() > 0)` 快路跳过等待并直接从函数返回，在 Apple Silicon ARM64 弱内存序下导致栈上 `pthread_mutex_t` 先于工人 `scoped_lock(job->doneMutex)` 被析构，抛出 `std::system_error: mutex lock failed: Invalid argument`。
 - **反模式**:在允许无锁原子快路退出的栈帧结构体中放置工人线程在原子递减后仍需访问的 `std::mutex` / `std::condition_variable`。
 - **更优**:将 `pendingWorkers`、`doneMutex` 与 `doneCv` 提升至生命周期长于所有工人的池对象成员中，确保工人执行完 `job->runChunk()` 后不再解引用任何调用方栈指针。
+
+### #94 跨模块调用 `PerfTrace.h`、`ImageFilterSimd.h` 与 `IImageSource.h` 前必须先读精确声明（第 44 条复现）
+- **错误**:在 `ScreenshotCapture.cpp`、`ScreenshotCapture_win.cpp` 与 `JxlLosslessRoundtripTest.cpp` 中凭记忆写了不存在的宏 `JANUS_PERF_SCOPE(...)`、10 参数版 `boxBlurStrip3Pass8(...)` 及 `IImageSourceRegistry::findForFile`，导致编译报错。
+- **反模式**:未先打开被调用模块头文件（`PerfTrace.h`、`ImageFilterSimd.h`、`IImageSource.h`）核对类/函数签名就凭印象写调用代码。
+- **更优**:调用任何跨层内部 API 前先 `read_file` 读其公开头文件精确签名（`janus::base::PerfScope("...")`、`janus::core::boxBlurRgb3Pass`、`IImageSourceRegistry::open()->readFrame(0)`）。
+
+### #95 `ThemeToken` 枚举值与 `QGuiApplication::clipboard()` 前置声明头检查（第 36 / 44 条复现）
+- **错误**:在 `ScreenshotLibraryWindow.cpp` 中未包含 `<QClipboard>` 即通过 `QGuiApplication::clipboard()` 调用成员函数报 `C2027`，且误写不存在的枚举项 `ThemeToken::Accent` / `ThemeToken::AccentSoft`（实际为 `ThemeToken::AccentCyan`）。
+- **反模式**:参考同目录窗口类时只读其前半段而未读完 `applyTheme()` 的完整令牌名与头文件清单。
+- **更优**:复用主题令牌前读完参考窗口的 `applyTheme()` 或 `ThemeTypes.h` 完整枚举定义，并对每个解引用调用的 Qt 类型显式补齐对应 `<Q...>` 头文件。
+
+### #96 `janus::uikit` 公开头禁止新增同名嵌套子命名空间 `topics`（避免 `using namespace` 二义性 `C2872`）
+- **错误**:在 `ScreenshotPostPipeline.h` 中定义了 `janus::uikit::topics`，而 `MainWindowDocument.cpp` 同时写了 `using namespace janus::uikit;` 与 `using namespace janus::core;`，导致其中既有的未限定引用 `topics::kDocumentOpened` 与 `janus::core::topics` 发生 `C2872` 符号歧义。
+- **反模式**:在跨模块公开头文件中复用 `janus::core` 已占用的短嵌套命名空间名（如 `topics`）。
+- **更优**:为子系统事件主题命名空间增加域前缀（如 `janus::uikit::screenshot_topics`），从根源消除多命名空间 `using` 场景下的未限定名称碰撞。
+
+### #97 Qt `QSqlQuery::addBindValue(QString())` 会将默认构造的空串绑定为 `SQL NULL` 并击穿 `TEXT NOT NULL DEFAULT ''`
+- **错误**:在 `ScreenshotLibraryStore` 中直接将默认构造的 `QString()`（`isNull() == true`）传入 `QSqlQuery::addBindValue(...)`，Qt `QSQLITE` 驱动将其绑定为 `SQL NULL` 而非空字符串 `""`，触发 `NOT NULL constraint failed: screenshots.thumb_path / ocr_text`。
+- **反模式**:假设 C++ 默认构造的 `QString()` 在 `QVariant` / `QSqlQuery` 参数绑定中等价于非 null 空串 `QStringLiteral("")`。
+- **更优**:对所有绑定到 SQLite `TEXT NOT NULL` 列的 `QString` 参数统一做 `s.isNull() ? QStringLiteral("") : s` 归一化，且在 `libjxl` Modular `effort=2..4` 截屏编码下显式开启原生 sRGB 枚举标记与 MA 上下文树（`MA_TREE_LEARNING_PERCENT=50`, `PREDICTOR=14`）。
+
+## 2026-12-30 · 官网顶栏栅格修复与 v1.0.1 独立审计闭环
+
+### #98 官网顶栏三栏等宽 `minmax(0, 1fr) auto minmax(0, 1fr)` 在右侧按钮组宽于左侧品牌栏时引发左溢碰撞，且修改内联 `<style>` 必须同步更新 Nginx CSP SHA-256
+- **错误**:①顶栏 `.arch-header-inner.hdr-prism-body` 使用 `minmax(0, 1fr) auto minmax(0, 1fr)` 强制左右侧栏平分剩余宽度，在新增第 6 个导航项 `06 更新纪要` 后侧栏仅剩 `~293px`，小于右侧按钮组固有宽度（`~366px`），导致 `justify-self: end` 的右侧按钮组向左溢出覆盖 `06 更新纪要`；②`januspic.com.conf` 的 `Content-Security-Policy` 对内联 `<style>` 配置了精确 `sha256-...` 白名单，改内联样式若漏同步 CSP 哈希会被浏览器整块拦截。
+- **反模式**:在左右内容宽度不对称的三栏顶栏中对侧栏使用允许缩至 0 的 `minmax(0, 1fr)`，或更新 HTML 内联 `<style>`/`<script>` 后忽略 Nginx CSP 哈希与 `.gz` 静态预压缩同步。
+- **更优**:三栏居中导航统一采用 `minmax(max-content, 1fr) auto minmax(max-content, 1fr)` 配合窄桌面断点紧凑间距，从数学上杜绝侧栏低于 `max-content` 发生重叠；每次更新内联 `<style>` 同步重算并写入 `januspic.com.conf` 的 `style-src 'sha256-...'` 及 `.gz` 预压缩副本。
+
+### #99 Worker 进程缓存自愈清理（`removeRecursively`）必须施加目录命名空间、父级符号链接与受控根目录三重围栏
+- **错误**:`MattingWorkerMain.cpp` 的 CoreML `modelCacheDir` 自愈分支仅校验 `isAbsolute()` 与末级 `!isSymLink()`，未拒绝 `..` 段、未校验中间父目录符号链接，也未限制目录名命名空间与所属受控父根（`jobDirectory` 或 `modelStoreDir`），若传入任意可写目录且会话创建失败会误删目录内既有文件。
+- **反模式**:在沙箱 Worker 进程中对外部 JSON 传入的目录路径执行无命名空间和父根白名单约束的递归清理。
+- **更优**:入口层拒绝含 `.`/`..` 段的缓存路径；启用与清理前逐级校验非系统根符号链接、强制叶目录名匹配专用缓存前缀（`coreml-cache` / `ort-`）且规范化父目录必须位于 `jobDirectory` 或 `modelStoreDir` 之内，并用 `QLockFile` 串行化自愈清理。
+
+### #100 Shell `grep -c $'\r'` 嵌套替换陷阱与 macOS Bash 3.2 非交互 SSH `exec > >(tee)` 静默退出
+- **错误**:①在嵌套 `$(...)` 中使用 `grep -c $'\r'` 会被外层命令替换破坏转义而返回总行数，造成 CRLF 假阳性误报（Windows `core.autocrlf=true` 检出亦会引入工作树伪影）；②macOS 自带 Bash 3.2 在非交互 SSH 下执行 `exec > >(tee ...)` 进程替换会静默退出，且 `set -euo pipefail` 下 `VAR=$(grep ...)` 无匹配返回退出码 1 直接中止脚本。
+- **反模式**:用 `grep -c $'\r'` 检测工作树换行符，或在跨端远程 Bash 3.2 脚本中使用进程替换 `>(...)` 与未兜底的 `$(grep ...)`。
+- **更优**:核验 Git 仓库真实换行符一律用 `git cat-file -p <rev>:<path> | tr -cd '\r' | wc -c`；远程 macOS 脚本禁用 `exec > >(tee)`，改为调用侧重定向并在 `set -euo pipefail` 下对允许无匹配的 `grep` 显式加 `|| true`。
+
+### #101 无符号偏移校验防回绕、驻留守护进程 Idle-TTL 退出竞态、GPU 着色器顺序中间量更新与延迟转换首帧防击穿
+- **错误**:①`ZipCentralDirectory.cpp` 使用加法形式 `z64EocdOff + 56ull > limit` 校验 64 位无符号文件偏移，当 `z64EocdOff ∈ [2^64-56, 2^64-1]` 时发生无符号整数回绕并放行负向越界指针读取；②`JanusAiWorker --daemon` 在 `slot.clear()` 窗口后直接 `_Exit(0)`，若父进程此刻刚向管道写入下一条 `RUN` 请求会产生 `NormalExit(0)` 且 `stdout` 为 0 字节的空响应竞态；③`residency.frag` 移植 `ColorAdjustEngine::toneScalar` 时让 `blacks` 复用了 `shadows` 之前的陈旧 `(1 - v01*gain)^3` 而非更新后的 `(1 - v)^3`；④`ImageView::drawForeground` 在 QRhi 首帧呈现前无条件调用 `ensureCpuDisplayBase()`，同步触发整图 CPU 色彩转换击穿了 GPU 延迟色彩管线。
+- **反模式**:用 `offset + size > limit` 校验不可信 64 位偏移；跨进程 Idle-TTL 守护进程无重检与父端重拉起兜底直接 `_Exit(0)`；着色器移植顺序依赖公式时复用修改前的缓存中间量；或在 `QGraphicsView` 前景叠层绘制中无视 GPU 延迟标志强制物化 CPU 位图。
+- **更优**:凡无符号偏移边界一律写无溢出减法 `limit >= size && offset <= limit - size`；守护进程 Idle 超时清理会话后立即 `tryPopImmediate` 复检 stdin，并在宿主 `WorkerDaemonManager` 对复用热进程遭遇断管或 `NormalExit(0) && stdout==0` 透明重拉起一次；着色器逐通道曲线每步就地更新中间变量并以像素级渲染回读与 CPU 引擎对账；`drawForeground` 在 `m_displayBaseDeferred` 期间直接跳过光栅前景绘制，等待 QRhi 首帧提交或失败回退。

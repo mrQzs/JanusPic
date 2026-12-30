@@ -205,14 +205,14 @@ void warpRotateRow8(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int srcW
                     int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                     const float* phaseTab, std::uint32_t* dstLine) noexcept {
     const double uy = dy - oy;
-    const double rxBase = s * uy + cx;
-    const double ryBase = c * uy + cy;
+    const double sUy = s * uy;
+    const double cUy = c * uy;
     const __m128i pack32To8 = _mm_setr_epi8(0, 4, 8, 12, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
 
     for (int dx = 0; dx < dstW; ++dx) {
         const double ux = dx - ox;
-        const double rx = c * ux + rxBase;
-        const double ry = -s * ux + ryBase;
+        const double rx = (c * ux + sUy) + cx;
+        const double ry = (-s * ux + cUy) + cy;
         if (!std::isfinite(rx) || !std::isfinite(ry) ||
             rx < -4.0 || rx > srcW + 3.0 || ry < -4.0 || ry > srcH + 3.0) {
             dstLine[dx] = 0u;
@@ -282,13 +282,13 @@ void warpRotateRow16(const std::uint8_t* srcBase, std::ptrdiff_t srcBpl, int src
                      int dstW, int dy, double c, double s, double ox, double oy, double cx, double cy,
                      const float* phaseTab, std::uint16_t* dstLineRgba16) noexcept {
     const double uy = dy - oy;
-    const double rxBase = s * uy + cx;
-    const double ryBase = c * uy + cy;
+    const double sUy = s * uy;
+    const double cUy = c * uy;
 
     for (int dx = 0; dx < dstW; ++dx) {
         const double ux = dx - ox;
-        const double rx = c * ux + rxBase;
-        const double ry = -s * ux + ryBase;
+        const double rx = (c * ux + sUy) + cx;
+        const double ry = (-s * ux + cUy) + cy;
         if (!std::isfinite(rx) || !std::isfinite(ry) ||
             rx < -4.0 || rx > srcW + 3.0 || ry < -4.0 || ry > srcH + 3.0) {
             reinterpret_cast<std::uint64_t*>(dstLineRgba16)[dx] = 0ULL;

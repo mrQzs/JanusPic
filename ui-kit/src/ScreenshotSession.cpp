@@ -15,6 +15,8 @@ ScreenshotSession::ScreenshotSession(QWidget* owner, QObject* parent)
             this, &ScreenshotSession::captured);
     connect(&d->capture, &ScreenshotCapture::captureRequested,
             this, &ScreenshotSession::captureRequested);
+    connect(&d->capture, &ScreenshotCapture::captureCompleted,
+            this, &ScreenshotSession::captureCompleted);
     connect(&d->capture, &ScreenshotCapture::cancelled,
             this, &ScreenshotSession::cancelled);
     connect(&d->capture, &ScreenshotCapture::failed,
@@ -27,12 +29,20 @@ bool ScreenshotSession::begin(ScreenshotMode mode) {
     return d->capture.begin(mode);
 }
 
+bool ScreenshotSession::beginWithOptions(const ScreenshotCaptureOptions& options) {
+    return d->capture.beginWithOptions(options);
+}
+
 bool ScreenshotSession::isActive() const noexcept {
     return d->capture.isActive();
 }
 
 QWidget* ScreenshotSession::owner() const noexcept {
     return d->capture.owner();
+}
+
+const ScreenshotCaptureOutcome& ScreenshotSession::lastOutcome() const noexcept {
+    return d->capture.lastOutcome();
 }
 
 }  // namespace janus::uikit

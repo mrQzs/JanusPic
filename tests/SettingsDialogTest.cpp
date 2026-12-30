@@ -2769,6 +2769,35 @@ private slots:
                                       true).toBool(), false);
     }
 
+    void gpuColorPipelineSwitchFollowsGpuCanvasAndRestoresDefault() {
+        m_cfg->remove(QStringLiteral("perf/gpuCanvas"));
+        m_cfg->remove(QStringLiteral("perf/gpuColorPipeline"));
+        SettingsDialog dlg(m_ctx);
+        auto* canvasSw = dlg.findChild<QCheckBox*>(QStringLiteral("gpuCanvas"));
+        auto* colorSw = dlg.findChild<QCheckBox*>(QStringLiteral("gpuColorPipeline"));
+        QVERIFY(canvasSw && colorSw);
+        QVERIFY(qobject_cast<janus::ui::JanusSwitch*>(colorSw));
+        QVERIFY(!colorSw->isChecked());
+        QVERIFY(!colorSw->isEnabled());
+
+        canvasSw->toggle();
+#if defined(JANUS_ENABLE_QRHI_WIDGET)
+        QCOMPARE(colorSw->isEnabled(), canvasSw->isEnabled());
+#else
+        QVERIFY(!colorSw->isEnabled());
+#endif
+        colorSw->toggle();
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuColorPipeline"),
+                                      false).toBool(), true);
+
+        dlg.restoreDefaults();
+        QVERIFY(!canvasSw->isChecked());
+        QVERIFY(!colorSw->isChecked());
+        QVERIFY(!colorSw->isEnabled());
+        QCOMPARE(m_ctx->config()->get(QStringLiteral("perf/gpuColorPipeline"),
+                                      true).toBool(), false);
+    }
+
     // ---- 设计对齐片6:份数步进器(.pstep)+「已自动保存」闪现(.saved) ----
 
     void copiesStepperMatchesDesign() {

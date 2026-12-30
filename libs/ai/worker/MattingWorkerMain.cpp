@@ -22,6 +22,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
+#include <QLockFile>
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QRect>
@@ -102,7 +103,97 @@ struct Request {
     QString providerLibrarySha256;
     QString modelCacheDir;
     QString ortGraphCacheDir;
+    QString jobDirectory;
 };
+
+bool hasDotSegment(const QString& rawPath) {
+    QString normalized = rawPath;
+    normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    const QStringList parts = normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return parts.contains(QStringLiteral("..")) || parts.contains(QStringLiteral("."));
+}
+
+bool hasNonRootSymlinkComponent(const QString& cleanAbsPath) {
+    QString normalized = cleanAbsPath;
+    normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    const bool posixRoot = normalized.startsWith(QLatin1Char('/'));
+    const QStringList parts = normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.isEmpty()) return true;
+    QString prefix = posixRoot ? QStringLiteral("/") : QString{};
+    for (int i = 0; i < parts.size(); ++i) {
+        if (i == 0 && !posixRoot) {
+            prefix = parts[0];
+            continue; // Windows drive letter "C:"
+        }
+        if (prefix == QStringLiteral("/"))
+            prefix += parts[i];
+        else
+            prefix += QLatin1Char('/') + parts[i];
+        // Allow macOS depth-1 system firmlinks/symlinks (/var, /tmp, /etc),
+        // but reject any symlink at depth >= 2 (parent or leaf).
+        if (posixRoot && i == 0) continue;
+        const QFileInfo fi(prefix);
+        if (fi.exists() && fi.isSymLink())
+            return true;
+    }
+    return false;
+}
+
+QString resolveValidatedCacheDirectory(const QString& rawCacheDir,
+                                       const QString& requiredNameToken,
+                                       const QString& jobDirectory,
+                                       const QString& modelPath,
+                                       const QString& probePrefix) {
+    if (rawCacheDir.isEmpty() || hasDotSegment(rawCacheDir))
+        return {};
+    const QString cleanDir = QDir::cleanPath(rawCacheDir);
+    const QFileInfo leafInfo(cleanDir);
+    if (!leafInfo.isAbsolute() || !leafInfo.fileName().contains(requiredNameToken))
+        return {};
+    if (hasNonRootSymlinkComponent(cleanDir))
+        return {};
+    if (leafInfo.exists() && (!leafInfo.isDir() || leafInfo.isSymLink()))
+        return {};
+
+    const QFileInfo parentInfo(leafInfo.dir().absolutePath());
+    if (!parentInfo.exists() || !parentInfo.isDir() || parentInfo.isSymLink())
+        return {};
+    const QString canonParent = parentInfo.canonicalFilePath();
+    if (canonParent.isEmpty())
+        return {};
+
+    const QString modelDir = QFileInfo(modelPath).dir().canonicalPath();
+    const QString modelStoreDir = modelDir.isEmpty()
+        ? QString{}
+        : QFileInfo(modelDir).dir().canonicalPath();
+    const bool underJobDir = !jobDirectory.isEmpty()
+        && (canonParent == jobDirectory
+            || canonParent.startsWith(jobDirectory + QLatin1Char('/')));
+    const bool underModelStore = (!modelDir.isEmpty() && canonParent == modelDir)
+        || (!modelStoreDir.isEmpty() && canonParent == modelStoreDir);
+    if (!underJobDir && !underModelStore)
+        return {};
+
+    if (!QDir().mkpath(cleanDir))
+        return {};
+    const QFileInfo createdInfo(cleanDir);
+    if (!createdInfo.exists() || !createdInfo.isDir() || createdInfo.isSymLink())
+        return {};
+    const QString canonDir = createdInfo.canonicalFilePath();
+    if (canonDir.isEmpty()
+        || canonDir != QDir(canonParent).filePath(leafInfo.fileName()))
+        return {};
+
+    const QString probePath = QDir(canonDir).filePath(
+        QStringLiteral("%1-%2").arg(probePrefix).arg(QCoreApplication::applicationPid()));
+    QFile probe(probePath);
+    if (!probe.open(QIODevice::WriteOnly))
+        return {};
+    const bool wrote = (probe.write("1", 1) == 1) && probe.flush();
+    probe.close();
+    QFile::remove(probePath);
+    return wrote ? canonDir : QString{};
+}
 
 // ORT 失败时的原文(DirectML 的 HRESULT 在里面),作为 detail 带回宿主,只用于诊断信息。
 QByteArray g_ortDetail;
@@ -183,6 +274,7 @@ Request readRequest(const QString& path, int& responseProtocol) {
     // Image IPC is confined to the request's per-job directory. Model/runtime
     // assets are allowed to live in the parent's separately verified store.
     const QString jobDirectory = QFileInfo(path).dir().canonicalPath();
+    request.jobDirectory = jobDirectory;
     require(!jobDirectory.isEmpty()
             && QFileInfo(request.inputPath).dir().canonicalPath() == jobDirectory
             && QFileInfo(request.outputPath).dir().canonicalPath() == jobDirectory
@@ -229,7 +321,8 @@ Request readRequest(const QString& path, int& responseProtocol) {
         request.modelCacheDir = cacheDirValue.toString();
         if (!request.modelCacheDir.isEmpty()) {
             require(!request.modelCacheDir.contains(QChar(u'\0'))
-                    && QFileInfo(request.modelCacheDir).isAbsolute(),
+                    && QFileInfo(request.modelCacheDir).isAbsolute()
+                    && !hasDotSegment(request.modelCacheDir),
                     "invalid_cache_path");
         }
     }
@@ -239,7 +332,8 @@ Request readRequest(const QString& path, int& responseProtocol) {
         request.ortGraphCacheDir = ortCacheValue.toString();
         if (!request.ortGraphCacheDir.isEmpty()) {
             require(!request.ortGraphCacheDir.contains(QChar(u'\0'))
-                    && QFileInfo(request.ortGraphCacheDir).isAbsolute(),
+                    && QFileInfo(request.ortGraphCacheDir).isAbsolute()
+                    && !hasDotSegment(request.ortGraphCacheDir),
                     "invalid_cache_path");
         }
     }
@@ -530,24 +624,15 @@ public:
             janus::base::perfCounter("ai.inpaint.inter_op_threads", profile.interOpThreads);
         }
 
-        const QByteArray writableCoreMlCache = [&]() -> QByteArray {
-            if (request.provider != QStringLiteral("coreml") || request.modelCacheDir.isEmpty())
-                return {};
-            const QFileInfo existing(request.modelCacheDir);
-            if (existing.exists() && (!existing.isDir() || existing.isSymLink()))
-                return {};
-            if (!QDir().mkpath(request.modelCacheDir))
-                return {};
-            const QString probePath = QDir(request.modelCacheDir).filePath(
-                QStringLiteral(".janus-cache-probe-%1").arg(QCoreApplication::applicationPid()));
-            QFile probe(probePath);
-            if (!probe.open(QIODevice::WriteOnly))
-                return {};
-            const bool wrote = (probe.write("1", 1) == 1) && probe.flush();
-            probe.close();
-            QFile::remove(probePath);
-            return wrote ? QDir::cleanPath(request.modelCacheDir).toUtf8() : QByteArray{};
-        }();
+        const QString canonCoreMlCacheDir = (request.provider == QStringLiteral("coreml"))
+            ? resolveValidatedCacheDirectory(
+                  request.modelCacheDir,
+                  QStringLiteral("coreml-cache"),
+                  request.jobDirectory,
+                  request.modelPath,
+                  QStringLiteral(".janus-cache-probe"))
+            : QString{};
+        const QByteArray writableCoreMlCache = canonCoreMlCacheDir.toUtf8();
 
         const auto optimizerFlag = inpaintDiagnostics
             ? qgetenv(janus::ai::detail::kInpaintOptimizerLogEnvironment) : QByteArray{};
@@ -670,24 +755,14 @@ public:
 
         auto options = makeSessionOptions(true, true);
 
-        const QString writableOrtCacheDir = [&]() -> QString {
-            if (request.ortGraphCacheDir.isEmpty() || request.provider == QStringLiteral("coreml"))
-                return {};
-            const QFileInfo existing(request.ortGraphCacheDir);
-            if (existing.exists() && (!existing.isDir() || existing.isSymLink()))
-                return {};
-            if (!QDir().mkpath(request.ortGraphCacheDir))
-                return {};
-            const QString probePath = QDir(request.ortGraphCacheDir).filePath(
-                QStringLiteral(".janus-ort-probe-%1").arg(QCoreApplication::applicationPid()));
-            QFile probe(probePath);
-            if (!probe.open(QIODevice::WriteOnly))
-                return {};
-            const bool wrote = (probe.write("1", 1) == 1) && probe.flush();
-            probe.close();
-            QFile::remove(probePath);
-            return wrote ? QDir::cleanPath(request.ortGraphCacheDir) : QString{};
-        }();
+        const QString writableOrtCacheDir = (request.provider != QStringLiteral("coreml"))
+            ? resolveValidatedCacheDirectory(
+                  request.ortGraphCacheDir,
+                  QStringLiteral("ort-"),
+                  request.jobDirectory,
+                  request.modelPath,
+                  QStringLiteral(".janus-ort-probe"))
+            : QString{};
 
         const QString ortCacheFile = writableOrtCacheDir.isEmpty()
             ? QString{}
@@ -792,14 +867,27 @@ public:
                 && (usedCoreMlCache || usedCoreMlProgram)) {
                 api->ReleaseStatus(createStatus);
                 createStatus = nullptr;
-                if (usedCoreMlCache && !request.modelCacheDir.isEmpty()) {
-                    QDir cacheDir(request.modelCacheDir);
-                    for (const QFileInfo& entry : cacheDir.entryInfoList(
-                             QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden)) {
-                        if (entry.isDir() && !entry.isSymLink())
-                            QDir(entry.absoluteFilePath()).removeRecursively();
-                        else
-                            QFile::remove(entry.absoluteFilePath());
+                if (usedCoreMlCache && !canonCoreMlCacheDir.isEmpty()) {
+                    const QFileInfo verifyCacheInfo(canonCoreMlCacheDir);
+                    if (verifyCacheInfo.exists()
+                        && verifyCacheInfo.isDir()
+                        && !verifyCacheInfo.isSymLink()
+                        && verifyCacheInfo.fileName().contains(QStringLiteral("coreml-cache"))
+                        && !hasNonRootSymlinkComponent(canonCoreMlCacheDir)) {
+                        const QString lockName = QStringLiteral(".janus-coreml-cache.lock");
+                        QLockFile cacheLock(QDir(canonCoreMlCacheDir).filePath(lockName));
+                        cacheLock.setStaleLockTime(30000);
+                        (void)cacheLock.tryLock(5000);
+                        QDir cacheDir(canonCoreMlCacheDir);
+                        for (const QFileInfo& entry : cacheDir.entryInfoList(
+                                 QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden)) {
+                            if (entry.fileName() == lockName)
+                                continue;
+                            if (entry.isDir() && !entry.isSymLink())
+                                QDir(entry.absoluteFilePath()).removeRecursively();
+                            else
+                                QFile::remove(entry.absoluteFilePath());
+                        }
                     }
                 }
                 janus::base::perfCounter("ai.coreml.cache_recovery_retry", 1);
@@ -1639,6 +1727,14 @@ public:
         return true;
     }
 
+    bool tryPopImmediate(QByteArray& outLine) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_lines.empty()) return false;
+        outLine = std::move(m_lines.front());
+        m_lines.pop_front();
+        return true;
+    }
+
 private:
     std::mutex m_mutex;
     std::condition_variable m_cv;
@@ -1660,8 +1756,11 @@ private:
         QByteArray cmd;
         if (!queue.popLine(idleTimeoutMs, cmd)) {
             slot.clear();
-            std::fflush(stdout);
-            std::_Exit(0);
+            // F-B2: Re-check if a RUN command arrived in stdin while releasing a multi-GiB model slot.
+            if (!queue.tryPopImmediate(cmd)) {
+                std::fflush(stdout);
+                std::_Exit(0);
+            }
         }
         if (cmd == "QUIT") {
             slot.clear();

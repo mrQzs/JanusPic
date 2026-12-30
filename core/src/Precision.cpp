@@ -22,6 +22,16 @@ inline float clamp01(float v) {
 inline int clampCode(int c) {
     return c < 0 ? 0 : (c > 65535 ? 65535 : c);
 }
+
+// Matches SIMD cvttps(v * scale + 0.5f) / vcvtq_u32_f32(v * scale + 0.5f) across all compilers,
+// avoiding Linux ARM64 GCC qRound(float) -> __builtin_roundf 1-LSB divergence at binade edges.
+inline int roundNonNegativeF32(float scaledNonNegative) noexcept {
+    return static_cast<int>(scaledNonNegative + 0.5f);
+}
+
+inline int roundNonNegativeF64(double scaledNonNegative) noexcept {
+    return static_cast<int>(scaledNonNegative + 0.5);
+}
 }  // namespace
 
 namespace simd {
@@ -105,10 +115,10 @@ void writeNormalizedRowArgb32(const float* srcRgba, int width, std::uint32_t* ds
     }
     auto* row = reinterpret_cast<QRgb*>(dst);
     for (int x = 0; x < width; ++x) {
-        row[x] = qRgba(qRound(clamp01(srcRgba[x * 4 + 0]) * 255.0f),
-                       qRound(clamp01(srcRgba[x * 4 + 1]) * 255.0f),
-                       qRound(clamp01(srcRgba[x * 4 + 2]) * 255.0f),
-                       qRound(clamp01(srcRgba[x * 4 + 3]) * 255.0f));
+        row[x] = qRgba(roundNonNegativeF32(clamp01(srcRgba[x * 4 + 0]) * 255.0f),
+                       roundNonNegativeF32(clamp01(srcRgba[x * 4 + 1]) * 255.0f),
+                       roundNonNegativeF32(clamp01(srcRgba[x * 4 + 2]) * 255.0f),
+                       roundNonNegativeF32(clamp01(srcRgba[x * 4 + 3]) * 255.0f));
     }
 }
 
@@ -133,10 +143,10 @@ void writeNormalizedRowRgba64(const float* srcRgba, int width, std::uint16_t* ds
     }
     auto* row = reinterpret_cast<QRgba64*>(dstRgba16);
     for (int x = 0; x < width; ++x) {
-        row[x] = qRgba64(quint16(qRound(clamp01(srcRgba[x * 4 + 0]) * 65535.0f)),
-                         quint16(qRound(clamp01(srcRgba[x * 4 + 1]) * 65535.0f)),
-                         quint16(qRound(clamp01(srcRgba[x * 4 + 2]) * 65535.0f)),
-                         quint16(qRound(clamp01(srcRgba[x * 4 + 3]) * 65535.0f)));
+        row[x] = qRgba64(quint16(roundNonNegativeF32(clamp01(srcRgba[x * 4 + 0]) * 65535.0f)),
+                         quint16(roundNonNegativeF32(clamp01(srcRgba[x * 4 + 1]) * 65535.0f)),
+                         quint16(roundNonNegativeF32(clamp01(srcRgba[x * 4 + 2]) * 65535.0f)),
+                         quint16(roundNonNegativeF32(clamp01(srcRgba[x * 4 + 3]) * 65535.0f)));
     }
 }
 
@@ -219,10 +229,10 @@ void writeCodeValueRowArgb32(const int* srcRgba, int width, std::uint32_t* dst) 
     }
     auto* row = reinterpret_cast<QRgb*>(dst);
     for (int x = 0; x < width; ++x) {
-        row[x] = qRgba(qRound(clampCode(srcRgba[x * 4 + 0]) / 257.0),
-                       qRound(clampCode(srcRgba[x * 4 + 1]) / 257.0),
-                       qRound(clampCode(srcRgba[x * 4 + 2]) / 257.0),
-                       qRound(clampCode(srcRgba[x * 4 + 3]) / 257.0));
+        row[x] = qRgba(roundNonNegativeF64(clampCode(srcRgba[x * 4 + 0]) / 257.0),
+                       roundNonNegativeF64(clampCode(srcRgba[x * 4 + 1]) / 257.0),
+                       roundNonNegativeF64(clampCode(srcRgba[x * 4 + 2]) / 257.0),
+                       roundNonNegativeF64(clampCode(srcRgba[x * 4 + 3]) / 257.0));
     }
 }
 

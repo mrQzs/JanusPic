@@ -63,6 +63,7 @@ public:
 signals:
     void openImageRequested();
     void screenshotRequested();
+    void screenshotLibraryRequested();
     void clipboardOpenRequested();   // 快速操作「剪贴板」与卡「打开」共用
     void clipboardAnnotateRequested();   // 卡「标注」:打开剪贴板图片后进标注
     void clipboardSaveAsRequested();     // 卡「另存为…」:打开剪贴板图片后另存为

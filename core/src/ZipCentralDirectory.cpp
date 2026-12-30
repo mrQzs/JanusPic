@@ -137,7 +137,8 @@ ParseCdResult parseCentralDirectory(
         const quint32 z64CdDisk    = readLe32(loc + 4);
         const quint64 z64EocdOff   = readLe64(loc + 8);
         const quint32 z64TotalDisk = readLe32(loc + 16);
-        if (z64CdDisk != 0 || z64TotalDisk > 1 || z64EocdOff + 56ull > quint64(eocdPos - 20))
+        const quint64 locatorPos   = quint64(eocdPos) - 20ull;
+        if (z64CdDisk != 0 || z64TotalDisk > 1 || locatorPos < 56ull || z64EocdOff > locatorPos - 56ull)
             return ParseCdResult::FallbackToLibArchive;
 
         const uchar* z64 = map + z64EocdOff;

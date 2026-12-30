@@ -497,10 +497,10 @@ bool ImageView::canUseRhiCanvas() const {
         const QColorSpace colorSpace = m_source.colorSpace();
         if (colorSpace.isValid() && colorSpace != QColorSpace(QColorSpace::SRgb)) return false;
     }
+    m_rhiCanvas->setHighDepthEnabled(gpuColor);
     const qint64 pixels = qint64(m_source.width()) * m_source.height();
     return pixels < 16ll * 1024 * 1024
-        && pixels * 4 <= RhiResidencyWidget::maximumSourceBytes()
-        && m_rhiCanvas->supportsSourceSize(m_source.size());
+        && m_rhiCanvas->supportsSourceImage(m_source);
 }
 
 bool ImageView::rasterPixmapAllocatedForTest() const {
@@ -826,12 +826,13 @@ void ImageView::updateSourceAndDisplayBase(const QImage& img,
                                            bool keepAlphaVerdict,
                                            std::optional<bool> knownHasAlpha) {
     m_source = img;
+    const bool gpuColor = m_rhiColorPipeline && m_rhiCanvas && m_rhiCanvas->supportsGpuColorPipeline();
+    if (m_rhiCanvas) m_rhiCanvas->setHighDepthEnabled(gpuColor);
     const bool deferCpuDisplay = !img.isNull()
-        && m_rhiColorPipeline && m_rhiEnabled && !m_rhiFailed && m_rhiCanvas
+        && gpuColor && m_rhiEnabled && !m_rhiFailed
         && m_fullResolution && !m_movie && !m_player && !m_compare.enabled()
-        && m_rhiCanvas->supportsGpuColorPipeline()
         && qint64(img.width()) * img.height() < 16ll * 1024 * 1024
-        && m_rhiCanvas->supportsSourceSize(img.size());
+        && m_rhiCanvas->supportsSourceImage(img);
     if (deferCpuDisplay) {
         m_displayBase = img; // Zero-copy COW handle; CPU conversion deferred until raster fallback
         m_displayBaseDeferred = true;
@@ -1953,10 +1954,10 @@ void ImageView::drawBackground(QPainter* p, const QRectF& rect) {
 
 void ImageView::drawForeground(QPainter* p, const QRectF& rect) {
     QGraphicsView::drawForeground(p, rect);
-    if (m_rhiCandidate && !m_rhiPresented && !m_pyramid) {
-        ensureCpuDisplayBase();
-        // Pending initialization still has a complete CPU presentation. Avoid
-        // allocating a duplicate full-size pixmap just to discard it on upload.
+    if (m_rhiCandidate && !m_rhiPresented && !m_pyramid && !m_displayBaseDeferred) {
+        // Pending initialization has a pre-computed CPU presentation. When the GPU
+        // color pipeline deferred m_displayBase conversion (F-B3), do not trigger
+        // synchronous full-frame CPU conversion here on the first paint frame.
         p->save();
         p->setTransform(sourceToDisplay(m_source.size()), true);
         p->drawImage(QPointF(), m_displayBase);

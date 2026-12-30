@@ -8,10 +8,12 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QtTest>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QTemporaryDir>
 
 #include <archive.h>
@@ -121,6 +123,7 @@ private slots:
     void locateOutOfRangeAndNonArchiveRefused();
     void locateAcceptsBackslashExpected();
     void largeArchiveConcurrentSwitchCancelsAndCleansTempDir();
+    void zipArchivePublishesFirstPageReadyBeforeScanCompletes();
 };
 
 // ① setCurrent(cbz):同步 archive 模式受理、扫描中 entries 空;放行后全量+定位。
@@ -487,6 +490,53 @@ void ArchiveNavigatorTest::largeArchiveConcurrentSwitchCancelsAndCleansTempDir()
     QCOMPARE(nav.archiveDisplayName(), u"small2.cbz"_s);
     QCOMPARE(nav.count(), 2);
     QTRY_VERIFY_WITH_TIMEOUT(firstLeaseWeak.expired(), 5000);
+}
+
+// F-B6: Opening a .cbz/.zip emits kArchiveFirstPageReady via ZipCentralDirectory::extractSinglePageBytes
+// with the natural-order Page 0 QImage while full multi-page extraction is still scanning.
+void ArchiveNavigatorTest::zipArchivePublishesFirstPageReadyBeforeScanCompletes() {
+    QTemporaryDir tmp; QVERIFY(tmp.isValid());
+    const auto makePng = [](const QColor& c) {
+        QImage img(16, 16, QImage::Format_RGB32);
+        img.fill(c);
+        QByteArray out;
+        QBuffer buf(&out);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+        return out;
+    };
+
+    const QString cbz = makeCbz(tmp, u"fast_first.cbz"_s, {
+        {QByteArray("010.png"), makePng(QColor(30, 60, 220))},
+        {QByteArray("002.png"), makePng(QColor(30, 200, 60))},
+        {QByteArray("001.png"), makePng(QColor(220, 35, 45))},
+    });
+    QVERIFY(!cbz.isEmpty());
+
+    Harness h;
+    int firstPageEvents = 0;
+    bool wasScanningAtFirstPage = false;
+    QString firstPageDisplayPath;
+    QImage firstPageImage;
+    h.bus.subscribe(QString::fromUtf8(core::topics::kArchiveFirstPageReady),
+                    [&](const QVariantMap& p) {
+                        ++firstPageEvents;
+                        wasScanningAtFirstPage = (h.completed == 0);
+                        firstPageDisplayPath = p.value(u"displayPath"_s).toString();
+                        firstPageImage = qvariant_cast<QImage>(p.value(u"image"_s));
+                    });
+
+    QVERIFY(h.nav.setCurrent(cbz));
+    h.exec.releaseAll();
+    QTRY_VERIFY_WITH_TIMEOUT(!h.nav.isScanning(), 5000);
+
+    QCOMPARE(firstPageEvents, 1);
+    QVERIFY(wasScanningAtFirstPage);
+    QCOMPARE(firstPageDisplayPath, u"001.png"_s);
+    QVERIFY(!firstPageImage.isNull());
+    QCOMPARE(firstPageImage.pixelColor(4, 4), QColor(220, 35, 45));
+    QCOMPARE(h.completed, 1);
+    QCOMPARE(h.nav.count(), 3);
 }
 
 #include "SuiteRunner.h"

@@ -664,9 +664,13 @@ void MainWindow::Impl::updatePixelResidency() {
 class GpuGradingPreviewService final : public QObject,
                                        public janus::uikit::IGpuGradingPreviewService {
 public:
-    explicit GpuGradingPreviewService(QObject* parent = nullptr) : QObject(parent) {}
+    explicit GpuGradingPreviewService(ImageView* view, QObject* parent = nullptr)
+        : QObject(parent), m_view(view) {}
 
-    void invalidate() noexcept { m_valid = false; }
+    void invalidate() noexcept {
+        m_valid = false;
+        m_view.clear();
+    }
 
     bool isGpuGradingAvailable() const noexcept override {
         return m_valid && ImageView::rhiCanvasSupported();
@@ -674,10 +678,27 @@ public:
 
     std::unique_ptr<janus::uikit::IGpuGradingPreviewCanvas> createPreviewCanvas(QWidget* parent) override {
         if (!isGpuGradingAvailable()) return nullptr;
+        const auto displayProfile = m_view
+            ? m_view->displayColorProfile()
+            : janus::core::DisplayProfileInfo{};
+        const auto displaySettings = m_view
+            ? m_view->displayColorSettings()
+            : janus::core::DisplayColorSettings{};
+        const auto floatPreview = m_view
+            ? m_view->floatPreviewOptions()
+            : janus::core::FloatPreviewOptions{};
+
         class RhiGradingCanvas final : public janus::uikit::IGpuGradingPreviewCanvas {
         public:
-            explicit RhiGradingCanvas(QWidget* host)
-                : m_rhi(std::make_unique<RhiResidencyWidget>(host)) {
+            RhiGradingCanvas(QWidget* host,
+                             janus::core::DisplayProfileInfo profile,
+                             janus::core::DisplayColorSettings colorSettings,
+                             janus::core::FloatPreviewOptions floatOpts)
+                : m_rhi(std::make_unique<RhiResidencyWidget>(host))
+                , m_rhiGuard(m_rhi.get())
+                , m_displayProfile(std::move(profile))
+                , m_displayColorSettings(colorSettings)
+                , m_floatPreview(floatOpts) {
                 m_rhi->setObjectName(QStringLiteral("caGpuPreview"));
                 m_rhi->setAttribute(Qt::WA_TransparentForMouseEvents);
                 m_rhi->setFocusPolicy(Qt::NoFocus);
@@ -696,30 +717,55 @@ public:
                 }
                 m_rhi->setCanvasBackground(QColor(0x16, 0x18, 0x1c), false, Qt::white, Qt::gray, 0);
             }
-            QWidget* widget() override { return m_rhi.get(); }
+            ~RhiGradingCanvas() override {
+                // F-B9: Decouple unique_ptr lifetime from Qt parent-child destruction order.
+                if (!m_rhiGuard) {
+                    (void)m_rhi.release();
+                } else if (m_rhi) {
+                    m_rhi->setParent(nullptr);
+                    m_rhi.reset();
+                }
+            }
+            QWidget* widget() override { return m_rhiGuard.data(); }
             bool isHardwareReady() const noexcept override {
-                return m_usable && m_rhi
+                return m_usable && m_rhiGuard
                     && m_rhi->residencyState() != RhiResidencyWidget::ResidencyState::DeviceLost
                     && m_rhi->supportsGpuColorPipeline();
             }
             void setSourceImage(const QImage& source) override {
-                if (!m_usable || !m_rhi) return;
+                if (!m_usable || !m_rhiGuard) return;
+                // F-B5b: Bind the active monitor ICC & HDR 3D-LUT so wide-gamut / HDR grading
+                // preview matches the main ImageView canvas identically.
+                if (!source.isNull()) {
+                    const auto hdr = janus::core::inspectHdrImage(source);
+                    m_rhi->setDisplayLut3D(janus::core::bakeDisplayColorLut3D(
+                        source.colorSpace(), hdr.transfer, m_displayColorSettings,
+                        m_displayProfile, m_floatPreview));
+                } else {
+                    m_rhi->clearDisplayLut3D();
+                }
                 m_rhi->setTile(UmaImageAllocator::promoteIfEligible(source));
             }
             void setGradingParams(const janus::uikit::GpuLiveGradingParams& params) override {
-                if (!m_usable || !m_rhi) return;
+                if (!m_usable || !m_rhiGuard) return;
                 m_rhi->setLiveGradingParams(params);
             }
         private:
             std::unique_ptr<RhiResidencyWidget> m_rhi;
+            QPointer<RhiResidencyWidget> m_rhiGuard;
+            janus::core::DisplayProfileInfo m_displayProfile;
+            janus::core::DisplayColorSettings m_displayColorSettings;
+            janus::core::FloatPreviewOptions m_floatPreview;
             bool m_usable = true;
         };
-        auto canvas = std::make_unique<RhiGradingCanvas>(parent);
+        auto canvas = std::make_unique<RhiGradingCanvas>(
+            parent, displayProfile, displaySettings, floatPreview);
         if (!canvas->isHardwareReady()) return nullptr;
         return canvas;
     }
 
 private:
+    QPointer<ImageView> m_view;
     bool m_valid = true;
 };
 
@@ -732,7 +778,7 @@ void MainWindow::Impl::installHostServices() {
     m_ctx->services()->registerService<IDocumentChangeUiService>(m_editService.data());
     m_ctx->services()->registerService<IHostUiService>(m_editService.data());
     m_ctx->services()->registerService<ICanvasViewportService>(m_editService.data());
-    m_gpuGradingService = new GpuGradingPreviewService(q);
+    m_gpuGradingService = new GpuGradingPreviewService(m_view, q);
     m_ctx->services()->registerService<janus::uikit::IGpuGradingPreviewService>(m_gpuGradingService.data());
 }
 

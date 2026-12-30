@@ -98,7 +98,8 @@ janus::spi::PixelBuffer pixelBufferFromCGImage(CGImageRef cgImage) {
     const size_t h = CGImageGetHeight(cgImage);
     if (w == 0 || h == 0 || w > 4096 || h > 4096) return out;
 
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (!cs) cs = CGColorSpaceCreateDeviceRGB();
     if (!cs) return out;
 
     const size_t stride = w * 4;

@@ -47,7 +47,8 @@ bool Lut3D::loadFromCubeText(const QString& text) {
         const float r = t[0].toFloat(&okR);
         const float g = t[1].toFloat(&okG);
         const float b = t[2].toFloat(&okB);
-        if (!okR || !okG || !okB) return false;
+        if (!okR || !okG || !okB || !std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b))
+            return false;
         data << r << g << b << 0.0f;
     }
 

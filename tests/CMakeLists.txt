@@ -2221,6 +2221,7 @@ add_executable(tMainWindowSuite
     MagnifierPanelE2ETest.cpp
     FileWatcherE2ETest.cpp
     DuplicateCleanerWindowTest.cpp
+    ScreenshotLibraryWindowTest.cpp
     MetadataPrivacyDialogTest.cpp
     ProFormatPreviewTest.cpp
     DisplayColorTest.cpp
@@ -2240,7 +2241,7 @@ add_executable(tMainWindowSuite
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsFileExplorerController.h
     ${CMAKE_SOURCE_DIR}/ui/include/janus/ui/WindowsLockScreenController.h
 )
-janus_add_suite_dispatch(tMainWindowSuite ENTRIES MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng MainWindowGesture MainWindowTray MainWindowFileOps MainWindowEnsureFull MainWindowOutputSource MainWindowLoading MainWindowClipboard MainWindowDrop MainWindowNavArrows MainWindowWheel MainWindowUrlOpen MainWindowStatusBar MainWindowFindBar MainWindowMenuBar MainWindowFullScreen MainWindowDock MainWindowChrome MainWindowFontScale MainWindowDailyMode MainWindowUnsaved MainWindowUsageMode MainWindowEditorSession MainWindowEditRecord MainWindowPyramid MainWindowTabs QuickSaveE2E SlideshowRequestE2E DeletePipelineE2E AerialOverlayE2E MagnifierPanelE2E FileWatcherE2E DuplicateCleanerWindow MetadataPrivacyDialog ProFormatPreview DisplayColor LibraryIndex ThemeService EditorAccent ThemeToggleE2E ThemeFonts WindowGeometryPolicy ImageViewGesture WindowsShellActions WindowsLockScreenController PixelResidencyController GpuCanvas)
+janus_add_suite_dispatch(tMainWindowSuite ENTRIES MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng MainWindowGesture MainWindowTray MainWindowFileOps MainWindowEnsureFull MainWindowOutputSource MainWindowLoading MainWindowClipboard MainWindowDrop MainWindowNavArrows MainWindowWheel MainWindowUrlOpen MainWindowStatusBar MainWindowFindBar MainWindowMenuBar MainWindowFullScreen MainWindowDock MainWindowChrome MainWindowFontScale MainWindowDailyMode MainWindowUnsaved MainWindowUsageMode MainWindowEditorSession MainWindowEditRecord MainWindowPyramid MainWindowTabs QuickSaveE2E SlideshowRequestE2E DeletePipelineE2E AerialOverlayE2E MagnifierPanelE2E FileWatcherE2E DuplicateCleanerWindow ScreenshotLibraryWindow MetadataPrivacyDialog ProFormatPreview DisplayColor LibraryIndex ThemeService EditorAccent ThemeToggleE2E ThemeFonts WindowGeometryPolicy ImageViewGesture WindowsShellActions WindowsLockScreenController PixelResidencyController GpuCanvas)
 target_include_directories(tMainWindowSuite PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
 target_link_libraries(tMainWindowSuite PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test janus::janus-plugin-sdk Qt6::Concurrent Qt6::Sql Qt6::Gui Qt6::OpenGLWidgets)
 if(JANUS_HAS_LIBRAW)
@@ -2255,6 +2256,8 @@ add_test(NAME WindowsLockScreenController COMMAND tMainWindowSuite --suite Windo
 janus_configure_test_env(WindowsLockScreenController OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
 add_test(NAME DuplicateCleanerWindow COMMAND tMainWindowSuite --suite DuplicateCleanerWindow)
 janus_configure_test_env(DuplicateCleanerWindow OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
+add_test(NAME ScreenshotLibraryWindow COMMAND tMainWindowSuite --suite ScreenshotLibraryWindow)
+janus_configure_test_env(ScreenshotLibraryWindow OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
 add_test(NAME MetadataPrivacyDialog COMMAND tMainWindowSuite --suite MetadataPrivacyDialog)
 janus_configure_test_env(MetadataPrivacyDialog OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
 add_test(NAME ProFormatPreview COMMAND tMainWindowSuite --suite ProFormatPreview)
@@ -2397,7 +2400,7 @@ if(JANUS_ENABLE_QRHI_WIDGET)
     add_test(NAME RhiResidencyWidget COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget)
     janus_configure_test_env(RhiResidencyWidget OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
     if(WIN32)
-        add_test(NAME RhiResidencyWidgetD3D11 COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget nullResourceLifecycleLocksBackend d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement d3d11PyramidHalosRotationAndDpr umaBridgeRejectsUnalignedQImageAndFallsBackCleanly umaZeroCopySurvivesConcurrentCpuQImageMutationViaCow)
+        add_test(NAME RhiResidencyWidgetD3D11 COMMAND tMainWindowRhiSuite --suite RhiResidencyWidget nullResourceLifecycleLocksBackend d3d11RendersImageAndResizes d3d11TransparentEdgeHasNoHalo d3d11AsyncReadbackPreservesSource d3d11CancelReplaceAndDestroy d3d11HiddenRequestTimesOut d3d11SourceTransformAndFrames d3d11CanvasBackgroundAndOverlay d3d11PyramidBudgetPanAndReplacement d3d11PyramidHalosRotationAndDpr umaBridgeRejectsUnalignedQImageAndFallsBackCleanly umaZeroCopySurvivesConcurrentCpuQImageMutationViaCow highDepthSourceAdmissionAndToneBlacksParity)
         janus_configure_test_env(RhiResidencyWidgetD3D11 WIN32_NATIVE_QPA NATIVE_RHI STDERR_LOGGING RUN_SERIAL TIMEOUT 90 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS "QtWidgetsHost;Win32Only;D3D11")
     endif()
 endif()
@@ -2532,11 +2535,13 @@ add_executable(tCoreSuite
     ImgKernelTest.cpp
     SimdDispatchTest.cpp
     CoreFacadeTest.cpp
+    JxlLosslessRoundtripTest.cpp
+    ScreenshotLibraryStoreTest.cpp
     PerfBenchmarkWaitTest.cpp
     PerfBenchmarkWait.h
     TestDng.h
 )
-janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel SimdDispatch CoreFacade PerfBenchmarkWait)
+janus_add_suite_dispatch(tCoreSuite ENTRIES DirectoryNavigator RecentFiles ImageSourceRegistry DecodePolicy SystemThumbnailer QtImageSource FrameCache DocumentSession DocumentPixelStorage FrameCacheStorage SvgImageSource TextureFormat DuplicateFinder MetadataPrivacy FloatNormalize SafeSaverPixelMetadata QuickSaver EditUndoStack EditorSession EditRecord RawDevelop ApngDecoder Precision DeepColorSource ExactImageBacking ExactImageBackingStore ExactImageBackingProof ExactImagePyramid ImagePyramid DocumentSessionPyramid ImageAttributes ImgKernel SimdDispatch CoreFacade JxlLosslessRoundtrip ScreenshotLibraryStore PerfBenchmarkWait)
 target_include_directories(tCoreSuite PRIVATE ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/libs/imgkernel/src)
 target_compile_definitions(tCoreSuite PRIVATE JANUS_TEST_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures")
 target_link_libraries(tCoreSuite PRIVATE janus::janus-core janus::janus-base janus::janus-plugin-sdk Qt6::Test Qt6::Gui janus::imgkernel)
@@ -2615,6 +2620,10 @@ add_test(NAME ImageAttributes COMMAND tCoreSuite --suite ImageAttributes)
 janus_configure_test_env(ImageAttributes OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 add_test(NAME CoreFacade COMMAND tCoreSuite --suite CoreFacade)
 janus_configure_test_env(CoreFacade OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
+add_test(NAME JxlLosslessRoundtrip COMMAND tCoreSuite --suite JxlLosslessRoundtrip)
+janus_configure_test_env(JxlLosslessRoundtrip OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
+add_test(NAME ScreenshotLibraryStore COMMAND tCoreSuite --suite ScreenshotLibraryStore)
+janus_configure_test_env(ScreenshotLibraryStore OFFSCREEN STDERR_LOGGING EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 add_test(NAME PerfBenchmarkWait COMMAND tCoreSuite --suite PerfBenchmarkWait)
 janus_configure_test_env(PerfBenchmarkWait OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 

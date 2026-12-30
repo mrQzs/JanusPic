@@ -24,6 +24,7 @@
 #include "janus/core/SafeSaver.h"
 #include "janus/base/AutostartManager.h"   // F14 片4:自启三态(注册表真源)
 #include "janus/base/ConfigStore.h"
+#include "janus/base/PerfTrace.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
@@ -1477,31 +1478,58 @@ QWidget* SettingsDialog::buildPerformancePage() {
     // Canvas selection is applied at startup; unsupported images keep raster rendering.
     m_gpuCanvas = new JanusSwitch(page);
     m_gpuCanvas->setObjectName(QStringLiteral("gpuCanvas"));
+    m_gpuColorPipeline = new JanusSwitch(page);
+    m_gpuColorPipeline->setObjectName(QStringLiteral("gpuColorPipeline"));
     {
         auto* c = m_ctx ? m_ctx->config() : nullptr;
-        QSignalBlocker b(m_gpuCanvas);
+        QSignalBlocker b1(m_gpuCanvas);
+        QSignalBlocker b2(m_gpuColorPipeline);
         m_gpuCanvas->setChecked(
             c && c->get(QStringLiteral("perf/gpuCanvas"), false).toBool());
+        m_gpuColorPipeline->setChecked(
+            c && c->get(QStringLiteral("perf/gpuColorPipeline"), false).toBool());
     }
     m_gpuInitial = m_gpuCanvas->isChecked();
-    connect(m_gpuCanvas, &QCheckBox::toggled, page, [this](bool on) {
+    m_gpuColorInitial = m_gpuColorPipeline->isChecked();
+    auto syncGpuRestartVisibility = [this]() {
+        if (!m_gpuRestartRow) return;
+        const bool changed = (m_gpuCanvas && m_gpuCanvas->isChecked() != m_gpuInitial)
+            || (m_gpuColorPipeline && m_gpuColorPipeline->isChecked() != m_gpuColorInitial);
+        m_gpuRestartRow->setVisible(changed);
+    };
+    connect(m_gpuCanvas, &QCheckBox::toggled, page, [this, syncGpuRestartVisibility](bool on) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("perf/gpuCanvas"), on);
-        // B10-06:画布在启动时选定——改了就说清楚要重启;改回原值提示自动撤下。
-        if (m_gpuRestartRow) m_gpuRestartRow->setVisible(on != m_gpuInitial);
+#if defined(JANUS_ENABLE_QRHI_WIDGET)
+        if (m_gpuColorPipeline)
+            m_gpuColorPipeline->setEnabled(on && m_gpuCanvas->isEnabled());
+#endif
+        syncGpuRestartVisibility();
+    });
+    connect(m_gpuColorPipeline, &QCheckBox::toggled, page, [this, syncGpuRestartVisibility](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("perf/gpuColorPipeline"), on);
+        syncGpuRestartVisibility();
     });
     {
+        const bool isUma = GpuProbe::isUnifiedMemoryArchitecture();
+        janus::base::perfCounter("gpu.unified_memory", isUma ? 1 : 0);
         QString gpuDesc;
+        bool gpuSupported = false;
         if (GpuProbe::usesDirect3D11Platform()) {
-            const bool gpuSupported = QGuiApplication::platformName() == QLatin1String("windows") && GpuProbe::d3d11Supported();
+            gpuSupported = QGuiApplication::platformName() == QLatin1String("windows") && GpuProbe::d3d11Supported();
             m_gpuCanvas->setEnabled(gpuSupported);
             gpuDesc = gpuSupported
                 ? qtTrId("使用 Direct3D 11 绘制静态图片和分层大图；其他图片自动使用软件渲染。开启后重启软件生效。")
                 : qtTrId("当前平台无法使用 Direct3D 11 画布，静态图片和分层大图将使用软件渲染。");
         } else {
             const auto rhiBackend = GpuProbe::preferredRhiBackend();
-            const bool gpuSupported = (rhiBackend != GpuProbe::RhiBackend::Null) || GpuProbe::supported();
-            const QString renderer = (rhiBackend != GpuProbe::RhiBackend::Null) ? (!GpuProbe::rhiAdapterName().isEmpty() ? GpuProbe::rhiAdapterName() : GpuProbe::rhiBackendDisplayName(rhiBackend)) : GpuProbe::rendererName();
+            gpuSupported = (rhiBackend != GpuProbe::RhiBackend::Null) || GpuProbe::supported();
+            QString renderer = (rhiBackend != GpuProbe::RhiBackend::Null)
+                ? (!GpuProbe::rhiAdapterName().isEmpty() ? GpuProbe::rhiAdapterName() : GpuProbe::rhiBackendDisplayName(rhiBackend))
+                : GpuProbe::rendererName();
+            if (isUma && !renderer.isEmpty() && !renderer.contains(QLatin1String("UMA")))
+                renderer += QStringLiteral(" (UMA)");
             m_gpuCanvas->setEnabled(gpuSupported);
             if (gpuSupported)
                 gpuDesc = qtTrId("使用显卡合成画布;开启后重启软件生效。"
@@ -1517,6 +1545,16 @@ QWidget* SettingsDialog::buildPerformancePage() {
                                          "不支持 GPU 加速,将使用软件渲染。");
         }
         renderGroup->addRow(qtTrId("GPU 加速渲染"), gpuDesc, m_gpuCanvas);
+#if defined(JANUS_ENABLE_QRHI_WIDGET)
+        const bool rhiColorSupported = gpuSupported;
+#else
+        const bool rhiColorSupported = false;
+#endif
+        m_gpuColorPipeline->setEnabled(rhiColorSupported && m_gpuCanvas->isChecked());
+        renderGroup->addRow(
+            qtTrId("GPU 16-bit 色彩与 3D-LUT 管线"),
+            qtTrId("在显卡着色器中直接执行 16-bit RGBA16F 源纹理、显示器 ICC 与 HDR 33³ 3D-LUT 色彩映射，跳过整图 CPU 预转换；需开启 GPU 加速渲染并重启生效。"),
+            m_gpuColorPipeline);
         // B10-07:附注右侧就是下一步——立即重启(未保存的编辑会先提示),或稍后(收起附注)。
         m_gpuRestartRow = new QWidget(page);
         m_gpuRestartRow->setObjectName(QStringLiteral("gpuRestartRow"));
@@ -2582,9 +2620,124 @@ QWidget* SettingsDialog::buildTrayPage() {
     connect(m_trayAlwaysShow, &QCheckBox::toggled, page, [this] { refreshTrayStatus(); });
     refreshTrayStatus();
 
+    // 截图与截屏专栏:全局零闪烁截图热键、窗口阴影、无损 JXL/PNG 归档格式与自动清理策略。
+    m_shotGlobalHotkey = new JanusSwitch(page);
+    m_shotGlobalHotkey->setObjectName(QStringLiteral("screenshotGlobalHotkey"));
+    m_shotGlobalHotkey->setChecked(boolKey("screenshot/globalHotkeyEnabled", true));
+    wireSwitch(m_shotGlobalHotkey, "screenshot/globalHotkeyEnabled");
+
+    m_shotHotkeyPreset = new QComboBox(page);
+    m_shotHotkeyPreset->setObjectName(QStringLiteral("screenshotHotkeyPreset"));
+    m_shotHotkeyPreset->setAccessibleName(qtTrId("全局截图快捷键组合"));
+    m_shotHotkeyPreset->addItem(QStringLiteral("Ctrl+Shift+S"), QStringLiteral("ctrl_shift_s"));
+    m_shotHotkeyPreset->addItem(QStringLiteral("F1"),           QStringLiteral("f1"));
+    m_shotHotkeyPreset->addItem(QStringLiteral("Alt+A"),        QStringLiteral("alt_a"));
+    m_shotHotkeyPreset->addItem(QStringLiteral("Ctrl+Alt+S"),   QStringLiteral("ctrl_alt_s"));
+    {
+        const QString curPreset = cfg
+            ? cfg->get(QStringLiteral("screenshot/globalHotkeyPreset"),
+                       QStringLiteral("ctrl_shift_s")).toString()
+            : QStringLiteral("ctrl_shift_s");
+        const int idx = m_shotHotkeyPreset->findData(curPreset);
+        m_shotHotkeyPreset->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_shotHotkeyPreset->setEnabled(m_shotGlobalHotkey->isChecked());
+    }
+    connect(m_shotGlobalHotkey, &QCheckBox::toggled, m_shotHotkeyPreset, &QWidget::setEnabled);
+    connect(m_shotHotkeyPreset, qOverload<int>(&QComboBox::currentIndexChanged), page, [this](int) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("screenshot/globalHotkeyPreset"),
+                   m_shotHotkeyPreset->currentData().toString());
+        }
+        emit trayConfigChanged();
+    });
+
+    m_shotWindowShadow = new JanusSwitch(page);
+    m_shotWindowShadow->setObjectName(QStringLiteral("screenshotWindowShadow"));
+    m_shotWindowShadow->setChecked(boolKey("screenshot/windowShadow", true));
+    connect(m_shotWindowShadow, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("screenshot/windowShadow"), on);
+    });
+
+    m_shotArchiveFormat = new SegmentedControl(page);
+    m_shotArchiveFormat->setObjectName(QStringLiteral("screenshotArchiveFormat"));
+    m_shotArchiveFormat->setSegments({qtTrId("无损 JXL"), QStringLiteral("PNG")});
+    {
+        const QString curFmt = cfg
+            ? cfg->get(QStringLiteral("screenshot/library/format"),
+                       QStringLiteral("jxl")).toString()
+            : QStringLiteral("jxl");
+        m_shotArchiveFormat->setCurrentIndex(
+            curFmt.compare(QLatin1String("png"), Qt::CaseInsensitive) == 0 ? 1 : 0);
+    }
+    connect(m_shotArchiveFormat, &SegmentedControl::currentIndexChanged, page, [this](int idx) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("screenshot/library/format"),
+                   idx == 1 ? QStringLiteral("png") : QStringLiteral("jxl"));
+        }
+    });
+
+    m_shotRetentionDays = new QComboBox(page);
+    m_shotRetentionDays->setObjectName(QStringLiteral("screenshotRetentionDays"));
+    m_shotRetentionDays->setAccessibleName(qtTrId("截屏专栏保留天数"));
+    m_shotRetentionDays->addItem(qtTrId("30 天"),    30);
+    m_shotRetentionDays->addItem(qtTrId("90 天"),    90);
+    m_shotRetentionDays->addItem(qtTrId("180 天"),   180);
+    m_shotRetentionDays->addItem(qtTrId("永久保留"), 0);
+    {
+        const int curDays = cfg
+            ? cfg->get(QStringLiteral("screenshot/library/retentionDays"), 90).toInt()
+            : 90;
+        const int idx = m_shotRetentionDays->findData(curDays);
+        m_shotRetentionDays->setCurrentIndex(idx >= 0 ? idx : 1);
+    }
+    connect(m_shotRetentionDays, qOverload<int>(&QComboBox::currentIndexChanged), page, [this](int) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("screenshot/library/retentionDays"),
+                   m_shotRetentionDays->currentData().toInt());
+        }
+    });
+
+    m_shotMaxSpaceGb = new QComboBox(page);
+    m_shotMaxSpaceGb->setObjectName(QStringLiteral("screenshotMaxSpaceGb"));
+    m_shotMaxSpaceGb->setAccessibleName(qtTrId("截屏专栏空间上限"));
+    m_shotMaxSpaceGb->addItem(QStringLiteral("1 GB"),  1);
+    m_shotMaxSpaceGb->addItem(QStringLiteral("5 GB"),  5);
+    m_shotMaxSpaceGb->addItem(QStringLiteral("10 GB"), 10);
+    m_shotMaxSpaceGb->addItem(QStringLiteral("20 GB"), 20);
+    m_shotMaxSpaceGb->addItem(qtTrId("不限空间"),       0);
+    {
+        const int curGb = cfg
+            ? cfg->get(QStringLiteral("screenshot/library/maxSpaceGB"), 5).toInt()
+            : 5;
+        const int idx = m_shotMaxSpaceGb->findData(curGb);
+        m_shotMaxSpaceGb->setCurrentIndex(idx >= 0 ? idx : 1);
+    }
+    connect(m_shotMaxSpaceGb, qOverload<int>(&QComboBox::currentIndexChanged), page, [this](int) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
+            c->set(QStringLiteral("screenshot/library/maxSpaceGB"),
+                   m_shotMaxSpaceGb->currentData().toInt());
+        }
+    });
+
+    auto* shotGroup = new SettingsGroup(
+        qtTrId("截图与截屏专栏"), QStringLiteral("screenshot"), page);
+    shotGroup->addRow(qtTrId("全局截图快捷键"),
+        qtTrId("后台驻留时零闪烁直接拉起区域截图。"), m_shotGlobalHotkey);
+    shotGroup->addRow(qtTrId("快捷键组合"), {}, m_shotHotkeyPreset);
+    shotGroup->addRow(qtTrId("窗口截图保留圆角与阴影"),
+        qtTrId("捕获四通道透明圆角与柔和阴影。"), m_shotWindowShadow);
+    shotGroup->addRow(qtTrId("截屏专栏归档格式"),
+        qtTrId("剪贴板与向外拖拽始终输出无损 PNG；专栏后台默认以无损 JXL 省空间归档。"),
+        m_shotArchiveFormat);
+    shotGroup->addRow(qtTrId("自动清理保留时长"),
+        qtTrId("收藏置顶截屏永久豁免自动清理。"), m_shotRetentionDays);
+    shotGroup->addRow(qtTrId("专栏空间上限"), {}, m_shotMaxSpaceGb);
+
     auto* lay = makePageLayout(page);
     addGroup(lay, trayGroup);
     addGroup(lay, bootGroup);
+    addGroup(lay, shotGroup);
     addGroup(lay, statusGroup);
     addGroup(lay, clickGroup);
     lay->addStretch(1);
@@ -3637,13 +3790,15 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
         cfg->set(QStringLiteral("perf/decodeThreads"), 2);
         cfg->set(QStringLiteral("perf/rawFullDecode"), false);
         cfg->set(QStringLiteral("perf/gpuCanvas"), false);   // 片8:默认软件视口
+        cfg->set(QStringLiteral("perf/gpuColorPipeline"), false);
         cfg->set(QStringLiteral("ui/perf/prefetchNeighbors"), 1);
     }
     // 片7:滑杆不 block——值标签在同一连接里刷新;键已在上面写入,处理器
     // 重写同值幂等(prefetch 有变化时经处理器发信号,替代原显式发射)。
     if (m_decodeThreads)  m_decodeThreads->setValue(2);
-    if (m_gpuCanvas)      { QSignalBlocker b(m_gpuCanvas);      m_gpuCanvas->setChecked(false); }
-    if (m_gpuRestartRow)  m_gpuRestartRow->setVisible(m_gpuInitial);
+    if (m_gpuCanvas)        { QSignalBlocker b(m_gpuCanvas);        m_gpuCanvas->setChecked(false); }
+    if (m_gpuColorPipeline) { QSignalBlocker b(m_gpuColorPipeline); m_gpuColorPipeline->setChecked(false); m_gpuColorPipeline->setEnabled(false); }
+    if (m_gpuRestartRow)    m_gpuRestartRow->setVisible(m_gpuInitial || m_gpuColorInitial);
     if (m_rawSeg)         { QSignalBlocker b(m_rawSeg);         m_rawSeg->setCurrentIndex(0); }
     if (m_prefetch)       m_prefetch->setValue(1);
     }
@@ -3713,11 +3868,27 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
         cfg->set(QStringLiteral("ui/tray/alwaysShowIcon"), true);
         cfg->set(QStringLiteral("ui/tray/clipboardCard"), true);
         cfg->set(QStringLiteral("ui/tray/hotkeyEnabled"), false);
+        cfg->set(QStringLiteral("screenshot/globalHotkeyEnabled"), true);
+        cfg->set(QStringLiteral("screenshot/globalHotkeyPreset"), QStringLiteral("ctrl_shift_s"));
+        cfg->set(QStringLiteral("screenshot/windowShadow"), true);
+        cfg->set(QStringLiteral("screenshot/library/format"), QStringLiteral("jxl"));
+        cfg->set(QStringLiteral("screenshot/library/retentionDays"), 90);
+        cfg->set(QStringLiteral("screenshot/library/maxSpaceGB"), 5);
     }
     if (m_trayCloseToTray)   { QSignalBlocker b(m_trayCloseToTray);   m_trayCloseToTray->setChecked(false); }
     if (m_trayAlwaysShow)    { QSignalBlocker b(m_trayAlwaysShow);    m_trayAlwaysShow->setChecked(true); }
     if (m_trayClipboardCard) { QSignalBlocker b(m_trayClipboardCard); m_trayClipboardCard->setChecked(true); }
     if (m_trayHotkey)        { QSignalBlocker b(m_trayHotkey);        m_trayHotkey->setChecked(false); }
+    if (m_shotGlobalHotkey)  { QSignalBlocker b(m_shotGlobalHotkey);  m_shotGlobalHotkey->setChecked(true); }
+    if (m_shotHotkeyPreset)  {
+        QSignalBlocker b(m_shotHotkeyPreset);
+        m_shotHotkeyPreset->setCurrentIndex(0);
+        m_shotHotkeyPreset->setEnabled(true);
+    }
+    if (m_shotWindowShadow)  { QSignalBlocker b(m_shotWindowShadow);  m_shotWindowShadow->setChecked(true); }
+    if (m_shotArchiveFormat) { QSignalBlocker b(m_shotArchiveFormat); m_shotArchiveFormat->setCurrentIndex(0); }
+    if (m_shotRetentionDays) { QSignalBlocker b(m_shotRetentionDays); m_shotRetentionDays->setCurrentIndex(1); }
+    if (m_shotMaxSpaceGb)    { QSignalBlocker b(m_shotMaxSpaceGb);    m_shotMaxSpaceGb->setCurrentIndex(1); }
     emit trayConfigChanged();
     }
 

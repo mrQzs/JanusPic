@@ -61,6 +61,9 @@ private slots:
     void concurrentBeginIsRejectedWithoutCancellingFirst();
     void publicSessionDestructionCancelsPendingCapture();
     void publicSessionOwnerDestructionIsForwarded();
+    void cropPreservesFourChannelRgbaTransparency();
+    void instantNonHidingCaptureSkipsDelayAndKeepsOwnerVisible();
+    void delayedCountdownCancelsCleanlyWithoutGrabbing();
 #ifdef Q_OS_MACOS
     void nativeScreenCaptureSmokeDoesNotCrash();
     void permissionDeniedEnvBlocksCapture();
@@ -232,6 +235,80 @@ void ScreenshotCaptureTest::publicSessionOwnerDestructionIsForwarded() {
     QTest::qWait(160);
     QCOMPARE(captured.count(), 0);
     QCOMPARE(failed.count(), 0);
+}
+
+void ScreenshotCaptureTest::cropPreservesFourChannelRgbaTransparency() {
+    ScreenshotDesktop desktop;
+    desktop.geometry = QRect(0, 0, 64, 48);
+    QImage rgbaFrame(QSize(64, 48), QImage::Format_RGBA8888);
+    rgbaFrame.fill(Qt::transparent);
+    rgbaFrame.setPixelColor(10, 10, QColor(40, 120, 240, 128));
+    rgbaFrame.setPixelColor(20, 20, QColor(240, 80, 40, 255));
+    desktop.frames.push_back({desktop.geometry, rgbaFrame, 1.0, QStringLiteral("rgba")});
+
+    const QImage cropped = desktop.crop(QRect(0, 0, 40, 30));
+    QVERIFY(!cropped.isNull());
+    QVERIFY(cropped.hasAlphaChannel());
+    QCOMPARE(cropped.pixelColor(2, 2).alpha(), 0);
+    QCOMPARE(cropped.pixelColor(10, 10).alpha(), 128);
+    QCOMPARE(cropped.pixelColor(20, 20), QColor(240, 80, 40, 255));
+}
+
+void ScreenshotCaptureTest::instantNonHidingCaptureSkipsDelayAndKeepsOwnerVisible() {
+    QWidget owner;
+    owner.show();
+    QTRY_VERIFY(owner.isVisible());
+
+    ScreenshotCapture capture(&owner);
+    bool ownerremainedVisibleDuringGrab = false;
+    capture.setGrabberForTest([&] {
+        ownerremainedVisibleDuringGrab = owner.isVisible();
+        return solidDesktop();
+    });
+
+    QSignalSpy captured(&capture, &ScreenshotCapture::captured);
+    ScreenshotCaptureOptions opts;
+    opts.mode = ScreenshotMode::FullScreen;
+    opts.hideOwnerWindow = false;
+    QVERIFY(capture.beginWithOptions(opts));
+
+    QTRY_COMPARE(captured.count(), 1);
+    QVERIFY(ownerremainedVisibleDuringGrab);
+    QVERIFY(owner.isVisible());
+    QVERIFY(capture.lastOutcome().captureLatencyMs >= 0);
+    QVERIFY(capture.lastOutcome().captureLatencyMs < 150);
+}
+
+void ScreenshotCaptureTest::delayedCountdownCancelsCleanlyWithoutGrabbing() {
+    QWidget owner;
+    auto capture = std::make_unique<ScreenshotCapture>(&owner);
+    int grabCalls = 0;
+    capture->setGrabberForTest([&] {
+        ++grabCalls;
+        return solidDesktop();
+    });
+    QSignalSpy cancelled(capture.get(), &ScreenshotCapture::cancelled);
+
+    ScreenshotCaptureOptions opts;
+    opts.mode = ScreenshotMode::FullScreen;
+    opts.hideOwnerWindow = false;
+    opts.delaySeconds = 3;
+    QVERIFY(capture->beginWithOptions(opts));
+    QVERIFY(capture->isActive());
+
+    QWidget* pill = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (w->isVisible() && w->objectName() == QStringLiteral("screenshotCountdownPill")) {
+            pill = w;
+            break;
+        }
+    }
+    QVERIFY(pill != nullptr);
+    QTest::keyClick(pill, Qt::Key_Escape);
+
+    QTRY_COMPARE(cancelled.count(), 1);
+    QVERIFY(!capture->isActive());
+    QCOMPARE(grabCalls, 0);
 }
 
 #ifdef Q_OS_MACOS

@@ -25,13 +25,15 @@ struct ShellCapabilities {
 };
 
 struct WindowHitRect {
-    int32_t x = 0;
-    int32_t y = 0;
-    int32_t w = 0;
-    int32_t h = 0;
-    double  scale = 1.0;
+    int32_t     x = 0;
+    int32_t     y = 0;
+    int32_t     w = 0;
+    int32_t     h = 0;
+    double      scale = 1.0;
     std::string title;
     std::string ownerApp;
+    uint64_t    nativeWindowId = 0;
+    bool        isSubElement = false;
 };
 
 struct CapturedDisplayFrame {
@@ -55,6 +57,28 @@ public:
                                 WindowHitRect& outRect) const {
         (void)excludeSelf;
         (void)outRect;
+        return false;
+    }
+    virtual bool uiElementAtPoint(int32_t globalLogicalX,
+                                  int32_t globalLogicalY,
+                                  const NativeWindowHandle& excludeSelf,
+                                  WindowHitRect& outRect) const {
+        (void)globalLogicalX;
+        (void)globalLogicalY;
+        return windowAtCursor(excludeSelf, outRect);
+    }
+    virtual PixelBuffer captureWindow(uint64_t nativeWindowId,
+                                      bool includeShadow,
+                                      bool roundedCorners) {
+        (void)nativeWindowId;
+        (void)includeShadow;
+        (void)roundedCorners;
+        return {};
+    }
+    virtual bool setWindowExcludedFromCapture(const NativeWindowHandle& window,
+                                              bool excluded) {
+        (void)window;
+        (void)excluded;
         return false;
     }
     virtual PixelBuffer captureDisplayOrPortal(bool interactivePortalPreferred) = 0;

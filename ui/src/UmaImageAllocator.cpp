@@ -17,7 +17,7 @@
 namespace janus::ui {
 namespace {
 
-bool isSupported32BitFormat(QImage::Format fmt) noexcept
+size_t bytesPerPixelForUmaFormat(QImage::Format fmt) noexcept
 {
     switch (fmt) {
     case QImage::Format_RGBA8888:
@@ -28,9 +28,13 @@ bool isSupported32BitFormat(QImage::Format fmt) noexcept
     case QImage::Format_ARGB32_Premultiplied:
     case QImage::Format_RGB32:
 #endif
-        return true;
+        return 4u;
+    case QImage::Format_RGBA16FPx4:
+    case QImage::Format_RGBA16FPx4_Premultiplied:
+    case QImage::Format_RGBX16FPx4:
+        return 8u;
     default:
-        return false;
+        return 0u;
     }
 }
 
@@ -84,12 +88,13 @@ QImage UmaImageAllocator::allocate(const QSize &size, QImage::Format format)
 {
     if (size.width() <= 0 || size.height() <= 0)
         return {};
-    if (!isSupported32BitFormat(format))
+    const size_t bpp = bytesPerPixelForUmaFormat(format);
+    if (bpp == 0u)
         return QImage(size, format);
 
 #if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
     const size_t pageSize = hostPageSize();
-    const uint64_t rawRow = uint64_t(uint32_t(size.width())) * 4ULL;
+    const uint64_t rawRow = uint64_t(uint32_t(size.width())) * uint64_t(bpp);
     const uint64_t alignedRow = (rawRow + uint64_t(kRowAlignmentBytes - 1))
                               & ~uint64_t(kRowAlignmentBytes - 1);
     if (alignedRow == 0 || alignedRow > uint64_t(std::numeric_limits<int>::max()))
@@ -105,6 +110,12 @@ QImage UmaImageAllocator::allocate(const QSize &size, QImage::Format format)
     if (::posix_memalign(&mem, pageSize, allocBytes) != 0 || !mem)
         return {};
 
+    if (alignedRow > rawRow) {
+        const size_t padBytes = static_cast<size_t>(alignedRow - rawRow);
+        auto *basePtr = static_cast<uchar *>(mem);
+        for (uint64_t y = 0; y < height; ++y)
+            std::memset(basePtr + static_cast<size_t>(y * alignedRow + rawRow), 0, padBytes);
+    }
     if (allocBytes > payloadBytes)
         std::memset(static_cast<uchar *>(mem) + payloadBytes, 0, allocBytes - payloadBytes);
 
@@ -134,7 +145,8 @@ QImage UmaImageAllocator::allocate(const QSize &size, QImage::Format format)
 QImage UmaImageAllocator::promoteIfEligible(const QImage &src, qint64 minBytes)
 {
 #if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
-    if (src.isNull() || !isSupported32BitFormat(src.format()))
+    const size_t bpp = bytesPerPixelForUmaFormat(src.format());
+    if (src.isNull() || bpp == 0u)
         return src;
     if (src.sizeInBytes() < std::max<qint64>(0, minBytes))
         return src;
@@ -145,7 +157,7 @@ QImage UmaImageAllocator::promoteIfEligible(const QImage &src, qint64 minBytes)
     if (dst.isNull())
         return src;
 
-    const size_t rowBytes = static_cast<size_t>(src.width()) * 4u;
+    const size_t rowBytes = static_cast<size_t>(src.width()) * bpp;
     for (int y = 0; y < src.height(); ++y)
         std::memcpy(dst.scanLine(y), src.constScanLine(y), rowBytes);
 
@@ -154,6 +166,8 @@ QImage UmaImageAllocator::promoteIfEligible(const QImage &src, qint64 minBytes)
     dst.setDotsPerMeterY(src.dotsPerMeterY());
     dst.setDevicePixelRatio(src.devicePixelRatio());
     dst.setOffset(src.offset());
+    for (const QString &key : src.textKeys())
+        dst.setText(key, src.text(key));
     return dst;
 #else
     Q_UNUSED(minBytes);

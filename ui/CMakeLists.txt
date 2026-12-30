@@ -3,6 +3,7 @@ set(_public_headers
     include/janus/ui/FileBrowserWindow.h
     include/janus/ui/GpuProbe.h
     include/janus/ui/MainWindow.h
+    include/janus/ui/ScreenshotLibraryWindow.h
     include/janus/ui/ThemeService.h
     include/janus/ui/UiShellRegistry.h
 )
@@ -39,6 +40,7 @@ set(_sources
     src/DiagnosticsDialog.h
     src/DuplicateCleanerWindow.cpp
     src/DuplicateCleanerWindow.h
+    src/ScreenshotLibraryWindow.cpp
     src/MetadataPrivacyDialog.cpp
     src/MetadataPrivacyDialog.h
     src/RawDevelopDialog.cpp

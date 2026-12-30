@@ -1274,6 +1274,74 @@ private slots:
                             res.image.sizeInBytes()),
                  expectedBytes);
     }
+
+    void highDepthSourceAdmissionAndToneBlacksParity()
+    {
+        using janus::ui::UmaImageAllocator;
+
+        // F-B4: 8-Bpp RGBA16FPx4 allocation and UMA promotion support.
+        QImage uma16 = UmaImageAllocator::allocate(QSize(300, 200), QImage::Format_RGBA16FPx4);
+        QVERIFY(!uma16.isNull());
+        QCOMPARE(uma16.format(), QImage::Format_RGBA16FPx4);
+        QVERIFY(uma16.bytesPerLine() >= 300 * 8);
+#if defined(Q_OS_MACOS) && (defined(__aarch64__) || defined(__arm64__))
+        QVERIFY(UmaImageAllocator::lookupAllocation(uma16.constBits()));
+        QImage plain16(QSize(500, 300), QImage::Format_RGBA16FPx4);
+        plain16.fill(QColor(120, 160, 200, 255));
+        const QImage promoted16 = UmaImageAllocator::promoteIfEligible(plain16);
+        QVERIFY(UmaImageAllocator::lookupAllocation(promoted16.constBits()));
+#endif
+
+        // F-B8: High-depth (8 Bpp RGBA16F) source admission enforces 64 MiB texture byte budget.
+        Widget w;
+        w.setHighDepthEnabled(true);
+        const QImage rgba8AtBudget(4096, 4096, QImage::Format_RGBA8888); // 64 MiB
+        const QImage deepAtBudget(4096, 2048, QImage::Format_RGBA64);    // 64 MiB at 8 Bpp
+        const QImage deepOverBudget(4096, 4096, QImage::Format_RGBA64);  // 128 MiB at 8 Bpp > 64 MiB
+        QVERIFY(w.supportsSourceImage(rgba8AtBudget));
+        QVERIFY(w.supportsSourceImage(deepAtBudget));
+        QVERIFY(!w.supportsSourceImage(deepOverBudget));
+
+        QSignalSpy failed(&w, &Widget::renderFailed);
+        w.setTile(deepOverBudget);
+        QCOMPARE(w.residencyState(), Widget::ResidencyState::CpuFallback);
+        QCOMPARE(w.sourceTextureBytes(), qint64(0));
+        QTRY_COMPARE(failed.count(), 1);
+
+        if (!nativeReadbackEnabled())
+            return;
+
+        // F-B5: GPU fragment shader blacks term must multiply (1 - v)^3 after shadows/highlights/whites,
+        // matching CPU ColorAdjustEngine::toneScalar within <= 2/255 (vs stale inv0^3 delta of ~39..56/255).
+        Widget nativeW;
+        QVERIFY(nativeW.setBackend(nativeReadbackBackend()));
+        QImage grayTile(32, 32, QImage::Format_RGBA8888);
+        grayTile.fill(QColor(100, 100, 100, 255));
+
+        janus::uikit::GpuLiveGradingParams grading;
+        grading.enabled = true;
+        grading.shadows = 1.0f; // sh = +100
+        grading.blacks = 1.0f;  // bl = +100
+
+        double cpuV = 100.0 / 255.0;
+        cpuV += 1.0 * (1.0 - cpuV) * (1.0 - cpuV) * 0.5;
+        cpuV += 1.0 * (1.0 - cpuV) * (1.0 - cpuV) * (1.0 - cpuV) * 0.25;
+        const int expected8 = qRound(qBound(0.0, cpuV, 1.0) * 255.0); // 183 (stale inv0^3 gave 222)
+
+        nativeW.setLiveGradingParams(grading);
+        nativeW.setTile(grayTile);
+        nativeW.resize(64, 64);
+        nativeW.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&nativeW));
+        QTRY_COMPARE_WITH_TIMEOUT(nativeW.residencyState(), Widget::ResidencyState::TextureResident, 5000);
+
+        const QImage rendered = nativeW.grabRenderedImage();
+        QVERIFY(!rendered.isNull());
+        const QColor c = rendered.pixelColor(rendered.width() / 2, rendered.height() / 2);
+        QVERIFY2(qAbs(c.red() - expected8) <= 2 && qAbs(c.green() - expected8) <= 2 && qAbs(c.blue() - expected8) <= 2,
+                 qPrintable(QStringLiteral("gpu=(%1,%2,%3) expected=%4")
+                                .arg(c.red()).arg(c.green()).arg(c.blue()).arg(expected8)));
+    }
 };
 
 #include "SuiteRunner.h"
