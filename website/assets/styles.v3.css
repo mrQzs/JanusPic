@@ -814,11 +814,11 @@ a:hover {
 .arch-header-inner.hdr-prism-body {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   height: 62px;
-  padding: 0 20px;
-  gap: 16px;
+  padding: 0 18px;
+  gap: 12px;
   clip-path: polygon(
     14px 0, calc(100% - 14px) 0,
     100% 14px, 100% calc(100% - 14px),
@@ -1114,13 +1114,13 @@ a:hover {
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 36px;
-  padding: 0 12px;
+  padding: 0 10px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   text-decoration: none;
   transition: color 160ms ease;
@@ -1187,7 +1187,7 @@ a:hover {
   justify-self: end;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -1197,7 +1197,7 @@ a:hover {
   align-items: center;
   gap: 6px;
   height: 34px;
-  padding: 0 11px;
+  padding: 0 10px;
   border: 0;
   background: var(--hud-well);
   color: var(--text-wordmark);
@@ -1271,14 +1271,14 @@ a:hover {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 36px;
-  padding: 0 15px;
+  padding: 0 13px;
   background: var(--hud-cta-fill);
   color: var(--hud-cta-ink);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
@@ -1425,7 +1425,7 @@ a:hover {
 }
 
 @media (min-width: 1280px) and (max-width: 1439px) {
-  .canvas-wrap {
+  .canvas-wrap:not(.arch-header-wrap) {
     padding-inline: var(--sp-55);
   }
 }
@@ -1436,19 +1436,19 @@ html[lang="en"] .arch-header-right .cyber-cta-tag {
 }
 
 html[lang="en"] .arch-nav-link.cyber-nav-item {
-  padding: 0 10px;
+  padding: 0 9px;
 }
 
-@media (min-width: 1180px) and (max-width: 1439px) {
+@media (min-width: 1180px) and (max-width: 1379px) {
   .arch-header-right .theme-pill-prefix,
   .arch-header-right .cyber-cta-tag {
     display: none;
   }
 
   .arch-nav-link.cyber-nav-item {
-    padding: 0 9px;
-    font-size: 12.5px;
-    gap: 5px;
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
   }
 
   .arch-header-right.cyber-controls {
@@ -1456,7 +1456,14 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 
   .arch-header-inner.hdr-prism-body {
-    gap: 12px;
+    padding: 0 15px;
+    gap: 10px;
+  }
+}
+
+@media (min-width: 1180px) and (max-width: 1259px) {
+  .brand-telemetry {
+    display: none;
   }
 }
 
@@ -5070,23 +5077,23 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
 #ch-silicon {
   content-visibility: auto;
   contain: layout style;
-  contain-intrinsic-size: auto 1680px;
+  contain-intrinsic-size: auto 2320px;
 }
 
 .hero-release-pill {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: center;
-  gap: var(--sp-8);
+  gap: var(--sp-13);
   max-width: 100%;
-  padding: 6px var(--sp-13);
-  border-radius: 999px;
+  padding: 8px 16px;
+  border-radius: var(--sp-8);
   border-color: var(--accent-edge);
   background: linear-gradient(90deg, var(--accent-soft) 0%, var(--bg-surface) 100%);
   color: var(--text-primary);
   font-size: var(--fs-n1);
-  line-height: 1.4;
+  line-height: 1.45;
+  text-align: left;
   text-decoration: none;
   box-shadow: var(--plate-shadow);
   transition: transform 150ms ease, box-shadow 150ms ease;
@@ -5101,7 +5108,9 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
 .hero-release-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  justify-self: start;
+  white-space: nowrap;
+  padding: 2px 9px;
   border-radius: 999px;
   background: var(--metal-bar);
   border: 1px solid var(--metal-bar-border);
@@ -5515,6 +5524,12 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   align-items: center;
   gap: var(--sp-8);
   margin-top: var(--sp-8);
+}
+
+.cl-jump-bar > a {
+  min-height: 38px;
+  padding: 6px var(--sp-13);
+  white-space: normal;
 }
 
 .cl-timeline-section {
@@ -6037,6 +6052,10 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
     contain-intrinsic-size: auto 1980px;
   }
 
+  #ch-silicon {
+    contain-intrinsic-size: auto 2860px;
+  }
+
   #ch-constellation {
     contain-intrinsic-size: auto 2280px;
   }
@@ -6098,6 +6117,22 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 
   .arch-header-right .cyber-cta-btn {
+    display: none;
+  }
+
+  .hero-release-pill {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+    gap: 6px;
+    padding: 10px var(--sp-13);
+  }
+
+  .hero-release-badge {
+    justify-self: center;
+  }
+
+  .hero-release-arrow {
     display: none;
   }
 
@@ -6337,6 +6372,10 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
 
   #ch-optics {
     contain-intrinsic-size: auto 2652px;
+  }
+
+  #ch-silicon {
+    contain-intrinsic-size: auto 3320px;
   }
 
   #ch-constellation {

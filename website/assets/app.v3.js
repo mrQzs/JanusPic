@@ -2025,8 +2025,16 @@
 
     if (!targetLink) {
       if (activeChapter === "ch-constellation" || activeChapter === "ch-epilogue") {
-        targetLink = dom.navLinks[dom.navLinks.length - 1];
-        standby = activeChapter === "ch-epilogue";
+        var lastAnchorLink = null;
+        for (var aIdx = dom.navLinks.length - 1; aIdx >= 0; aIdx--) {
+          var lHref = dom.navLinks[aIdx].getAttribute("href") || "";
+          if (lHref.indexOf("#") !== -1) {
+            lastAnchorLink = dom.navLinks[aIdx];
+            break;
+          }
+        }
+        targetLink = lastAnchorLink || dom.navLinks[dom.navLinks.length - 1];
+        standby = true;
       } else {
         targetLink = dom.navLinks[0];
         standby = true;
