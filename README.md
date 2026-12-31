@@ -12,11 +12,12 @@
 
 ## 获取与下载
 
-- **官方网站**：[https://januspic.com](https://januspic.com)（[下载中心](https://januspic.com/download/) · [更新纪要 / Changelog](https://januspic.com/changelog/)）
+- **官方网站**：[https://januspic.com](https://januspic.com)（[下载中心](https://januspic.com/download/) · [更新纪要 / Changelog](https://januspic.com/changelog/) · [隐私与代码签名策略 / Privacy & Code Signing](https://januspic.com/privacy/)）
 - **GitHub Releases**：[https://github.com/mrQzs/JanusPic/releases](https://github.com/mrQzs/JanusPic/releases)
-- **Windows 10 / 11 (x64) 绿色便携版 v1.1.0**：[`JanusPic-1.1.0-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-portable-x64.zip)（62.5 MiB，免安装解压即用，内置 D3D11 RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色、L3 条带融合、EOCD 12.6 ms 极速书册直读、AVX2+FMA 加速内核与全部 28 款插件；SHA-256：`088bf66ef1243651858e87eed0a75b7d8101a28c41a4291496dc96ddaa47fd2d`）
-- **macOS Apple Silicon (arm64) 签名版 v1.1.0**：[`JanusPic-1.1.0-darwin-arm64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-darwin-arm64.dmg)（63.8 MiB，Developer ID 签名，支持 Metal RGBA16F UMA 零拷贝 33³ 3D-LUT、4.90 ms 300 页 CBZ 瞬开、ARM64 NEON 与 60s 热驻 CoreML ANE 推理；SHA-256：`3b032ee748dcbac828b9ec8348ece105f442163f497b0d913eb62c5e0decbe1c`）
-- **macOS Intel (x86_64) 签名版 v1.1.0**：[`JanusPic-1.1.0-darwin-x64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.1.0/JanusPic-1.1.0-darwin-x64.dmg)（61.1 MiB，Developer ID 签名，内置 Metal RGBA16F 120Hz 3D-LUT、13.8 ms CBZ 瞬开与 AVX2+FMA 矢量加速；SHA-256：`4b4341bb7d49468efee68c7b9302623bc209e6257a5655199aa14c74a0c85eb9`）
+- **Windows 10 / 11 (x64) 安装包 v1.2.1**：[`JanusPic-1.2.1-windows-x64-setup.exe`](https://github.com/mrQzs/JanusPic/releases/download/v1.2.1/JanusPic-1.2.1-windows-x64-setup.exe)（51.9 MiB，免管理员提权安装、开机静默托盘常驻、无黄框 WGC 智能截屏与 M1–M3 无损 JXL 截屏工坊；SHA-256：`821ceaee1057385d17a272b27bbbf49b54bed2e2a64647aad106831f7042148d`）
+- **Windows 10 / 11 (x64) 绿色便携版 v1.2.1**：[`JanusPic-1.2.1-portable-x64.zip`](https://github.com/mrQzs/JanusPic/releases/download/v1.2.1/JanusPic-1.2.1-portable-x64.zip)（63.9 MiB，免安装解压即用，支持后台无感静默升级、SIMD 滚动长截图、离线 OCR 全文秒搜与 D3D11 RGBA16F 120Hz 调色；SHA-256：`cce05c25ec64b7c4d90e7eff31b7dfcade6ce9cbd66e85b8359781f3331ab08b`）
+- **macOS Apple Silicon (arm64) 签名版 v1.2.1**：[`JanusPic-1.2.1-darwin-arm64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.2.1/JanusPic-1.2.1-darwin-arm64.dmg)（55.6 MiB，Developer ID 签名 + 退出原子无感升级，支持 ScreenCaptureKit 无损截屏、Apple Vision 离线 OCR、Metal RGBA16F UMA 零拷贝与 CoreML ANE 推理；SHA-256：`c2566507b90512363c28fd0cdc0dae4d6031b22f7fc95d2876334ff34c002228`）
+- **macOS Intel (x86_64) 签名版 v1.2.1**：[`JanusPic-1.2.1-darwin-x64.dmg`](https://github.com/mrQzs/JanusPic/releases/download/v1.2.1/JanusPic-1.2.1-darwin-x64.dmg)（55.8 MiB，Developer ID 签名 + 退出原子无感升级，内置 Metal RGBA16F 120Hz 3D-LUT 与 AVX2+FMA 矢量加速；SHA-256：`36e4fc2be73cfc472dfd75793a2c852a2c9a40fe715c6871e90ca656d519ea23`）
 
 
 
@@ -230,6 +231,13 @@ JanusPic/
 - [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)（BSD-3-Clause）：Xintao Wang, 2021
 - [LaMa](https://github.com/advimman/lama)（Apache-2.0）
 - [miniz](https://github.com/richgel999/miniz)（MIT）、[quirc](https://github.com/dlbeer/quirc)（ISC）、[QR-Code-generator](https://github.com/nayuki/QR-Code-generator)（MIT）
+
+## 代码签名与隐私策略 (Code Signing & Privacy Policy)
+
+Free code signing on Windows provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Code Signing Policy**：详见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) 与 [https://januspic.com/privacy/](https://januspic.com/privacy/)。
+- **Privacy Policy**：JanusPic 为 100% 本地优先的开源桌面软件，无任何遥测或用户行为追踪；图片浏览、截图、离线 OCR 与本地 AI 推理均在本地离线执行。详见 [PRIVACY.md](PRIVACY.md) 与 [https://januspic.com/privacy/](https://januspic.com/privacy/)。
 
 ## 许可证
 
