@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QString>
 
+#include <functional>
 #include <mutex>
 #include <type_traits>
 
@@ -81,6 +82,8 @@ private:
 
 class JANUS_PLUGIN_API ServiceLocator final : public IServiceLocator {
 public:
+    using LazyServiceLoader = std::function<void()>;
+
     ServiceLocator();
     ~ServiceLocator() override;
 
@@ -89,14 +92,20 @@ public:
         IServiceLocator::unregisterService<Iface>();
     }
 
+    void registerLazyProvider(const QString& iface, LazyServiceLoader loader);
+    void unregisterLazyProvider(const QString& iface);
+    bool hasRegisteredService(const QString& iface) const;
+    bool hasLazyProvider(const QString& iface) const;
+
 protected:
     void  registerServiceVoid(const QString& iface, void* svc) override;
     void* getServiceVoid(const QString& iface) const override;
     void  unregisterService(const QString& iface) override;
 
 private:
-    mutable std::mutex     m_mutex;
-    QHash<QString, void*>  m_services;
+    mutable std::mutex                   m_mutex;
+    QHash<QString, void*>                m_services;
+    mutable QHash<QString, LazyServiceLoader> m_lazyProviders;
 };
 
 }  // namespace janus::plugin

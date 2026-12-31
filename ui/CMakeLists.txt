@@ -162,6 +162,7 @@ set(_sources
     src/ThumbnailModel.h
     src/SettingsDialog.cpp
     src/SettingsDialog.h
+    src/ScreenshotHotkeyUtils.h
     src/SettingsForm.cpp
     src/SettingsForm.h
     src/ClipboardFileCache.cpp

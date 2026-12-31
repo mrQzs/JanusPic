@@ -62,6 +62,8 @@ FavoritesDialog::FavoritesDialog(FavoritesStore* store, janus::core::ICoreContex
     : QDialog(parent), m_store(store), m_ctx(ctx) {
     setObjectName(QStringLiteral("favoritesDialog"));
     setWindowTitle(qtTrId("收藏夹"));
+    setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
+    setSizeGripEnabled(true);
     resize(960, 660);   // B5-09
 
     // A8 后台缩略图:受限池不抢全局并发;结果按行序渐进回填。

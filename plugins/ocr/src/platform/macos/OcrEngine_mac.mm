@@ -118,7 +118,9 @@ BackendRecognizeResult platformRecognize(const QImage& image, const QString& lan
         CGDataProviderRef provider = CGDataProviderCreateWithCFData(cfData);
         CFRelease(cfData);
         if (!provider) return {BackendStatus::ImagePrepFailed, {}, {}, {}};
-        CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+        CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if (!colorSpace)
+            colorSpace = CGColorSpaceCreateDeviceRGB();
         if (!colorSpace) {
             CGDataProviderRelease(provider);
             return {BackendStatus::ImagePrepFailed, {}, {}, {}};
@@ -147,17 +149,18 @@ BackendRecognizeResult platformRecognize(const QImage& image, const QString& lan
         } else {
             if (@available(macOS 13.0, *)) {
                 request.automaticallyDetectsLanguage = YES;
-            }
-            NSMutableArray<NSString*>* prefs = [NSMutableArray array];
-            for (NSString* pref in @[ @"zh-Hans", @"zh-Hant", @"en-US", @"ja-JP" ]) {
-                for (const auto& lang : available) {
-                    if (lang.tag.compare(QString::fromNSString(pref), Qt::CaseInsensitive) == 0) {
-                        [prefs addObject:lang.tag.toNSString()];
-                        break;
+            } else {
+                NSMutableArray<NSString*>* prefs = [NSMutableArray array];
+                for (NSString* pref in @[ @"zh-Hans", @"zh-Hant", @"en-US", @"ja-JP" ]) {
+                    for (const auto& lang : available) {
+                        if (lang.tag.compare(QString::fromNSString(pref), Qt::CaseInsensitive) == 0) {
+                            [prefs addObject:lang.tag.toNSString()];
+                            break;
+                        }
                     }
                 }
+                if (prefs.count > 0) request.recognitionLanguages = prefs;
             }
-            if (prefs.count > 0) request.recognitionLanguages = prefs;
         }
 
         VNImageRequestHandler* handler = [[VNImageRequestHandler alloc] initWithCGImage:cgImage options:@{}];

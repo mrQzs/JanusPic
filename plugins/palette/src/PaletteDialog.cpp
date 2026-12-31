@@ -122,7 +122,10 @@ PaletteDialog::PaletteDialog(const QImage& source, QWidget* parent, const QStrin
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("paletteDialog"));
     setWindowTitle(qtTrId("调色板提取"));
-    setFixedWidth(440);
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
+    setMinimumWidth(440);
+    resize(480, 560);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);

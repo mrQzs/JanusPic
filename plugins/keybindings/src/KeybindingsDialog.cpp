@@ -178,6 +178,8 @@ KeybindingsDialog::KeybindingsDialog(KeybindingsStore* store,
     : QDialog(parent), m_store(store), m_registry(registry) {
     setObjectName(QStringLiteral("keybindingsDialog"));
     setWindowTitle(qtTrId("快捷键管理器"));
+    setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     resize(qMax(640, fh * 50), qMax(460, fh * 32));
 
@@ -353,6 +355,7 @@ void KeybindingsDialog::reload() {
                   return a.id < b.id;
               });
     for (const auto& cmd : commands) {
+        if (cmd.anchor.startsWith(QLatin1String("internal"))) continue;
         const int row = m_table->rowCount();
         m_table->insertRow(row);
         auto* titleItem = new QTableWidgetItem(cmd.title.isEmpty() ? cmd.id : displayTitle(cmd.title));

@@ -6,6 +6,7 @@
 #include "janus/uikit/IconRepository.h"
 
 #include <QButtonGroup>
+#include <QDialog>
 #include <QEvent>
 #include <QGridLayout>
 #include <QTimer>
@@ -90,8 +91,112 @@ void pinOverlay(QWidget* overlay, Qt::Corner corner, const QPoint& margin) {
     if (overlay) new CornerPin(overlay, corner, margin);
 }
 
+void enableDialogMaximize(QWidget* dialog, bool allowMinimize) {
+    if (!dialog) return;
+    Qt::WindowFlags addFlags = Qt::WindowMaximizeButtonHint;
+    if (allowMinimize)
+        addFlags |= Qt::WindowMinimizeButtonHint;
+    if ((dialog->windowFlags() & addFlags) != addFlags)
+        dialog->setWindowFlags(dialog->windowFlags() | addFlags);
+    if (auto* qdlg = qobject_cast<QDialog*>(dialog))
+        qdlg->setSizeGripEnabled(true);
+}
+
+namespace {
+class FittedPreviewKeeper final : public QObject {
+public:
+    explicit FittedPreviewKeeper(QLabel* label) : QObject(label), m_label(label) {
+        label->installEventFilter(this);
+    }
+
+    void present(const QImage& image, const QSize& maxLogicalSize) {
+        m_image = image;
+        m_maxLogical = maxLogicalSize;
+        render();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == m_label) {
+            switch (event->type()) {
+            case QEvent::Resize:
+            case QEvent::Show:
+            case QEvent::DevicePixelRatioChange:
+                render();
+                break;
+            default:
+                break;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    void render() {
+        if (!m_label) return;
+        if (m_image.isNull()) {
+            m_lastKey = 0;
+            m_lastTarget = {};
+            m_label->clear();
+            return;
+        }
+        const qreal dpr = std::max<qreal>(1.0, m_label->devicePixelRatioF());
+        QSize boxLogical = m_label->size();
+        // Before initial show()/layout pass, QLabel still reports minimumSize (e.g. 240x160).
+        if (!m_label->isVisible() && (boxLogical.width() <= 240 || boxLogical.height() <= 160))
+            boxLogical = QSize(720, 540);
+        if (boxLogical.isEmpty())
+            return;
+
+        const QSize capLogical = m_maxLogical.isValid() && !m_maxLogical.isEmpty()
+            ? m_maxLogical
+            : m_image.size();
+        const QSize boundedLogical = boxLogical.boundedTo(capLogical);
+        const QSize targetDevice(
+            std::max(1, qRound(boundedLogical.width() * dpr)),
+            std::max(1, qRound(boundedLogical.height() * dpr)));
+
+        if (m_lastKey == m_image.cacheKey() && m_lastTarget == targetDevice)
+            return;
+        m_lastKey = m_image.cacheKey();
+        m_lastTarget = targetDevice;
+
+        QImage scaled = (m_image.size() == targetDevice)
+            ? m_image
+            : m_image.scaled(targetDevice, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        QPixmap pm = QPixmap::fromImage(scaled);
+        pm.setDevicePixelRatio(dpr);
+        m_label->setPixmap(pm);
+    }
+
+    QLabel* m_label      = nullptr;
+    QImage  m_image;
+    QSize   m_maxLogical;
+    qint64  m_lastKey    = 0;
+    QSize   m_lastTarget;
+};
+}  // namespace
+
+void presentFittedPreview(QLabel* label, const QImage& image, const QSize& maxLogicalSize) {
+    if (!label) return;
+    constexpr auto kKeeperName = "_janusFittedPreviewKeeper";
+    FittedPreviewKeeper* keeper = nullptr;
+    for (QObject* child : label->children()) {
+        if (child && child->objectName() == QLatin1String(kKeeperName)) {
+            keeper = static_cast<FittedPreviewKeeper*>(child);
+            break;
+        }
+    }
+    if (!keeper) {
+        keeper = new FittedPreviewKeeper(label);
+        keeper->setObjectName(QLatin1String(kKeeperName));
+    }
+    keeper->present(image, maxLogicalSize);
+}
+
 void fitDialogToScreen(QWidget* dialog, const QSize& preferred, const QSize& minimum) {
     if (!dialog) return;
+    enableDialogMaximize(dialog);
     QScreen* screen = dialog->parentWidget() ? dialog->parentWidget()->screen() : dialog->screen();
     if (!screen) screen = QGuiApplication::primaryScreen();
     QSize size = preferred;

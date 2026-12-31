@@ -273,6 +273,109 @@ private slots:
         checker.check(QUrl::fromLocalFile(manifest), QStringLiteral("2.0.0"));
         QTRY_COMPARE(newer.count(), 2);
     }
+
+    void richManifestParsesPortableAndInstallerArtifactsAndRejectsBadPortable() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QByteArray shaInst(64, 'b');
+        const QByteArray shaPort(64, 'c');
+
+        // 1. Happy path: dual-artifact manifest (installer authenticode + portable cms-detached)
+        const QByteArray dualBody = QByteArrayLiteral(
+            "{\"schema\":1,\"version\":\"9.9.9\","
+            "\"releaseNotesUrl\":\"https://github.com/mrQzs/JanusPic/releases/tag/v9.9.9\","
+            "\"artifacts\":{"
+            "\"windows-x64-installer\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-windows-x64-setup.exe\","
+            "\"sha256\":\"") + shaInst + QByteArrayLiteral(
+            "\",\"size\":65000000,\"signature\":\"authenticode\"},"
+            "\"windows-x64-portable\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-portable-x64.zip\","
+            "\"sha256\":\"") + shaPort + QByteArrayLiteral(
+            "\",\"size\":64000000,\"signature\":\"cms-detached\"}}}");
+        const QString dualPath = writeManifest(QDir(tmp.path()), QStringLiteral("dual.json"), dualBody);
+
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        QSignalSpy failSpy(&checker, &UpdateChecker::failed);
+        checker.check(QUrl::fromLocalFile(dualPath), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(releaseSpy.count(), 1);
+        QCOMPARE(failSpy.count(), 0);
+        const UpdateRelease dualRel = qvariant_cast<UpdateRelease>(releaseSpy.takeFirst().at(0));
+        QVERIFY(dualRel.installer.isUsable());
+        QVERIFY(dualRel.portable.isPortableUsable());
+        QCOMPARE(dualRel.portable.sha256Hex, shaPort);
+        QCOMPARE(dualRel.portable.size, qint64(64000000));
+
+        // 2. Negative path: malformed portable entry (non-HTTPS http:// URL or invalid signature) fails closed!
+        const QString badPortPath = writeManifest(
+            QDir(tmp.path()), QStringLiteral("bad-portable.json"),
+            QByteArrayLiteral(
+                "{\"schema\":1,\"version\":\"9.9.9\",\"artifacts\":{"
+                "\"windows-x64-portable\":{"
+                "\"url\":\"http://github.com/mrQzs/JanusPic/releases/download/v9.9.9/portable.zip\","
+                "\"sha256\":\"") + shaPort + QByteArrayLiteral(
+                "\",\"size\":64000000,\"signature\":\"cms-detached\"}}}"));
+        checker.check(QUrl::fromLocalFile(badPortPath), QStringLiteral("2.0.0"));
+        QTRY_COMPARE(failSpy.count(), 1);
+        QCOMPARE(releaseSpy.count(), 0);
+    }
+
+    void richManifestParsesDarwinDualArchArtifactsAndRejectsMalformedMacEntry() {
+        QTemporaryDir tmp; QVERIFY(tmp.isValid());
+        const QByteArray shaArmApp(64, 'd');
+        const QByteArray shaArmDmg(64, 'e');
+        const QByteArray shaX64App(64, 'f');
+        const QByteArray shaX64Dmg(64, '1');
+
+        const QByteArray macBody = QByteArrayLiteral(
+            "{\"schema\":1,\"version\":\"9.9.9\","
+            "\"releaseNotesUrl\":\"https://github.com/mrQzs/JanusPic/releases/tag/v9.9.9\","
+            "\"artifacts\":{"
+            "\"darwin-arm64-app\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-darwin-arm64.app.zip\","
+            "\"sha256\":\"") + shaArmApp + QByteArrayLiteral(
+            "\",\"size\":65100000,\"signature\":\"codesign\"},"
+            "\"darwin-arm64-dmg\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-darwin-arm64.dmg\","
+            "\"sha256\":\"") + shaArmDmg + QByteArrayLiteral(
+            "\",\"size\":66200000,\"signature\":\"codesign\"},"
+            "\"darwin-x64-app\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-darwin-x64.app.zip\","
+            "\"sha256\":\"") + shaX64App + QByteArrayLiteral(
+            "\",\"size\":61300000,\"signature\":\"codesign\"},"
+            "\"darwin-x64-dmg\":{"
+            "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-darwin-x64.dmg\","
+            "\"sha256\":\"") + shaX64Dmg + QByteArrayLiteral(
+            "\",\"size\":62400000,\"signature\":\"codesign\"}}}");
+        const QString macPath = writeManifest(QDir(tmp.path()), QStringLiteral("mac.json"), macBody);
+
+        UpdateChecker checker;
+        QSignalSpy releaseSpy(&checker, &UpdateChecker::releaseAvailable);
+        QSignalSpy failSpy(&checker, &UpdateChecker::failed);
+        checker.check(QUrl::fromLocalFile(macPath), QStringLiteral("1.2.0"));
+        QTRY_COMPARE(releaseSpy.count(), 1);
+        QCOMPARE(failSpy.count(), 0);
+        const UpdateRelease rel = qvariant_cast<UpdateRelease>(releaseSpy.takeFirst().at(0));
+        QVERIFY(rel.darwinArm64App.isPortableUsable());
+        QVERIFY(rel.darwinArm64Dmg.isUsable());
+        QVERIFY(rel.darwinX64App.isPortableUsable());
+        QVERIFY(rel.darwinX64Dmg.isUsable());
+        QCOMPARE(rel.darwinArm64App.sha256Hex, shaArmApp);
+        QCOMPARE(rel.darwinX64App.sha256Hex, shaX64App);
+
+        // Negative: malformed darwin-arm64-app (unsigned / bad signature type) MUST fail closed
+        const QString badMacPath = writeManifest(
+            QDir(tmp.path()), QStringLiteral("bad-mac.json"),
+            QByteArrayLiteral(
+                "{\"schema\":1,\"version\":\"9.9.9\",\"artifacts\":{"
+                "\"darwin-arm64-app\":{"
+                "\"url\":\"https://github.com/mrQzs/JanusPic/releases/download/v9.9.9/JanusPic-9.9.9-darwin-arm64.app.zip\","
+                "\"sha256\":\"") + shaArmApp + QByteArrayLiteral(
+                "\",\"size\":65100000,\"signature\":\"unsigned\"}}}"));
+        checker.check(QUrl::fromLocalFile(badMacPath), QStringLiteral("1.2.0"));
+        QTRY_COMPARE(failSpy.count(), 1);
+        QCOMPARE(releaseSpy.count(), 0);
+    }
 };
 
 #include "SuiteRunner.h"

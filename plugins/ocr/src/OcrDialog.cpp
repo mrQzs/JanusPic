@@ -151,6 +151,8 @@ OcrDialog::OcrDialog(const QImage& image, Backend backend, QWidget* parent)
         };
     setObjectName(QStringLiteral("ocrDialog"));
     setWindowTitle(qtTrId("提取文字（OCR）"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     resize(fh * 48, fh * 30);   // B4-05:约 820 宽
     // 平时一次只跑一个识别;多留一个线程给「30 秒没响应」后的重试,卡住的那次不挡它。

@@ -142,8 +142,8 @@ FilterDialog::FilterDialog(const QImage& source, const QStringList& presets,
     setWindowTitle(qtTrId("滤镜库"));
     janus::uikit::fitDialogToScreen(this, QSize(1280, 820), QSize(1000, 640));
 
-    m_previewBase = source.width() > 720 || source.height() > 480
-        ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = source.width() > 1920 || source.height() > 1280
+        ? source.scaled(1920, 1280, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
     // 缩略格源图缩一次(2 倍格子尺寸,高分屏也清楚);每款滤镜的缩略按名缓存。
     m_thumbBase = m_previewBase.isNull() ? QImage()
@@ -536,7 +536,7 @@ void FilterDialog::updatePreview() {
                     QRect(half, 0, shown.width() - half, shown.height()));
         p.fillRect(half - 1, 0, 2, shown.height(), Qt::white);
     }
-    m_preview->setPixmap(QPixmap::fromImage(shown));
+    janus::uikit::presentFittedPreview(m_preview, shown, m_source.size());
     if (m_compare) m_compare->setNote(m_viewMode == 1 ? qtTrId("左原图 · 右结果") : QString());
 }
 

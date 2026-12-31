@@ -123,6 +123,8 @@ OcrSelectDialog::OcrSelectDialog(const QImage& image, const QVector<OcrLine>& li
     : QDialog(parent) {
     setObjectName(QStringLiteral("ocrSelectDialog"));
     setWindowTitle(qtTrId("在图上选择文字"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     resize(fh * 64, fh * 40);
     const auto mode = plugin::themeMode();

@@ -103,8 +103,8 @@ ColorAdjustDialog::ColorAdjustDialog(const QImage& source,
     // 高位深原帧走 16-bit 管线,精度不受预览影响。B6-03 工作台画布更大,
     // 缩略上限放到 720×480,像素数约为原 360×240 的 4 倍。清晰度 / 锐化 / 降噪用的
     // 盒式模糊是滑动窗口(耗时只随像素数线性增长,与半径无关);尚未单独计时。
-    m_previewBase = source.width() > 720 || source.height() > 480
-        ? source.scaled(720, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = source.width() > 1920 || source.height() > 1280
+        ? source.scaled(1920, 1280, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
     if (janus::core::isDeepColor(m_previewBase))
         m_previewBase = m_previewBase.convertToFormat(QImage::Format_ARGB32);
@@ -558,14 +558,18 @@ bool ColorAdjustDialog::eventFilter(QObject* watched, QEvent* event) {
     if (watched == m_preview && m_pickArmed
         && event->type() == QEvent::MouseButtonPress) {
         auto* me = static_cast<QMouseEvent*>(event);
-        const QImage& img = m_previewBase;   // 显示 pixmap 与 base 同尺寸
+        const QImage& img = m_previewBase;
         if (!img.isNull()) {
-            // 预览居中显示:映射点击点到图像坐标。
-            const int offX = (m_preview->width() - img.width()) / 2;
-            const int offY = (m_preview->height() - img.height()) / 2;
-            const int px = int(me->position().x()) - offX;
-            const int py = int(me->position().y()) - offY;
-            if (px >= 0 && py >= 0 && px < img.width() && py < img.height()) {
+            // 按当前实际缩放后的显示区域等比反向映射点击点到 m_previewBase 像素坐标。
+            const QPixmap pm = m_preview->pixmap();
+            const QSizeF disp = pm.isNull() ? QSizeF(img.size()) : pm.deviceIndependentSize();
+            const double offX = (m_preview->width()  - disp.width())  / 2.0;
+            const double offY = (m_preview->height() - disp.height()) / 2.0;
+            const double rx = (me->position().x() - offX) / std::max(1.0, disp.width());
+            const double ry = (me->position().y() - offY) / std::max(1.0, disp.height());
+            if (rx >= 0.0 && ry >= 0.0 && rx < 1.0 && ry < 1.0) {
+                const int px = std::clamp(int(rx * img.width()),  0, img.width() - 1);
+                const int py = std::clamp(int(ry * img.height()), 0, img.height() - 1);
                 int t = 0, ti = 0;
                 color_adjust::neutralizeFromSample(img.pixelColor(px, py), &t, &ti);
                 const QSignalBlocker bt(m_temperature), bi(m_tint);
@@ -713,7 +717,7 @@ void ColorAdjustDialog::updatePreview() {
         p.fillRect(half - 1, 0, 2, shown.height(), Qt::white);
     }
     if (!shown.isNull()) {
-        m_preview->setPixmap(QPixmap::fromImage(shown));
+        janus::uikit::presentFittedPreview(m_preview, shown, m_source.size());
         // 直方图恒统计调色结果(对比/原图态下仍反映当前参数)。
         if (m_histogram) m_histogram->setImage(stat);
     }

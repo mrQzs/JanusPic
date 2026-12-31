@@ -55,6 +55,7 @@ public:
         const QStringList& annotationJsonList = {});
 
     static QString dragStagingDirectory();
+    static QString extractStagedDragOriginalStem(const QString& filePath);
     static int     cleanupExpiredDragStagingFiles(int maxAgeDays = 7);
 };
 

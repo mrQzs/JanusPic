@@ -108,6 +108,97 @@ void deepFlattenBlurItemRuns() {
     QCOMPARE(out.format(), QImage::Format_RGBA64);
     QCOMPARE(out.size(), base.size());
 }
+
+void hiDpiBaseImageRendersAtPhysicalCoordinatesAndPreservesDpr() {
+    QImage base8(240, 180, QImage::Format_ARGB32);
+    base8.fill(Qt::white);
+    for (int y = 0; y < 180; ++y) {
+        for (int x = 140; x < 230; ++x) {
+            base8.setPixelColor(x, y, (((x / 2) + (y / 2)) & 1) ? Qt::black : Qt::white);
+        }
+    }
+    base8.setDevicePixelRatio(2.0);
+
+    Document doc8;
+    doc8.add(rectItem(QPoint(40, 30), QPoint(100, 80), QColor(255, 0, 0), /*solid=*/true));
+    Item blurIt;
+    blurIt.type = Type::Blur;
+    blurIt.blurMode = BlurMode::Blur;
+    blurIt.blurStrength = 10;
+    blurIt.points = {QPoint(145, 90), QPoint(215, 150)};
+    doc8.add(blurIt);
+
+    const QImage out8 = doc8.flatten(base8);
+    QCOMPARE(out8.size(), QSize(240, 180));
+    QCOMPARE(out8.devicePixelRatio(), 2.0);
+    // Physical (50, 40) inside [40..100, 30..80] MUST be painted red (not shifted 2x to [80..200, 60..160])
+    QCOMPARE(out8.pixelColor(50, 40), QColor(255, 0, 0));
+    QCOMPARE(out8.pixelColor(90, 70), QColor(255, 0, 0));
+    QCOMPARE(out8.pixelColor(120, 120), QColor(Qt::white));
+    // Physical blur region [145..215, 90..150] MUST smooth the checker at (170, 110) while keeping (170, 30) sharp
+    QVERIFY(qAbs(out8.pixelColor(170, 110).red() - out8.pixelColor(172, 110).red()) < 100);
+    QVERIFY(qAbs(out8.pixelColor(170, 30).red() - out8.pixelColor(172, 30).red()) > 200);
+
+    // 16-bit deep RGBA64 base image with DPR = 2.0
+    QImage base16(240, 180, QImage::Format_RGBA64);
+    base16.fill(Qt::white);
+    base16.setDevicePixelRatio(2.0);
+
+    Document doc16;
+    doc16.add(rectItem(QPoint(40, 30), QPoint(100, 80), QColor(255, 0, 0), /*solid=*/true));
+    const QImage out16 = doc16.flatten(base16);
+    QCOMPARE(out16.format(), QImage::Format_RGBA64);
+    QCOMPARE(out16.size(), QSize(240, 180));
+    QCOMPARE(out16.devicePixelRatio(), 2.0);
+    const QRgba64 hitPx = reinterpret_cast<const QRgba64*>(out16.constScanLine(40))[50];
+    const QRgba64 outsidePx = reinterpret_cast<const QRgba64*>(out16.constScanLine(120))[120];
+    QVERIFY(hitPx.red() > 60000 && hitPx.green() < 2000);
+    QCOMPARE(outsidePx.green(), quint16(65535));
+}
+
+void highDpiMetadataAndCustomDotsPerMeterKeepTextWithinBackplateAndPreserveMetadata() {
+    QImage base(320, 160, QImage::Format_ARGB32);
+    base.fill(Qt::white);
+    base.setDevicePixelRatio(1.5);
+    base.setDotsPerMeterX(11811); // 300 DPI pHYs
+    base.setDotsPerMeterY(11811);
+
+    Document doc;
+    Item txt;
+    txt.type = Type::Text;
+    txt.points = {QPoint(28, 52)};
+    txt.text = QStringLiteral("Retina 300dpi\nLine Two");
+    txt.fontPointSize = 18;
+    txt.textBackplate = true;
+    txt.color = QColor(255, 0, 0);
+    const int textId = doc.add(txt);
+
+    const QImage out = doc.flatten(base);
+    QCOMPARE(out.size(), QSize(320, 160));
+    QCOMPARE(out.devicePixelRatio(), 1.5);
+    QCOMPARE(out.dotsPerMeterX(), 11811);
+    QCOMPARE(out.dotsPerMeterY(), 11811);
+
+    // Every painted non-white pixel must stay inside (or within 2px AA fringe of) the hitTest backplate box,
+    // proving 300-DPI dotsPerMeter did NOT blow up QPainter::drawText 3.1x outside the 96-DPI backplate.
+    int paintedCount = 0;
+    for (int y = 0; y < out.height(); ++y) {
+        for (int x = 0; x < out.width(); ++x) {
+            if (out.pixelColor(x, y) != QColor(Qt::white)) {
+                ++paintedCount;
+                const bool nearHitBox = (doc.hitTest(QPoint(x, y)) == textId)
+                    || (doc.hitTest(QPoint(std::max(0, x - 2), y)) == textId)
+                    || (doc.hitTest(QPoint(x, std::max(0, y - 2))) == textId)
+                    || (doc.hitTest(QPoint(std::min(319, x + 2), y)) == textId)
+                    || (doc.hitTest(QPoint(x, std::min(159, y + 2))) == textId);
+                QVERIFY2(nearHitBox,
+                         qPrintable(QStringLiteral("Painted text pixel (%1,%2) overflowed outside text hit box!")
+                                        .arg(x).arg(y)));
+            }
+        }
+    }
+    QVERIFY(paintedCount > 50);
+}
 };
 
 void AnnotationDocTest::addAssignsStableIdsAndCounts() {

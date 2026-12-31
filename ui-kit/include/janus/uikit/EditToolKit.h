@@ -60,8 +60,16 @@ private:
     QLabel*      m_status = nullptr;
 };
 
-// 对话框按设计尺寸打开,但不超过所在屏幕工作区的 92%(最小尺寸同步收紧)。
+// 对话框按设计尺寸打开,但不超过所在屏幕工作区的 92%(最小尺寸同步收紧),并默认开启最大化按钮与缩放手柄。
 JANUS_UI_KIT_API void fitDialogToScreen(QWidget* dialog, const QSize& preferred, const QSize& minimum);
+
+// 为工具对话框开启窗口最大化按钮与右下角缩放手柄。
+JANUS_UI_KIT_API void enableDialogMaximize(QWidget* dialog, bool allowMinimize = false);
+
+// 在 QLabel 预览舞台上按当前控件尺寸与屏幕 DPR 自适应高清缩放图像(不放大小于 100% 的小图),
+// 并在窗口缩放/最大化时自动重新适配,彻底消除最大化后预览图停留在小缩略尺寸的问题。
+JANUS_UI_KIT_API void presentFittedPreview(QLabel* label, const QImage& image,
+                                           const QSize& maxLogicalSize = {});
 
 // 把浮层钉在父件的一角(随父件尺寸变化重新摆放)。margin 为离两条边的距离。
 JANUS_UI_KIT_API void pinOverlay(QWidget* overlay, Qt::Corner corner, const QPoint& margin);

@@ -20,8 +20,8 @@ enum class Type {
     Blur,          // 遮挡/模糊：矩形区域柔化或纯色盖住(见 BlurMode)
 };
 
-// B4-03 遮挡/模糊的「方式」:模糊=柔化底图;遮挡=墨色实块。
-enum class BlurMode { Blur, Cover };
+// B4-03 遮挡/模糊/马赛克的「方式」:模糊=柔化底图;遮挡=墨色实块;马赛克=网格像素化。
+enum class BlurMode { Blur, Cover, Mosaic };
 
 // 箭头端点（设计稿 capSeg：单向 / 双向 / 无）。
 enum class ArrowCap { Single, Both, None };
@@ -43,7 +43,9 @@ struct Item {
     ArrowCap        arrowCap = ArrowCap::Single;
     int             number = 1;      // StepNumber 序号
     BlurMode        blurMode = BlurMode::Blur;
-    int             blurStrength = 12;   // 模糊半径级别(1..25),遮挡不用
+    int             blurStrength = 12;   // 模糊半径或马赛克块大小(1..64),遮挡不用
+    bool            smooth = false;      // Catmull-Rom 样条平滑(M2 矢量画笔)
+    bool            highlightStroke = false; // 路径式荧光笔描边
     bool            visible = true;  // 图层眼睛
 };
 

@@ -239,12 +239,19 @@ void MainWindow::onLaunchUpdateCheck() {
     if (d->m_launchUpdateChecker) return;           // 幂等(重复触发不重建不重查)
     d->m_launchUpdateChecker = new UpdateChecker(this);
     d->m_launchUpdateChecker->setObjectName(QStringLiteral("launchUpdateChecker"));
-    // 仅发现新版提示(用户「跳过此版本」的那一版也不提示);upToDate/failed 静默(启动路径
-    // 不打扰)。B11-04:提示是非模态的在线更新面板,同意下载才走流式下载/哈希/签名/版本绑定链。
+    // 仅发现新版处理(用户「跳过此版本」的那一版跳过);upToDate/failed 静默(启动路径不打扰)。
+    // 开启 update/silentAutoStage 时走类 Chrome 全无感升级:后台静默预下载+校验,零弹窗打断,
+    // 就绪后状态栏挂轻提示并在退出软件时自动静默替换。
     connect(d->m_launchUpdateChecker, &UpdateChecker::releaseAvailable, this,
             [this](const UpdateRelease& release) {
         auto* c = d->m_ctx ? d->m_ctx->config() : nullptr;
         if (c && c->get(QStringLiteral("update/skippedVersion")).toString() == release.version) return;
+        const bool silentAuto = c && c->get(QStringLiteral("update/silentAutoStage"), false).toBool();
+        const QString appDir = QCoreApplication::applicationDirPath();
+        if (silentAuto && UpdateInstaller::hasUsableSeamlessArtifact(release, appDir)) {
+            d->startSilentUpdateStage(release);
+            return;
+        }
         d->showUpdateFound(release);
     });
     const QString endpoint = cfg->get(
@@ -444,8 +451,75 @@ void MainWindow::Impl::showUpdateFound(const UpdateRelease& release) {
 }
 
 
+void MainWindow::Impl::startSilentUpdateStage(const UpdateRelease& release) {
+    if (m_stagedSeamlessUpdate.isValid() && m_stagedSeamlessUpdate.version == release.version) {
+        presentSeamlessUpdatePill(m_stagedSeamlessUpdate);
+        return;
+    }
+    if (!m_silentStageInstaller) {
+        m_silentStageInstaller = new UpdateInstaller(q);
+        m_silentStageInstaller->setObjectName(QStringLiteral("silentStageInstaller"));
+        connect(m_silentStageInstaller, &UpdateInstaller::stagedReady, q,
+                [this](const StagedSeamlessUpdate& plan) {
+            m_stagedSeamlessUpdate = plan;
+            presentSeamlessUpdatePill(plan);
+        });
+        connect(m_silentStageInstaller, &UpdateInstaller::failed, q,
+                [this](const QString& error) {
+            if (m_ctx && m_ctx->logger()) {
+                m_ctx->logger()->warn(
+                    "janus.update",
+                    QStringLiteral("Background silent update staging skipped: %1").arg(error));
+            }
+        });
+    }
+    if (m_silentStageInstaller->isBusy()) return;
+    m_silentStageInstaller->setAllowLocalFilesForTest(m_allowLocalSilentUpdateForTest);
+    m_silentStageInstaller->stageForAppDirectory(release, QCoreApplication::applicationDirPath());
+}
+
+
+void MainWindow::Impl::presentSeamlessUpdatePill(const StagedSeamlessUpdate& plan) {
+    if (!plan.isValid()) return;
+    if (!m_seamlessUpdateBtn) {
+        m_seamlessUpdateBtn = new QPushButton(q->statusBar());
+        m_seamlessUpdateBtn->setObjectName(QStringLiteral("seamlessUpdatePill"));
+        m_seamlessUpdateBtn->setCursor(Qt::PointingHandCursor);
+        m_seamlessUpdateBtn->setFlat(true);
+        m_seamlessUpdateBtn->setProperty("janusToolFlat", QStringLiteral("accent"));
+        connect(m_seamlessUpdateBtn, &QPushButton::clicked, q, [this] {
+            requestSeamlessUpdateRestart();
+        });
+        q->statusBar()->addPermanentWidget(m_seamlessUpdateBtn);
+    }
+    m_seamlessUpdateBtn->setText(qtTrId("新版本 %1 已就绪 · 重启更新").arg(plan.version));
+    m_seamlessUpdateBtn->setToolTip(
+        qtTrId("点击立即无感升级并重启；或直接继续使用，关闭软件时将在后台自动静默完成升级"));
+    m_seamlessUpdateBtn->setAccessibleName(m_seamlessUpdateBtn->text());
+    m_seamlessUpdateBtn->show();
+}
+
+
+void MainWindow::Impl::requestSeamlessUpdateRestart() {
+    if (!m_stagedSeamlessUpdate.isValid()) return;
+    m_seamlessRelaunchRequested = true;
+    q->requestQuit();
+    if (!m_quitting) {
+        m_seamlessRelaunchRequested = false;
+    }
+}
+
+
 void MainWindow::Impl::startUpdateDownload() {
-    if (!m_pendingRelease || !m_pendingRelease->installer.isUsable()) return;
+    if (!m_pendingRelease) return;
+    const QString appDir = QCoreApplication::applicationDirPath();
+    if (!UpdateInstaller::hasUsableSeamlessArtifact(*m_pendingRelease, appDir)) return;
+    if (m_stagedSeamlessUpdate.isValid()
+        && m_stagedSeamlessUpdate.version == m_pendingRelease->version) {
+        if (m_updateDialog) m_updateDialog->close();
+        requestSeamlessUpdateRestart();
+        return;
+    }
     if (!m_launchUpdateInstaller) {
         m_launchUpdateInstaller = new UpdateInstaller(q);
         connect(m_launchUpdateInstaller, &UpdateInstaller::progress, q,
@@ -485,7 +559,8 @@ void MainWindow::Impl::startUpdateDownload() {
             q->statusBar()->showMessage(
                 qtTrId("签名校验通过，正在启动安装器…"));
             if (m_updateDialog) m_updateDialog->showVerified();
-            m_launchUpdateInstaller->launchInstallerAsync(path);
+            m_launchUpdateInstaller->launchInstallerAsync(
+                path, /*relaunchAfter=*/true, QCoreApplication::applicationDirPath());
         });
         connect(m_launchUpdateInstaller, &UpdateInstaller::launched, q,
                 [this] {
@@ -497,8 +572,12 @@ void MainWindow::Impl::startUpdateDownload() {
     }
     if (m_launchUpdateInstaller->isBusy()) return;
     m_updateDownloadCancelled = false;
-    if (m_updateDialog) m_updateDialog->showDownloading(0, m_pendingRelease->installer.size);
-    m_launchUpdateInstaller->download(*m_pendingRelease);
+    const qint64 totalBytes = (!UpdateInstaller::isInstalledDeployment(appDir)
+                               && m_pendingRelease->portable.isPortableUsable())
+        ? m_pendingRelease->portable.size
+        : m_pendingRelease->installer.size;
+    if (m_updateDialog) m_updateDialog->showDownloading(0, totalBytes);
+    m_launchUpdateInstaller->stageForAppDirectory(*m_pendingRelease, appDir);
 }
 
 

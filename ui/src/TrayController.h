@@ -65,6 +65,9 @@ signals:
     void clipboardOpenRequested();
     void clipboardAnnotateRequested();
     void clipboardSaveAsRequested();
+    void pinClipboardRequested();
+    void unlockAllPinsRequested();
+    void closeAllPinsRequested();
     void recentActivated(const QString& path);
     void settingsRequested();
     void quitRequested();
@@ -73,6 +76,7 @@ private:
     TrayFlyoutPanel* ensureFlyout();
     void popupFlyout();      // 现装配数据 + popupAt(tray geometry)
     void rebuildRecentMenu();
+    void rebuildPinMenu();
     void refreshMenuChrome();   // 右键菜单弹出前:图标按主题着色、截图项带上当前快捷键
     QString statusText() const;
 
@@ -82,6 +86,7 @@ private:
     ShortcutProvider           m_shortcuts;
     QSystemTrayIcon* m_tray       = nullptr;
     QMenu*           m_menu       = nullptr;
+    QMenu*           m_pinMenu    = nullptr;
     QMenu*           m_recentMenu = nullptr;
     QAction*         m_screenshotAct = nullptr;
     TrayFlyoutPanel* m_flyout     = nullptr;

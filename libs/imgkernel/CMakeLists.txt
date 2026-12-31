@@ -9,6 +9,7 @@ add_library(janus-imgkernel STATIC
     include/janus/imgkernel/Kmeans.h
     include/janus/imgkernel/Resample.h
     include/janus/imgkernel/Retinex.h
+    include/janus/imgkernel/ScrollStitchMatcher.h
     include/janus/imgkernel/Warp.h
     src/Clahe.cpp
     src/ImgKernelSimd.h
@@ -16,6 +17,7 @@ add_library(janus-imgkernel STATIC
     src/Kmeans.cpp
     src/Resample.cpp
     src/Retinex.cpp
+    src/ScrollStitchMatcher.cpp
     src/Warp.cpp
 )
 add_library(janus::imgkernel ALIAS janus-imgkernel)

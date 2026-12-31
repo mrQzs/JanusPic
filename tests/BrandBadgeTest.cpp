@@ -7,6 +7,8 @@
 #include <QLabel>
 #include <QtTest>
 
+#include <limits>
+
 using janus::ui::BrandBadge;
 
 namespace {
@@ -31,6 +33,8 @@ private slots:
     void logoSitsOnNeutralDiscFromTheme();
     void dprChangeRerendersLogo();
     void englishSubNameMatchingWordmarkIsHidden();
+    void composeBadgeHandlesDegenerateSideAndDpr();
+    void darkMedallionRendersChampagneGoldBezel();
 };
 
 void BrandBadgeTest::wordmarkIsJanusPic() {
@@ -143,6 +147,39 @@ void BrandBadgeTest::dprChangeRerendersLogo() {
     QCoreApplication::sendEvent(&badge, &ev);
     QVERIFY2(!badge.logoPixmap().isNull(),
              "DevicePixelRatioChange 应经 event() 重渲 logo(F16/P58)");
+}
+
+void BrandBadgeTest::composeBadgeHandlesDegenerateSideAndDpr() {
+    const QColor disc(0x0a, 0x0a, 0x0b);
+    const QColor ring(0xce, 0x9f, 0x58, 240);
+    for (int badSide : {0, -12}) {
+        const QPixmap pm = BrandBadge::composeBadge(badSide, 1.0, disc, ring);
+        QVERIFY(!pm.isNull());
+        QVERIFY(pm.width() >= 1 && pm.height() >= 1);
+    }
+    for (qreal badDpr : {0.0, -2.0,
+                         std::numeric_limits<qreal>::quiet_NaN(),
+                         std::numeric_limits<qreal>::infinity()}) {
+        const QPixmap pm = BrandBadge::composeBadge(24, badDpr, disc, ring);
+        QVERIFY(!pm.isNull());
+        QCOMPARE(pm.devicePixelRatio(), 1.0);
+    }
+}
+
+void BrandBadgeTest::darkMedallionRendersChampagneGoldBezel() {
+    const QPixmap pm = BrandBadge::composeBadge(
+        28, 2.0, QColor(0x0a, 0x0a, 0x0b), QColor(0xce, 0x9f, 0x58, 240));
+    const QImage img = pm.toImage().convertToFormat(QImage::Format_ARGB32);
+    QCOMPARE(img.size(), QSize(56, 56));
+    // 左上香槟鎏金高光圈位置(距外缘约 2px 的 45° 环点: cx=28, r≈25.4 -> x=10,y=10)
+    const QRgb topGold = img.pixel(10, 10);
+    QVERIFY2(qAlpha(topGold) > 200 && qRed(topGold) > qGreen(topGold)
+                 && qGreen(topGold) > qBlue(topGold)
+                 && (qRed(topGold) - qBlue(topGold)) >= 35,
+             "红黑徽章外圈应呈香槟鎏金暖金属色而非灰白脏边");
+    // 底缘外侧不应再拖出浓重黑煤灰偏移投影
+    QVERIFY2(qAlpha(img.pixel(28, 55)) < 80,
+             "红黑徽章底部不应向下溢出黑煤灰偏移阴影");
 }
 
 #include "SuiteRunner.h"

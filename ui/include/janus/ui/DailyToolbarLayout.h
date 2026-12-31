@@ -62,6 +62,7 @@ public:
     static QStringList extraDailyIds() {
         return {QStringLiteral("rotateLeft"), QStringLiteral("rotateRight"),
                 QStringLiteral("slideshow"), QStringLiteral("compare"),
+                QStringLiteral("screenshotLibrary"),
                 QStringLiteral("find"), QStringLiteral("history"),
                 QStringLiteral("saveCopy"), QStringLiteral("copyImage"),
                 QStringLiteral("paste"), QStringLiteral("print"),

@@ -12,4 +12,5 @@ janus_add_plugin(screenshot
         janus::janus-plugin-sdk
         janus::janus-core
         janus::janus-ui-kit
+        janus::imgkernel
 )

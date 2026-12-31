@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JanusPic｜双映 — 一体两面的桌面图像软件 (v1.1.0 全栈系统架构跃迁版)</title>
-  <meta name="description" content="JanusPic｜双映 v1.1.0：予观者以明镜，予匠人以熔炉。搭载 QRhi RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色、24 行 L3 条带融合（省内存 384 MiB）、300 页 CBZ 4.90 ms 瞬开（提速 83.7×）、60s 热驻沙箱 AI 与 AVX2 / NEON / Metal UMA 硬件加速。">
+  <title>JanusPic｜双映 — 一体两面的桌面图像软件 (v1.2.1 全场景截屏工坊与无感升级版)</title>
+  <meta name="description" content="JanusPic｜双映 v1.2.1：予观者以明镜，予匠人以熔炉。全新搭载 M1–M3 次世代 JXL 截屏工坊（区域/窗口智能合一捕获、SIMD 滚动长截图、11 工具非破坏矢量二次编辑、置顶贴图与离线 OCR 全文秒搜）及 Win / macOS 全端后台无感静默升级，承袭 QRhi RGBA16F 120Hz 实时调色与 CBZ 4.90 ms 瞬开微内核。">
   <meta name="theme-color" content="#19BEF3">
   <link rel="canonical" href="https://januspic.com/">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
@@ -39,8 +39,8 @@
     "applicationCategory": "MultimediaApplication",
     "applicationSubCategory": "Image Viewer and Editor",
     "operatingSystem": "Windows 10 (x64), Windows 11 (x64), macOS 15+ (Apple Silicon arm64), macOS 14+ (Intel x86_64)",
-    "softwareVersion": "1.1.0",
-    "fileSize": "62.5 MB",
+    "softwareVersion": "1.2.1",
+    "fileSize": "51.9 MB",
     "downloadUrl": "https://januspic.com/download/",
     "url": "https://januspic.com/",
     "screenshot": "https://januspic.com/assets/og-showcase.jpg",
@@ -52,7 +52,7 @@
     }
   }
   </script>
-  <script src="/assets/app.v3.js?v=3.8" defer></script>
+  <script src="/assets/app.v3.js?v=3.10" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip_link">跳至主要内容</a>
@@ -76,7 +76,7 @@
                 </span>
                 <span class="brand-telemetry" aria-hidden="true">
                   <span class="pulse-dot"></span>
-                  <span>SYS.v1.1.0 · ARCH_OVERDRIVE</span>
+                  <span>SYS.v1.2.1 · CAPTURE_&amp;_SEAMLESS</span>
                 </span>
               </span>
             </a>
@@ -120,7 +120,7 @@
             </button>
             <button type="button" id="langToggle" class="cyber-chip-btn" aria-label="EN — Switch language to English">EN</button>
             <a class="cyber-cta-btn" href="/download/">
-              <span data-i18n="header_dl">下载 v1.1.0</span>
+              <span data-i18n="header_dl">下载 v1.2.1</span>
               <span class="cyber-cta-tag" aria-hidden="true">Win/Mac</span>
             </a>
           </div>
@@ -216,12 +216,12 @@
           <article class="triptych-wing-right plate-3d wing-plaque">
             <div class="wing-eyebrow" data-i18n="wing_right_kicker">A FORGE FOR HANDS THAT MAKE</div>
             <span class="wing-rule" aria-hidden="true"></span>
-            <h2 class="wing-title" data-i18n="wing_right_title">炽焰洪炉 · 架构跃迁</h2>
-            <p class="wing-copy" data-i18n="wing_right_desc">33³ GPU 3D-LUT · L3 融合省 384 MiB · 60s 热驻 AI</p>
+            <h2 class="wing-title" data-i18n="wing_right_title">炽焰洪炉 · 万象随心</h2>
+            <p class="wing-copy" data-i18n="wing_right_desc">JXL 截屏工坊 · SIMD 长截图 · 120Hz 3D-LUT · 全端无感升级</p>
             <div class="wing-metrics">
-              <span class="well-3d wing-chip" data-i18n="wing_chip_plugins">120Hz 3D-LUT</span>
-              <span class="well-3d wing-chip" data-i18n="wing_chip_lazy">-384 MiB L3</span>
-              <span class="well-3d wing-chip" data-i18n="wing_chip_ai">60s Warm AI</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_plugins">JXL 截屏工坊</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_lazy">SIMD 长截图</span>
+              <span class="well-3d wing-chip" data-i18n="wing_chip_ai">全端无感升级</span>
             </div>
           </article>
         </div>
@@ -229,9 +229,9 @@
         <div class="prologue-axial-center">
           <h1 id="hero-heading" class="hero-title">JanusPic<span class="wordmark-sep" id="heroSep" aria-hidden="true">｜</span><span data-i18n="hero_wordmark_sub">双映</span></h1>
           <div class="gold-tagline" data-i18n="gold_tagline">一 眸 双 映</div>
-          <a class="well-3d hero-release-pill" href="/changelog/#v1-1-0">
-            <span class="hero-release-badge" data-i18n="hero_rel_badge">NEW · v1.1.0</span>
-            <span class="hero-release-text" data-i18n="hero_rel_text">全栈系统架构跃迁：QRhi RGBA16F + 33³ GPU 3D-LUT 120Hz 实时调色 · L3 条带融合直降 384 MiB 内存 · 300 页 CBZ 4.9 ms 瞬开 (83.7×) · 60s 热驻沙箱 AI</span>
+          <a class="well-3d hero-release-pill" href="#ch-v120">
+            <span class="hero-release-badge" data-i18n="hero_rel_badge">NEW · v1.2.1</span>
+            <span class="hero-release-text" data-i18n="hero_rel_text">次世代截屏工坊与全端无感升级：区域/窗口智能合一捕获 + JXL 截屏仓库 · 11 工具无损矢量二次编辑 + 置顶贴图 · SIMD 滚动长截图 + 离线 OCR 全文秒搜 · Win/macOS 后台无感热升级 · 曜石鎏金徽标与 29 工作台最大化</span>
             <span class="hero-release-arrow" aria-hidden="true">→</span>
           </a>
           <p class="hero-slogan" data-i18n="hero_slogan">予凝望之眼一面澄镜，予创造之手一座熔炉。</p>
@@ -256,20 +256,115 @@
           </div>
 
           <div class="hero-actions">
-            <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.1.0（Win / macOS）</a>
-            <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">
+            <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.2.1（Win / macOS）</a>
+            <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.2.1" target="_blank" rel="noopener noreferrer">
               <svg class="btn-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
               <span data-i18n="hero_cta_gh">GitHub Release 下载</span>
             </a>
-            <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.1.0 更新纪要</a>
+            <a class="btn-plate-3d" href="/changelog/#v1-2-1" data-i18n="hero_cta_cl">v1.2.1 更新纪要</a>
           </div>
 
           <div class="hero-meta">
-            <span data-i18n="hero_sys">Windows 10/11 x64 · macOS Apple Silicon &amp; Intel · QRhi RGBA16F 120Hz / AVX2 / NEON / Metal UMA</span>
+            <span data-i18n="hero_sys">Windows 10/11 x64 · macOS Apple Silicon &amp; Intel · JXL 截屏工坊 / RGBA16F 120Hz / 全端无感升级</span>
             <button type="button" id="copyShaBtn" class="well-3d sha-pill">
-              <span id="heroShaShort" class="mono">088bf66e…aa47fd2d</span>
+              <span id="heroShaShort" class="mono">821ceaee…7042148d</span>
               <span id="copyShaLabel" data-i18n="copy_hint">复制 SHA-256</span>
             </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ch-v120" class="chapter-section chapter-section--compact" aria-labelledby="v120-home-heading">
+      <div class="canvas-wrap">
+        <header class="chapter-head">
+          <div class="chapter-kicker" data-i18n="v120_kicker">NEW IN v1.2.1 · 旗舰能力巡礼</div>
+          <h2 id="v120-home-heading" class="chapter-title" data-i18n="v120_h2">一器纳万象：次世代 JXL 截屏工坊与全端无感进化</h2>
+          <p class="chapter-lead" data-i18n="v120_p">无需再为看图、截屏、长图拼接与贴图参考分别驻留多套后台软件。JanusPic v1.2.1 在 0.025 ms 极速看图内核之上，铸就 M1–M3 全链路智能截屏工坊与本地全文检索截屏仓库，并全面打通 Windows 与 macOS 双架构类 Chrome / Sparkle 后台无感静默热升级。</p>
+        </header>
+
+        <div class="grid-quadrant-matrix grid-quadrant-matrix--4col silicon-kpi-matrix">
+          <span class="reticle-cross" aria-hidden="true"></span>
+          <article class="plate-3d plate-3d--interactive silicon-kpi-card">
+            <span class="silicon-kpi-tag">UNIFIED SMART CAPTURE</span>
+            <div class="silicon-kpi-val">WGC / SCK</div>
+            <div class="silicon-kpi-lbl" data-i18n="cl_120_k1_lbl">区域与窗口智能合一捕获</div>
+            <p class="silicon-kpi-sub" data-i18n="cl_120_k1_sub">多屏异构 DPI 冻结 · 异步防卡死 · 零 DWM 残影</p>
+          </article>
+          <article class="plate-3d plate-3d--interactive silicon-kpi-card">
+            <span class="silicon-kpi-tag">JXL VAULT &amp; FTS5 OCR</span>
+            <div class="silicon-kpi-val">-60% JXL</div>
+            <div class="silicon-kpi-lbl" data-i18n="cl_120_k2_lbl">JXL 截屏仓库与全文秒搜</div>
+            <p class="silicon-kpi-sub" data-i18n="cl_120_k2_sub">libjxl 高密归档 · 离线 OCR/二维码 + SQLite FTS5</p>
+          </article>
+          <article class="plate-3d plate-3d--interactive silicon-kpi-card">
+            <span class="silicon-kpi-tag">SIMD STITCH &amp; VECTORS</span>
+            <div class="silicon-kpi-val">AVX2 / NEON</div>
+            <div class="silicon-kpi-lbl" data-i18n="cl_120_k3_lbl">滚动长截图与无损二次编辑</div>
+            <p class="silicon-kpi-sub" data-i18n="cl_120_k3_sub">条带相位拼接 · 11 工具矢量层 + 置顶贴图</p>
+          </article>
+          <article class="plate-3d plate-3d--interactive silicon-kpi-card">
+            <span class="silicon-kpi-tag">CROSS-OS SEAMLESS OTA</span>
+            <div class="silicon-kpi-val">0 Popup</div>
+            <div class="silicon-kpi-lbl" data-i18n="cl_120_k4_lbl">Win + macOS 全端无感升级</div>
+            <p class="silicon-kpi-sub" data-i18n="cl_120_k4_sub">Developer ID 签名强校验 · 29 工作台最大化</p>
+          </article>
+        </div>
+
+        <div class="plate-3d silicon-arena">
+          <div class="silicon-arena-head">
+            <div class="silicon-arena-titles">
+              <span class="silicon-arena-kicker" data-i18n="v120_arena_kicker">FOUR FLAGSHIP PILLARS OF v1.2.1 · M1–M3 CAPTURE, SEAMLESS OTA &amp; CRAFT</span>
+              <h3 class="silicon-arena-title" data-i18n="v120_arena_title">v1.2.1 四大核心突破：从智能捕获归档到全平台无感热替换</h3>
+            </div>
+            <span class="well-3d silicon-arena-chip-meta" data-i18n="v120_arena_chip">Tag v1.2.1 · Win x64 双形态 + macOS 双架构 Developer ID 签名</span>
+          </div>
+
+          <div class="cl-batch-grid">
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_120_b1_code">M1 · UNIFIED CAPTURE &amp; JXL LIBRARY</span>
+              <h4 class="cl-batch-title" data-i18n="cl_120_b1_title">区域/窗口智能合一截图、多屏零残影遮罩与 JXL 截屏仓库</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_120_b1_l1">终结「区域/窗口」割裂入口：鼠标悬停自动经异步超时守护线程（UIA / MSAA 防挂死 &lt; 100 ms）高亮子控件与窗口边界，左键按下拖拽无缝转为自由微调框选。</li>
+                <li data-i18n="cl_120_b1_l2">底层接入 Windows Graphics Capture 与 macOS ScreenCaptureKit 16-bit 无损反预乘管线，精准对齐多显示器混合缩放比（DPR）；隐藏宿主前强制关闭 DWM 过渡动画并 DwmFlush，彻底根除主窗白色残影。</li>
+                <li data-i18n="cl_120_b1_l3">新增基于 libjxl + SQLite WAL 的本地「截屏仓库」（体积较 PNG 节省约 60%），主工具栏增设一键直达按钮，设置页支持全局截图热键内联录制与空间/天数自动治理。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_120_b2_code">M2 · RE-EDITABLE VECTORS &amp; PINWINDOW</span>
+              <h4 class="cl-batch-title" data-i18n="cl_120_b2_title">11 工具非破坏矢量二次编辑、置顶贴图与零弹窗直达看图</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_120_b2_l1">截图遮罩内联 11 款共享矢量标注工具（箭头、序号气泡、矩形/椭圆、荧光笔、文字、隐私马赛克/高斯模糊等），经 WorkbenchHandoff 持久化矢量 JSON 图层，随时从截屏仓库重开皆可无损移动或改字。</li>
+                <li data-i18n="cl_120_b2_l2">新增独立置顶贴图 PinWindow：支持多张参考图悬浮桌面最前、滚轮平滑缩放、透明度微调、阴影边框与一键复制/另存。</li>
+                <li data-i18n="cl_120_b2_l3">重构「在看图器中打开」交互流：告别主窗与独立弹窗重复展示同一张图的反人类割裂，截图直接无缝载入主窗口画布并继承完整可编辑矢量栈；Enter 或双击选区即刻复制入剪贴板。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_120_b3_code">M3 · SIMD SCROLL STITCH &amp; OFFLINE FTS5</span>
+              <h4 class="cl-batch-title" data-i18n="cl_120_b3_title">SIMD 滚动长截图拼接与离线 OCR / 二维码全文检索索引</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_120_b3_l1">自研 ScrollStitchMatcher 跨架构 SIMD 滚动长截图引擎（AVX2 / SSE4.2 / ARM64 NEON 逐档位校验），自动剥离网页/IDE 固定顶底悬浮栏，通过条带相位特征匹配实现零重影长卷拼接。</li>
+                <li data-i18n="cl_120_b3_l2">后台按需懒加载离线 OCR（Windows.Media.Ocr 与 macOS Apple Vision 跨接缝重叠防漏行识别）及 quirc 二维码解码，日常不截屏零内存驻留，全程纯本地零数据外传。</li>
+                <li data-i18n="cl_120_b3_l3">构建 SQLite FTS5 + CJK 跨字段分词全文检索引擎：在截屏仓库输入图内任意中英文词组、报错码、二维码链接或来源应用名，千张历史截屏毫秒级精准命定位，并预留云同步扩展 SPI。</li>
+              </ul>
+            </section>
+
+            <section class="well-3d cl-batch-card">
+              <span class="cl-batch-code" data-i18n="cl_120_b4_code">OTA &amp; UI · SEAMLESS UPDATE &amp; OBSIDIAN GOLD</span>
+              <h4 class="cl-batch-title" data-i18n="cl_120_b4_title">Win / macOS 全端后台无感升级、曜石鎏金徽标与 29 工作台最大化</h4>
+              <ul class="cl-batch-list">
+                <li data-i18n="cl_120_b4_l1">全平台无感静默升级闭环：Windows 同时提供免 UAC 安装版（setup.exe /VERYSILENT 后台静默覆盖）与绿色便携版（Zip-Slip 防护 + 事务回滚热替换，完整保留 data/ 用户配置）。</li>
+                <li data-i18n="cl_120_b4_l2">macOS 双架构（arm64 / x64 .app.zip）接入类 Sparkle 后台升级：经 /usr/bin/ditto 保真还原 Framework 软链、沙箱软链越界审计、SecStaticCodeCheckValidity 嵌套代码签名与官方 TeamIdentifier (BD39TQXG8W) 强校验，退出瞬间同卷双 rename 原子替换 JanusPic.app。</li>
+                <li data-i18n="cl_120_b4_l3">红黑主题全端徽标焕新为「曜石鎏金星盘」（斜向香槟鎏金立体金属圈 + 曜石径向底盘与偶像素光学对齐），并为全部 29 个编辑与工具工作台弹窗开放最大化按钮与高分屏自适应缩放预览。</li>
+              </ul>
+            </section>
+          </div>
+
+          <div class="silicon-cta-row">
+            <a class="btn-anvil-3d" href="/download/" data-i18n="v120_cta_dl">立即下载 v1.2.1 全平台正式版</a>
+            <a class="btn-plate-3d" href="/changelog/#v1-2-1" data-i18n="v120_cta_cl">查阅 v1.2.1 完整更新纪要与 6 包 SHA-256 印鉴 →</a>
           </div>
         </div>
       </div>
@@ -1677,8 +1772,8 @@
         <div class="plate-3d silicon-arena">
           <div class="silicon-arena-head">
             <div class="silicon-arena-titles">
-              <span class="silicon-arena-kicker" data-i18n="si_v110_kicker">NEW IN v1.1.0 · FIVE-PILLAR SYSTEM ARCHITECTURE OVERDRIVE</span>
-              <h3 class="silicon-arena-title" data-i18n="si_v110_title">v1.1.0 全栈系统架构五大突破</h3>
+              <span class="silicon-arena-kicker" data-i18n="si_v110_kicker">ARCHITECTURE FOUNDATION · FIVE-PILLAR DATAFLOW OVERDRIVE</span>
+              <h3 class="silicon-arena-title" data-i18n="si_v110_title">全栈系统架构五大底座（GPU 3D-LUT · L3 融合 · EOCD 归档 · 热驻 AI）</h3>
             </div>
             <span class="well-3d silicon-arena-chip-meta" data-i18n="si_v110_chip">Commit 634c20b · Win D3D11 + macOS Metal 双端实测闭环</span>
           </div>
@@ -1802,8 +1897,8 @@
         </div>
 
         <div class="silicon-cta-row">
-          <a class="btn-anvil-3d" href="/download/" data-i18n="si_cta_dl">立即下载 v1.1.0 架构跃迁版</a>
-          <a class="btn-plate-3d" href="/changelog/" data-i18n="si_cta_cl">查阅 v1.1.0 完整三端实测基准与更新纪要 →</a>
+          <a class="btn-anvil-3d" href="/download/" data-i18n="si_cta_dl">立即下载 v1.2.1 正式版</a>
+          <a class="btn-plate-3d" href="/changelog/" data-i18n="si_cta_cl">查阅 v1.2.1 / v1.1.0 完整三端实测基准与更新纪要 →</a>
         </div>
       </div>
     </section>
@@ -1927,8 +2022,8 @@
                   <span class="plugin-star-sub" data-i18n="ps_batch">多步流水线批处理</span>
                 </li>
                 <li class="plugin-star-item" data-plugin-id="screenshot" data-palace="office" data-lazy="false">
-                  <div class="plugin-star-top"><span class="plugin-star-name" data-i18n="p_screenshot">全局热键截图</span></div>
-                  <span class="plugin-star-sub" data-i18n="ps_screenshot">双屏冻结遮罩截图</span>
+                  <div class="plugin-star-top"><span class="plugin-star-name" data-i18n="p_screenshot">全能截屏工坊</span></div>
+                  <span class="plugin-star-sub" data-i18n="ps_screenshot">合一捕获 / 长截图 / JXL 仓库</span>
                 </li>
                 <li class="plugin-star-item" data-plugin-id="collage" data-palace="office" data-lazy="true">
                   <div class="plugin-star-top"><span class="plugin-star-name" data-i18n="p_collage">网格与长卷拼图</span><span class="plugin-star-badge" data-i18n="plugin_lazy_badge">懒加载 · Lazy</span></div>
@@ -2029,8 +2124,8 @@
       <div class="canvas-wrap">
         <header class="chapter-head">
           <div class="chapter-kicker" data-i18n="ch6_kicker">终章 · 归藏与信约</div>
-          <h2 id="download-heading" class="chapter-title" data-i18n="dl_h2">归藏与信约：请取 JanusPic 1.1.0</h2>
-          <p class="chapter-lead" data-i18n="dl_p">自带 Qt 6.10 运行时、QRhi RGBA16F 120Hz 硬件视口、L3 条带融合管线、EOCD 极速书册引擎与跨架构 SIMD / Metal UMA 内核，解压即用，静水无痕。</p>
+          <h2 id="download-heading" class="chapter-title" data-i18n="dl_h2">归藏与信约：请取 JanusPic 1.2.1</h2>
+          <p class="chapter-lead" data-i18n="dl_p">自带 Qt 6.10 运行时、M1–M3 次世代 JXL 截屏工坊、QRhi RGBA16F 120Hz 硬件视口、L3 条带融合管线、EOCD 极速书册引擎与全平台后台无感静默升级，即开即用，静水无痕。</p>
         </header>
 
         <div class="grid-triad-equal covenant-triad">
@@ -2065,28 +2160,30 @@
               </picture>
             </div>
             <h3 data-i18n="altar_title">执此双映 · 静观万象</h3>
-            <p class="download-specs mono" data-i18n="dl_specs">Windows 10/11 (x64) 绿色版 · macOS Apple Silicon (arm64) &amp; Intel (x64) 签名版 · v1.1.0 全栈系统架构跃迁</p>
+            <p class="download-specs mono" data-i18n="dl_specs">Windows 10/11 (x64) 安装版 &amp; 绿色版 · macOS Apple Silicon (arm64) &amp; Intel (x64) Developer ID 签名版 · v1.2.1 全端无感升级</p>
             <div class="download-actions">
-              <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.1.0（Win / macOS）</a>
-              <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">
+              <a class="btn-anvil-3d" href="/download/" data-i18n="hero_cta_main">下载 v1.2.1（Win / macOS）</a>
+              <a class="btn-plate-3d" href="https://github.com/mrQzs/JanusPic/releases/tag/v1.2.1" target="_blank" rel="noopener noreferrer">
                 <svg class="btn-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
                 <span data-i18n="hero_cta_gh">GitHub Release 下载</span>
               </a>
-              <a class="btn-plate-3d" href="/changelog/" data-i18n="hero_cta_cl">v1.1.0 更新纪要</a>
+              <a class="btn-plate-3d" href="/changelog/#v1-2-1" data-i18n="hero_cta_cl">v1.2.1 更新纪要</a>
             </div>
             <p class="download-quick-archs mono">
-              <a href="/downloads/JanusPic-1.1.0-portable-x64.zip" data-i18n="dl_quick_win">Windows x64 (.zip · 62.5 MB)</a>
+              <a href="/downloads/JanusPic-1.2.1-windows-x64-setup.exe" data-i18n="dl_quick_win_exe">Windows 安装版 (.exe · 51.9 MB)</a>
               <span aria-hidden="true">·</span>
-              <a href="/downloads/JanusPic-1.1.0-darwin-arm64.dmg" data-i18n="dl_quick_mac_arm">macOS Apple Silicon (.dmg · 63.8 MB)</a>
+              <a href="/downloads/JanusPic-1.2.1-portable-x64.zip" data-i18n="dl_quick_win">Windows 绿色版 (.zip · 63.9 MB)</a>
               <span aria-hidden="true">·</span>
-              <a href="/downloads/JanusPic-1.1.0-darwin-x64.dmg" data-i18n="dl_quick_mac_x64">macOS Intel (.dmg · 61.1 MB)</a>
+              <a href="/downloads/JanusPic-1.2.1-darwin-arm64.dmg" data-i18n="dl_quick_mac_arm">macOS Apple Silicon (.dmg · 55.6 MB)</a>
+              <span aria-hidden="true">·</span>
+              <a href="/downloads/JanusPic-1.2.1-darwin-x64.dmg" data-i18n="dl_quick_mac_x64">macOS Intel (.dmg · 55.8 MB)</a>
             </p>
             <p class="download-oss-links mono">
               <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer" data-i18n="oss_repo_link">GitHub 开源仓库</a>
               <span aria-hidden="true">·</span>
-              <a href="https://github.com/mrQzs/JanusPic/tree/v1.1.0" target="_blank" rel="noopener noreferrer" data-i18n="oss_src_link">v1.1.0 对应完整源码</a>
+              <a href="https://github.com/mrQzs/JanusPic/tree/v1.2.1" target="_blank" rel="noopener noreferrer" data-i18n="oss_src_link">v1.2.1 对应完整源码</a>
               <span aria-hidden="true">·</span>
-              <a href="https://github.com/mrQzs/JanusPic/blob/v1.1.0/LICENSING.md" target="_blank" rel="noopener noreferrer" data-i18n="oss_lic_link">GPL-3.0 / Apache-2.0 许可声明</a>
+              <a href="https://github.com/mrQzs/JanusPic/blob/v1.2.1/LICENSING.md" target="_blank" rel="noopener noreferrer" data-i18n="oss_lic_link">GPL-3.0 / Apache-2.0 许可声明</a>
               <span aria-hidden="true">·</span>
               <a href="/downloads/SHA256SUMS.txt" data-i18n="epilogue_cta_sha">核验 SHA-256 清单</a>
             </p>
@@ -2100,8 +2197,8 @@
                   <span id="epilogueCopyShaLabel" data-i18n="copy_hint">复制 SHA-256</span>
                 </button>
               </div>
-              <div id="epilogueShaDigest" class="sha-two-line" aria-label="SHA-256 完整校验摘要" data-i18n-aria="sha_aria">088bf66ef1243651858e87eed0a75b7d&#10;8101a28c41a4291496dc96ddaa47fd2d</div>
-              <code id="epilogueVerifyCmd">Get-FileHash .\JanusPic-1.1.0-portable-x64.zip -Algorithm SHA256</code>
+              <div id="epilogueShaDigest" class="sha-two-line" aria-label="SHA-256 完整校验摘要" data-i18n-aria="sha_aria">821ceaee1057385d17a272b27bbbf49b&#10;54bed2e2a64647aad106831f7042148d</div>
+              <code id="epilogueVerifyCmd">Get-FileHash .\JanusPic-1.2.1-windows-x64-setup.exe -Algorithm SHA256</code>
             </div>
 
             <div class="meridian-spine" aria-hidden="true">
@@ -2123,7 +2220,7 @@
     <div class="canvas-wrap footer-inner">
       <div class="footer-ornament" aria-hidden="true"><span>◇</span></div>
       <p class="footer-colophon-brand">
-        <strong>JanusPic</strong><strong id="ftrSub"> ｜ 双映</strong> · <span>Version 1.1.0</span> · <a href="/download/" data-i18n="footer_dl_nav">下载中心</a> · <a href="/changelog/" data-i18n="footer_cl_nav">更新纪要</a> · <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/mrQzs/JanusPic/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <strong>JanusPic</strong><strong id="ftrSub"> ｜ 双映</strong> · <span>Version 1.2.1</span> · <a href="/download/" data-i18n="footer_dl_nav">下载中心</a> · <a href="/changelog/" data-i18n="footer_cl_nav">更新纪要</a> · <a href="https://github.com/mrQzs/JanusPic" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://github.com/mrQzs/JanusPic/releases" target="_blank" rel="noopener noreferrer">Releases</a>
       </p>
       <p class="footer-colophon-license" data-i18n="footer_license">组合发行版遵循 GPL-3.0-or-later 许可分发（原微内核与插件代码保留 Apache-2.0 许可，完整声明与第三方许可随附于包内 LICENSING.md 及 licenses/ 目录）。</p>
     </div>

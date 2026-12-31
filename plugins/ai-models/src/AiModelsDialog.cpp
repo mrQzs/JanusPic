@@ -119,6 +119,8 @@ AiModelsDialog::AiModelsDialog(RootChanged rootChanged, ThemeColor themeColor, Q
     : QDialog(parent), m_rootChanged(std::move(rootChanged)), m_themeColor(std::move(themeColor)) {
     setObjectName(QStringLiteral("aiModelsDialog"));
     setWindowTitle(qtTrId("AI 模型"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     setAccessibleDescription(qtTrId("模型和共享运行库都放在本机；删除后用到时会重新提示下载。"));
     const int fh = fontMetrics().height();
     setMinimumWidth(fh * 50);

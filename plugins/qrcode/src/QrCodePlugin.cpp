@@ -1,8 +1,10 @@
 #include "QrCodeDialog.h"
+#include "QrCodeEngine.h"
 
 #include "janus/core/ICoreContext.h"
 #include "janus/plugin/CommandRegistry.h"
 #include "janus/plugin/IPlugin.h"
+#include "janus/plugin/IQrCodeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/uikit/IImageEditUiService.h"
 #include "janus/uikit/PluginDialogHost.h"
@@ -10,12 +12,78 @@
 #include <QCoreApplication>
 #include <QMessageBox>
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace {
 
 constexpr auto kRecognizeCommand = "com.janus.qrcode.recognize";
 constexpr auto kGenerateCommand = "com.janus.qrcode.generate";
+
+class OfflineQrCodeService final : public janus::plugin::IQrCodeService {
+public:
+    janus::plugin::QrDecodeServiceResult decode(const QImage& image,
+                                                const std::atomic_bool* cancel) const override {
+        janus::plugin::QrDecodeServiceResult out;
+        if (cancel && cancel->load(std::memory_order_acquire))
+            return out;
+        if (image.isNull()) {
+            out.error = QStringLiteral("Input image is empty.");
+            return out;
+        }
+
+        constexpr int kTallThreshold = 3200;
+        constexpr int kTileHeight    = 2400;
+        constexpr int kTileOverlap   = 360;
+
+        if (image.height() <= kTallThreshold || image.height() <= image.width()) {
+            const auto res = janus::qrcode::QrCodeEngine::decode(image);
+            out.error = res.error;
+            out.codes.reserve(res.codes.size());
+            for (const auto& c : res.codes) {
+                out.codes.push_back({c.payload, c.text, c.corners, c.validUtf8});
+            }
+            return out;
+        }
+
+        const int step = kTileHeight - kTileOverlap;
+        for (int tileY = 0; tileY < image.height(); tileY += step) {
+            if (cancel && cancel->load(std::memory_order_acquire))
+                return out;
+            const int sliceH = std::min(kTileHeight, image.height() - tileY);
+            if (sliceH <= 32)
+                break;
+
+            const QImage strip = image.copy(0, tileY, image.width(), sliceH);
+            const auto res = janus::qrcode::QrCodeEngine::decode(strip);
+            if (!res.ok()) {
+                if (out.codes.isEmpty())
+                    out.error = res.error;
+                break;
+            }
+            for (const auto& c : res.codes) {
+                QPolygonF shifted = c.corners.translated(0.0, qreal(tileY));
+                const QPointF center = shifted.boundingRect().center();
+                bool duplicate = false;
+                for (const auto& existing : out.codes) {
+                    if (existing.payload == c.payload) {
+                        const QPointF exCenter = existing.corners.boundingRect().center();
+                        if (std::hypot(center.x() - exCenter.x(), center.y() - exCenter.y()) < 80.0) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                }
+                if (!duplicate)
+                    out.codes.push_back({c.payload, c.text, std::move(shifted), c.validUtf8});
+            }
+            if (tileY + sliceH >= image.height())
+                break;
+        }
+        return out;
+    }
+};
 
 class QrCodePlugin final : public janus::plugin::IPlugin {
 public:
@@ -69,12 +137,21 @@ public:
                 QString::fromLatin1(kRecognizeCommand));
             return false;
         }
+        if (!m_context->services()->get<janus::plugin::IQrCodeService>()) {
+            m_context->services()->registerService<janus::plugin::IQrCodeService>(&m_qrService);
+            m_registeredService = true;
+        }
         return true;
     }
 
     void deactivate() override { m_dialogHost.destroy(); }
 
     void shutdown() override {
+        if (m_registeredService && m_context && m_context->services()) {
+            if (m_context->services()->get<janus::plugin::IQrCodeService>() == &m_qrService)
+                m_context->services()->unregisterService<janus::plugin::IQrCodeService>();
+        }
+        m_registeredService = false;
         if (m_context && m_context->commands()) {
             m_context->commands()->unregisterCommand(
                 QString::fromLatin1(kRecognizeCommand));
@@ -115,6 +192,8 @@ private:
 
     janus::core::ICoreContext* m_context = nullptr;
     janus::uikit::IImageEditUiService* m_edit = nullptr;
+    OfflineQrCodeService m_qrService;
+    bool m_registeredService = false;
     janus::uikit::PluginDialogHost<janus::qrcode::QrCodeDialog> m_dialogHost;
 };
 

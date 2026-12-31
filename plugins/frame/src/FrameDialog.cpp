@@ -100,8 +100,8 @@ FrameDialog::FrameDialog(const QImage& source, const QString& exifCaption,
     setWindowTitle(qtTrId("加边框"));
     janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
-    m_previewBase = source.width() > 600 || source.height() > 460
-        ? source.scaled(600, 460, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = source.width() > 1600 || source.height() > 1200
+        ? source.scaled(1600, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
 
     auto* root = new QVBoxLayout(this);
@@ -476,5 +476,5 @@ void FrameDialog::updatePreview() {
         p.restore();
         p.fillRect(QRect(half - 1, 0, 2, shown.height()), Qt::white);
     }
-    if (!shown.isNull()) m_preview->setPixmap(QPixmap::fromImage(shown));
+    if (!shown.isNull()) janus::uikit::presentFittedPreview(m_preview, shown, out);
 }

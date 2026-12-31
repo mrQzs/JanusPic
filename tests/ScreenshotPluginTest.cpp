@@ -848,6 +848,76 @@ private slots:
         QVERIFY(!ScreenshotPluginTestAccess::hasActiveStoreWatcher(plugin));
         QVERIFY(QDir(shotsDir).entryList(QDir::Files).isEmpty());
     }
+
+    void openInViewerActionOpensDirectlyWithoutAnnotationPopup() {
+        QTemporaryDir tempRoot;
+        QVERIFY(tempRoot.isValid());
+        const auto restoreTemp = isolateTempDir(tempRoot.path());
+        const auto restoreClip = preserveClipboard();
+
+        FakeConfig cfg;
+        cfg.set(QStringLiteral("screenshot/library/enabled"), false);
+        FakeDocumentSession doc;
+        FakeDirectoryNavigator nav;
+        plugin::ServiceLocator services;
+        plugin::EventBus bus;
+        plugin::CommandRegistry commands;
+        FakeHostUiService hostUi;
+        FakeDocumentChangeUiService changeGuard;
+
+        QWidget owner;
+        owner.show();
+        hostUi.window = &owner;
+        services.registerService<uikit::IHostUiService>(&hostUi);
+        services.registerService<uikit::IDocumentChangeUiService>(&changeGuard);
+
+        TestCoreContext ctx;
+        ctx.doc = &doc;
+        ctx.nav = &nav;
+        ctx.cmd = &commands;
+        ctx.svc = &services;
+        ctx.bus = &bus;
+        ctx.cfg = &cfg;
+
+        ScreenshotPlugin plugin;
+        QVERIFY(plugin.initialize(&ctx));
+        const auto cleanupPlugin = qScopeGuard([&] { plugin.shutdown(); });
+
+        // 1. Happy path: OpenInViewer opens image in MainWindow directly with ZERO annotation popup!
+        const QImage viewerImg = solidImage(Qt::darkGreen, {30, 22});
+        changeGuard.onConfirm = [](const QString&) { return true; };
+        doc.openResult = true;
+
+        ScreenshotPluginTestAccess::beginCapture(plugin, uikit::ScreenshotMode::Region);
+        QVERIFY(ScreenshotPluginTestAccess::deliverAction(
+            plugin, viewerImg, uikit::ScreenshotAction::OpenInViewer));
+        QTRY_COMPARE_WITH_TIMEOUT(doc.openCalls.size(), 1, 5000);
+        const QString openedPath = doc.openCalls.takeFirst();
+        QCOMPARE(nav.current, openedPath);
+        QCOMPARE(QGuiApplication::clipboard()->image(), viewerImg);
+
+        // Even after kDocumentOpened fires, NO annotation workbench popup is armed or queued!
+        QVERIFY(!ScreenshotPluginTestAccess::hasPendingAnnotation(plugin));
+        bus.publish(QString::fromUtf8(core::topics::kDocumentOpened),
+                    {{QStringLiteral("path"), QDir::toNativeSeparators(openedPath)}});
+        QVERIFY(hostUi.queuedCommands.isEmpty());
+        QVERIFY(!hostUi.statusMessages.isEmpty());
+        QCOMPARE(hostUi.statusMessages.last(), QStringLiteral("已在看图器中打开截图"));
+        QFile::remove(openedPath);
+
+        // 2. Negative path: confirmDocumentChangeTo == false preserves temp PNG via showKeptCapture
+        //    and never queues annotation popup.
+        changeGuard.onConfirm = [](const QString&) { return false; };
+        ScreenshotPluginTestAccess::beginCapture(plugin, uikit::ScreenshotMode::Region);
+        QVERIFY(ScreenshotPluginTestAccess::deliverAction(
+            plugin, viewerImg, uikit::ScreenshotAction::OpenInViewer));
+        QTRY_COMPARE_WITH_TIMEOUT(hostUi.keptPaths.size(), 1, 5000);
+        const QString kept = hostUi.keptPaths.takeFirst();
+        QVERIFY(QFileInfo::exists(kept));
+        QCOMPARE(doc.openCalls.size(), 0);
+        QVERIFY(hostUi.queuedCommands.isEmpty());
+        QVERIFY(QFile::remove(kept));
+    }
 };
 
 #include "SuiteRunner.h"

@@ -25,6 +25,7 @@
 #include <QDir>
 #include <QScopeGuard>
 #include <QMenu>
+#include <QMenuBar>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolBar>
@@ -128,6 +129,8 @@ private slots:
     void groupFoldsIntoMoreAsOneSubmenu();
     void customModeCopyEditPersistRenameDeleteAndUndo();
     void customModeRejectsInvalidInputsAndCorruptConfig();
+    void officeScreenshotButtonIsSplitPrimaryWithDropdownMenu();
+    void screenshotLibraryPromotedToOfficeToolbarAndReachableAcrossModes();
     void snapshotEachModeToolbar();
     void snapshotEditorWithPlugins();
 };
@@ -980,6 +983,157 @@ void MainWindowUsageModeTest::customModeRejectsInvalidInputsAndCorruptConfig() {
     QVERIFY(window.createCustomUsageMode(QStringLiteral("超出上限")).isEmpty());
     auto* copyAct = window.findChild<QAction*>(QStringLiteral("actCopyCurrentMode"));
     QVERIFY(copyAct && !copyAct->isEnabled());
+}
+
+void MainWindowUsageModeTest::officeScreenshotButtonIsSplitPrimaryWithDropdownMenu() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("office"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* shotBtn = tool(window, QStringLiteral("qbTool_screenshot"));
+    QVERIFY(shotBtn && shotBtn->defaultAction() && shotBtn->menu());
+    QCOMPARE(shotBtn->popupMode(), QToolButton::MenuButtonPopup);
+    QVERIFY(shotBtn->property("janusSplitMenu").toBool());
+    QVERIFY(!shotBtn->defaultAction()->isEnabled());
+
+    // Dropdown menu contains Scroll Capture, FullScreen Capture, separator, and Screenshot Library;
+    // NO "区域截图" / "窗口截图" two-choice split!
+    QStringList dropdownItems;
+    for (QAction* act : shotBtn->menu()->actions()) {
+        if (act->isSeparator()) {
+            dropdownItems << QStringLiteral("|");
+            continue;
+        }
+        const QString baseTitle = act->property("modeTitle").toString();
+        dropdownItems << (baseTitle.isEmpty() ? act->text() : baseTitle);
+    }
+    QCOMPARE(dropdownItems, (QStringList{
+        QStringLiteral("滚动长截图"),
+        QStringLiteral("全屏截图"),
+        QStringLiteral("|"),
+        QStringLiteral("截屏专栏…"),
+    }));
+
+    int regionTriggered = 0;
+    int scrollTriggered = 0;
+    int fullTriggered = 0;
+    int windowAliasTriggered = 0;
+
+    const auto regShotCmd = [&](const char* id, const QString& title, const QString& anchor, int* count) {
+        plugin::Command cmd;
+        cmd.id = QLatin1String(id);
+        cmd.title = title;
+        cmd.anchor = anchor;
+        cmd.trigger = [count] { ++(*count); };
+        QVERIFY(ctx.commands()->registerCommand(cmd));
+    };
+    regShotCmd("com.janus.screenshot.capture-region", QStringLiteral("截图"),
+               QStringLiteral("main_menu/plugins/tools"), &regionTriggered);
+    regShotCmd("com.janus.screenshot.capture-window", QStringLiteral("截图"),
+               QStringLiteral("internal/compat"), &windowAliasTriggered);
+    regShotCmd("com.janus.screenshot.capture-region-instant", QStringLiteral("截图"),
+               QStringLiteral("internal/instant"), &regionTriggered);
+    regShotCmd("com.janus.screenshot.capture-scroll", QStringLiteral("滚动长截图"),
+               QStringLiteral("main_menu/plugins/tools"), &scrollTriggered);
+    regShotCmd("com.janus.screenshot.capture-fullscreen", QStringLiteral("全屏截图"),
+               QStringLiteral("main_menu/plugins/tools"), &fullTriggered);
+
+    QTRY_VERIFY_WITH_TIMEOUT(shotBtn->defaultAction()->isEnabled(), 2000);
+    QVERIFY(shotBtn->isEnabled());
+
+    // Single-clicking the left primary body of qbTool_screenshot directly launches unified screenshot!
+    QTest::mouseClick(shotBtn, Qt::LeftButton, Qt::NoModifier, QPoint(10, shotBtn->height() / 2));
+    QTRY_COMPARE(regionTriggered, 1);
+    QVERIFY(!QApplication::activePopupWidget());
+
+    // Clicking the right ::menu-button arrow zone opens shotBtn->menu() without firing primary capture!
+    bool splitPopupOpened = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        splitPopupOpened = (popup && popup == shotBtn->menu());
+        if (popup) popup->close();
+    });
+    QTimer popupGuard;
+    popupGuard.setSingleShot(true);
+    connect(&popupGuard, &QTimer::timeout, &window, [] {
+        if (auto* popup = QApplication::activePopupWidget()) popup->close();
+    });
+    popupGuard.start(3000);
+    QTest::mouseClick(shotBtn, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(shotBtn->width() - 6, shotBtn->height() / 2));
+    popupGuard.stop();
+    QVERIFY(splitPopupOpened);
+    QCOMPARE(regionTriggered, 1);
+
+    // Dropdown actions trigger scroll capture and fullscreen capture respectively.
+    shotBtn->menu()->actions().at(0)->trigger();
+    QTRY_COMPARE(scrollTriggered, 1);
+    shotBtn->menu()->actions().at(1)->trigger();
+    QTRY_COMPARE(fullTriggered, 1);
+
+    // Internal compatibility/instant commands must NOT leak into the Plugins -> Tools menu!
+    auto* toolsMenu = window.findChild<QMenu*>(QStringLiteral("pluginGroupTools"));
+    QVERIFY(toolsMenu);
+    QStringList menuTexts;
+    for (QAction* act : toolsMenu->actions()) {
+        if (!act->isSeparator())
+            menuTexts << act->text();
+    }
+    QCOMPARE(menuTexts.count(QStringLiteral("截图")), 1);
+    QVERIFY(!menuTexts.contains(QStringLiteral("区域截图")));
+    QVERIFY(!menuTexts.contains(QStringLiteral("窗口截图")));
+    QVERIFY(!menuTexts.contains(QStringLiteral("快速区域截图")));
+
+    // Narrow window overflow into "更多" preserves both direct "截图" action and submenu!
+    window.resize(420, 700);
+    QTRY_VERIFY_WITH_TIMEOUT(!shotBtn->isVisible(), 2000);
+    auto* more = tool(window, QStringLiteral("qbMore"));
+    QVERIFY(more && more->menu());
+    bool foundDirectProxy = false;
+    bool foundDropdownSubmenu = false;
+    for (QAction* act : more->menu()->actions()) {
+        if (act == shotBtn->defaultAction())
+            foundDirectProxy = true;
+        if (act->menu() == shotBtn->menu())
+            foundDropdownSubmenu = true;
+    }
+    QVERIFY(foundDirectProxy);
+    QVERIFY(foundDropdownSubmenu);
+}
+
+void MainWindowUsageModeTest::screenshotLibraryPromotedToOfficeToolbarAndReachableAcrossModes() {
+    Config cfg;
+    cfg.set(QStringLiteral("ui/usageMode"), QStringLiteral("office"));
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ui::MainWindow window(&ctx);
+    window.resize(1600, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* officeLibBtn = tool(window, QStringLiteral("qbTool_screenshotLibrary"));
+    QVERIFY(officeLibBtn && officeLibBtn->defaultAction());
+    QTRY_VERIFY_WITH_TIMEOUT(officeLibBtn->isVisible(), 2000);
+    QCOMPARE(officeLibBtn->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QVERIFY(officeLibBtn->defaultAction()->isEnabled());
+    QVERIFY(!tool(window, QStringLiteral("qbScreenshotLib")));
+
+    // In other non-Daily modes (e.g. Create), compact qbScreenshotLib sits beside qbFull
+    // and narrow 820px folding still avoids Qt's overflow extension button.
+    modeAction(window, "create")->trigger();
+    QCOMPARE(window.usageModeForTest(), ui::UsageMode::Create);
+    auto* compactLibBtn = tool(window, QStringLiteral("qbScreenshotLib"));
+    QVERIFY(compactLibBtn);
+    QTRY_VERIFY_WITH_TIMEOUT(compactLibBtn->isVisible(), 2000);
+    QCOMPARE(compactLibBtn->toolButtonStyle(), Qt::ToolButtonIconOnly);
+
+    window.resize(820, 700);
+    QCoreApplication::processEvents();
+    auto* extension = quickBar(window)->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"));
+    QVERIFY(!extension || !extension->isVisible());
 }
 
 // 对稿用:设 JANUS_SNAP_DIR 时按两套主题截每种模式的主工具栏(未设则跳过)。

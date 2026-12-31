@@ -34,6 +34,11 @@ struct WindowHitRect {
     std::string ownerApp;
     uint64_t    nativeWindowId = 0;
     bool        isSubElement = false;
+    int32_t     physX = 0;
+    int32_t     physY = 0;
+    int32_t     physW = 0;
+    int32_t     physH = 0;
+    bool        hasPhysicalBounds = false;
 };
 
 struct CapturedDisplayFrame {
@@ -44,6 +49,11 @@ struct CapturedDisplayFrame {
     double      dpr = 1.0;
     std::string name;
     PixelBuffer pixels;
+    int32_t     physX = 0;
+    int32_t     physY = 0;
+    int32_t     physW = 0;
+    int32_t     physH = 0;
+    bool        hasPhysicalBounds = false;
 };
 
 class IScreenCaptureBackend {
@@ -81,9 +91,52 @@ public:
         (void)excluded;
         return false;
     }
+    virtual bool setWindowClickThrough(const NativeWindowHandle& window,
+                                       bool clickThrough) {
+        (void)window;
+        (void)clickThrough;
+        return false;
+    }
     virtual PixelBuffer captureDisplayOrPortal(bool interactivePortalPreferred) = 0;
     virtual std::vector<CapturedDisplayFrame> captureAllDisplays() {
         return {};
+    }
+    virtual void releaseCaptureSession() noexcept {}
+    virtual bool injectMouseWheelAtGlobalPoint(int32_t globalLogicalX,
+                                               int32_t globalLogicalY,
+                                               int32_t wheelDelta) {
+        (void)globalLogicalX;
+        (void)globalLogicalY;
+        (void)wheelDelta;
+        return false;
+    }
+    virtual bool uiElementAtPhysicalPoint(int32_t physX,
+                                          int32_t physY,
+                                          const NativeWindowHandle& excludeSelf,
+                                          WindowHitRect& outRect) const {
+        return uiElementAtPoint(physX, physY, excludeSelf, outRect);
+    }
+    virtual bool queryPhysicalCursorPos(int32_t& outPhysX, int32_t& outPhysY) const {
+        (void)outPhysX;
+        (void)outPhysY;
+        return false;
+    }
+    virtual bool setPhysicalCursorPos(int32_t physX, int32_t physY) const {
+        (void)physX;
+        (void)physY;
+        return false;
+    }
+    virtual bool configureVirtualDesktopOverlayWindow(const NativeWindowHandle& window,
+                                                      int32_t physX,
+                                                      int32_t physY,
+                                                      int32_t physW,
+                                                      int32_t physH) {
+        (void)window;
+        (void)physX;
+        (void)physY;
+        (void)physW;
+        (void)physH;
+        return false;
     }
 };
 

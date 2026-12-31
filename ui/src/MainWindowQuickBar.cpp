@@ -297,6 +297,7 @@ constexpr QuickBarCoreItem kQuickBarCoreItems[] = {
     {"rotateRight", "qbRotateRight", "rotate-cw", false},
     {"slideshow", "qbSlideshow", "play", true},
     {"compare", "qbCompare", "compare", true},
+    {"screenshotLibrary", "qbScreenshotLib", "collection", true},
     {"find", "qbFind", "search", false},
     {"history", "qbHistory", "clock", false},
     {"saveCopy", "qbSaveCopy", "save", true},
@@ -675,6 +676,7 @@ void MainWindow::Impl::populateQuickBarMoreMenu(QToolBar* bar) {
     more->addAction(m_dailyActions.value(QStringLiteral("rotateRight")));
     more->addAction(m_dailyActions.value(QStringLiteral("find")));
     more->addAction(m_dailyActions.value(QStringLiteral("history")));
+    more->addAction(m_dailyActions.value(QStringLiteral("screenshotLibrary")));
     more->addAction(m_dailyActions.value(QStringLiteral("theme")));
     more->addSeparator();
     m_paletteAct->setText(qtTrId("全部功能…"));
@@ -689,7 +691,12 @@ QWidget* MainWindow::Impl::buildQuickBar() {
     const bool dailyLayout = m_usageMode == UsageMode::Daily;
     populateQuickBarCoreItems(bar, dailyLayout, activeCustomId);
     populateQuickBarEditMenu(bar);
-    if (!dailyLayout) {
+    if (dailyLayout) {
+        if (!bar->findChild<QToolButton*>(QStringLiteral("qbScreenshotLib"))) {
+            addQuickBarActionButton(bar, m_dailyActions, m_quickBtnIcons,
+                                    "screenshotLibrary", "qbScreenshotLib", "collection", true);
+        }
+    } else {
         bar->addSeparator();
         buildModeTools(bar);
         auto* spacer = new QWidget(bar);
@@ -697,6 +704,11 @@ QWidget* MainWindow::Impl::buildQuickBar() {
         spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         spacer->setStyleSheet(QStringLiteral("background: transparent;"));
         bar->addWidget(spacer);
+        if (m_usageMode != UsageMode::Office
+            && !bar->findChild<QToolButton*>(QStringLiteral("qbTool_screenshotLibrary"))) {
+            addQuickBarActionButton(bar, m_dailyActions, m_quickBtnIcons,
+                                    "screenshotLibrary", "qbScreenshotLib", "collection", false);
+        }
         addQuickBarActionButton(bar, m_dailyActions, m_quickBtnIcons,
                                 "fullscreen", "qbFull", "fullscreen");
     }
@@ -775,9 +787,10 @@ ToolbarEditorSpec MainWindow::Impl::modeToolbarEditorSpec(UsageMode mode) const 
     };
     for (const ModeTool& tool : allModeTools(mode)) {
         bool available = loaded(tool.command);
-        if (!tool.menu.empty()) {
+        if (!tool.menu.empty() && !tool.action && !tool.command) {
             available = false;
-            for (const ModeToolItem& item : tool.menu) available = available || loaded(item.command);
+            for (const ModeToolItem& item : tool.menu)
+                if (item.title) available = available || (item.action != nullptr) || loaded(item.command);
         }
         ToolbarEditorTool info{QLatin1String(tool.id), qtTrId(tool.title),
                                QLatin1String(tool.iconId), {}, {}};
@@ -815,9 +828,10 @@ ToolbarEditorSpec MainWindow::Impl::customModeToolbarEditorSpec(const CustomUsag
     };
     for (const ModeTool& tool : customModeTools(custom.baseMode)) {
         bool available = loaded(tool.command);
-        if (!tool.menu.empty()) {
+        if (!tool.menu.empty() && !tool.action && !tool.command) {
             available = false;
-            for (const ModeToolItem& item : tool.menu) available = available || loaded(item.command);
+            for (const ModeToolItem& item : tool.menu)
+                if (item.title) available = available || (item.action != nullptr) || loaded(item.command);
         }
         ToolbarEditorTool info{QLatin1String(tool.id), qtTrId(tool.title),
                                QLatin1String(tool.iconId), {}, {}};
@@ -1234,8 +1248,10 @@ void MainWindow::Impl::addSingleModeTool(QToolBar* bar, const ModeTool& tool) {
     const QString id = QLatin1String(tool.id);
     const QString title = qtTrId(tool.title);
     QMenu* menu = tool.menu.empty() ? nullptr : buildModeToolMemberMenu(tool, bar);
+    const bool split = menu && (tool.action || tool.command);
     ModeToolEntry entry;
     entry.menu = menu;
+    entry.split = split;
     if (tool.rating) {
         // 评分:工具栏上是 5 颗可点的星;收进「更多」时用同一份成员子菜单。
         auto* stars = new RatingStars(bar);
@@ -1257,7 +1273,12 @@ void MainWindow::Impl::addSingleModeTool(QToolBar* bar, const ModeTool& tool) {
         proxy->setObjectName(QStringLiteral("modeTool.") + id);
         button->setDefaultAction(proxy);
         button->setAccessibleName(title);
-        if (menu) {
+        if (split) {
+            bindModeToolProxy(proxy, tool.action, tool.command, tool.dynamicText);
+            button->setMenu(menu);
+            button->setPopupMode(QToolButton::MenuButtonPopup);
+            button->setProperty("janusSplitMenu", true);
+        } else if (menu) {
             button->setMenu(menu);
             button->setPopupMode(QToolButton::InstantPopup);
             button->setProperty("janusModeMenu", true);
@@ -1290,17 +1311,26 @@ void MainWindow::Impl::addGroupModeTool(QToolBar* bar, int position,
     for (auto it = members.crbegin(); it != members.crend(); ++it) {
         const ModeTool& tool = **it;
         QAction* member = nullptr;
-        if (!tool.menu.empty()) {
+        if (!tool.menu.empty() && !tool.action && !tool.command) {
             QMenu* sub = buildModeToolMemberMenu(tool, menu);
             menu->addMenu(sub);
             member = sub->menuAction();
+            member->setProperty("modeToolIcon", QLatin1String(tool.iconId));
+            entry.members.append(member);
         } else {
             member = menu->addAction(qtTrId(tool.title));
             member->setObjectName(QStringLiteral("modeTool.") + QLatin1String(tool.id));
             bindModeToolProxy(member, tool.action, tool.command, tool.dynamicText);
+            member->setProperty("modeToolIcon", QLatin1String(tool.iconId));
+            entry.members.append(member);
+            if (!tool.menu.empty()) {
+                QMenu* sub = buildModeToolMemberMenu(tool, menu);
+                menu->addMenu(sub);
+                QAction* subAct = sub->menuAction();
+                subAct->setProperty("modeToolIcon", QLatin1String(tool.iconId));
+                entry.members.append(subAct);
+            }
         }
-        member->setProperty("modeToolIcon", QLatin1String(tool.iconId));
-        entry.members.append(member);
     }
     setupToolGroupButton(button, menu);
     // 主按钮是下拉工具(AI 修图 ▾、评分)时,单击直接展开它的成员。
@@ -1416,6 +1446,15 @@ void MainWindow::Impl::refreshModeTools() {
             entry.proxy = primary;
             continue;
         }
+        if (entry.split) {
+            if (entry.proxy) sync(entry.proxy);
+            if (entry.menu) {
+                bool any = false;
+                for (QAction* item : entry.menu->actions()) any = sync(item) || any;
+                entry.menu->menuAction()->setEnabled(any);
+            }
+            continue;
+        }
         if (entry.menu) {
             bool any = false;
             for (QAction* item : entry.menu->actions()) any = sync(item) || any;
@@ -1471,6 +1510,20 @@ void MainWindow::Impl::updateModeToolOverflow() {
     QAction* before = m_moreMenu->actions().value(0);
     for (int i = shown; i < m_modeTools.size(); ++i) {
         const ModeToolEntry& entry = m_modeTools.at(i);
+        if (entry.split) {
+            if (entry.proxy) {
+                m_moreMenu->insertAction(before, entry.proxy);
+                m_moreFolded.append(entry.proxy);
+            }
+            if (entry.menu) {
+                if (entry.proxy)
+                    entry.menu->setIcon(entry.proxy->icon());
+                QAction* subAct = entry.menu->menuAction();
+                m_moreMenu->insertAction(before, subAct);
+                m_moreFolded.append(subAct);
+            }
+            continue;
+        }
         QAction* item = entry.proxy;
         if (entry.menu) {
             if (entry.proxy && entry.proxy != entry.menu->menuAction())

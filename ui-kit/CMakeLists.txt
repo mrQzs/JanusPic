@@ -13,7 +13,12 @@ set(_public_headers
     include/janus/uikit/IHostUiService.h
     include/janus/uikit/ICanvasViewportService.h
     include/janus/uikit/PluginDialogHost.h
+    include/janus/uikit/VectorAnnotationDoc.h
+    include/janus/uikit/InlineAnnotationBar.h
+    include/janus/uikit/PinWindow.h
+    include/janus/uikit/PinWindowManager.h
     include/janus/uikit/PngClipboardExporter.h
+    include/janus/uikit/ScrollCaptureController.h
     include/janus/uikit/ScreenshotPostPipeline.h
     include/janus/uikit/ScreenshotSession.h
     include/janus/uikit/DisplayScreenBridge.h
@@ -28,7 +33,12 @@ set(_sources
     src/JanusSlider.cpp
     src/EditToolKit.cpp
     src/IconRepository.cpp
+    src/VectorAnnotationDoc.cpp
+    src/InlineAnnotationBar.cpp
+    src/PinWindow.cpp
+    src/PinWindowManager.cpp
     src/PngClipboardExporter.cpp
+    src/ScrollCaptureController.cpp
     src/ScreenshotPostPipeline.cpp
     src/ScreenshotSession.cpp
     src/ScreenshotCapture.cpp

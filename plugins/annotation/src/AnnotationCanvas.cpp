@@ -174,6 +174,28 @@ void AnnotationCanvas::mouseReleaseEvent(QMouseEvent* e) {
     }
 }
 
+void AnnotationCanvas::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (e->button() != Qt::LeftButton || !m_doc || m_base.isNull()) {
+        QWidget::mouseDoubleClickEvent(e);
+        return;
+    }
+    if (m_tool == Tool::Select) {
+        const QPoint img = widgetToImage(e->pos());
+        const int id = m_doc->hitTest(img);
+        if (const Item* it = m_doc->item(id);
+            it && (it->type == Type::Text || it->type == Type::Callout)) {
+            m_moving = false;
+            m_moved = false;
+            m_selected = id;
+            emit selectionChanged(id);
+            emit editItemRequested(id);
+            e->accept();
+            return;
+        }
+    }
+    QWidget::mouseDoubleClickEvent(e);
+}
+
 bool AnnotationCanvas::deleteSelected() {
     if (m_selected == -1 || !m_doc) return false;
     if (!m_doc->remove(m_selected)) return false;

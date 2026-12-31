@@ -105,9 +105,9 @@ WatermarkDialog::WatermarkDialog(const QImage& source, QWidget* parent)
     setWindowTitle(qtTrId("添加水印"));
     janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
 
-    // 预览基图:放进 640×480 的预览框(设计 T1 预览尺寸)。
-    m_previewBase = source.width() > 640 || source.height() > 480
-        ? source.scaled(640, 480, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    // 预览基图:高分屏与最大化下保持清晰细节。
+    m_previewBase = source.width() > 1600 || source.height() > 1200
+        ? source.scaled(1600, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
 
     auto* root = new QVBoxLayout(this);
@@ -502,7 +502,11 @@ bool WatermarkDialog::eventFilter(QObject* watched, QEvent* event) {
         m_dragLast = me->pos();
         // 预览像素 → 源图像素(scale≤1 时放大);极端比例钳制防暴增
         // (Codex 中级项)。跟手累计,实时重渲。
-        const double scale = qMax(previewScale(), 1e-6);
+        const QPixmap pm = m_preview->pixmap();
+        const double scale = (m_source.width() > 0 && !pm.isNull()
+                              && pm.deviceIndependentSize().width() > 0.0)
+            ? pm.deviceIndependentSize().width() / double(m_source.width())
+            : qMax(previewScale(), 1e-6);
         m_offset += QPoint(int(std::lround(delta.x() / scale)),
                            int(std::lround(delta.y() / scale)));
         updatePreview();
@@ -560,5 +564,5 @@ void WatermarkDialog::updatePreview() {
                     QRect(0, 0, half, m_previewBase.height()));
         p.fillRect(QRect(half - 1, 0, 2, shown.height()), Qt::white);
     }
-    if (!shown.isNull()) m_preview->setPixmap(QPixmap::fromImage(shown));
+    if (!shown.isNull()) janus::uikit::presentFittedPreview(m_preview, shown, m_source.size());
 }

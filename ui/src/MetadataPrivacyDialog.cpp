@@ -24,6 +24,8 @@ MetadataPrivacyDialog::MetadataPrivacyDialog(const QString& filePath, QWidget* p
     : QDialog(parent), m_filePath(filePath) {
     setObjectName(QStringLiteral("metadataPrivacyDialog"));
     setWindowTitle(qtTrId("隐私擦除与 EXIF 编辑"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     resize(560, 480);
     setMinimumWidth(480);
 

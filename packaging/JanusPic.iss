@@ -55,8 +55,13 @@ SignedUninstaller=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 
+[CustomMessages]
+english.AutostartTray=Launch JanusPic silently in system tray when Windows starts (instant screenshot hotkey ready)
+chinesesimp.AutostartTray=开机自动在系统托盘静默启动（随时响应全局快速截图快捷键）
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutostartTray}"; GroupDescription: "{cm:AdditionalIcons}"; Check: not WizardSilent
 
 [Files]
 ; Explorer provider is opt-in and has replacement-at-reboot semantics in the
@@ -106,8 +111,10 @@ Root: HKCU; Subkey: "Software\JanusPic\Capabilities\FileAssociations"; ValueType
 Root: HKCU; Subkey: "Software\JanusPic\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ico"; ValueData: "{#ProgId}"
 Root: HKCU; Subkey: "Software\JanusPic\Capabilities\FileAssociations"; ValueType: string; ValueName: ".arw"; ValueData: "{#ProgId}"
 Root: HKCU; Subkey: "Software\JanusPic\Capabilities\FileAssociations"; ValueType: string; ValueName: ".cr2"; ValueData: "{#ProgId}"
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JanusPic"; ValueData: """{app}\{#AppExe}"" --tray-start"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,JanusPic}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate
 
 #include "JanusPic.Shell.iss"

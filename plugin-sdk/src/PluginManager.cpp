@@ -150,7 +150,8 @@ bool validVerifiedEntry(PluginEntry& entry, QString* error) {
     const auto actual = PluginMetadata::fromJson(document.object());
     if (actual.id != metadata.id || actual.version != metadata.version
         || actual.manifest_version != metadata.manifest_version || actual.abi != metadata.abi
-        || actual.load_mode != metadata.load_mode || actual.depends_on != metadata.depends_on)
+        || actual.load_mode != metadata.load_mode || actual.depends_on != metadata.depends_on
+        || actual.permissions != metadata.permissions)
         return reject(QStringLiteral("verified plugin metadata does not match its manifest"));
     entry.manifestPath = manifestCanonical;
     entry.libraryPath = libraryCanonical;
@@ -249,14 +250,17 @@ struct PluginManager::Loaded {
     bool                          materializing = false;
     LazyManifestSpec              lazySpec;
     QStringList                   placeholderCommandIds;
+    QStringList                   placeholderServiceIds;
 };
 
 namespace {
 bool parseLazyManifestJson(const QJsonObject& obj,
                            QVector<std::tuple<QString, QByteArray, QString, QString>>& outCommands,
-                           QStringList& outServices) {
+                           QStringList& outServices,
+                           QStringList& outProvidedServices) {
     outCommands.clear();
     outServices.clear();
+    outProvidedServices.clear();
     if (!obj.contains(QStringLiteral("commands"))) return false;
     const QJsonValue cmdsVal = obj.value(QStringLiteral("commands"));
     if (!cmdsVal.isArray()) return false;
@@ -282,6 +286,17 @@ bool parseLazyManifestJson(const QJsonObject& obj,
             const QString sid = s.toString().trimmed();
             if (sid.isEmpty()) return false;
             outServices.push_back(sid);
+        }
+    }
+    if (obj.contains(QStringLiteral("provides_services"))) {
+        const QJsonValue provVal = obj.value(QStringLiteral("provides_services"));
+        if (!provVal.isArray() || provVal.toArray().size() > 32) return false;
+        for (const QJsonValue& s : provVal.toArray()) {
+            if (!s.isString()) return false;
+            const QString sid = s.toString().trimmed();
+            if (sid.isEmpty() || sid.size() > 160) return false;
+            if (!outProvidedServices.contains(sid))
+                outProvidedServices.push_back(sid);
         }
     }
     return true;
@@ -324,7 +339,8 @@ void PluginManager::scan(const QString& pluginsDir) {
     auto recordLazySpec = [this](const QString& id, const QJsonObject& obj) {
         QVector<std::tuple<QString, QByteArray, QString, QString>> cmds;
         QStringList svcs;
-        if (!parseLazyManifestJson(obj, cmds, svcs)) {
+        QStringList provSvcs;
+        if (!parseLazyManifestJson(obj, cmds, svcs, provSvcs)) {
             m_lazySpecs.remove(id);
             return;
         }
@@ -334,6 +350,7 @@ void PluginManager::scan(const QString& pluginsDir) {
             spec.commands.push_back({cid, trId, anchor, shortcut});
         }
         spec.requiredServices = std::move(svcs);
+        spec.providedServices = std::move(provSvcs);
         m_lazySpecs.insert(id, std::move(spec));
     };
 
@@ -718,8 +735,15 @@ bool PluginManager::materializeEntry(PluginEntry& entry,
     return true;
 }
 
-void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
-    ICommandRegistry* hostCmds = m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+bool PluginManager::ensureLazyMaterialized(const QString& pluginId) {
+    if (m_unloading)
+        return false;
+    ICommandRegistry* const hostCmds =
+        m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+    auto* const concreteSvcs = m_scopedFactory
+        ? dynamic_cast<ServiceLocator*>(m_scopedFactory->hostServices(m_ctx))
+        : nullptr;
+
     Loaded* target = nullptr;
     for (const auto& rec : m_loaded) {
         if (rec->entryId == pluginId) {
@@ -727,19 +751,22 @@ void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
             break;
         }
     }
-    if (!target) return;
+    if (!target) return false;
     if (!target->lazyDeferred) {
-        if (target->plugin && !target->materializing && hostCmds)
-            hostCmds->trigger(commandId);
-        return;
+        return target->plugin != nullptr && !target->materializing;
     }
-    if (target->materializing) return;
+    if (target->materializing) return false;
     target->materializing = true;
 
     const QStringList placeholders = std::exchange(target->placeholderCommandIds, {});
     if (hostCmds) {
         for (const QString& cid : placeholders)
             hostCmds->unregisterCommand(cid);
+    }
+    const QStringList placeholderServices = std::exchange(target->placeholderServiceIds, {});
+    if (concreteSvcs) {
+        for (const QString& sid : placeholderServices)
+            concreteSvcs->unregisterLazyProvider(sid);
     }
     target->lazyDeferred = false;
 
@@ -758,7 +785,7 @@ void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
                 break;
             }
         }
-        return;
+        return false;
     }
 
     target = nullptr;
@@ -780,7 +807,7 @@ void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
         if (materialized.scoped) {
             try { (void)materialized.scoped->rollback(); } catch (...) {}
         }
-        return;
+        return false;
     }
 
     target->runningEntry = std::move(materialized.runningEntry);
@@ -797,7 +824,14 @@ void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
         kLogCat, QStringLiteral("loaded %1 (%2) [lazy]")
                      .arg(target->runningEntry.metadata.id,
                           target->runningEntry.metadata.version));
-    if (hostCmds) hostCmds->trigger(commandId);
+    return true;
+}
+
+void PluginManager::triggerLazyCommand(QString pluginId, QString commandId) {
+    ICommandRegistry* const hostCmds =
+        m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+    if (ensureLazyMaterialized(pluginId) && hostCmds)
+        hostCmds->trigger(commandId);
 }
 
 int PluginManager::loadAll() {
@@ -922,6 +956,20 @@ int PluginManager::loadAll() {
                 continue;
             }
 
+            QStringList registeredLazyServices;
+            if (auto* concreteSvcs = dynamic_cast<ServiceLocator*>(hostSvcs)) {
+                const QString pluginId = entry.metadata.id;
+                for (const QString& svcId : lazyIt->providedServices) {
+                    if (!concreteSvcs->hasRegisteredService(svcId)
+                        && !concreteSvcs->hasLazyProvider(svcId)) {
+                        concreteSvcs->registerLazyProvider(svcId, [this, pluginId]() {
+                            (void)ensureLazyMaterialized(pluginId);
+                        });
+                        registeredLazyServices.push_back(svcId);
+                    }
+                }
+            }
+
             auto rec = std::make_unique<Loaded>();
             rec->entryId = entry.metadata.id;
             rec->runningEntry = entry;
@@ -930,6 +978,7 @@ int PluginManager::loadAll() {
             rec->lazyDeferred = true;
             rec->lazySpec = *lazyIt;
             rec->placeholderCommandIds = std::move(registeredPlaceholders);
+            rec->placeholderServiceIds = std::move(registeredLazyServices);
             m_loaded.push_back(std::move(rec));
 
             entry.state = PluginState::Active;
@@ -955,6 +1004,9 @@ int PluginManager::loadAll() {
 
 void PluginManager::unloadAll() {
     auto& log = janus::base::Logger::instance();
+    const bool prevUnloading = m_unloading;
+    m_unloading = true;
+    const auto restoreUnloading = qScopeGuard([this, prevUnloading] { m_unloading = prevUnloading; });
     // 两阶段关停：先让所有插件 deactivate（停止窗口、回调和后台任务），确认
     // 整个插件图已静默后，再 shutdown/destroy 服务对象。单插件内仍保持
     // deactivate → shutdown；依赖关系仍按逆拓扑执行。之所以不能逐插件一口气
@@ -965,6 +1017,9 @@ void PluginManager::unloadAll() {
     // 逃出 ~PluginManager()（否则 std::terminate）。
     ICommandRegistry* const hostCmds =
         m_scopedFactory ? m_scopedFactory->hostCommands(m_ctx) : nullptr;
+    auto* const concreteSvcs = m_scopedFactory
+        ? dynamic_cast<ServiceLocator*>(m_scopedFactory->hostServices(m_ctx))
+        : nullptr;
     for (auto it = m_loaded.rbegin(); it != m_loaded.rend(); ++it) {
         auto& rec = *it;
         const QString id = rec->entryId;
@@ -975,7 +1030,14 @@ void PluginManager::unloadAll() {
                     try { hostCmds->unregisterCommand(*cidIt); } catch (...) {}
                 }
             }
+            if (concreteSvcs) {
+                for (auto sidIt = rec->placeholderServiceIds.crbegin();
+                     sidIt != rec->placeholderServiceIds.crend(); ++sidIt) {
+                    try { concreteSvcs->unregisterLazyProvider(*sidIt); } catch (...) {}
+                }
+            }
             rec->placeholderCommandIds.clear();
+            rec->placeholderServiceIds.clear();
             rec->lazyDeferred = false;
         }
         if (rec->plugin) {

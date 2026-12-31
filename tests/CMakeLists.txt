@@ -1565,7 +1565,7 @@ add_executable(tAnnotationPluginUiTests
 )
 janus_add_suite_dispatch(tAnnotationPluginUiTests ENTRIES AnnotationCanvas AnnotationDialog AnnotationPluginUi)
 target_include_directories(tAnnotationPluginUiTests PRIVATE ${CMAKE_SOURCE_DIR}/plugins/annotation/src ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
-target_link_libraries(tAnnotationPluginUiTests PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test Qt6::Widgets Qt6::Svg janus::janus-ui janus::janus-plugin-sdk)
+target_link_libraries(tAnnotationPluginUiTests PRIVATE janus::janus-core janus::janus-base Qt6::Gui Qt6::Test Qt6::Widgets Qt6::Svg janus::janus-ui janus::janus-ui-kit janus::janus-plugin-sdk)
 add_dependencies(tAnnotationPluginUiTests annotation)
 add_test(NAME AnnotationPluginUi COMMAND tAnnotationPluginUiTests --suite AnnotationPluginUi)
 janus_configure_test_env(AnnotationPluginUi OFFSCREEN LABELS QtWidgetsHost)
@@ -2175,10 +2175,61 @@ add_executable(tScreenshotPluginTests
 )
 janus_add_suite_dispatch(tScreenshotPluginTests ENTRIES ScreenshotPlugin)
 target_include_directories(tScreenshotPluginTests PRIVATE ${CMAKE_SOURCE_DIR}/plugins/screenshot/src)
-target_link_libraries(tScreenshotPluginTests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Gui Qt6::Widgets Qt6::Test janus::janus-base janus::janus-plugin-sdk janus::janus-core janus::janus-ui-kit)
+target_link_libraries(tScreenshotPluginTests PRIVATE Qt6::Core Qt6::Concurrent Qt6::Gui Qt6::Widgets Qt6::Test janus::janus-base janus::janus-plugin-sdk janus::janus-core janus::janus-ui-kit janus::imgkernel)
 add_dependencies(tScreenshotPluginTests screenshot)
 add_test(NAME ScreenshotPlugin COMMAND tScreenshotPluginTests --suite ScreenshotPlugin)
 janus_configure_test_env(ScreenshotPlugin OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS QtWidgetsHost)
+
+# ---- tScreenshotM2Tests (2 suites: VectorAnnotationJson + PinWindow) ----
+add_executable(tScreenshotM2Tests
+    VectorAnnotationJsonTest.cpp
+    PinWindowTest.cpp
+)
+janus_add_suite_dispatch(tScreenshotM2Tests ENTRIES VectorAnnotationJson PinWindow)
+target_include_directories(tScreenshotM2Tests PRIVATE ${CMAKE_SOURCE_DIR}/ui-kit/src)
+target_link_libraries(tScreenshotM2Tests PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test janus::janus-base janus::janus-plugin-sdk janus::janus-core janus::janus-ui-kit janus::janus-ui)
+add_dependencies(tScreenshotM2Tests annotation screenshot)
+add_test(NAME VectorAnnotationJson COMMAND tScreenshotM2Tests --suite VectorAnnotationJson)
+janus_configure_test_env(VectorAnnotationJson OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
+add_test(NAME PinWindow COMMAND tScreenshotM2Tests --suite PinWindow)
+janus_configure_test_env(PinWindow OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
+
+# ---- tScreenshotM3Tests (3 suites: ScrollStitchMatcher + ScreenshotOcrSearch + ScreenshotCloudSync) ----
+add_executable(tScreenshotM3Tests
+    ScrollStitchMatcherTest.cpp
+    ScreenshotOcrSearchTest.cpp
+    ScreenshotCloudSyncTest.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src/QrCodeEngine.cpp
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src/QrCodeEngine.h
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/quirc.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/decode.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/identify.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/version_db.c
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/qrcodegen/qrcodegen.cpp
+)
+janus_add_suite_dispatch(tScreenshotM3Tests ENTRIES ScrollStitchMatcher ScreenshotOcrSearch ScreenshotCloudSync)
+target_include_directories(tScreenshotM3Tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/ui-kit/src
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/src
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc
+    ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/qrcodegen
+)
+target_link_libraries(tScreenshotM3Tests PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Test janus::janus-base janus::janus-plugin-sdk janus::janus-core janus::janus-ui-kit janus::janus-ui janus::imgkernel)
+if(NOT MSVC)
+    set_source_files_properties(
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/quirc.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/decode.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/identify.c
+        ${CMAKE_SOURCE_DIR}/plugins/qrcode/third_party/quirc/version_db.c
+        PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+add_dependencies(tScreenshotM3Tests ocr qrcode screenshot)
+add_test(NAME ScrollStitchMatcher COMMAND tScreenshotM3Tests --suite ScrollStitchMatcher)
+janus_configure_test_env(ScrollStitchMatcher OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
+add_test(NAME ScreenshotOcrSearch COMMAND tScreenshotM3Tests --suite ScreenshotOcrSearch)
+janus_configure_test_env(ScreenshotOcrSearch OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
+add_test(NAME ScreenshotCloudSync COMMAND tScreenshotM3Tests --suite ScreenshotCloudSync)
+janus_configure_test_env(ScreenshotCloudSync OFFSCREEN STDERR_LOGGING TIMEOUT 60 EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-base> $<TARGET_FILE_DIR:janus-core> $<TARGET_FILE_DIR:janus-ui-kit> $<TARGET_FILE_DIR:janus-ui> LABELS QtWidgetsHost)
 endif()
 
 if(NOT JANUS_HEADLESS_CORE_ONLY)
@@ -2243,7 +2294,7 @@ add_executable(tMainWindowSuite
 )
 janus_add_suite_dispatch(tMainWindowSuite ENTRIES MainWindowThumb MainWindowSession MainWindowUndo MainWindowAnimation MainWindowApng MainWindowGesture MainWindowTray MainWindowFileOps MainWindowEnsureFull MainWindowOutputSource MainWindowLoading MainWindowClipboard MainWindowDrop MainWindowNavArrows MainWindowWheel MainWindowUrlOpen MainWindowStatusBar MainWindowFindBar MainWindowMenuBar MainWindowFullScreen MainWindowDock MainWindowChrome MainWindowFontScale MainWindowDailyMode MainWindowUnsaved MainWindowUsageMode MainWindowEditorSession MainWindowEditRecord MainWindowPyramid MainWindowTabs QuickSaveE2E SlideshowRequestE2E DeletePipelineE2E AerialOverlayE2E MagnifierPanelE2E FileWatcherE2E DuplicateCleanerWindow ScreenshotLibraryWindow MetadataPrivacyDialog ProFormatPreview DisplayColor LibraryIndex ThemeService EditorAccent ThemeToggleE2E ThemeFonts WindowGeometryPolicy ImageViewGesture WindowsShellActions WindowsLockScreenController PixelResidencyController GpuCanvas)
 target_include_directories(tMainWindowSuite PRIVATE ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/core/include ${CMAKE_SOURCE_DIR}/ui/include ${CMAKE_BINARY_DIR}/ui/include)
-target_link_libraries(tMainWindowSuite PRIVATE janus::janus-ui janus::janus-core janus::janus-base Qt6::Widgets Qt6::Test janus::janus-plugin-sdk Qt6::Concurrent Qt6::Sql Qt6::Gui Qt6::OpenGLWidgets)
+target_link_libraries(tMainWindowSuite PRIVATE janus::janus-ui janus::janus-core janus::janus-base janus::imgkernel Qt6::Widgets Qt6::Test janus::janus-plugin-sdk Qt6::Concurrent Qt6::Sql Qt6::Gui Qt6::OpenGLWidgets)
 if(JANUS_HAS_LIBRAW)
     target_compile_definitions(tMainWindowSuite PRIVATE JANUS_TEST_HAS_LIBRAW=1)
 endif()

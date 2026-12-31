@@ -239,9 +239,9 @@ MetalBarPalette metalBarPalette(MetalBar bar, ThemeMode mode) {
     // 关闭键悬停:绿白系统红底白叉;红黑系统红与绯栏仅 1.2:1 → 白底绯叉。
     p.closeHover = toColor(dark ? Srgb{0xFFFFFF, 1.0} : Srgb{0xC42B1C, 1.0});
     p.closeInk   = toColor(dark ? Srgb{0xB60651, 1.0} : Srgb{0xFFFFFF, 1.0});
-    // 扁平 Logo 同色瓣在栏上只有 1.4–1.9:1,徽标必须垫中性圆底。
+    // 扁平 Logo 同色瓣在栏上只有 1.4–1.9:1,徽标必须垫中性圆底;红黑采用香槟鎏金外圈。
     p.badge     = toColor(dark ? Srgb{0x0A0A0B, 1.0} : Srgb{0xFFFFFF, 1.0});
-    p.badgeRing = toColor(dark ? Srgb{0xFFFFFF, 0.25} : Srgb{0x06222B, 0.18});
+    p.badgeRing = toColor(dark ? Srgb{0xCE9F58, 0.94} : Srgb{0x06222B, 0.18});
     // 失焦:两条栏叠一层,降低存在感但保留品牌色(栏上文字仍 ≥ 4.5:1)。
     p.inactive  = toColor(dark ? Srgb{0x0A0A0B, 0.30} : Srgb{0xFFFFFF, 0.35});
     return p;

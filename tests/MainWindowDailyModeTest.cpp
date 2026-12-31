@@ -132,6 +132,7 @@ private slots:
     void canvasContextMenuReusesDailyViewActions();
     void restoreLayoutPreservesPreferencesAndEdits();
     void paletteEditingFollowsImageReadiness();
+    void screenshotLibraryShortcutButtonVisibleOnQuickBar();
 };
 
 void MainWindowDailyModeTest::defaultLayoutAndSharedActions() {
@@ -798,6 +799,32 @@ void MainWindowDailyModeTest::paletteEditingFollowsImageReadiness() {
     QTest::keyClick(search, Qt::Key_Return);
     QCOMPARE(executions, 1);
     QVERIFY(registeredAction()->isEnabled());
+}
+
+void MainWindowDailyModeTest::screenshotLibraryShortcutButtonVisibleOnQuickBar() {
+    Config cfg;
+    core::CoreContext ctx(&base::Logger::instance(), &cfg);
+    ctx.registerBuiltinImageSources();
+    ui::MainWindow window(&ctx);
+    window.resize(1400, 850);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("quickBar"));
+    QVERIFY(toolbar);
+    auto* shotLibBtn = toolbar->findChild<QToolButton*>(QStringLiteral("qbScreenshotLib"));
+    auto* shotLibAct = window.findChild<QAction*>(QStringLiteral("actScreenshotLibrary"));
+    QVERIFY(shotLibBtn && shotLibAct);
+    QVERIFY(shotLibBtn->isVisible());
+    QCOMPARE(shotLibBtn->defaultAction(), shotLibAct);
+    QCOMPARE(shotLibBtn->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    QCOMPARE(shotLibAct->iconText(), QStringLiteral("截屏专栏"));
+    QVERIFY(!shotLibBtn->accessibleName().isEmpty());
+    QVERIFY(!shotLibAct->toolTip().isEmpty());
+
+    auto* more = toolbar->findChild<QToolButton*>(QStringLiteral("qbMore"));
+    QVERIFY(more && more->menu());
+    QVERIFY(menuContains(more->menu()->actions(), shotLibAct));
 }
 
 #include "SuiteRunner.h"

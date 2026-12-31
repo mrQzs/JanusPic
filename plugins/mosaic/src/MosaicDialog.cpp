@@ -351,6 +351,8 @@ MosaicDialog::MosaicDialog(const QImage& source, int initialStrength, QWidget* p
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("mosaicDialog"));
     setWindowTitle(qtTrId("马赛克 / 打码"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     resize(1040, 680);
     m_model.setImageSize(source.size());
     m_model.setStrength(initialStrength);   // 先定初值，滑块据此初始化，避免显示与实际不符

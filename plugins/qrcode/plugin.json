@@ -27,6 +27,9 @@
   "required_services": [
     "janus.uikit.IImageEditUiService"
   ],
+  "provides_services": [
+    "janus.plugin.IQrCodeService"
+  ],
   "commands": [
     {
       "id": "com.janus.qrcode.recognize",

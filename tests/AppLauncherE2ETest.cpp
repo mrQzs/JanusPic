@@ -425,6 +425,86 @@ private slots:
         QCOMPARE(primary.exitStatus(), QProcess::NormalExit);
         QCOMPARE(primary.exitCode(), 0);
     }
+
+    void unseededConfigDefaultsCloseToTrayTrueAndRespectsExplicitFalse() {
+        // 1. Fresh/unseeded config: launching JanusPic seeds ui/tray/closeToTray = true by default
+        //    so closing the viewer window keeps the system tray icon & instant screenshot hotkey alive.
+        {
+            IsolatedLaunchEnv env;
+            QVERIFY(env.init());
+            const QString iniPath =
+                QDir(env.configDir).absoluteFilePath(QStringLiteral("JanusPic/JanusPic.ini"));
+            {
+                QSettings ini(iniPath, QSettings::IniFormat);
+                ini.remove(QStringLiteral("ui/tray/closeToTray"));
+                ini.sync();
+                QVERIFY(!ini.contains(QStringLiteral("ui/tray/closeToTray")));
+            }
+
+            QString primaryStderr;
+            ProcessGuard guard;
+            QProcess& primary = guard.createProcess();
+            QObject::connect(&primary, &QProcess::readyReadStandardError,
+                             &primary, [&primary, &primaryStderr] {
+                                 primaryStderr += QString::fromUtf8(
+                                     primary.readAllStandardError());
+                             });
+            primary.setProgram(QStringLiteral(JANUS_APP_EXECUTABLE));
+            primary.setArguments({QStringLiteral("--language=en_US")});
+            primary.setProcessEnvironment(env.buildProcessEnv());
+            primary.start();
+            QVERIFY(primary.waitForStarted(5000));
+            QTRY_VERIFY_WITH_TIMEOUT(
+                QFileInfo::exists(env.singleInstanceLockPath())
+                    && primaryStderr.contains(QStringLiteral("loaded ")),
+                15000);
+
+            const CommandOutput quitCmd = runAppAndWait(
+                env, {QStringLiteral("--quit"), QStringLiteral("--language=en_US")});
+            QVERIFY(quitCmd.finished);
+            QCOMPARE(quitCmd.exitCode, 0);
+            QVERIFY(primary.waitForFinished(15000));
+
+            QSettings verifyIni(iniPath, QSettings::IniFormat);
+            QVERIFY(verifyIni.contains(QStringLiteral("ui/tray/closeToTray")));
+            QCOMPARE(verifyIni.value(QStringLiteral("ui/tray/closeToTray")).toBool(), true);
+        }
+
+        // 2. Negative path: an explicit user preference ui/tray/closeToTray = false is respected.
+        {
+            IsolatedLaunchEnv env;
+            QVERIFY(env.init()); // IsolatedLaunchEnv::init() explicitly writes closeToTray = false
+            const QString iniPath =
+                QDir(env.configDir).absoluteFilePath(QStringLiteral("JanusPic/JanusPic.ini"));
+
+            QString primaryStderr;
+            ProcessGuard guard;
+            QProcess& primary = guard.createProcess();
+            QObject::connect(&primary, &QProcess::readyReadStandardError,
+                             &primary, [&primary, &primaryStderr] {
+                                 primaryStderr += QString::fromUtf8(
+                                     primary.readAllStandardError());
+                             });
+            primary.setProgram(QStringLiteral(JANUS_APP_EXECUTABLE));
+            primary.setArguments({QStringLiteral("--language=en_US")});
+            primary.setProcessEnvironment(env.buildProcessEnv());
+            primary.start();
+            QVERIFY(primary.waitForStarted(5000));
+            QTRY_VERIFY_WITH_TIMEOUT(
+                QFileInfo::exists(env.singleInstanceLockPath())
+                    && primaryStderr.contains(QStringLiteral("loaded ")),
+                15000);
+
+            const CommandOutput quitCmd = runAppAndWait(
+                env, {QStringLiteral("--quit"), QStringLiteral("--language=en_US")});
+            QVERIFY(quitCmd.finished);
+            QCOMPARE(quitCmd.exitCode, 0);
+            QVERIFY(primary.waitForFinished(15000));
+
+            QSettings verifyIni(iniPath, QSettings::IniFormat);
+            QCOMPARE(verifyIni.value(QStringLiteral("ui/tray/closeToTray")).toBool(), false);
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(AppLauncherE2ETest)

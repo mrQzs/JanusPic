@@ -32,8 +32,17 @@ public:
     // Captures a single top-level HWND into a straight RGBA8888 buffer (without background desktop).
     janus::spi::PixelBuffer captureWindow(uintptr_t hwndHandle);
 
+    // Immediately closes active GraphicsCaptureSession / frame pools so DWM never
+    // retains a live screen-recording border, while keeping the lightweight D3D11
+    // device warm until the idle timeout expires.
+    void closeActiveSessions() noexcept;
+
     // Releases cached D3D11 / WGC / DXGI resources when idle timeout expires.
     void releaseIdleResources() noexcept;
+
+    // Active cached monitor capture sessions and D3D11 device state (for diagnostics & tests).
+    size_t activeMonitorSessionCount() const noexcept;
+    bool hasCachedDevice() const noexcept;
 
     // Milliseconds elapsed since the last capture call (UINT64_MAX when already released).
     uint64_t idleElapsedMs() const noexcept;

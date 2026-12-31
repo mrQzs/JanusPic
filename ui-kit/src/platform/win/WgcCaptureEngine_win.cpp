@@ -13,15 +13,18 @@
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <winrt/Windows.Security.Authorization.AppCapabilityAccess.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -66,6 +69,8 @@ float fp16ToFp32(uint16_t h) noexcept {
 float acesHighlightRolloff(float x) noexcept {
     if (!(x > 0.0f))
         return 0.0f;
+    if (!std::isfinite(x))
+        return 1.0f;
     // Preserve linear SDR [0.0, 0.85] faithfully so normal desktop UI colors on HDR monitors
     // do not shift; smoothly roll off HDR highlights > 0.85 via rational shoulder curve.
     if (x <= 0.85f)
@@ -139,7 +144,8 @@ ComPtr<T> winrtAsCom(const winrt::Windows::Foundation::IInspectable& obj) {
 janus::spi::PixelBuffer readBackStagingTexture(ID3D11Device* device,
                                                ID3D11DeviceContext* context,
                                                ID3D11Texture2D* srcTex,
-                                               float sdrWhiteMultiplier) {
+                                               float sdrWhiteMultiplier,
+                                               ComPtr<ID3D11Texture2D>* cachedStaging = nullptr) {
     janus::spi::PixelBuffer out;
     if (!device || !context || !srcTex)
         return out;
@@ -162,9 +168,21 @@ janus::spi::PixelBuffer readBackStagingTexture(ID3D11Device* device,
     stageDesc.SampleDesc.Count = 1;
     stageDesc.SampleDesc.Quality = 0;
 
-    ComPtr<ID3D11Texture2D> staging;
-    if (FAILED(device->CreateTexture2D(&stageDesc, nullptr, &staging)) || !staging)
-        return out;
+    ComPtr<ID3D11Texture2D> localStaging;
+    ComPtr<ID3D11Texture2D>& staging = cachedStaging ? *cachedStaging : localStaging;
+    if (staging) {
+        D3D11_TEXTURE2D_DESC curDesc{};
+        staging->GetDesc(&curDesc);
+        if (curDesc.Width != stageDesc.Width
+            || curDesc.Height != stageDesc.Height
+            || curDesc.Format != stageDesc.Format) {
+            staging.Reset();
+        }
+    }
+    if (!staging) {
+        if (FAILED(device->CreateTexture2D(&stageDesc, nullptr, &staging)) || !staging)
+            return out;
+    }
 
     context->CopyResource(staging.Get(), srcTex);
 
@@ -231,15 +249,51 @@ janus::spi::PixelBuffer readBackStagingTexture(ID3D11Device* device,
 }  // namespace
 
 struct WgcCaptureEngineWin::Impl {
+    struct SharedFrameSlot {
+        std::mutex frameMutex;
+        winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame latestFrame{nullptr};
+        uint64_t frameSeq = 0;
+        HANDLE frameEvent = nullptr;
+        bool closed = false;
+
+        SharedFrameSlot() {
+            frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        }
+
+        ~SharedFrameSlot() {
+            close();
+        }
+
+        void close() noexcept {
+            winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame stale{nullptr};
+            HANDLE ev = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(frameMutex);
+                closed = true;
+                stale = std::exchange(latestFrame, nullptr);
+                ev = std::exchange(frameEvent, nullptr);
+            }
+            try {
+                if (stale)
+                    stale.Close();
+            } catch (...) {
+            }
+            if (ev)
+                CloseHandle(ev);
+        }
+    };
+
     struct CachedMonitorSession {
         winrt::Windows::Graphics::Capture::GraphicsCaptureItem item{nullptr};
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool pool{nullptr};
         winrt::Windows::Graphics::Capture::GraphicsCaptureSession session{nullptr};
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool::FrameArrived_revoker revoker;
-        HANDLE frameEvent = nullptr;
+        std::shared_ptr<SharedFrameSlot> sharedSlot;
+        ComPtr<ID3D11Texture2D> stagingTex;
         int32_t width = 0;
         int32_t height = 0;
         bool isHdr = false;
+        bool borderSuppressed = false;
 
         ~CachedMonitorSession() {
             shutdown();
@@ -259,11 +313,17 @@ struct WgcCaptureEngineWin::Impl {
                 item = nullptr;
             } catch (...) {
             }
-            if (frameEvent) {
-                CloseHandle(frameEvent);
-                frameEvent = nullptr;
+            if (sharedSlot) {
+                sharedSlot->close();
+                sharedSlot.reset();
             }
+            stagingTex.Reset();
         }
+    };
+
+    struct CachedHdrEntry {
+        MonitorHdrInfo info;
+        uint64_t       expiresTickMs = 0;
     };
 
     mutable std::mutex mutex;
@@ -271,6 +331,7 @@ struct WgcCaptureEngineWin::Impl {
     ComPtr<ID3D11DeviceContext> d3dContext;
     winrt::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice winrtDevice{nullptr};
     std::unordered_map<uintptr_t, std::unique_ptr<CachedMonitorSession>> monitorSessions;
+    std::unordered_map<uintptr_t, CachedHdrEntry> hdrCache;
     std::atomic<uint64_t> lastTouchTickMs{0};
 
     ~Impl() {
@@ -283,10 +344,51 @@ struct WgcCaptureEngineWin::Impl {
 
     void releaseAllLocked() noexcept {
         monitorSessions.clear();
+        hdrCache.clear();
         winrtDevice = nullptr;
         d3dContext.Reset();
         d3dDevice.Reset();
         lastTouchTickMs.store(0, std::memory_order_release);
+    }
+
+    MonitorHdrInfo queryHdrCachedLocked(uintptr_t hmonitorHandle) noexcept {
+        const uint64_t now = GetTickCount64();
+        const auto it = hdrCache.find(hmonitorHandle);
+        if (it != hdrCache.end() && now < it->second.expiresTickMs)
+            return it->second.info;
+
+        MonitorHdrInfo info;
+        bool foundOnDeviceAdapter = false;
+        if (d3dDevice && hmonitorHandle != 0) {
+            const HMONITOR hmon = reinterpret_cast<HMONITOR>(hmonitorHandle);
+            ComPtr<IDXGIDevice> dxgiDev;
+            ComPtr<IDXGIAdapter> adapter;
+            if (SUCCEEDED(d3dDevice.As(&dxgiDev)) && SUCCEEDED(dxgiDev->GetAdapter(&adapter)) && adapter) {
+                ComPtr<IDXGIOutput> output;
+                for (UINT oIdx = 0; adapter->EnumOutputs(oIdx, &output) != DXGI_ERROR_NOT_FOUND; ++oIdx) {
+                    DXGI_OUTPUT_DESC desc{};
+                    if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == hmon) {
+                        foundOnDeviceAdapter = true;
+                        ComPtr<IDXGIOutput6> output6;
+                        if (SUCCEEDED(output.As(&output6)) && output6) {
+                            DXGI_OUTPUT_DESC1 desc1{};
+                            if (SUCCEEDED(output6->GetDesc1(&desc1))) {
+                                info.isHdr = (desc1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+                                if (info.isHdr)
+                                    info.sdrWhiteMultiplier = querySdrWhiteMultiplierForMonitor(hmon);
+                            }
+                        }
+                        break;
+                    }
+                    output.Reset();
+                }
+            }
+        }
+        if (!foundOnDeviceAdapter)
+            info = WgcCaptureEngineWin::queryMonitorHdrInfo(hmonitorHandle);
+
+        hdrCache[hmonitorHandle] = CachedHdrEntry{info, now + 3000ULL};
+        return info;
     }
 
     bool ensureDeviceLocked() noexcept {
@@ -345,16 +447,71 @@ struct WgcCaptureEngineWin::Impl {
         return interop;
     }
 
-    static void suppressWgcBorderAndCursor(
+    static void ensureBorderlessCaptureAccessRequested() noexcept {
+        // Unpackaged Win32 desktop executables on Windows 11 must request the
+        // GraphicsCaptureAccessKind::Borderless capability before GraphicsCaptureSession::IsBorderRequired(false)
+        // is honored; without it, IsBorderRequired(false) throws E_ACCESSDENIED and DWM draws a yellow border.
+        // Run once on an MTA worker thread with a shared_ptr-owned Win32 event so we never call WinRT .get()
+        // on Qt's STA UI thread and never risk HANDLE use-after-close on timeout.
+        static std::once_flag s_once;
+        std::call_once(s_once, []() noexcept {
+            try {
+                if (!winrt::Windows::Foundation::Metadata::ApiInformation::IsEnumNamedValuePresent(
+                        L"Windows.Graphics.Capture.GraphicsCaptureAccessKind",
+                        L"Borderless")) {
+                    return;
+                }
+            } catch (...) {
+                return;
+            }
+
+            HANDLE rawEv = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            if (!rawEv)
+                return;
+            auto doneEvent = std::shared_ptr<void>(rawEv, [](void* h) noexcept {
+                if (h)
+                    CloseHandle(static_cast<HANDLE>(h));
+            });
+
+            try {
+                std::thread worker([doneEvent]() noexcept {
+                    try {
+                        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                    } catch (...) {
+                    }
+                    try {
+                        (void)winrt::Windows::Graphics::Capture::GraphicsCaptureAccess::RequestAccessAsync(
+                            winrt::Windows::Graphics::Capture::GraphicsCaptureAccessKind::Borderless)
+                            .get();
+                    } catch (...) {
+                    }
+                    SetEvent(static_cast<HANDLE>(doneEvent.get()));
+                });
+                if (WaitForSingleObject(static_cast<HANDLE>(doneEvent.get()), 120) == WAIT_OBJECT_0) {
+                    worker.join();
+                } else {
+                    worker.detach();
+                }
+            } catch (...) {
+            }
+        });
+    }
+
+    static bool suppressWgcBorderAndCursor(
         const winrt::Windows::Graphics::Capture::GraphicsCaptureSession& session) noexcept {
+        ensureBorderlessCaptureAccessRequested();
         try {
             session.IsCursorCaptureEnabled(false);
         } catch (...) {
         }
+        bool borderSuppressed = false;
         try {
             session.IsBorderRequired(false);
+            borderSuppressed = !session.IsBorderRequired();
         } catch (...) {
+            borderSuppressed = false;
         }
+        return borderSuppressed;
     }
 
     janus::spi::PixelBuffer captureViaDxgiDuplicationLocked(HMONITOR hmon) noexcept {
@@ -404,7 +561,10 @@ struct WgcCaptureEngineWin::Impl {
 };
 
 WgcCaptureEngineWin::WgcCaptureEngineWin()
-    : m_impl(std::make_unique<Impl>()) {}
+    : m_impl(std::make_unique<Impl>()) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+}
 
 WgcCaptureEngineWin::~WgcCaptureEngineWin() = default;
 
@@ -448,12 +608,12 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
         return out;
 
     const HMONITOR hmon = reinterpret_cast<HMONITOR>(hmonitorHandle);
-    const MonitorHdrInfo hdr = queryMonitorHdrInfo(hmonitorHandle);
 
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     if (!m_impl->ensureDeviceLocked())
         return out;
     m_impl->touch();
+    const MonitorHdrInfo hdr = m_impl->queryHdrCachedLocked(hmonitorHandle);
 
     try {
         if (winrt::Windows::Graphics::Capture::GraphicsCaptureSession::IsSupported()) {
@@ -483,22 +643,51 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
                             sessionObj->width = sz.Width;
                             sessionObj->height = sz.Height;
                             sessionObj->isHdr = hdr.isHdr;
-                            sessionObj->frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+                            sessionObj->sharedSlot = std::make_shared<Impl::SharedFrameSlot>();
 
                             const auto pixFmt = hdr.isHdr
                                 ? winrt::Windows::Graphics::DirectX::DirectXPixelFormat::R16G16B16A16Float
                                 : winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
-                            // Allocate 2 buffers so holding 1 fallback frame never starves DWM of a free write slot.
+                            // 4-buffer pool paired with immediate ring-of-1 draining in FrameArrived:
+                            // 1 buffer holds the most recent DWM scanout while 3 swapchain slots remain
+                            // available to DWM even while a FrameArrived callback is mid-flight on a
+                            // high-refresh-rate (120-240 Hz) display, preventing full-pool frame drops.
                             sessionObj->pool = winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
-                                m_impl->winrtDevice, pixFmt, 2, sz);
-                            HANDLE ev = sessionObj->frameEvent;
+                                m_impl->winrtDevice, pixFmt, 4, sz);
+                            auto sharedSlot = sessionObj->sharedSlot;
                             sessionObj->revoker = sessionObj->pool.FrameArrived(
                                 winrt::auto_revoke,
-                                [ev](auto&&, auto&&) {
-                                    if (ev) SetEvent(ev);
+                                [sharedSlot](winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const& sender,
+                                             winrt::Windows::Foundation::IInspectable const&) {
+                                    try {
+                                        winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame newest{nullptr};
+                                        while (auto next = sender.TryGetNextFrame()) {
+                                            if (newest)
+                                                newest.Close();
+                                            newest = std::move(next);
+                                        }
+                                        if (!newest)
+                                            return;
+
+                                        winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame old{nullptr};
+                                        {
+                                            std::lock_guard<std::mutex> lk(sharedSlot->frameMutex);
+                                            if (sharedSlot->closed) {
+                                                old = std::move(newest);
+                                            } else {
+                                                old = std::exchange(sharedSlot->latestFrame, std::move(newest));
+                                                ++sharedSlot->frameSeq;
+                                                if (sharedSlot->frameEvent)
+                                                    SetEvent(sharedSlot->frameEvent);
+                                            }
+                                        }
+                                        if (old)
+                                            old.Close();
+                                    } catch (...) {
+                                    }
                                 });
                             sessionObj->session = sessionObj->pool.CreateCaptureSession(item);
-                            Impl::suppressWgcBorderAndCursor(sessionObj->session);
+                            sessionObj->borderSuppressed = Impl::suppressWgcBorderAndCursor(sessionObj->session);
                             sessionObj->session.StartCapture();
                             slot = std::move(sessionObj);
                         }
@@ -506,56 +695,91 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureMonitor(uintptr_t hmonitorHa
                 }
             }
 
-            if (slot && slot->pool) {
-                winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame frame{nullptr};
-                if (isWarmSession) {
-                    // F-C1: Drain pre-buffered frames from previous seconds while retaining the newest
-                    // as a static-desktop fallback, then explicitly ResetEvent(slot->frameEvent) so an
-                    // unconsumed auto-reset signal from an old FrameArrived never wakes WaitForSingleObject
-                    // spuriously and returns a stale pre-mutation desktop frame.
-                    while (auto queued = slot->pool.TryGetNextFrame()) {
-                        if (frame) frame.Close();
-                        frame = std::move(queued);
+            if (slot && slot->pool && slot->sharedSlot) {
+                auto sharedSlot = slot->sharedSlot;
+                auto drainPoolIntoLatest = [&]() {
+                    winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame newest{nullptr};
+                    while (auto next = slot->pool.TryGetNextFrame()) {
+                        if (newest)
+                            newest.Close();
+                        newest = std::move(next);
                     }
-                    if (slot->frameEvent)
-                        ResetEvent(slot->frameEvent);
-                    while (auto raced = slot->pool.TryGetNextFrame()) {
-                        if (frame) frame.Close();
-                        frame = std::move(raced);
-                    }
-                    const DWORD waitMs = frame ? 24u : 95u;
-                    if (slot->frameEvent && WaitForSingleObject(slot->frameEvent, waitMs) == WAIT_OBJECT_0) {
-                        while (auto fresh = slot->pool.TryGetNextFrame()) {
-                            if (frame) frame.Close();
-                            frame = std::move(fresh);
+                    if (!newest)
+                        return;
+                    winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame old{nullptr};
+                    {
+                        std::lock_guard<std::mutex> lk(sharedSlot->frameMutex);
+                        if (!sharedSlot->closed) {
+                            old = std::exchange(sharedSlot->latestFrame, std::move(newest));
+                            ++sharedSlot->frameSeq;
+                        } else {
+                            old = std::move(newest);
                         }
                     }
-                } else {
-                    frame = slot->pool.TryGetNextFrame();
-                    if (!frame && slot->frameEvent && WaitForSingleObject(slot->frameEvent, 95) == WAIT_OBJECT_0) {
-                        while (auto arrived = slot->pool.TryGetNextFrame()) {
-                            if (frame) frame.Close();
-                            frame = std::move(arrived);
+                    if (old)
+                        old.Close();
+                };
+
+                drainPoolIntoLatest();
+
+                HANDLE ev = nullptr;
+                bool haveFrame = false;
+                uint64_t seqBefore = 0;
+                {
+                    std::lock_guard<std::mutex> lk(sharedSlot->frameMutex);
+                    ev = sharedSlot->frameEvent;
+                    haveFrame = static_cast<bool>(sharedSlot->latestFrame);
+                    seqBefore = sharedSlot->frameSeq;
+                }
+
+                if (isWarmSession) {
+                    // Wait up to 75 ms (~4.5 VSyncs @ 60Hz, covering 4K FP16 HDR DWM delivery jitter
+                    // and 25 ms owner-window hide unmapping); wakes immediately as soon as FrameArrived
+                    // fires, while falling back cleanly to sharedSlot->latestFrame on static PSR desktops.
+                    if (ev) {
+                        ResetEvent(ev);
+                        drainPoolIntoLatest();
+                        bool advanced = false;
+                        {
+                            std::lock_guard<std::mutex> lk(sharedSlot->frameMutex);
+                            advanced = (sharedSlot->frameSeq != seqBefore);
+                        }
+                        if (!advanced) {
+                            WaitForSingleObject(ev, 75);
+                            drainPoolIntoLatest();
+                        }
+                    }
+                } else if (!haveFrame && ev) {
+                    if (WaitForSingleObject(ev, 250) == WAIT_OBJECT_0)
+                        drainPoolIntoLatest();
+                }
+
+                {
+                    std::lock_guard<std::mutex> lk(sharedSlot->frameMutex);
+                    if (sharedSlot->latestFrame) {
+                        const auto surface = sharedSlot->latestFrame.Surface();
+                        auto access = winrtAsCom<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>(surface);
+                        if (access) {
+                            ComPtr<ID3D11Texture2D> tex;
+                            if (SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex))) && tex) {
+                                out = readBackStagingTexture(
+                                    m_impl->d3dDevice.Get(),
+                                    m_impl->d3dContext.Get(),
+                                    tex.Get(),
+                                    hdr.sdrWhiteMultiplier,
+                                    &slot->stagingTex);
+                            }
                         }
                     }
                 }
-
-                if (frame) {
-                    const auto surface = frame.Surface();
-                    auto access = winrtAsCom<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>(surface);
-                    if (access) {
-                        ComPtr<ID3D11Texture2D> tex;
-                        if (SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex))) && tex) {
-                            out = readBackStagingTexture(
-                                m_impl->d3dDevice.Get(),
-                                m_impl->d3dContext.Get(),
-                                tex.Get(),
-                                hdr.sdrWhiteMultiplier);
-                        }
+                if (!out.empty()) {
+                    if (!slot->borderSuppressed) {
+                        // Host OS / privacy policy did not suppress the DWM yellow capture border
+                        // (e.g. Windows 10 < 2104): close the live session immediately so no yellow
+                        // border ever lingers after captureMonitor() returns.
+                        slot.reset();
                     }
-                    frame.Close();
-                    if (!out.empty())
-                        return out;
+                    return out;
                 }
                 // Session timed out or failed (e.g. TDR/mode change): reset slot and fall through to DXGI/GDI.
                 slot.reset();
@@ -602,7 +826,7 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureWindow(uintptr_t hwndHandle)
             return out;
 
         const HMONITOR hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        const MonitorHdrInfo hdr = queryMonitorHdrInfo(reinterpret_cast<uintptr_t>(hmon));
+        const MonitorHdrInfo hdr = m_impl->queryHdrCachedLocked(reinterpret_cast<uintptr_t>(hmon));
         const auto pixFmt = hdr.isHdr
             ? winrt::Windows::Graphics::DirectX::DirectXPixelFormat::R16G16B16A16Float
             : winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -643,9 +867,24 @@ janus::spi::PixelBuffer WgcCaptureEngineWin::captureWindow(uintptr_t hwndHandle)
     return out;
 }
 
+void WgcCaptureEngineWin::closeActiveSessions() noexcept {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    m_impl->monitorSessions.clear();
+}
+
 void WgcCaptureEngineWin::releaseIdleResources() noexcept {
     std::lock_guard<std::mutex> lock(m_impl->mutex);
     m_impl->releaseAllLocked();
+}
+
+size_t WgcCaptureEngineWin::activeMonitorSessionCount() const noexcept {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->monitorSessions.size();
+}
+
+bool WgcCaptureEngineWin::hasCachedDevice() const noexcept {
+    std::lock_guard<std::mutex> lock(m_impl->mutex);
+    return m_impl->d3dDevice != nullptr;
 }
 
 uint64_t WgcCaptureEngineWin::idleElapsedMs() const noexcept {

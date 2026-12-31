@@ -96,6 +96,11 @@ const
   ThumbnailProviderClsid = '{#ThumbnailProviderClsidCode}';
   ThumbnailProviderIid = '{#ThumbnailProviderIidCode}';
 
+function ShouldRelaunchAfterSilentUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:JANUSRELAUNCH|0}') = '1';
+end;
+
 function ThumbnailHandlerSubkey(Extension: String): String;
 begin
   Result := Extension + '\shellex\' + ThumbnailProviderIid;
@@ -223,6 +228,9 @@ begin
       RemoveThumbnailRegistration;
     if not WizardIsTaskSelected('shellcontext') then
       RemoveShellVerbs;
+    if (not WizardSilent) and (not WizardIsTaskSelected('autostart')) then
+      RegDeleteValue(HKEY_CURRENT_USER,
+        'Software\Microsoft\Windows\CurrentVersion\Run', 'JanusPic');
   end;
 end;
 
@@ -232,5 +240,7 @@ begin
   begin
     RemoveThumbnailRegistration;
     RemoveShellVerbs;
+    RegDeleteValue(HKEY_CURRENT_USER,
+      'Software\Microsoft\Windows\CurrentVersion\Run', 'JanusPic');
   end;
 end;

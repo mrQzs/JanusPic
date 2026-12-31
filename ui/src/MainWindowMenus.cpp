@@ -973,7 +973,13 @@ void MainWindow::Impl::populateViewMenu() {
     connect(compareAct, &QAction::triggered, q, &MainWindow::onCompare);
     auto* screenshotLibAct = m_viewMenu->addAction(qtTrId("截屏专栏…"));
     screenshotLibAct->setObjectName(QStringLiteral("actScreenshotLibrary"));
+    screenshotLibAct->setIconText(qtTrId("截屏专栏"));
     screenshotLibAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L));
+    screenshotLibAct->setToolTip(QStringLiteral("%1 (%2)").arg(
+        qtTrId("截屏专栏"),
+        screenshotLibAct->shortcut().toString(QKeySequence::NativeText)));
+    screenshotLibAct->setStatusTip(
+        qtTrId("打开截屏专栏，集中查看、全文检索与再次编辑历史截屏"));
     connect(screenshotLibAct, &QAction::triggered, q, &MainWindow::onScreenshotLibrary);
     q->addAction(screenshotLibAct);
     auto* dupCleanerAct = m_viewMenu->addAction(qtTrId("重复与相似图片清理…"));
@@ -1219,6 +1225,7 @@ QList<PaletteCommand> MainWindow::Impl::paletteCommands() {
         {"saveCopy", "保存 副本 安全另存 save copy export"},
         {"properties", "属性 信息 拍摄参数 properties info exif metadata"},
         {"metadataPrivacy", "隐私 擦除 GPS EXIF 元数据 编辑 privacy strip metadata gps exif"},
+        {"screenshotLibrary", "截屏专栏 截屏仓库 截图历史 贴图 screenshot library history gallery"},
         {"duplicates", "重复 相似 清理 去重 duplicate similar cleaner dedupe"},
         {"restoreDaily", "日常看图 恢复布局 daily view restore layout"},
     };
@@ -1237,6 +1244,7 @@ QList<PaletteCommand> MainWindow::Impl::paletteCommands() {
         {"com.janus.annotation.workbench", "标注 文字 箭头 annotate annotation text arrow"},
         {"com.janus.mosaic.workbench", "马赛克 打码 模糊 mosaic redact blur"},
         {"com.janus.ocr.extract", "提取文字 识别文字 OCR text recognize"},
+        {"com.janus.screenshot.capture-region", "截图 截屏 区域 窗口 屏幕 screenshot capture snip region window"},
     };
     for (const auto& entry : editAliases)
         extra.append({QString::fromLatin1(entry.id),
@@ -1425,6 +1433,11 @@ void MainWindow::Impl::flushPendingCommands() {
                 removedInBatch.insert(ev.id, act);
             modeToolsDirty = true;
             quickEditDirty = true;
+            continue;
+        }
+        if (ev.anchor.startsWith(QLatin1String("internal"))) {
+            if (QAction* act = m_commandActions.take(ev.id))
+                removedInBatch.insert(ev.id, act);
             continue;
         }
         QMenu* menu = ensureMenuForAnchor(ev.anchor);

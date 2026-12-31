@@ -159,6 +159,11 @@ private:
     QWidget* buildTrayPage();        // F14 片4:托盘与后台(5 开关 + 说明卡)
     void     refreshAutostartRow();  // 自启三态呈现(注册表现读,T6)
     void     refreshTrayStatus();    // 托盘状态胶囊:运行中 / 驻留时显示 / 不可用
+    void     syncScreenshotHotkeyControls();
+    void     applyScreenshotGlobalHotkeyEnabled(bool enabled);
+    void     applyScreenshotHotkeyText(const QString& text, QWidget* flashSource = nullptr);
+    void     setScreenshotHotkeyHint(const QString& text, const QString& tone);
+    void     setScreenshotHotkeyCaptureSuspended(bool suspended);
     QWidget* buildGesturesPage();    // F35 片4:鼠标手势(开关/触发/灵敏度/映射)
     void     rebuildGestureMappingRows();   // 映射列表重渲(删除/录制/重置后)
     QWidget* buildFileAssocPage();   // P25 文件关联(HKCU 注册 + 系统设置引导)
@@ -266,6 +271,7 @@ private:
     QLabel*        m_noResultsHint  = nullptr;   // B10-10 无结果时的说明(查询词是功能而非设置)
     std::function<QString(const QString&)> m_commandHint;
     QCheckBox*     m_checkOnLaunch  = nullptr;   // 片3:启动时自动检查
+    QCheckBox*     m_silentAutoStage = nullptr;  // 类 Chrome 后台无感静默预下载与退出升级
     QComboBox*     m_language       = nullptr;   // A2:system / zh_CN / en_US
 
     // P25 扩容成员
@@ -321,7 +327,17 @@ private:
     std::unique_ptr<janus::base::AutostartManager> m_autostart;
     QCheckBox*        m_shotGlobalHotkey  = nullptr;
     QComboBox*        m_shotHotkeyPreset  = nullptr;
+    QPushButton*      m_shotHotkeyRecordBtn = nullptr;
+    QLabel*           m_shotHotkeyHint    = nullptr;
+    QCheckBox*        m_keysShotGlobalHotkey = nullptr;
+    QComboBox*        m_keysShotHotkeyPreset = nullptr;
+    QPushButton*      m_keysShotHotkeyRecordBtn = nullptr;
+    QLabel*           m_keysShotHotkeyHint = nullptr;
+    quint64           m_hotkeyStatusSub   = 0;
+    quint64           m_keybindingsSub    = 0;
+    bool              m_shotCaptureSuspended = false;
     QCheckBox*        m_shotWindowShadow  = nullptr;
+    QCheckBox*        m_shotAutoOcrIndex  = nullptr;
     SegmentedControl* m_shotArchiveFormat = nullptr;
     QComboBox*        m_shotRetentionDays = nullptr;
     QComboBox*        m_shotMaxSpaceGb    = nullptr;

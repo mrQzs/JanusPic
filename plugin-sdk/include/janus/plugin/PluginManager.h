@@ -106,17 +106,20 @@ private:
     struct LazyManifestSpec {
         QVector<LazyCommandSpec> commands;
         QStringList              requiredServices;
+        QStringList              providedServices;
     };
     struct Loaded;
     PluginEntry* entryById(const QString& id);
     bool materializeEntry(PluginEntry& entry,
                           const std::function<bool(QString*)>& packageRevalidator,
                           Loaded& outRec);
+    bool ensureLazyMaterialized(const QString& pluginId);
     void triggerLazyCommand(QString pluginId, QString commandId);
     janus::core::ICoreContext*                  m_ctx;
     janus::base::IConfigStore*                  m_config;
     IScopedContextFactory*                      m_scopedFactory = nullptr;
     bool                                        m_trustPolicyEnabled = false;
+    bool                                        m_unloading = false;
     QSet<QString>                               m_trustedPluginIds;
     std::function<QList<VerifiedPluginCandidate>()> m_verifiedProvider;
     QHash<QString, std::function<bool(QString*)>> m_verifiedRevalidators;

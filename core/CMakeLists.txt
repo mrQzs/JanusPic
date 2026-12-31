@@ -20,6 +20,7 @@ set(_public_headers
     include/janus/core/ImageAttributes.h
     include/janus/core/JxlLosslessCodec.h
     include/janus/core/LibraryIndexStore.h
+    include/janus/core/IScreenshotCloudSyncProvider.h
     include/janus/core/ScreenshotLibraryStore.h
     include/janus/core/XmpSidecar.h
     include/janus/core/DisplayColor.h
@@ -73,6 +74,7 @@ set(_sources
     src/PyramidSampling.h
     src/JxlLosslessCodec.cpp
     src/LibraryIndexStore.cpp
+    src/ScreenshotCloudSyncCoordinator.cpp
     src/ScreenshotLibraryStore.cpp
     src/XmpSidecar.cpp
     src/ImageSourceRegistry.cpp

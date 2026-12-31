@@ -9,6 +9,7 @@
 #include "GestureRecordDialog.h" // F35 片4:录制对话框
 #include "GestureRecognizer.h"   // F35 片4:灵敏度档→阈值
 #include "PrintOptionsStore.h"   // F06 片2：打印默认值读写（print/default/*）
+#include "ScreenshotHotkeyUtils.h"
 #include "SegmentedControl.h"    // 设计对齐片3b:二元选项分段控件(.sseg)
 #include "SettingsForm.h"        // 设计对齐片2:行式分组(.sgroup/.srow)
 #include "UpdateChecker.h"
@@ -18,6 +19,7 @@
 #include "janus/core/DisplayColor.h" // B3-T1:每屏 ICC 状态与 HDR 显示设置
 #include "janus/ui/GpuProbe.h"       // 片8:GPU 能力探测(开关可用性+描述)
 #include "janus/uikit/IconRepository.h"
+#include "janus/uikit/ThemeTokens.h"
 #include "janus/core/FrameCache.h"   // 16d:kFrameBudgetBytesPerMegapixel
 #include "janus/core/ICoreContext.h"
 #include "janus/core/IDocumentSession.h"
@@ -26,6 +28,7 @@
 #include "janus/base/ConfigStore.h"
 #include "janus/base/PerfTrace.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include <iterator>
@@ -36,6 +39,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
+#include <QFocusEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGuiApplication>
@@ -345,6 +349,169 @@ void repolish(QWidget* w) {
     w->style()->polish(w);
     w->update();
 }
+
+QString heldScreenshotModifiersText(Qt::KeyboardModifiers mods) {
+    QStringList parts;
+#ifdef Q_OS_MACOS
+    if (mods & Qt::MetaModifier)    parts << QStringLiteral("⌃");
+    if (mods & Qt::AltModifier)     parts << QStringLiteral("⌥");
+    if (mods & Qt::ShiftModifier)   parts << QStringLiteral("⇧");
+    if (mods & Qt::ControlModifier) parts << QStringLiteral("⌘");
+    return parts.join(QString());
+#else
+    if (mods & Qt::ControlModifier) parts << QStringLiteral("Ctrl+");
+    if (mods & Qt::AltModifier)     parts << QStringLiteral("Alt+");
+    if (mods & Qt::ShiftModifier)   parts << QStringLiteral("Shift+");
+    if (mods & Qt::MetaModifier)    parts << QStringLiteral("Win+");
+    return parts.join(QString());
+#endif
+}
+
+class ScreenshotHotkeyRecordButton final : public QPushButton {
+public:
+    explicit ScreenshotHotkeyRecordButton(const QString& objectName, QWidget* parent = nullptr)
+        : QPushButton(qtTrId("自定义录制…"), parent) {
+        setObjectName(objectName);
+        setAccessibleName(qtTrId("录制自定义全局截图快捷键"));
+        setToolTip(qtTrId("点击后直接按下任意快捷键组合（Esc 取消）"));
+        setProperty("janusToolFlat", QStringLiteral("muted"));
+        setAutoDefault(false);
+        setDefault(false);
+        setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::PointingHandCursor);
+        connect(this, &QPushButton::clicked, this, [this] {
+            if (m_recording) cancelRecording();
+            else startRecording();
+        });
+    }
+
+    ~ScreenshotHotkeyRecordButton() override {
+        if (m_recording) {
+            m_recording = false;
+            if (onRecordingStateChanged) onRecordingStateChanged(false);
+        }
+    }
+
+    bool isRecording() const noexcept { return m_recording; }
+
+    void startRecording() {
+        if (m_recording || !isEnabled()) return;
+        m_recording = true;
+        setText(qtTrId("请按键… (Esc 取消)"));
+        setFocus(Qt::OtherFocusReason);
+        if (onRecordingStateChanged) onRecordingStateChanged(true);
+    }
+
+    void cancelRecording() {
+        if (!m_recording) return;
+        m_recording = false;
+        setText(qtTrId("自定义录制…"));
+        if (onRecordingStateChanged) onRecordingStateChanged(false);
+    }
+
+    std::function<void(const QString&)> onRecorded;
+    std::function<void(const QString&)> onRejected;
+    std::function<void(bool)>           onRecordingStateChanged;
+
+protected:
+    bool event(QEvent* e) override {
+        if (m_recording) {
+            switch (e->type()) {
+            case QEvent::ShortcutOverride:
+                e->accept();
+                return true;
+            case QEvent::KeyPress: {
+                auto* ke = static_cast<QKeyEvent*>(e);
+                const int key = ke->key();
+                const Qt::KeyboardModifiers mods = ke->modifiers()
+                    & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+                if (mods == Qt::NoModifier && key == Qt::Key_Escape) {
+                    cancelRecording();
+                    return true;
+                }
+                if (isStandaloneScreenshotModifierKey(key)) {
+                    const QString prefix = heldScreenshotModifiersText(mods);
+                    setText(prefix.isEmpty() ? qtTrId("请按键… (Esc 取消)")
+                                             : prefix + qtTrId("请按主键…"));
+                    return true;
+                }
+                const ScreenshotHotkeySpec spec =
+                    parseScreenshotHotkeyCombination(QKeyCombination(mods, Qt::Key(key)));
+                if (!spec.valid) {
+                    if (onRejected) onRejected(spec.rejectReason);
+                    return true;
+                }
+                m_recording = false;
+                setText(qtTrId("自定义录制…"));
+                if (onRecordingStateChanged) onRecordingStateChanged(false);
+                if (onRecorded) onRecorded(spec.portableText);
+                return true;
+            }
+            case QEvent::KeyRelease: {
+                auto* ke = static_cast<QKeyEvent*>(e);
+                if (isStandaloneScreenshotModifierKey(ke->key())) {
+                    const Qt::KeyboardModifiers mods = ke->modifiers()
+                        & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+                    const QString prefix = heldScreenshotModifiersText(mods);
+                    setText(prefix.isEmpty() ? qtTrId("请按键… (Esc 取消)")
+                                             : prefix + qtTrId("请按主键…"));
+                    return true;
+                }
+                break;
+            }
+            case QEvent::FocusOut: {
+                const auto reason = static_cast<QFocusEvent*>(e)->reason();
+                if (reason != Qt::ActiveWindowFocusReason && reason != Qt::PopupFocusReason)
+                    cancelRecording();
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        return QPushButton::event(e);
+    }
+
+private:
+    bool m_recording = false;
+};
+
+void populateScreenshotPresetCombo(QComboBox* combo, const ScreenshotHotkeySpec& active) {
+    if (!combo) return;
+    QSignalBlocker blocker(combo);
+    if (combo->count() < 4) {
+        combo->clear();
+        const struct { const char* portable; const char* id; } kBuiltins[] = {
+            {"Ctrl+Shift+S", "ctrl_shift_s"},
+            {"F1",           "f1"},
+            {"Alt+A",        "alt_a"},
+            {"Ctrl+Alt+S",   "ctrl_alt_s"},
+        };
+        for (const auto& item : kBuiltins) {
+            const QString native = QKeySequence::fromString(
+                QLatin1String(item.portable), QKeySequence::PortableText)
+                .toString(QKeySequence::NativeText);
+            combo->addItem(native, QLatin1String(item.id));
+        }
+    }
+    const QString presetId = presetIdForScreenshotHotkey(active.portableText);
+    if (presetId == QLatin1String("custom")) {
+        const QString customLabel = qtTrId("自定义：%1").arg(active.nativeText);
+        const int customIdx = combo->findData(QStringLiteral("custom"));
+        if (customIdx >= 0) {
+            combo->setItemText(customIdx, customLabel);
+            combo->setCurrentIndex(customIdx);
+        } else {
+            combo->addItem(customLabel, QStringLiteral("custom"));
+            combo->setCurrentIndex(combo->count() - 1);
+        }
+    } else {
+        const int customIdx = combo->findData(QStringLiteral("custom"));
+        if (customIdx >= 0) combo->removeItem(customIdx);
+        const int idx = combo->findData(presetId);
+        combo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+}
 }  // namespace
 
 // F34 片3:「稍后」的进程级会话态(跨设置窗实例,不落盘;测试经
@@ -352,6 +519,11 @@ void repolish(QWidget* w) {
 static bool s_assocOnboardLater = false;
 
 SettingsDialog::~SettingsDialog() {
+    setScreenshotHotkeyCaptureSuspended(false);
+    if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+        if (m_hotkeyStatusSub != 0) bus->unsubscribe(m_hotkeyStatusSub);
+        if (m_keybindingsSub != 0)  bus->unsubscribe(m_keybindingsSub);
+    }
     if (m_updateInstallPending && m_updateInstallFinished)
         m_updateInstallFinished(false);
 }
@@ -365,6 +537,8 @@ void SettingsDialog::done(int result) {
 SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     : QDialog(parent), m_ctx(ctx) {
     setWindowTitle(qtTrId("设置"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     // F34 片3:有效默认探测缺省走 Win32 COM(DefaultAppProbe 无状态,按调
     // 用构造;非 Windows 恒 false)。建页(下方 addPage)即用,须先就位。
     m_assocProbe = [](const QString& ext) {
@@ -612,6 +786,46 @@ SettingsDialog::SettingsDialog(janus::core::ICoreContext* ctx, QWidget* parent)
     root->addWidget(foot);
 
     wireAutoSaveFlash();   // 建页完成后一次挂全(初始化写键均在此之前)
+    syncScreenshotHotkeyControls();
+    if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+        QPointer<SettingsDialog> self(this);
+        m_hotkeyStatusSub = bus->subscribe(
+            QStringLiteral("screenshot.hotkeyStatus"),
+            [self](const QVariantMap& payload) {
+                if (!self) return;
+                const bool enabled = payload.value(QStringLiteral("enabled"), true).toBool();
+                const bool ok = payload.value(QStringLiteral("ok"), true).toBool();
+                const QString native = payload.value(QStringLiteral("nativeText")).toString();
+                if (enabled && !ok && !native.isEmpty()) {
+                    self->setScreenshotHotkeyHint(
+                        qtTrId("快捷键 %1 已被其他程序占用，请点击「自定义录制…」更换组合键。")
+                            .arg(native),
+                        QStringLiteral("danger"));
+                } else {
+                    self->setScreenshotHotkeyHint({}, {});
+                }
+            });
+        m_keybindingsSub = bus->subscribe(
+            QStringLiteral("keybindings.changed"),
+            [self](const QVariantMap& payload) {
+                if (!self) return;
+                if (payload.value(QStringLiteral("fromGlobalHotkeySettings")).toBool()) return;
+                if (payload.value(QStringLiteral("id")).toString()
+                    != QLatin1String("com.janus.screenshot.capture-region")) {
+                    return;
+                }
+                const QString sc = payload.value(QStringLiteral("shortcut")).toString();
+                if (auto* c = self->m_ctx ? self->m_ctx->config() : nullptr) {
+                    if (sc.isEmpty()) {
+                        c->set(QStringLiteral("screenshot/globalHotkeyEnabled"), false);
+                    } else if (writeConfiguredScreenshotHotkey(c, sc).valid) {
+                        c->set(QStringLiteral("screenshot/globalHotkeyEnabled"), true);
+                    }
+                }
+                self->syncScreenshotHotkeyControls();
+            });
+        bus->publish(QStringLiteral("screenshot.hotkeyQueryStatus"), {});
+    }
     refreshPageTitle();
     positionSearchHint();
 }
@@ -808,6 +1022,13 @@ void SettingsDialog::retintNavIcons() {
         m_savedIcon->setPixmap(IconRepository::pixmap(
             QStringLiteral("check"), ok,
             qMax(11, qRound(fontMetrics().height() * 0.83))));
+    }
+    if (auto* ub = findChild<QLabel*>(QStringLiteral("updateBadge"))) {
+        const auto bar = janus::uikit::metalBarPalette(
+            janus::uikit::MetalBar::Title, themeModeOf(this));
+        ub->setPixmap(BrandBadge::composeBadge(
+            qRound(fontMetrics().height() * 2.2), devicePixelRatioF(),
+            bar.badge, bar.badgeRing));
     }
 }
 
@@ -1919,11 +2140,10 @@ QWidget* SettingsDialog::buildGeneralPage() {
         cl->setSpacing(qRound(fhU * 0.78));
         auto* badge = new QLabel(card);
         badge->setObjectName(QStringLiteral("updateBadge"));
-        const bool dark = janus::plugin::themeMode() == janus::plugin::ThemeMode::Dark;
+        const auto bar = janus::uikit::metalBarPalette(
+            janus::uikit::MetalBar::Title, janus::plugin::themeMode());
         badge->setPixmap(BrandBadge::composeBadge(
-            qRound(fhU * 2.2), devicePixelRatioF(),
-            dark ? QColor(10, 10, 11) : QColor(Qt::white),
-            dark ? QColor(255, 255, 255, 40) : QColor(6, 34, 43, 46)));
+            qRound(fhU * 2.2), devicePixelRatioF(), bar.badge, bar.badgeRing));
         cl->addWidget(badge, 0, Qt::AlignTop);
         auto* texts = new QVBoxLayout;
         texts->setSpacing(qRound(fhU * 0.15));
@@ -1957,7 +2177,8 @@ QWidget* SettingsDialog::buildGeneralPage() {
         m_updateInstall->setAutoDefault(false);
         connect(m_updateInstall, &QPushButton::clicked, this, [this] {
             if (!m_pendingRelease) return;
-            if (m_pendingRelease->installer.isUsable()) {
+            if (UpdateInstaller::hasUsableSeamlessArtifact(
+                    *m_pendingRelease, QCoreApplication::applicationDirPath())) {
                 startUpdateDownload();
             } else {
                 if (!m_pendingRelease->releaseNotesUrl.isEmpty())
@@ -1972,7 +2193,7 @@ QWidget* SettingsDialog::buildGeneralPage() {
     m_updateCard->hide();
     refreshUpdateDesc();
 
-    // 片3:启动时自动检查(默认关——不做未经同意的网络请求)。
+    // 片3:启动时自动检查(生产入口首次启动预置开启;单独构造设置测试保持无副作用)。
     m_checkOnLaunch = new JanusSwitch(page);
     m_checkOnLaunch->setObjectName(QStringLiteral("checkUpdateOnLaunch"));
     {
@@ -1983,6 +2204,18 @@ QWidget* SettingsDialog::buildGeneralPage() {
     connect(m_checkOnLaunch, &QCheckBox::toggled, page, [this](bool on) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("update/checkOnLaunch"), on);
+    });
+
+    m_silentAutoStage = new JanusSwitch(page);
+    m_silentAutoStage->setObjectName(QStringLiteral("silentAutoUpdate"));
+    {
+        QSignalBlocker b(m_silentAutoStage);
+        m_silentAutoStage->setChecked(
+            !cfg || cfg->get(QStringLiteral("update/silentAutoStage"), true).toBool());
+    }
+    connect(m_silentAutoStage, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("update/silentAutoStage"), on);
     });
 
     // ---- P25 启动 → S-SETTINGS 片2:三选下拉(设计 常规·启动时) ----
@@ -2255,8 +2488,11 @@ QWidget* SettingsDialog::buildGeneralPage() {
         qtTrId("从资源管理器打开新图片时复用当前窗口,而非另开进程;"
                        "重启生效。"), m_singleInstance);
     startGroup->addRow(qtTrId("启动时检查更新"),
-        qtTrId("仅发现新版本时提示,不做未经同意的网络请求。"),
+        qtTrId("启动后在后台异步读取官方更新源版本号,不打断看图。"),
         m_checkOnLaunch);
+    startGroup->addRow(qtTrId("后台无感静默升级"),
+        qtTrId("发现新版后自动在后台下载并校验，关闭软件时静默完成升级（安装版与绿色版均支持，全程无安装向导）。"),
+        m_silentAutoStage);
     {
         // 「检查更新」行:左边当前版本 / 上次检查,右边状态字与当前可做的事;下载时行下进度条。
         auto* updateRow = new QWidget(page);
@@ -2373,10 +2609,11 @@ void SettingsDialog::startUpdateCheck() {
                 [this, stamp](const UpdateRelease& release) {
             stamp();
             m_pendingRelease = std::make_unique<UpdateRelease>(release);
-            const bool usable = release.installer.isUsable();
+            const bool usable = UpdateInstaller::hasUsableSeamlessArtifact(
+                release, QCoreApplication::applicationDirPath());
             m_updateCardTitle->setText(qtTrId("发现新版本 %1").arg(release.version));
             m_updateCardBody->setText(usable
-                ? qtTrId("检测到 JanusPic %1（当前 %2）。下载官方签名安装器，校验通过后开始安装。")
+                ? qtTrId("检测到 JanusPic %1（当前 %2）。下载官方更新包并校验通过后自动无感完成升级。")
                       .arg(release.version, QCoreApplication::applicationVersion())
                 : qtTrId("检测到 JanusPic %1（当前 %2）。这个版本请从下载页获取。")
                       .arg(release.version, QCoreApplication::applicationVersion()));
@@ -2441,7 +2678,8 @@ void SettingsDialog::startUpdateDownload() {
             }
             m_updateInstallPending = true;
             setUpdateState(UpdateState::Verified, qtTrId("签名校验通过，正在启动安装器…"));
-            m_updateInstaller->launchInstallerAsync(path);
+            m_updateInstaller->launchInstallerAsync(
+                path, /*relaunchAfter=*/true, QCoreApplication::applicationDirPath());
         });
         connect(m_updateInstaller, &UpdateInstaller::launched, this,
                 [this] {
@@ -2453,7 +2691,8 @@ void SettingsDialog::startUpdateDownload() {
     m_updateError.clear();
     m_updateProgress->setValue(0);
     setUpdateState(UpdateState::Downloading, qtTrId("正在下载并校验安装器… %1%").arg(0));
-    m_updateInstaller->download(*m_pendingRelease);
+    m_updateInstaller->stageForAppDirectory(
+        *m_pendingRelease, QCoreApplication::applicationDirPath());
 }
 
 // ---- F14 片4:托盘与后台(设计 托盘常驻 稿:5 开关 + 点击行为说明卡)。
@@ -2620,36 +2859,43 @@ QWidget* SettingsDialog::buildTrayPage() {
     connect(m_trayAlwaysShow, &QCheckBox::toggled, page, [this] { refreshTrayStatus(); });
     refreshTrayStatus();
 
-    // 截图与截屏专栏:全局零闪烁截图热键、窗口阴影、无损 JXL/PNG 归档格式与自动清理策略。
+    // 截图与截屏专栏:全局零闪烁截图热键(支持预设与自定义录制)、窗口阴影、无损 JXL/PNG 归档格式与自动清理策略。
     m_shotGlobalHotkey = new JanusSwitch(page);
     m_shotGlobalHotkey->setObjectName(QStringLiteral("screenshotGlobalHotkey"));
     m_shotGlobalHotkey->setChecked(boolKey("screenshot/globalHotkeyEnabled", true));
-    wireSwitch(m_shotGlobalHotkey, "screenshot/globalHotkeyEnabled");
+    connect(m_shotGlobalHotkey, &QCheckBox::toggled, page, [this](bool on) {
+        applyScreenshotGlobalHotkeyEnabled(on);
+    });
 
     m_shotHotkeyPreset = new QComboBox(page);
     m_shotHotkeyPreset->setObjectName(QStringLiteral("screenshotHotkeyPreset"));
     m_shotHotkeyPreset->setAccessibleName(qtTrId("全局截图快捷键组合"));
-    m_shotHotkeyPreset->addItem(QStringLiteral("Ctrl+Shift+S"), QStringLiteral("ctrl_shift_s"));
-    m_shotHotkeyPreset->addItem(QStringLiteral("F1"),           QStringLiteral("f1"));
-    m_shotHotkeyPreset->addItem(QStringLiteral("Alt+A"),        QStringLiteral("alt_a"));
-    m_shotHotkeyPreset->addItem(QStringLiteral("Ctrl+Alt+S"),   QStringLiteral("ctrl_alt_s"));
-    {
-        const QString curPreset = cfg
-            ? cfg->get(QStringLiteral("screenshot/globalHotkeyPreset"),
-                       QStringLiteral("ctrl_shift_s")).toString()
-            : QStringLiteral("ctrl_shift_s");
-        const int idx = m_shotHotkeyPreset->findData(curPreset);
-        m_shotHotkeyPreset->setCurrentIndex(idx >= 0 ? idx : 0);
-        m_shotHotkeyPreset->setEnabled(m_shotGlobalHotkey->isChecked());
-    }
-    connect(m_shotGlobalHotkey, &QCheckBox::toggled, m_shotHotkeyPreset, &QWidget::setEnabled);
+    auto* trayRecordBtn = new ScreenshotHotkeyRecordButton(
+        QStringLiteral("screenshotHotkeyRecordBtn"), page);
+    m_shotHotkeyRecordBtn = trayRecordBtn;
+    m_shotHotkeyHint = new QLabel(page);
+    m_shotHotkeyHint->setObjectName(QStringLiteral("screenshotHotkeyHint"));
+    m_shotHotkeyHint->setWordWrap(true);
+    m_shotHotkeyHint->setProperty("janusRole", QStringLiteral("noteAccent"));
+    m_shotHotkeyHint->hide();
+    populateScreenshotPresetCombo(m_shotHotkeyPreset, resolveConfiguredScreenshotHotkey(cfg));
+    m_shotHotkeyPreset->setEnabled(m_shotGlobalHotkey->isChecked());
+    m_shotHotkeyRecordBtn->setEnabled(m_shotGlobalHotkey->isChecked());
+
     connect(m_shotHotkeyPreset, qOverload<int>(&QComboBox::currentIndexChanged), page, [this](int) {
-        if (auto* c = m_ctx ? m_ctx->config() : nullptr) {
-            c->set(QStringLiteral("screenshot/globalHotkeyPreset"),
-                   m_shotHotkeyPreset->currentData().toString());
-        }
-        emit trayConfigChanged();
+        const QString data = m_shotHotkeyPreset->currentData().toString();
+        if (data != QLatin1String("custom"))
+            applyScreenshotHotkeyText(data);
     });
+    trayRecordBtn->onRecordingStateChanged = [this](bool active) {
+        setScreenshotHotkeyCaptureSuspended(active);
+    };
+    trayRecordBtn->onRejected = [this](const QString& reason) {
+        setScreenshotHotkeyHint(reason, QStringLiteral("danger"));
+    };
+    trayRecordBtn->onRecorded = [this, trayRecordBtn](const QString& portableText) {
+        applyScreenshotHotkeyText(portableText, trayRecordBtn);
+    };
 
     m_shotWindowShadow = new JanusSwitch(page);
     m_shotWindowShadow->setObjectName(QStringLiteral("screenshotWindowShadow"));
@@ -2657,6 +2903,14 @@ QWidget* SettingsDialog::buildTrayPage() {
     connect(m_shotWindowShadow, &QCheckBox::toggled, page, [this](bool on) {
         if (auto* c = m_ctx ? m_ctx->config() : nullptr)
             c->set(QStringLiteral("screenshot/windowShadow"), on);
+    });
+
+    m_shotAutoOcrIndex = new JanusSwitch(page);
+    m_shotAutoOcrIndex->setObjectName(QStringLiteral("screenshotAutoOcrIndex"));
+    m_shotAutoOcrIndex->setChecked(boolKey("screenshot/library/autoOcrIndex", true));
+    connect(m_shotAutoOcrIndex, &QCheckBox::toggled, page, [this](bool on) {
+        if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+            c->set(QStringLiteral("screenshot/library/autoOcrIndex"), on);
     });
 
     m_shotArchiveFormat = new SegmentedControl(page);
@@ -2723,10 +2977,20 @@ QWidget* SettingsDialog::buildTrayPage() {
     auto* shotGroup = new SettingsGroup(
         qtTrId("截图与截屏专栏"), QStringLiteral("screenshot"), page);
     shotGroup->addRow(qtTrId("全局截图快捷键"),
-        qtTrId("后台驻留时零闪烁直接拉起区域截图。"), m_shotGlobalHotkey);
-    shotGroup->addRow(qtTrId("快捷键组合"), {}, m_shotHotkeyPreset);
-    shotGroup->addRow(qtTrId("窗口截图保留圆角与阴影"),
-        qtTrId("捕获四通道透明圆角与柔和阴影。"), m_shotWindowShadow);
+        qtTrId("后台驻留时零闪烁直接拉起截图。"), m_shotGlobalHotkey);
+    QWidget* trayComboRow = shotGroup->addRow(qtTrId("快捷键组合"),
+        qtTrId("可选择常用预设，或点击「自定义录制…」直接按下任意组合键。"),
+        controlBox(page, {m_shotHotkeyPreset, m_shotHotkeyRecordBtn}));
+    if (trayComboRow && trayComboRow->layout() && trayComboRow->layout()->count() > 0) {
+        if (auto* labelsLay = qobject_cast<QVBoxLayout*>(trayComboRow->layout()->itemAt(0)->layout()))
+            labelsLay->addWidget(m_shotHotkeyHint);
+    }
+    shotGroup->addRow(qtTrId("捕获窗口时保留圆角与阴影"),
+        qtTrId("单击吸附顶层窗口时，独立捕获四通道透明圆角与柔和阴影（截图中按 S 可切换）。"),
+        m_shotWindowShadow);
+    shotGroup->addRow(qtTrId("后台离线文字与二维码索引"),
+        qtTrId("截图入库后静默提取文字与二维码供专栏全文检索，全程不联网。"),
+        m_shotAutoOcrIndex);
     shotGroup->addRow(qtTrId("截屏专栏归档格式"),
         qtTrId("剪贴板与向外拖拽始终输出无损 PNG；专栏后台默认以无损 JXL 省空间归档。"),
         m_shotArchiveFormat);
@@ -2767,6 +3031,96 @@ void SettingsDialog::refreshTrayStatus() {
     m_trayStatus->setProperty("janusTone", tone);
     m_trayStatus->style()->unpolish(m_trayStatus);
     m_trayStatus->style()->polish(m_trayStatus);
+}
+
+void SettingsDialog::setScreenshotHotkeyCaptureSuspended(bool suspended) {
+    if (m_shotCaptureSuspended == suspended) return;
+    m_shotCaptureSuspended = suspended;
+    if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+        QVariantMap payload;
+        payload.insert(QStringLiteral("suspended"), suspended);
+        bus->publish(QStringLiteral("screenshot.hotkeySuspend"), payload);
+    }
+}
+
+void SettingsDialog::setScreenshotHotkeyHint(const QString& text, const QString& tone) {
+    for (QLabel* lbl : {m_shotHotkeyHint, m_keysShotHotkeyHint}) {
+        if (!lbl) continue;
+        if (text.isEmpty()) {
+            lbl->clear();
+            lbl->hide();
+            continue;
+        }
+        lbl->setText(text);
+        lbl->setProperty("janusTone", tone.isEmpty() ? QStringLiteral("danger") : tone);
+        repolish(lbl);
+        lbl->show();
+    }
+}
+
+void SettingsDialog::syncScreenshotHotkeyControls() {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const bool enabled = cfg
+        ? cfg->get(QStringLiteral("screenshot/globalHotkeyEnabled"), true).toBool()
+        : true;
+    const ScreenshotHotkeySpec active = resolveConfiguredScreenshotHotkey(cfg);
+
+    for (QCheckBox* sw : {m_shotGlobalHotkey, m_keysShotGlobalHotkey}) {
+        if (!sw) continue;
+        QSignalBlocker b(sw);
+        sw->setChecked(enabled);
+    }
+    populateScreenshotPresetCombo(m_shotHotkeyPreset, active);
+    populateScreenshotPresetCombo(m_keysShotHotkeyPreset, active);
+    if (m_shotHotkeyPreset)       m_shotHotkeyPreset->setEnabled(enabled);
+    if (m_keysShotHotkeyPreset)   m_keysShotHotkeyPreset->setEnabled(enabled);
+    if (m_shotHotkeyRecordBtn)    m_shotHotkeyRecordBtn->setEnabled(enabled);
+    if (m_keysShotHotkeyRecordBtn) m_keysShotHotkeyRecordBtn->setEnabled(enabled);
+}
+
+void SettingsDialog::applyScreenshotGlobalHotkeyEnabled(bool enabled) {
+    if (!enabled) {
+        if (auto* r = static_cast<ScreenshotHotkeyRecordButton*>(m_shotHotkeyRecordBtn))
+            r->cancelRecording();
+        if (auto* r = static_cast<ScreenshotHotkeyRecordButton*>(m_keysShotHotkeyRecordBtn))
+            r->cancelRecording();
+    }
+    if (auto* c = m_ctx ? m_ctx->config() : nullptr)
+        c->set(QStringLiteral("screenshot/globalHotkeyEnabled"), enabled);
+    setScreenshotHotkeyHint({}, {});
+    syncScreenshotHotkeyControls();
+    emit trayConfigChanged();
+}
+
+void SettingsDialog::applyScreenshotHotkeyText(const QString& text, QWidget* flashSource) {
+    auto* cfg = m_ctx ? m_ctx->config() : nullptr;
+    const ScreenshotHotkeySpec spec = cfg
+        ? writeConfiguredScreenshotHotkey(cfg, text)
+        : parseScreenshotHotkeyText(text);
+    if (!spec.valid) {
+        setScreenshotHotkeyHint(spec.rejectReason, QStringLiteral("danger"));
+        return;
+    }
+    if (cfg) {
+        const QString overrideKey =
+            QStringLiteral("keybindings/overrides/com.janus.screenshot.capture-region");
+        if (spec.portableText.compare(QLatin1String("Ctrl+Shift+S"), Qt::CaseInsensitive) == 0)
+            cfg->remove(overrideKey);
+        else
+            cfg->set(overrideKey, spec.portableText);
+    }
+    if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+        QVariantMap payload;
+        payload.insert(QStringLiteral("id"),
+                       QStringLiteral("com.janus.screenshot.capture-region"));
+        payload.insert(QStringLiteral("shortcut"), spec.portableText);
+        payload.insert(QStringLiteral("fromGlobalHotkeySettings"), true);
+        bus->publish(QStringLiteral("keybindings.changed"), payload);
+    }
+    setScreenshotHotkeyHint({}, {});
+    syncScreenshotHotkeyControls();
+    if (flashSource) flashSaved(flashSource);
+    emit trayConfigChanged();
 }
 
 // ---- F35 片4:鼠标手势页(设计 T7:开关/触发键/灵敏度 + 映射列表 +
@@ -3425,11 +3779,12 @@ QWidget* SettingsDialog::buildKeysPage() {
     for (const auto& c : m_ctx->commands()->all())
         if (c.id == QLatin1String(kKeybindingsCommandId)) { found = true; break; }
     if (!found) return nullptr;
+    auto* cfg = m_ctx->config();
     // 管理器自己的生效按键:用户改过(keybindings/overrides/<id>,空 = 解绑)优先于声明值。
     QString managerKeys;
     for (const auto& c : m_ctx->commands()->all())
         if (c.id == QLatin1String(kKeybindingsCommandId)) managerKeys = c.shortcut;
-    if (auto* cfg = m_ctx->config()) {
+    if (cfg) {
         const QVariant over = cfg->get(QStringLiteral("keybindings/overrides/")
                                        + QLatin1String(kKeybindingsCommandId));
         if (over.isValid()) managerKeys = over.toString();
@@ -3437,6 +3792,60 @@ QWidget* SettingsDialog::buildKeysPage() {
     managerKeys = QKeySequence::fromString(managerKeys).toString(QKeySequence::NativeText);
     auto* page = new QWidget(this);
     page->setObjectName(QStringLiteral("keysPage"));
+
+    // 截图全局快捷键直接在「快捷键」页可开关、选预设或自定义录制，并与「托盘与后台」及快捷键管理器实时联动。
+    m_keysShotGlobalHotkey = new JanusSwitch(page);
+    m_keysShotGlobalHotkey->setObjectName(QStringLiteral("keysScreenshotGlobalHotkey"));
+    m_keysShotGlobalHotkey->setChecked(
+        !cfg || cfg->get(QStringLiteral("screenshot/globalHotkeyEnabled"), true).toBool());
+    connect(m_keysShotGlobalHotkey, &QCheckBox::toggled, page, [this](bool on) {
+        applyScreenshotGlobalHotkeyEnabled(on);
+    });
+
+    m_keysShotHotkeyPreset = new QComboBox(page);
+    m_keysShotHotkeyPreset->setObjectName(QStringLiteral("keysScreenshotHotkeyPreset"));
+    m_keysShotHotkeyPreset->setAccessibleName(qtTrId("全局截图快捷键组合"));
+    auto* keysRecordBtn = new ScreenshotHotkeyRecordButton(
+        QStringLiteral("keysScreenshotHotkeyRecordBtn"), page);
+    m_keysShotHotkeyRecordBtn = keysRecordBtn;
+    m_keysShotHotkeyHint = new QLabel(page);
+    m_keysShotHotkeyHint->setObjectName(QStringLiteral("keysScreenshotHotkeyHint"));
+    m_keysShotHotkeyHint->setWordWrap(true);
+    m_keysShotHotkeyHint->setProperty("janusRole", QStringLiteral("noteAccent"));
+    m_keysShotHotkeyHint->hide();
+    populateScreenshotPresetCombo(m_keysShotHotkeyPreset, resolveConfiguredScreenshotHotkey(cfg));
+    m_keysShotHotkeyPreset->setEnabled(m_keysShotGlobalHotkey->isChecked());
+    m_keysShotHotkeyRecordBtn->setEnabled(m_keysShotGlobalHotkey->isChecked());
+
+    connect(m_keysShotHotkeyPreset, qOverload<int>(&QComboBox::currentIndexChanged), page, [this](int) {
+        const QString data = m_keysShotHotkeyPreset->currentData().toString();
+        if (data != QLatin1String("custom"))
+            applyScreenshotHotkeyText(data);
+    });
+    keysRecordBtn->onRecordingStateChanged = [this](bool active) {
+        setScreenshotHotkeyCaptureSuspended(active);
+    };
+    keysRecordBtn->onRejected = [this](const QString& reason) {
+        setScreenshotHotkeyHint(reason, QStringLiteral("danger"));
+    };
+    keysRecordBtn->onRecorded = [this, keysRecordBtn](const QString& portableText) {
+        applyScreenshotHotkeyText(portableText, keysRecordBtn);
+    };
+
+    auto* shotKeysGroup = new SettingsGroup(
+        qtTrId("截图快捷键"), QStringLiteral("screenshot"), page);
+    shotKeysGroup->setProperty("janusNoReset", true);
+    shotKeysGroup->addRow(qtTrId("全局截图快捷键"),
+        qtTrId("任意窗口或后台驻留时零闪烁一键拉起截图。"),
+        m_keysShotGlobalHotkey);
+    QWidget* keysComboRow = shotKeysGroup->addRow(qtTrId("截图按键组合"),
+        qtTrId("可选择常用预设，或点击「自定义录制…」按下任意组合键；滚动长截图与剪贴板贴图可在下方快捷键管理器中修改。"),
+        controlBox(page, {m_keysShotHotkeyPreset, m_keysShotHotkeyRecordBtn}));
+    if (keysComboRow && keysComboRow->layout() && keysComboRow->layout()->count() > 0) {
+        if (auto* labelsLay = qobject_cast<QVBoxLayout*>(keysComboRow->layout()->itemAt(0)->layout()))
+            labelsLay->addWidget(m_keysShotHotkeyHint);
+    }
+
     auto* btn = new QPushButton(qtTrId("打开…"), page);
     btn->setObjectName(QStringLiteral("keysOpenManager"));
     btn->setProperty("janusPrimary", true);
@@ -3458,6 +3867,7 @@ QWidget* SettingsDialog::buildKeysPage() {
     m_commonKeysGroup->setDescription(qtTrId("在快捷键管理器里修改"));
     m_commonKeysGroup->hide();   // MainWindow 注入真实绑定后才出现
     auto* lay = makePageLayout(page);
+    addGroup(lay, shotKeysGroup);
     addGroup(lay, keysGroup);
     addGroup(lay, m_commonKeysGroup);
     lay->addStretch(1);
@@ -3825,6 +4235,7 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
         cfg->set(QStringLiteral("ui/general/confirmOverwrite"), true);
         cfg->set(QStringLiteral("ui/general/confirmTrash"), true);
         cfg->set(QStringLiteral("update/checkOnLaunch"), false);
+        cfg->set(QStringLiteral("update/silentAutoStage"), true);
         cfg->set(QStringLiteral("ui/general/language"), QStringLiteral("system"));
     }
     if (m_startupMode) {   // 片2:回「恢复上次的图片」并停用文件夹行
@@ -3850,6 +4261,7 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     if (m_confirmOverwrite) { QSignalBlocker b(m_confirmOverwrite); m_confirmOverwrite->setChecked(true); }
     if (m_confirmTrash)   { QSignalBlocker b(m_confirmTrash);   m_confirmTrash->setChecked(true); }
     if (m_checkOnLaunch)  { QSignalBlocker b(m_checkOnLaunch);  m_checkOnLaunch->setChecked(false); }
+    if (m_silentAutoStage) { QSignalBlocker b(m_silentAutoStage); m_silentAutoStage->setChecked(true); }
     if (m_language)       { QSignalBlocker b(m_language);       m_language->setCurrentIndex(0); }
     emit wheelNavigatesChanged(false);   // 默认滚轮=缩放
     emit wrapAroundChanged(true);
@@ -3870,7 +4282,10 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
         cfg->set(QStringLiteral("ui/tray/hotkeyEnabled"), false);
         cfg->set(QStringLiteral("screenshot/globalHotkeyEnabled"), true);
         cfg->set(QStringLiteral("screenshot/globalHotkeyPreset"), QStringLiteral("ctrl_shift_s"));
+        cfg->remove(QStringLiteral("screenshot/globalHotkeySequence"));
+        cfg->remove(QStringLiteral("keybindings/overrides/com.janus.screenshot.capture-region"));
         cfg->set(QStringLiteral("screenshot/windowShadow"), true);
+        cfg->set(QStringLiteral("screenshot/library/autoOcrIndex"), true);
         cfg->set(QStringLiteral("screenshot/library/format"), QStringLiteral("jxl"));
         cfg->set(QStringLiteral("screenshot/library/retentionDays"), 90);
         cfg->set(QStringLiteral("screenshot/library/maxSpaceGB"), 5);
@@ -3879,13 +4294,18 @@ void SettingsDialog::restoreDefaults(const QString& pageObjectName) {
     if (m_trayAlwaysShow)    { QSignalBlocker b(m_trayAlwaysShow);    m_trayAlwaysShow->setChecked(true); }
     if (m_trayClipboardCard) { QSignalBlocker b(m_trayClipboardCard); m_trayClipboardCard->setChecked(true); }
     if (m_trayHotkey)        { QSignalBlocker b(m_trayHotkey);        m_trayHotkey->setChecked(false); }
-    if (m_shotGlobalHotkey)  { QSignalBlocker b(m_shotGlobalHotkey);  m_shotGlobalHotkey->setChecked(true); }
-    if (m_shotHotkeyPreset)  {
-        QSignalBlocker b(m_shotHotkeyPreset);
-        m_shotHotkeyPreset->setCurrentIndex(0);
-        m_shotHotkeyPreset->setEnabled(true);
+    setScreenshotHotkeyHint({}, {});
+    syncScreenshotHotkeyControls();
+    if (auto* bus = m_ctx ? m_ctx->eventBus() : nullptr) {
+        QVariantMap payload;
+        payload.insert(QStringLiteral("id"),
+                       QStringLiteral("com.janus.screenshot.capture-region"));
+        payload.insert(QStringLiteral("shortcut"), QStringLiteral("Ctrl+Shift+S"));
+        payload.insert(QStringLiteral("fromGlobalHotkeySettings"), true);
+        bus->publish(QStringLiteral("keybindings.changed"), payload);
     }
     if (m_shotWindowShadow)  { QSignalBlocker b(m_shotWindowShadow);  m_shotWindowShadow->setChecked(true); }
+    if (m_shotAutoOcrIndex)  { QSignalBlocker b(m_shotAutoOcrIndex);  m_shotAutoOcrIndex->setChecked(true); }
     if (m_shotArchiveFormat) { QSignalBlocker b(m_shotArchiveFormat); m_shotArchiveFormat->setCurrentIndex(0); }
     if (m_shotRetentionDays) { QSignalBlocker b(m_shotRetentionDays); m_shotRetentionDays->setCurrentIndex(1); }
     if (m_shotMaxSpaceGb)    { QSignalBlocker b(m_shotMaxSpaceGb);    m_shotMaxSpaceGb->setCurrentIndex(1); }

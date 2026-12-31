@@ -15,6 +15,7 @@
 #include "janus/plugin/IThemeService.h"
 #include "janus/plugin/ServiceLocator.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -2862,6 +2863,135 @@ private slots:
         seg->setCurrentIndex(segWas == 0 ? 1 : 0);
         QVERIFY(tag->isVisibleTo(&dlg));
         seg->setCurrentIndex(segWas);   // 回写原值,防跨用例污染
+    }
+
+    void screenshotHotkeyCustomRecordSyncsKeysAndTrayPages() {
+        for (const char* k : {"screenshot/globalHotkeyEnabled",
+                              "screenshot/globalHotkeyPreset",
+                              "screenshot/globalHotkeySequence",
+                              "keybindings/overrides/com.janus.screenshot.capture-region"}) {
+            m_cfg->remove(QLatin1String(k));
+        }
+        janus::plugin::Command mgrCmd;
+        mgrCmd.id = QStringLiteral("com.janus.keybindings.manager");
+        mgrCmd.title = QStringLiteral("快捷键管理器");
+        mgrCmd.trigger = [] {};
+        m_ctx->commands()->registerCommand(mgrCmd);
+
+        QList<bool> suspendEvents;
+        const auto subId = m_ctx->eventBus()->subscribe(
+            QStringLiteral("screenshot.hotkeySuspend"),
+            [&suspendEvents](const QVariantMap& payload) {
+                suspendEvents.push_back(payload.value(QStringLiteral("suspended")).toBool());
+            });
+        const auto unsub = qScopeGuard([&] {
+            m_ctx->eventBus()->unsubscribe(subId);
+            m_ctx->commands()->unregisterCommand(mgrCmd.id);
+            for (const char* k : {"screenshot/globalHotkeyEnabled",
+                                  "screenshot/globalHotkeyPreset",
+                                  "screenshot/globalHotkeySequence",
+                                  "keybindings/overrides/com.janus.screenshot.capture-region"}) {
+                m_cfg->remove(QLatin1String(k));
+            }
+        });
+
+        SettingsDialog dlg(m_ctx);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.showPage(QStringLiteral("快捷键"));
+
+        auto* traySw    = dlg.findChild<QCheckBox*>(QStringLiteral("screenshotGlobalHotkey"));
+        auto* trayCombo = dlg.findChild<QComboBox*>(QStringLiteral("screenshotHotkeyPreset"));
+        auto* trayRec   = dlg.findChild<QPushButton*>(QStringLiteral("screenshotHotkeyRecordBtn"));
+        auto* trayHint  = dlg.findChild<QLabel*>(QStringLiteral("screenshotHotkeyHint"));
+        auto* keysSw    = dlg.findChild<QCheckBox*>(QStringLiteral("keysScreenshotGlobalHotkey"));
+        auto* keysCombo = dlg.findChild<QComboBox*>(QStringLiteral("keysScreenshotHotkeyPreset"));
+        auto* keysRec   = dlg.findChild<QPushButton*>(QStringLiteral("keysScreenshotHotkeyRecordBtn"));
+        auto* keysHint  = dlg.findChild<QLabel*>(QStringLiteral("keysScreenshotHotkeyHint"));
+        QVERIFY(traySw && trayCombo && trayRec && trayHint);
+        QVERIFY(keysSw && keysCombo && keysRec && keysHint);
+        QVERIFY(traySw->isChecked() && keysSw->isChecked());
+        QCOMPARE(trayCombo->currentData().toString(), QStringLiteral("ctrl_shift_s"));
+        QCOMPARE(keysCombo->currentData().toString(), QStringLiteral("ctrl_shift_s"));
+
+        QSignalSpy traySpy(&dlg, &SettingsDialog::trayConfigChanged);
+
+        // 1. Negative path: bare typing keys ('S', 'Shift+S') must be rejected without hijacking input;
+        //    Esc cancels capture without closing SettingsDialog.
+        keysRec->click();
+        QCOMPARE(suspendEvents, QList<bool>{true});
+        QTest::keyClick(keysRec, Qt::Key_S, Qt::NoModifier);
+        QCOMPARE(m_cfg->get(QStringLiteral("screenshot/globalHotkeyPreset"),
+                            QStringLiteral("ctrl_shift_s")).toString(),
+                 QStringLiteral("ctrl_shift_s"));
+        QVERIFY(!keysHint->isHidden());
+        QVERIFY(!keysHint->text().isEmpty());
+
+        QTest::keyClick(keysRec, Qt::Key_S, Qt::ShiftModifier);
+        QCOMPARE(m_cfg->get(QStringLiteral("screenshot/globalHotkeyPreset"),
+                            QStringLiteral("ctrl_shift_s")).toString(),
+                 QStringLiteral("ctrl_shift_s"));
+
+        QTest::keyClick(keysRec, Qt::Key_Escape, Qt::NoModifier);
+        QVERIFY(dlg.isVisible());   // Esc only cancels hotkey capture, never rejects dialog!
+        QCOMPARE(suspendEvents, (QList<bool>{true, false}));
+
+        auto* cfg = m_ctx->config();
+        // 2. Happy path: shifted number normalization (Ctrl+Shift+1 delivered as Qt::Key_Exclam)
+        //    and arbitrary custom chord (Alt+Q) sync across both pages & keybindings override.
+        keysRec->click();
+        QTest::keyClick(keysRec, Qt::Key_Exclam, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeyPreset")).toString(),
+                 QStringLiteral("custom"));
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeySequence")).toString(),
+                 QStringLiteral("Ctrl+Shift+1"));
+        QCOMPARE(trayCombo->currentData().toString(), QStringLiteral("custom"));
+        QCOMPARE(keysCombo->currentData().toString(), QStringLiteral("custom"));
+
+        keysRec->click();
+        QTest::keyClick(keysRec, Qt::Key_Q, Qt::AltModifier);
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeyPreset")).toString(),
+                 QStringLiteral("custom"));
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeySequence")).toString(),
+                 QStringLiteral("Alt+Q"));
+        QCOMPARE(cfg->get(QStringLiteral("keybindings/overrides/com.janus.screenshot.capture-region")).toString(),
+                 QStringLiteral("Alt+Q"));
+        QVERIFY(trayCombo->currentText().contains(QStringLiteral("自定义")));
+        QCOMPARE(trayCombo->currentText(), keysCombo->currentText());
+        QVERIFY(keysHint->isHidden() && trayHint->isHidden());
+        QVERIFY(traySpy.count() >= 2);
+
+        // 3. Negative path: OS conflict status event surfaces inline warning on both pages.
+        m_ctx->eventBus()->publish(
+            QStringLiteral("screenshot.hotkeyStatus"),
+            QVariantMap{{QStringLiteral("enabled"), true},
+                        {QStringLiteral("ok"), false},
+                        {QStringLiteral("nativeText"), QStringLiteral("Alt+Q")}});
+        QVERIFY(!keysHint->isHidden() && keysHint->text().contains(QStringLiteral("Alt+Q")));
+        QVERIFY(!trayHint->isHidden() && trayHint->text().contains(QStringLiteral("Alt+Q")));
+
+        // 4. External KeybindingsDialog edit syncs back into SettingsDialog live.
+        m_ctx->eventBus()->publish(
+            QStringLiteral("keybindings.changed"),
+            QVariantMap{{QStringLiteral("id"), QStringLiteral("com.janus.screenshot.capture-region")},
+                        {QStringLiteral("shortcut"), QStringLiteral("F2")}});
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeyPreset")).toString(),
+                 QStringLiteral("custom"));
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeySequence")).toString(),
+                 QStringLiteral("F2"));
+        QVERIFY(keysCombo->currentText().contains(QStringLiteral("F2")));
+        QCOMPARE(trayCombo->currentText(), keysCombo->currentText());
+
+        // 5. Restore defaults clears custom sequence & override and resets both pages to Ctrl+Shift+S.
+        dlg.restoreDefaults();
+        QCOMPARE(cfg->get(QStringLiteral("screenshot/globalHotkeyPreset")).toString(),
+                 QStringLiteral("ctrl_shift_s"));
+        QVERIFY(!cfg->get(QStringLiteral("screenshot/globalHotkeySequence")).isValid());
+        QVERIFY(!cfg->get(QStringLiteral("keybindings/overrides/com.janus.screenshot.capture-region")).isValid());
+        QCOMPARE(trayCombo->currentData().toString(), QStringLiteral("ctrl_shift_s"));
+        QCOMPARE(keysCombo->currentData().toString(), QStringLiteral("ctrl_shift_s"));
+        QCOMPARE(trayCombo->count(), 4);
+        QCOMPARE(keysCombo->count(), 4);
     }
 
     // ---- 视觉快照导出(人工目检用,非断言) ----

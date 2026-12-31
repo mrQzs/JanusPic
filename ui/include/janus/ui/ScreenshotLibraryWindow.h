@@ -32,6 +32,11 @@ namespace janus::core {
 class ICoreContext;
 }
 
+namespace janus::uikit {
+class PinWindow;
+class VectorAnnotationDoc;
+}
+
 namespace janus::ui {
 
 class JANUS_UI_API ScreenshotLibraryWindow final : public QWidget {
@@ -52,7 +57,13 @@ public:
 
     void selectAllRecords();
     bool selectRecordById(qint64 id);
+    bool locateRecord(qint64 recordId, const QString& origPath = {});
     void openSelectedInViewer();
+    janus::uikit::PinWindow* pinSelectedRecord();
+    bool applyVectorAnnotationToRecord(qint64 id,
+                                       const janus::uikit::VectorAnnotationDoc& doc,
+                                       QString* errorOut = nullptr);
+    bool openInlineAnnotationEditorForSelected();
     bool togglePinSelected();
     bool copySelectedToClipboard();
     bool editTagsForSelected(const QString& newTags);
@@ -116,6 +127,8 @@ private:
     QListWidget*    m_grid = nullptr;
     QLabel*         m_emptyLabel = nullptr;
     QLabel*         m_summaryLabel = nullptr;
+    QPushButton*    m_floatPinBtn = nullptr;
+    QPushButton*    m_editAnnotationBtn = nullptr;
     QPushButton*    m_pinBtn = nullptr;
     QPushButton*    m_copyPngBtn = nullptr;
     QPushButton*    m_exportPngBtn = nullptr;
@@ -130,6 +143,8 @@ private:
     std::thread m_thumbWorker;
 
     janus::plugin::IEventBus::SubscriptionId m_archivedSub = 0;
+    janus::plugin::IEventBus::SubscriptionId m_ocrIndexedSub = 0;
+    janus::plugin::IEventBus::SubscriptionId m_syncChangedSub = 0;
     int  m_displayLimit = 500;
     bool m_applyingTheme = false;
     bool m_updatingFilterCombos = false;

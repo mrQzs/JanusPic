@@ -30,6 +30,9 @@ class AnnotationDialog final : public QDialog {
 public:
     explicit AnnotationDialog(const QImage& source, QWidget* parent = nullptr);
 
+    // M2 非破坏性二次编辑还原:装入已有矢量标注图层并重置撤销栈基线。
+    void setInitialDocument(const Document& initialDoc);
+
     QImage result() const { return m_result; }
     AnnotationCanvas* canvas() { return m_canvas; }
     Document*         document() { return &m_doc; }
@@ -56,6 +59,7 @@ private:
     void refreshLayers();
     void onTextRequested(QPoint imagePoint);
     void onCalloutRequested(QPoint imagePoint);
+    void onEditItemRequested(int id);
     void clearAll();
     void copyImage();
     void applyAndAccept();

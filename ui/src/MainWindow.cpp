@@ -3,6 +3,7 @@
 #include "janus/base/ThreadPoolTuning.h"
 #include "janus/uikit/IHostUiService.h"
 #include "janus/uikit/ICanvasViewportService.h"
+#include "janus/uikit/PinWindowManager.h"
 #include "janus/ui/WindowGeometryPolicy.h"
 #include "WallpaperSetter.h"
 #include "UrlImageFetcher.h"
@@ -1148,8 +1149,14 @@ void MainWindow::closeEvent(QCloseEvent* e) {
         }
     }
     d->m_compareReopenRequested = false;
+    d->m_resident = false;
     d->saveWindowSession();
     if (d->m_slideshow) d->m_slideshow->close();
+    janus::uikit::PinWindowManager::instance().closeAllPins();
+    if (d->m_stagedSeamlessUpdate.isValid()) {
+        d->m_stagedSeamlessUpdate.relaunchAfter = d->m_seamlessRelaunchRequested;
+        d->m_seamlessExitArmed = true;
+    }
     QMainWindow::closeEvent(e);
     // QuitNow 显式退出(一审高1):qOLWC 可能为 false(驻留能力开且此次是
     // 降级/注销路径),accept 不会隐式退——排队显式 quit。requestQuit 路径
@@ -1183,6 +1190,26 @@ void MainWindow::requestRestart() {
     d->m_restartRequested = true;
     requestQuit();
     if (!d->m_quitting) d->m_restartRequested = false;   // 在未保存提示里取消了,或正忙
+}
+
+bool MainWindow::hasArmedSeamlessUpdate() const noexcept {
+    return d->m_seamlessExitArmed && d->m_stagedSeamlessUpdate.isValid();
+}
+
+std::function<bool(qint64)> MainWindow::takeArmedSeamlessUpdateExecutor() const {
+    if (!hasArmedSeamlessUpdate()) return {};
+    const StagedSeamlessUpdate planCopy = d->m_stagedSeamlessUpdate;
+    return [planCopy](qint64 waitPid) {
+        return UpdateInstaller::executeSeamlessExitPlan(planCopy, waitPid);
+    };
+}
+
+void MainWindow::setAllowLocalSilentUpdateForTest(bool allow) {
+    d->m_allowLocalSilentUpdateForTest = allow;
+}
+
+QString MainWindow::stagedSeamlessUpdateVersionForTest() const {
+    return d->m_stagedSeamlessUpdate.isValid() ? d->m_stagedSeamlessUpdate.version : QString{};
 }
 
 
@@ -1319,6 +1346,7 @@ void MainWindow::Impl::enterResidency() {
         if (w == q || !w->isVisible()) continue;
         const Qt::WindowType t = w->windowType();
         if (t == Qt::Popup || t == Qt::ToolTip) continue;
+        if (w->property("janusSurvivesTrayResidency").toBool()) continue;
         w->close();
     }
     // 预读预算钳零:既存帧全逐出 + 在飞预读完成后回填被拒(竞态闭合)。
@@ -1662,7 +1690,23 @@ void MainWindow::Impl::restoreWindowSession() {
 
 
 void MainWindow::showEvent(QShowEvent* e) {
+    // 若外部插件(如后台截图后「在看图器中打开」)直接对宿主调用 show() 而未走 leaveResidencyAndShow(),
+    // 在此兜底同步解除驻留态、恢复帧缓存预算并通知托盘,防止 m_resident 卡死为 true 导致下次点 × 失效。
+    const bool exitedImplicitResidency = d->m_resident;
+    if (exitedImplicitResidency) {
+        d->m_resident = false;
+        d->applyCacheBudgetFromConfig();
+        AnimPlaybackController* ctrl = d->m_view ? d->m_view->animPlayback() : nullptr;
+        if (ctrl && d->m_animWasPlayingBeforeResidency) ctrl->resume();
+        d->m_animWasPlayingBeforeResidency = false;
+        if (d->m_deferredLaunchChecks) {
+            d->m_deferredLaunchChecks = false;
+            QTimer::singleShot(0, this, &MainWindow::onLaunchUpdateCheck);
+            scheduleAssocOnboardingHint();
+        }
+    }
     QMainWindow::showEvent(e);
+    if (exitedImplicitResidency) emit residencyChanged(false);
     if (const auto chrome = UiShellRegistry::windowChromeBridge();
         chrome && chrome->usesCustomFramelessChrome()
         && (chrome->usesNativeTrafficLights()

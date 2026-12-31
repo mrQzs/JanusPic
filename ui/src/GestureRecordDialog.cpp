@@ -107,6 +107,8 @@ GestureRecordDialog::GestureRecordDialog(GestureMap* map, int minSegPx,
     : QDialog(parent), m_map(map), m_minSeg(minSegPx > 0 ? minSegPx : 40) {
     setWindowTitle(qtTrId("录制新手势"));
     setObjectName(QStringLiteral("gestureRecordDialog"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     auto* lay = new QVBoxLayout(this);
 
     m_pad = new RecordPad(this, m_minSeg);

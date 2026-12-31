@@ -29,7 +29,7 @@ DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mo
     if (showBadge) {
         m_badge = new QLabel(this);
         m_badge->setObjectName(QStringLiteral("dialogTitleBadge"));
-        m_badge->setFixedSize(22, 22);
+        m_badge->setFixedSize(24, 24);
         row->addWidget(m_badge);
         row->addSpacing(8);
         refreshBadge();

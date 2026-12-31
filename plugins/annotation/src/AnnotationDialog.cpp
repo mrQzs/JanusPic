@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "AnnotationDialog.h"
+#include "janus/uikit/PngClipboardExporter.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/uikit/IconRepository.h"
@@ -155,6 +156,8 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("annotationDialog"));
     setWindowTitle(qtTrId("标注"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     resize(fh * 64, fh * 42);   // 自适应：字高派生（替换旧固定 1080×700）
 
@@ -206,11 +209,26 @@ AnnotationDialog::AnnotationDialog(const QImage& source, QWidget* parent)
             &AnnotationDialog::onTextRequested);
     connect(m_canvas, &AnnotationCanvas::calloutRequested, this,
             &AnnotationDialog::onCalloutRequested);
+    connect(m_canvas, &AnnotationCanvas::editItemRequested, this,
+            &AnnotationDialog::onEditItemRequested);
 
     setActiveTool(AnnotationCanvas::Tool::Arrow);   // 设计默认：箭头
     m_undoStack.push_back(m_doc);
     m_undoIndex = 0;
     refreshLayers();
+}
+
+void AnnotationDialog::setInitialDocument(const Document& initialDoc) {
+    m_doc = initialDoc;
+    m_undoStack.clear();
+    m_undoStack.push_back(m_doc);
+    m_undoIndex = 0;
+    if (m_canvas) {
+        m_canvas->clearSelection();
+        m_canvas->update();
+    }
+    refreshLayers();
+    updatePanelRows();
 }
 
 QWidget* AnnotationDialog::buildFloatTools(QWidget* host) {
@@ -444,18 +462,19 @@ QWidget* AnnotationDialog::buildStylePanel() {
     }
     lay->addWidget(m_rowCap);
 
-    // B4-03 遮挡 / 模糊:方式 + 强度(遮挡是实块,没有强度)。
+    // B4-03 遮挡 / 模糊 / 马赛克:方式 + 强度(遮挡是实块,没有强度)。
     m_rowBlurMode = panelRow(qtTrId("方式"), panel, &h);
     h->setSpacing(0);
     const struct { QString text; QString name; BlurMode mode; } kBlurs[] = {
-        {qtTrId("模糊"), QStringLiteral("anBlurModeBlur"),  BlurMode::Blur},
-        {qtTrId("遮挡"), QStringLiteral("anBlurModeCover"), BlurMode::Cover},
+        {qtTrId("模糊"),   QStringLiteral("anBlurModeBlur"),   BlurMode::Blur},
+        {qtTrId("遮挡"),   QStringLiteral("anBlurModeCover"),  BlurMode::Cover},
+        {qtTrId("马赛克"), QStringLiteral("anBlurModeMosaic"), BlurMode::Mosaic},
     };
-    for (int k = 0; k < 2; ++k) {
+    for (int k = 0; k < 3; ++k) {
         const auto& b = kBlurs[k];
         auto* seg = new QPushButton(b.text, m_rowBlurMode);
         seg->setObjectName(b.name);
-        segment(seg, k, 2);
+        segment(seg, k, 3);
         seg->setChecked(b.mode == BlurMode::Blur);
         connect(seg, &QPushButton::clicked, this, [this, mode = b.mode]() {
             m_canvas->setBlurMode(mode);
@@ -568,6 +587,11 @@ QWidget* AnnotationDialog::buildStylePanel() {
                 m_canvas->selectId(cur->data(Qt::UserRole).toInt());
                 // 设计语义：点图层行 → 切换到选择工具。
                 setActiveTool(AnnotationCanvas::Tool::Select);
+            });
+    connect(m_layerList, &QListWidget::itemDoubleClicked, this,
+            [this](QListWidgetItem* item) {
+                if (m_restoring || !item) return;
+                onEditItemRequested(item->data(Qt::UserRole).toInt());
             });
     connect(delBtn, &QPushButton::clicked, this,
             [this] { m_canvas->deleteSelected(); });
@@ -713,13 +737,15 @@ void AnnotationDialog::syncBlurRows(bool blur) {
     const BlurMode mode = own ? it->blurMode : m_canvas->blurMode();
     m_blurSeg[0]->setChecked(mode == BlurMode::Blur);
     m_blurSeg[1]->setChecked(mode == BlurMode::Cover);
+    if (m_blurSeg.size() > 2)
+        m_blurSeg[2]->setChecked(mode == BlurMode::Mosaic);
     {
         const QSignalBlocker block(m_blurStrength);
         const int v = own ? it->blurStrength : m_canvas->blurStrength();
-        m_blurStrength->setValue(v);
+        m_blurStrength->setValue(qBound(m_blurStrength->minimum(), v, m_blurStrength->maximum()));
         m_blurStrengthValue->setText(QString::number(v));
     }
-    m_rowBlurStrength->setVisible(mode == BlurMode::Blur);
+    m_rowBlurStrength->setVisible(mode != BlurMode::Cover);
 }
 
 void AnnotationDialog::updateHint() {
@@ -893,6 +919,39 @@ void AnnotationDialog::onCalloutRequested(QPoint imagePoint) {
     m_canvas->addCallout(imagePoint, title, ok ? desc : QString());
 }
 
+void AnnotationDialog::onEditItemRequested(int id) {
+    Item* it = m_doc.mutableItem(id);
+    if (!it) return;
+    if (it->type == Type::Text) {
+        bool ok = false;
+        const QString updated = QInputDialog::getText(
+            this, qtTrId("文字标注"), qtTrId("内容:"),
+            QLineEdit::Normal, it->text, &ok);
+        if (!ok || updated.isEmpty() || updated == it->text) return;
+        it->text = updated;
+        pushUndoSnapshot();
+        m_canvas->update();
+        refreshLayers();
+    } else if (it->type == Type::Callout) {
+        bool ok = false;
+        const QString title = QInputDialog::getText(
+            this, qtTrId("气泡标注"), qtTrId("标题:"),
+            QLineEdit::Normal, it->text, &ok);
+        if (!ok || title.isEmpty()) return;
+        bool okDesc = false;
+        const QString desc = QInputDialog::getText(
+            this, qtTrId("气泡标注"), qtTrId("描述（可空）:"),
+            QLineEdit::Normal, it->text2, &okDesc);
+        const QString nextDesc = okDesc ? desc : it->text2;
+        if (title == it->text && nextDesc == it->text2) return;
+        it->text = title;
+        it->text2 = nextDesc;
+        pushUndoSnapshot();
+        m_canvas->update();
+        refreshLayers();
+    }
+}
+
 void AnnotationDialog::refreshLayers() {
     const int keep = m_canvas->selectedId();
     m_restoring = true;
@@ -980,7 +1039,8 @@ void AnnotationDialog::copyImage() {
     // alpha, omit hidden layers and editor overlays, and leave undo untouched.
     const QImage out = m_doc.flatten(m_source);
     if (out.isNull()) return;
-    QApplication::clipboard()->setImage(out);
+    if (!janus::uikit::PngClipboardExporter::copyRgbaImageToClipboard(out))
+        QApplication::clipboard()->setImage(out);
     // B4-03 copied:画布顶部绿勾轻提示,提示条暂时让位。
     const QString check = QStringLiteral("<span style=\"color:%1;font-weight:700;\">✓</span>&nbsp;&nbsp;")
         .arg(token(this, janus::plugin::ThemeToken::Success).name());

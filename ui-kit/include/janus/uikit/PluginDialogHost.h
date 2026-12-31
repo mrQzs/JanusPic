@@ -118,6 +118,10 @@ public:
         if (options.modality.has_value()) {
             m_dialog->setWindowModality(*options.modality);
         }
+        if (!m_dialog->windowFlags().testFlag(Qt::FramelessWindowHint)
+            && m_dialog->minimumSize() != m_dialog->maximumSize()) {
+            m_dialog->setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+        }
 
         if (options.acquireArchiveLease && ctx) {
             if (auto* nav = ctx->navigator(); nav && nav->isArchiveContext()) {

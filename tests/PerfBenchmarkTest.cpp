@@ -23,6 +23,7 @@
 #include "janus/core/IDocumentSession.h"
 #include "janus/core/IImageSource.h"
 #include "janus/core/IImagePyramid.h"
+#include "janus/core/JxlLosslessCodec.h"
 #include "janus/core/Precision.h"
 #include "janus/core/QuickSaver.h"
 #include "janus/base/ConfigStore.h"
@@ -49,6 +50,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QPainterPath>
 #include <QSaveFile>
 #include <QSet>
 #include <QSysInfo>
@@ -371,6 +374,11 @@ const QStringList& scenes() {
         "imgkernel/clahe-12mp-8bit", "imgkernel/retinex-12mp-8bit",
         "display/hdr-pq16-cpu-tonemap", "display/lut3d-33-bake",
         "archive/cbz-300p-first-frame", "archive/cbz-300p-full-index",
+        "codec/screenshot-png-vs-jxl-lossless",
+        "codec/screenshot-png-lossless-1080p",
+        "codec/screenshot-jxl-lossless-e1-1080p",
+        "codec/screenshot-jxl-lossless-e2-1080p",
+        "codec/screenshot-jxl-lossless-e3-1080p",
         "leak/open-close-png16-x300"
     };
     return value;
@@ -778,6 +786,120 @@ public:
                 for (const QString& d : createdDirs) QDir(d).removeRecursively();
             }
             QFile::remove(cbzFile);
+            return;
+        }
+        if (id.startsWith("codec/screenshot-")) {
+            // Realistic 1920x1080 4-channel RGBA desktop window capture fixture (guiless QPainter):
+            // transparent rounded corners (A==0 with non-zero RGB), 16-ring translucent drop shadow,
+            // dark IDE gradient chrome, radial hero preview card, and anti-aliased UI token bars.
+            constexpr int sw = 1920, sh = 1080;
+            QImage shot(sw, sh, QImage::Format_RGBA8888);
+            shot.fill(QColor(36, 41, 52, 0));
+            const QRect winRect(24, 24, sw - 48, sh - 48);
+            {
+                QPainter p(&shot);
+                p.setRenderHint(QPainter::Antialiasing, true);
+                for (int r = 16; r >= 1; --r) {
+                    p.setPen(Qt::NoPen);
+                    p.setBrush(QColor(10, 14, 22, (17 - r) * 7));
+                    p.drawRoundedRect(winRect.adjusted(-r, -r + 4, r, r + 4), 12.0 + r * 0.5, 12.0 + r * 0.5);
+                }
+                QPainterPath clip;
+                clip.addRoundedRect(winRect, 10.0, 10.0);
+                p.setClipPath(clip);
+
+                QLinearGradient bgGrad(winRect.topLeft(), winRect.bottomRight());
+                bgGrad.setColorAt(0.0, QColor(22, 26, 35, 255));
+                bgGrad.setColorAt(0.55, QColor(32, 39, 52, 255));
+                bgGrad.setColorAt(1.0, QColor(18, 22, 30, 255));
+                p.fillRect(winRect, bgGrad);
+                p.fillRect(QRect(winRect.left(), winRect.top(), winRect.width(), 40), QColor(38, 44, 56, 255));
+
+                const QRect heroRect(winRect.left() + 28, winRect.top() + 64, 860, sh - 160);
+                QRadialGradient radial(heroRect.center(), 720.0);
+                radial.setColorAt(0.0, QColor(74, 156, 232, 255));
+                radial.setColorAt(0.45, QColor(138, 86, 204, 255));
+                radial.setColorAt(1.0, QColor(28, 42, 68, 255));
+                p.setPen(QPen(QColor(120, 175, 240, 180), 1.5));
+                p.setBrush(radial);
+                p.drawRoundedRect(heroRect, 10.0, 10.0);
+
+                for (int rowIdx = 0, y = winRect.top() + 72; y < winRect.bottom() - 28; y += 22, ++rowIdx) {
+                    int x = heroRect.right() + 28;
+                    for (int tok = 0; tok < 7; ++tok) {
+                        const int w = 36 + ((rowIdx * 31 + tok * 53) % 92);
+                        if (x + w > winRect.right() - 24) break;
+                        const QColor col = (tok % 3 == 0) ? QColor(112, 198, 252, 235)
+                                         : ((tok % 3 == 1) ? QColor(220, 228, 240, 225)
+                                                           : QColor(142, 220, 172, 230));
+                        p.setPen(Qt::NoPen);
+                        p.setBrush(col);
+                        p.drawRoundedRect(QRectF(x, y, w, 10), 3.0, 3.0);
+                        x += w + 12;
+                    }
+                }
+            }
+            for (int y = 0; y < 14; ++y) {
+                uchar* row = shot.scanLine(y);
+                for (int x = 0; x < 14; ++x) {
+                    uchar* px = row + x * 4;
+                    if (px[3] == 0) {
+                        px[0] = uchar((x * 37 + y * 13 + 173) & 0xFF);
+                        px[1] = uchar((x * 59 + y * 29 + 91) & 0xFF);
+                        px[2] = uchar((x * 17 + y * 71 + 241) & 0xFF);
+                    }
+                }
+            }
+
+            if (id == "codec/screenshot-png-lossless-1080p") {
+                measure([&] {
+                    QByteArray pngBytes;
+                    const auto st = core::JxlLosslessCodec::encodeLosslessPng(shot, pngBytes, 60);
+                    require(st == core::JxlCodecStatus::Ok && !pngBytes.isEmpty(), "PNG lossless encode failed");
+                    base::perfCounter("benchmark.screenshot.png_bytes", pngBytes.size());
+                    return shot;
+                });
+            } else if (id == "codec/screenshot-png-vs-jxl-lossless") {
+                QByteArray refPng;
+                require(core::JxlLosslessCodec::encodeLosslessPng(shot, refPng, 60) == core::JxlCodecStatus::Ok,
+                        "Reference PNG lossless encode failed");
+                measure([&] {
+                    core::JxlEncodeOptions opts;
+                    opts.effort = 2;
+                    opts.keepInvisibleRgb = true;
+                    const auto enc = core::JxlLosslessCodec::encodeForArchive(
+                        shot, core::ScreenshotArchiveFormat::LosslessJxl, opts, /*allowPngFallback=*/true);
+                    require(enc.ok() && !enc.bytes.isEmpty(), "Archive encode failed");
+                    base::perfCounter("benchmark.screenshot.png_bytes", refPng.size());
+                    base::perfCounter("benchmark.screenshot.archive_bytes", enc.bytes.size());
+                    QImage roundtrip;
+                    if (enc.actualFormat == core::ScreenshotArchiveFormat::LosslessJxl) {
+                        require(core::JxlLosslessCodec::decodeJxlToRgba(enc.bytes, roundtrip)
+                                    == core::JxlCodecStatus::Ok,
+                                "JXL decode failed");
+                    } else {
+                        require(core::JxlLosslessCodec::decodePngToRgba(enc.bytes, roundtrip)
+                                    == core::JxlCodecStatus::Ok,
+                                "PNG fallback decode failed");
+                    }
+                    require(roundtrip.size() == shot.size()
+                                && std::memcmp(roundtrip.constScanLine(0), shot.constScanLine(0), size_t(sw * 4)) == 0,
+                            "Lossless roundtrip mismatch on transparent row 0");
+                    return roundtrip;
+                });
+            } else {
+                const int effort = id.contains("-e1-") ? 1 : (id.contains("-e3-") ? 3 : 2);
+                measure([&] {
+                    core::JxlEncodeOptions opts;
+                    opts.effort = effort;
+                    opts.keepInvisibleRgb = true;
+                    const auto enc = core::JxlLosslessCodec::encodeForArchive(
+                        shot, core::ScreenshotArchiveFormat::LosslessJxl, opts, /*allowPngFallback=*/true);
+                    require(enc.ok() && !enc.bytes.isEmpty(), "JXL lossless encode failed");
+                    base::perfCounter("benchmark.screenshot.jxl_bytes", enc.bytes.size());
+                    return shot;
+                });
+            }
             return;
         }
         if (id.startsWith("imgkernel/")) {

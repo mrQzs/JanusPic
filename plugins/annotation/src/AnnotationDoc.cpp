@@ -38,9 +38,30 @@ QRect boundingRect(const Item& it) {
         return QRect(it.points.first() - QPoint(r, r),
                      QSize(2 * r, 2 * r));
     }
+    if (it.type == Type::Text) {
+        static const QImage s_refImg(1, 1, QImage::Format_RGBA8888);
+        QFont f;
+        f.setPointSize(qMax(1, it.fontPointSize));
+        const QFontMetrics fm(f, &s_refImg);
+        const QStringList lines = it.text.isEmpty()
+            ? QStringList{QStringLiteral("T")}
+            : it.text.split(QLatin1Char('\n'));
+        const QPoint anchor = it.points.first();
+        const int lineStep = fm.lineSpacing();
+        QRect box(anchor.x(), anchor.y() - fm.ascent(), 8, fm.height());
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString& ln = lines[i];
+            const QPoint base(anchor.x(), anchor.y() + i * lineStep);
+            const int adv = qMax(8, fm.horizontalAdvance(ln));
+            box = box.united(QRect(base.x(), base.y() - fm.ascent(), adv, fm.height()));
+            if (!ln.isEmpty())
+                box = box.united(fm.boundingRect(ln).translated(base));
+        }
+        return box.adjusted(-6, -4, 6, 4);
+    }
     QRect r(it.points.first(), it.points.first());
     for (const QPoint& p : it.points) r = r.united(QRect(p, p));
-    const int pad = qMax(it.lineWidth, it.type == Type::Text ? it.fontPointSize : 4);
+    const int pad = qMax(it.lineWidth, 4);
     return r.adjusted(-pad, -pad, pad, pad);
 }
 
@@ -71,6 +92,18 @@ bool hitsItem(const Item& it, const QPoint& p) {
             if (distToSegment(fp, it.points[i - 1], it.points[i]) <= tol) return true;
         return false;
     case Type::Highlight:
+        if (it.highlightStroke || it.points.size() > 2) {
+            const double hiTol = qMax(12, it.lineWidth * 4) / 2.0 + 3.0;
+            if (it.points.size() == 1)
+                return std::hypot(fp.x() - it.points[0].x(), fp.y() - it.points[0].y()) <= hiTol;
+            for (int i = 1; i < it.points.size(); ++i)
+                if (distToSegment(fp, it.points[i - 1], it.points[i]) <= hiTol) return true;
+            return false;
+        }
+        if (it.points.size() >= 2)
+            return QRect(it.points[0], it.points[1]).normalized()
+                .adjusted(-tol, -tol, tol, tol).contains(p);
+        return false;
     case Type::Blur:
         // 区域型标注：整个矩形区域命中。
         if (it.points.size() >= 2)
@@ -159,7 +192,60 @@ void obscureRegion(QImage& out, const Item& it) {
         QPainter(&out).fillRect(region, QColor(0x1c, 0x24, 0x30));   // 设计「墨」
         return;
     }
+    if (it.blurMode == BlurMode::Mosaic) {
+        if (region.width() < 2 || region.height() < 2) return;
+        const int cell = qBound(2, it.blurStrength, 64);
+        for (int by = region.top(); by <= region.bottom(); by += cell) {
+            const int yEnd = qMin(by + cell - 1, region.bottom());
+            for (int bx = region.left(); bx <= region.right(); bx += cell) {
+                const int xEnd = qMin(bx + cell - 1, region.right());
+                qint64 sr = 0, sg = 0, sb = 0, count = 0;
+                for (int y = by; y <= yEnd; ++y) {
+                    for (int x = bx; x <= xEnd; ++x) {
+                        const QColor c = out.pixelColor(x, y);
+                        sr += c.red();
+                        sg += c.green();
+                        sb += c.blue();
+                        ++count;
+                    }
+                }
+                if (count <= 0) continue;
+                const int ar = int(sr / count), ag = int(sg / count), ab = int(sb / count);
+                for (int y = by; y <= yEnd; ++y) {
+                    for (int x = bx; x <= xEnd; ++x) {
+                        QColor dst = out.pixelColor(x, y);
+                        dst.setRgb(ar, ag, ab, dst.alpha());
+                        out.setPixelColor(x, y, dst);
+                    }
+                }
+            }
+        }
+        return;
+    }
     blurRegion(out, region, it.blurStrength);
+}
+
+QPainterPath buildSmoothFreehandPath(const QVector<QPoint>& pts) {
+    QPainterPath path;
+    if (pts.isEmpty()) return path;
+    path.moveTo(QPointF(pts.first()));
+    if (pts.size() == 1) {
+        path.lineTo(QPointF(pts.first()) + QPointF(0.01, 0.0));
+        return path;
+    }
+    if (pts.size() == 2) {
+        path.lineTo(QPointF(pts[1]));
+        return path;
+    }
+    const int n = int(pts.size());
+    for (int i = 0; i < n - 1; ++i) {
+        const QPointF p0(pts[qMax(0, i - 1)]);
+        const QPointF p1(pts[i]);
+        const QPointF p2(pts[i + 1]);
+        const QPointF p3(pts[qMin(n - 1, i + 2)]);
+        path.cubicTo(p1 + (p2 - p0) / 6.0, p2 - (p3 - p1) / 6.0, p2);
+    }
+    return path;
 }
 
 void drawItem(QPainter& p, const Item& it) {
@@ -194,19 +280,41 @@ void drawItem(QPainter& p, const Item& it) {
             p.drawEllipse(QRect(it.points[0], it.points[1]).normalized());
         break;
     case Type::Freehand: {
-        QPainterPath path(it.points.first());
-        for (int i = 1; i < it.points.size(); ++i) path.lineTo(it.points[i]);
         p.setBrush(Qt::NoBrush);
-        p.drawPath(path);
+        if (it.smooth && it.points.size() >= 3) {
+            p.drawPath(buildSmoothFreehandPath(it.points));
+        } else {
+            QPainterPath path(it.points.first());
+            for (int i = 1; i < it.points.size(); ++i) path.lineTo(it.points[i]);
+            p.drawPath(path);
+        }
         break;
     }
     case Type::Text: {
         QFont f = p.font();
         f.setPointSize(qMax(1, it.fontPointSize));
         p.setFont(f);
+        if (it.text.contains(QLatin1Char('\n'))) {
+            const QFontMetrics fm = p.fontMetrics();
+            const QStringList lines = it.text.split(QLatin1Char('\n'));
+            if (it.textBackplate) {
+                const QRect plate = boundingRect(it);
+                p.save();
+                p.setPen(Qt::NoPen);
+                p.setBrush(QColor(24, 28, 36, 158));
+                p.drawRoundedRect(plate, 4, 4);
+                p.restore();
+                p.setPen(pen);
+            }
+            const QPoint basePt = it.points.first();
+            const int step = fm.lineSpacing();
+            for (int i = 0; i < lines.size(); ++i)
+                p.drawText(QPoint(basePt.x(), basePt.y() + i * step), lines[i]);
+            break;
+        }
         if (it.textBackplate) {
             // 文字底色板：深色胶囊衬底保证可读性（设计默认勾选）。
-            const QFontMetrics fm(f);
+            const QFontMetrics fm = p.fontMetrics();
             const QRect tr = fm.boundingRect(it.text);
             QRect plate = tr.translated(it.points.first());
             plate.adjust(-6, -3, 6, 3);
@@ -221,8 +329,21 @@ void drawItem(QPainter& p, const Item& it) {
         break;
     }
     case Type::Highlight:
-        // 高亮马克笔：正片叠底半透明矩形（设计 multiply + opacity .5）。
-        if (it.points.size() >= 2) {
+        // 高亮马克笔：正片叠底半透明矩形或路径描边。
+        if (it.highlightStroke || it.points.size() > 2) {
+            p.save();
+            p.setCompositionMode(QPainter::CompositionMode_Multiply);
+            p.setOpacity(qBound(0.0, it.opacity, 1.0) * 0.5);
+            QPen hiPen(it.color, qMax(12, it.lineWidth * 4), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+            p.setPen(hiPen);
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(it.smooth ? buildSmoothFreehandPath(it.points) : [&] {
+                QPainterPath path(it.points.first());
+                for (int i = 1; i < it.points.size(); ++i) path.lineTo(it.points[i]);
+                return path;
+            }());
+            p.restore();
+        } else if (it.points.size() >= 2) {
             p.save();
             p.setCompositionMode(QPainter::CompositionMode_Multiply);
             p.setOpacity(qBound(0.0, it.opacity, 1.0) * 0.5);
@@ -373,9 +494,19 @@ QImage Document::flatten(const QImage& base) const {
     // 位深无关),出口转回非预乘;8-bit 路径不变。保真边界:不透明像素
     // 预乘往返位级无损;半透明像素 unpremul 舍入随 1/alpha 放大,不承诺
     // 位级保真(照片底图通常全不透明)。
+    const qreal origDpr = base.devicePixelRatio();
+    const int origDpmX = base.dotsPerMeterX();
+    const int origDpmY = base.dotsPerMeterY();
     const bool deep = janus::core::isDeepColor(base);
     QImage out = base.convertToFormat(deep ? QImage::Format_RGBA64_Premultiplied
                                            : QImage::Format_ARGB32);
+    // Document coordinates and font metrics are physical pixels [0..width()-1, 0..height()-1]
+    // at default QImage DPI; reset working buffer DPR to 1.0 and default dotsPerMeter so
+    // QPainter and blurRegion() do not double-scale on HiDPI or custom-pHYs base images.
+    out.setDevicePixelRatio(1.0);
+    const QImage defaultDpiProbe(1, 1, QImage::Format_ARGB32);
+    out.setDotsPerMeterX(defaultDpiProbe.dotsPerMeterX());
+    out.setDotsPerMeterY(defaultDpiProbe.dotsPerMeterY());
     QPainter p(&out);
     p.setRenderHint(QPainter::Antialiasing, false);   // 像素级断言需关抗锯齿
     for (const auto& e : m_entries) {                 // 自底向上
@@ -395,7 +526,14 @@ QImage Document::flatten(const QImage& base) const {
         p.restore();
     }
     p.end();
-    return deep ? out.convertToFormat(QImage::Format_RGBA64) : out;
+    QImage result = deep ? out.convertToFormat(QImage::Format_RGBA64) : out;
+    if (origDpmX > 0)
+        result.setDotsPerMeterX(origDpmX);
+    if (origDpmY > 0)
+        result.setDotsPerMeterY(origDpmY);
+    if (std::isfinite(origDpr) && origDpr > 0.0)
+        result.setDevicePixelRatio(origDpr);
+    return result;
 }
 
 }  // namespace annotation

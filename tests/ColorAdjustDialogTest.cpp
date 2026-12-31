@@ -84,6 +84,43 @@ private slots:
         QVERIFY(dlg->params().isIdentity());
         delete dlg;
     }
+
+    void dialogSupportsMaximizeAndScalesHighResPreviewWithoutUpscalingSmallImages() {
+        // 1. High-resolution image: Maximize button enabled + preview grows dynamically with window resize.
+        QImage hiRes(2400, 1600, QImage::Format_ARGB32);
+        hiRes.fill(QColor(80, 130, 200));
+        auto* dlg = new ColorAdjustDialog(hiRes, {}, {}, {});
+        const auto cleanupHi = qScopeGuard([&] { delete dlg; });
+        QVERIFY(dlg->windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
+        QVERIFY(dlg->isSizeGripEnabled());
+
+        dlg->resize(1000, 640);
+        dlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(dlg));
+        auto* preview = dlg->findChild<QLabel*>(QStringLiteral("caPreview"));
+        QVERIFY(preview);
+        QTRY_VERIFY_WITH_TIMEOUT(!preview->pixmap().isNull(), 3000);
+        const QSize smallStagePixmap = preview->pixmap().deviceIndependentSize().toSize();
+        QVERIFY(smallStagePixmap.width() > 240);
+
+        dlg->resize(1680, 1020);
+        QCoreApplication::processEvents();
+        QTRY_VERIFY_WITH_TIMEOUT(
+            preview->pixmap().deviceIndependentSize().width() > smallStagePixmap.width() + 200,
+            2000);
+
+        // 2. Boundary / negative guard: small 180x120 image must NOT be upscaled blurry past 100%.
+        QImage tiny(180, 120, QImage::Format_ARGB32);
+        tiny.fill(QColor(180, 90, 60));
+        ColorAdjustDialog tinyDlg(tiny, {}, {}, {});
+        tinyDlg.resize(1400, 900);
+        tinyDlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&tinyDlg));
+        auto* tinyPreview = tinyDlg.findChild<QLabel*>(QStringLiteral("caPreview"));
+        QVERIFY(tinyPreview);
+        QTRY_VERIFY_WITH_TIMEOUT(!tinyPreview->pixmap().isNull(), 3000);
+        QCOMPARE(tinyPreview->pixmap().deviceIndependentSize().toSize(), QSize(180, 120));
+    }
 };
 
 // B7-T4:调色参数全部字段(含曲线与 HSL)往返后渲染逐位一致;明细只列改过的项。

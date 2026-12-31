@@ -283,8 +283,8 @@ void RawDevelopDialog::renderPreview() {
         painter.setPen(QPen(QColor(255, 255, 255, 200), 1));
         painter.drawLine(shown.width() / 2, 0, shown.width() / 2, shown.height());
     }
-    const QSize box = m_preview->size().isEmpty() ? QSize(640, 480) : m_preview->size();
-    m_preview->setPixmap(QPixmap::fromImage(shown.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    janus::uikit::presentFittedPreview(
+        m_preview, shown, m_fullSize.isValid() && !m_fullSize.isEmpty() ? m_fullSize : shown.size());
     m_tag->setTag(decoded ? qtTrId("全尺寸 · %1 × %2").arg(m_fullSize.width()).arg(m_fullSize.height())
                           : qtTrId("预览 · 内嵌 JPEG %1 px").arg(qMax(m_embedded.width(), m_embedded.height())));
 }

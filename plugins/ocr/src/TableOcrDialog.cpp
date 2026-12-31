@@ -42,6 +42,8 @@ TableOcrDialog::TableOcrDialog(const QImage& image, Options options, QWidget* pa
       m_request(new TableOcrRequest(this)) {
     setObjectName(QStringLiteral("tableOcrDialog"));
     setWindowTitle(qtTrId("表格识别（联网）"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     resize(fh * 56, fh * 34);
 

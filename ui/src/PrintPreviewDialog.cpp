@@ -152,6 +152,8 @@ PrintPreviewDialog::PrintPreviewDialog(const QStringList& paths,
         std::clamp(m_opt.paperIndex, 0, int(papers().size()) - 1);
     setObjectName(QStringLiteral("printPreviewDialog"));
     setWindowTitle(qtTrId("打印预览"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     m_imageCache.setMaxCost(64 * 1024);   // ~64MB（cost 单位 KB）
 
     // 参考尺寸按字体度量派生,再夹到当前屏可用区:大字号缩放或小屏下 fh*72×fh*42

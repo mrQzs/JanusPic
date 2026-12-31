@@ -4,17 +4,21 @@
 
 #include <QImage>
 #include <QObject>
+#include <QRect>
 #include <QString>
 #include <memory>
 
 class QWidget;
 
+namespace janus::base { class IConfigStore; }
+namespace janus::plugin { class IServiceLocator; }
+
 namespace janus::uikit {
 
-enum class ScreenshotMode { Region, Window, FullScreen };
+enum class ScreenshotMode { Region, Window, FullScreen, ScrollRegion };
 
-// B4-01 选区工具条的去向:标注(原流程,发 captured)、只复制、另存为(发 captureRequested)。
-enum class ScreenshotAction { Annotate, Copy, Save };
+// B4-01 / M2 选区工具条的去向:标注工作台(发 captured)、复制完成、另存为、置顶贴图、仅在看图器打开(发 captureRequested)。
+enum class ScreenshotAction { Annotate, Copy, Save, Pin, OpenInViewer };
 
 struct ScreenshotCaptureOptions {
     ScreenshotMode mode = ScreenshotMode::Region;
@@ -22,10 +26,16 @@ struct ScreenshotCaptureOptions {
     int            delaySeconds = 0;            // 0, 3, or 5 seconds non-blocking countdown
     bool           windowIncludeShadow = true;  // 4-channel RGBA soft drop shadow on Window capture
     bool           windowRoundedCorners = true; // Anti-aliased transparent rounded corners
+    janus::base::IConfigStore*     configStore = nullptr; // Per-tool inline annotation style memory
+    janus::plugin::IServiceLocator* services   = nullptr; // Lazy IOcrService / IQrCodeService lookup
 };
 
 struct ScreenshotCaptureOutcome {
-    QImage           image;
+    QImage           image;               // Composited RGBA image (with inline annotations flattened if any)
+    QImage           rawBaseImage;        // Un-burned clean RGBA base image for lossless .jxl archival
+    QString          annotationJson;      // Non-empty schemaVersion:1 vector annotation JSON when annotated
+    QString          ocrText;             // Pre-extracted OCR/QR text when recognized interactively on overlay
+    QRect            selectionGlobalRect; // Global logical desktop rectangle of the captured region
     ScreenshotAction action = ScreenshotAction::Annotate;
     QString          sourceApp;
     QString          windowTitle;

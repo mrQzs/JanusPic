@@ -38,3 +38,7 @@ harmony/entry/libs/
 harmony/entry/src/main/resources/rawfile/*.qm
 harmony/entry/src/main/resources/rawfile/plugins/
 harmony/entry/src/main/resources/rawfile/licenses/
+
+# Precompressed Nginx gzip_static companions (generated during website deploy)
+website/**/*.gz
+website/*.gz

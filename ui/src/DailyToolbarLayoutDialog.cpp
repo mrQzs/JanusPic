@@ -64,6 +64,7 @@ QString toolLabel(const QString& id) {
     if (id == QLatin1String("rotateRight")) return qtTrId("向右旋转 90°");
     if (id == QLatin1String("slideshow")) return qtTrId("幻灯片放映");
     if (id == QLatin1String("compare")) return qtTrId("对比选片");
+    if (id == QLatin1String("screenshotLibrary")) return qtTrId("截屏专栏");
     if (id == QLatin1String("find")) return qtTrId("查找文件名");
     if (id == QLatin1String("history")) return qtTrId("浏览历史");
     if (id == QLatin1String("saveCopy")) return qtTrId("安全另存");
@@ -87,6 +88,7 @@ QString dailyIcon(const QString& id) {
     if (id == QLatin1String("slideshow")) return QStringLiteral("play");
     if (id == QLatin1String("compare") || id == QLatin1String("beforeAfter"))
         return QStringLiteral("compare");
+    if (id == QLatin1String("screenshotLibrary")) return QStringLiteral("collection");
     if (id == QLatin1String("find")) return QStringLiteral("search");
     if (id == QLatin1String("history")) return QStringLiteral("clock");
     if (id == QLatin1String("saveCopy")) return QStringLiteral("save");

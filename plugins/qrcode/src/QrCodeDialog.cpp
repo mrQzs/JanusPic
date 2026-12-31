@@ -86,6 +86,8 @@ QrCodeDialog::QrCodeDialog(const QImage& source, Page page, QWidget* parent)
     : QDialog(parent), m_source(source) {
     setObjectName(QStringLiteral("qrCodeDialog"));
     setWindowTitle(qtTrId("二维码"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     // B4-06:约 600 宽;关闭交给标题栏与 Esc,底部不再放「关闭」。
     resize(fontMetrics().height() * 35, fontMetrics().height() * 30);
     m_pool.setMaxThreadCount(1);

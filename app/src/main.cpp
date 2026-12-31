@@ -21,6 +21,7 @@
 
 #include "AppPlatformBootstrap.h"
 
+#include <functional>
 #include <memory>
 #include "janus/base/BasePlatformRegistry.h"
 #include "janus/base/ConfigStore.h"
@@ -138,10 +139,13 @@ int main(int argc, char** argv) {
     app.setWindowIcon(QIcon(QStringLiteral(":/app/JanusPic.ico")));
 #endif
 
-    // 「立即重启」:新进程要等这一个把配置写盘、放开单实例锁之后再起,否则会读到旧设置,
-    // 或者当不上主实例。放在 config 之前声明 → 析构晚于它和其后的一切。
+    // 「立即重启」与「退出时无感升级」:新进程/替换器要等当前进程把配置写盘、放开单实例锁与插件句柄之后再起。
+    // 放在 config 与 instanceGuard 之前声明 → 析构晚于它们和其后的一切。
     bool relaunch = false;
-    const auto relaunchOnExit = qScopeGuard([&relaunch] {
+    const qint64 selfPid = QCoreApplication::applicationPid();
+    std::function<bool(qint64)> exitSeamlessUpdateFn;
+    const auto relaunchOnExit = qScopeGuard([&relaunch, &exitSeamlessUpdateFn, selfPid] {
+        if (exitSeamlessUpdateFn && exitSeamlessUpdateFn(selfPid)) return;
         if (relaunch) QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
     });
 
@@ -152,6 +156,15 @@ int main(int argc, char** argv) {
 
     janus::base::ConfigStore config(QStringLiteral("JanusPic"),
                                     QStringLiteral("JanusPic"));
+    // 类 Chrome 默认无感自动升级:首次启动预置开启后台检查与静默预下载(用户若在设置页主动关掉则尊重其配置)。
+    if (!config.get(QStringLiteral("update/checkOnLaunch"), QVariant()).isValid())
+        config.set(QStringLiteral("update/checkOnLaunch"), true);
+    if (!config.get(QStringLiteral("update/silentAutoStage"), QVariant()).isValid())
+        config.set(QStringLiteral("update/silentAutoStage"), true);
+    // 对标 Snipaste / PixPin 常驻快速截图体验:首次启动(或从未手动拨动该开关)默认开启「关闭窗口时最小化到托盘」,
+    // 点击 × 退居托盘零帧缓存常驻并保持全局截图快捷键随时可用(用户在设置页主动关闭后尊重其显式配置)。
+    if (!config.get(QStringLiteral("ui/tray/closeToTray"), QVariant()).isValid())
+        config.set(QStringLiteral("ui/tray/closeToTray"), true);
     janus::base::ScopedNetworkProxyConfig networkProxyGuard(&config);
 
     // Install translations before constructing any widget or plugin.  A CLI
@@ -406,17 +419,13 @@ int main(int argc, char** argv) {
                          &janus::ui::FileBrowserWindow::openImageRequested,
                          &window, [&window](const QString& path) {
                              window.openImage(path);
-                             window.show();
-                             window.raise();
-                             window.activateWindow();
+                             window.leaveResidencyAndShow();
                          });
         QObject::connect(browser.get(),
                          &janus::ui::FileBrowserWindow::openImageInNewTabRequested,
                          &window, [&window](const QString& path) {
                              window.openImageInNewTab(path);
-                             window.show();
-                             window.raise();
-                             window.activateWindow();
+                             window.leaveResidencyAndShow();
                          });
         // F21 浏览器片4:归档内图片 → 看图窗以 archive 上下文打开并定位
         // (id+displayPath 双凭;两窗会话物理隔离,看图窗自抽自管)。
@@ -426,9 +435,7 @@ int main(int argc, char** argv) {
             [&window](const QString& archivePath, int naturalId,
                       const QString& displayPath) {
                 window.openPathInArchive(archivePath, naturalId, displayPath);
-                window.show();
-                window.raise();
-                window.activateWindow();
+                window.leaveResidencyAndShow();
             });
         // F27 片5:视频激活 → 系统默认播放器(设计 T6:看图窗不解视频)。
         QObject::connect(
@@ -559,6 +566,9 @@ int main(int argc, char** argv) {
 
     const int rc = app.exec();
     relaunch = window.restartRequested();
+    if (window.hasArmedSeamlessUpdate()) {
+        exitSeamlessUpdateFn = window.takeArmedSeamlessUpdateExecutor();
+    }
 
     browser.reset();   // 先于 ctx/插件销毁释放浏览窗（其析构会退订 ctx.eventBus()）
     pluginMgr.unloadAll();

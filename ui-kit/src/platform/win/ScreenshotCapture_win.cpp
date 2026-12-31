@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QScreen>
+#include <QThread>
 #include <QTimer>
 
 #include <dwmapi.h>
@@ -57,7 +58,61 @@ bool isCloaked(HWND hwnd) {
            && cloaked != 0;
 }
 
+HMONITOR findHMonitorForScreen(const QScreen* screen) {
+    if (!screen)
+        return nullptr;
+    if (isRealWindowsGuiPlatform()) {
+        if (auto* winScreen = const_cast<QScreen*>(screen)
+                                  ->nativeInterface<QNativeInterface::QWindowsScreen>()) {
+            if (HMONITOR nativeHmon = winScreen->handle())
+                return nativeHmon;
+        }
+    }
+    struct MatchCtx {
+        QString targetName;
+        QPoint  qtTopLeft;
+        HMONITOR matched = nullptr;
+        HMONITOR originFallback = nullptr;
+    } ctx;
+    ctx.targetName = screen->name();
+    ctx.qtTopLeft  = screen->geometry().topLeft();
+    if (ctx.targetName.startsWith(QStringLiteral("\\\\.\\")))
+        ctx.targetName.remove(0, 4);
+
+    EnumDisplayMonitors(
+        nullptr, nullptr,
+        [](HMONITOR hmon, HDC, LPRECT, LPARAM lparam) -> BOOL {
+            auto* c = reinterpret_cast<MatchCtx*>(lparam);
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof(mi);
+            if (!GetMonitorInfoW(hmon, &mi))
+                return TRUE;
+            if (mi.rcMonitor.left == c->qtTopLeft.x() && mi.rcMonitor.top == c->qtTopLeft.y())
+                c->originFallback = hmon;
+            QString dev = QString::fromWCharArray(mi.szDevice);
+            if (dev.startsWith(QStringLiteral("\\\\.\\")))
+                dev.remove(0, 4);
+            if (dev.compare(c->targetName, Qt::CaseInsensitive) == 0) {
+                c->matched = hmon;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&ctx));
+    return ctx.matched ? ctx.matched : ctx.originFallback;
+}
+
 QScreen* matchScreenForMonitor(HMONITOR monitor, const MONITORINFOEXW& info) {
+    if (monitor && isRealWindowsGuiPlatform()) {
+        for (QScreen* screen : QGuiApplication::screens()) {
+            if (!screen)
+                continue;
+            if (auto* winScreen = screen->nativeInterface<QNativeInterface::QWindowsScreen>()) {
+                if (winScreen->handle() == monitor)
+                    return screen;
+            }
+        }
+    }
     const QString device = QString::fromWCharArray(info.szDevice);
     const auto normalizedDeviceName = [](QString name) {
         if (name.startsWith(QStringLiteral("\\\\.\\")))
@@ -71,87 +126,140 @@ QScreen* matchScreenForMonitor(HMONITOR monitor, const MONITORINFOEXW& info) {
             return screen;
         }
     }
-    Q_UNUSED(monitor);
+    for (QScreen* screen : QGuiApplication::screens()) {
+        if (screen
+            && screen->geometry().left() == info.rcMonitor.left
+            && screen->geometry().top() == info.rcMonitor.top) {
+            return screen;
+        }
+    }
     return nullptr;
 }
 
-HMONITOR findHMonitorForScreen(QScreen* screen) {
-    if (!screen)
-        return nullptr;
-    struct MatchCtx {
-        QString targetName;
-        HMONITOR matched = nullptr;
-    } ctx;
-    ctx.targetName = screen->name();
-    if (ctx.targetName.startsWith(QStringLiteral("\\\\.\\")))
-        ctx.targetName.remove(0, 4);
-
-    EnumDisplayMonitors(
-        nullptr, nullptr,
-        [](HMONITOR hmon, HDC, LPRECT, LPARAM lparam) -> BOOL {
-            auto* c = reinterpret_cast<MatchCtx*>(lparam);
-            MONITORINFOEXW mi{};
-            mi.cbSize = sizeof(mi);
-            if (!GetMonitorInfoW(hmon, &mi))
-                return TRUE;
-            QString dev = QString::fromWCharArray(mi.szDevice);
-            if (dev.startsWith(QStringLiteral("\\\\.\\")))
-                dev.remove(0, 4);
-            if (dev.compare(c->targetName, Qt::CaseInsensitive) == 0) {
-                c->matched = hmon;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&ctx));
-    return ctx.matched;
-}
-
-QPoint toLogicalPoint(POINT point) {
-    const HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+// Converts a Win32 physical RECT to a Qt global logical QRect anchored to its owning HMONITOR
+// via MonitorFromRect (avoiding exclusive-right/bottom jumps onto neighboring monitors and
+// avoiding Qt6's disjoint inter-screen logical gaps).
+QRect physicalRectToLogicalRect(const RECT& physRect, double* outScale = nullptr) {
+    const int physW = physRect.right - physRect.left;
+    const int physH = physRect.bottom - physRect.top;
+    if (physW <= 0 || physH <= 0) {
+        if (outScale) *outScale = 1.0;
+        return {};
+    }
+    const HMONITOR monitor = MonitorFromRect(&physRect, MONITOR_DEFAULTTONEAREST);
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
-    if (!GetMonitorInfoW(monitor, &info))
-        return {point.x, point.y};
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) {
+        if (outScale) *outScale = 1.0;
+        return QRect(physRect.left, physRect.top, physW, physH);
+    }
 
     QScreen* match = matchScreenForMonitor(monitor, info);
-    if (!match)
-        return {point.x, point.y};
+    if (!match || match->geometry().isEmpty()) {
+        if (outScale) *outScale = 1.0;
+        return QRect(physRect.left, physRect.top, physW, physH);
+    }
 
     const QRect logical = match->geometry();
     const int nativeWidth = info.rcMonitor.right - info.rcMonitor.left;
     const int nativeHeight = info.rcMonitor.bottom - info.rcMonitor.top;
-    const qreal sx = logical.width() > 0 ? qreal(nativeWidth) / logical.width() : 1.0;
-    const qreal sy = logical.height() > 0 ? qreal(nativeHeight) / logical.height() : 1.0;
-    return {logical.left() + qRound((point.x - info.rcMonitor.left) / sx),
-            logical.top() + qRound((point.y - info.rcMonitor.top) / sy)};
+    const double sx = logical.width() > 0 ? double(nativeWidth) / double(logical.width()) : 1.0;
+    const double sy = logical.height() > 0 ? double(nativeHeight) / double(logical.height()) : 1.0;
+    if (outScale)
+        *outScale = (sx > 0.0) ? sx : 1.0;
+    const int lx = logical.left() + qRound((physRect.left - info.rcMonitor.left) / sx);
+    const int ly = logical.top()  + qRound((physRect.top  - info.rcMonitor.top)  / sy);
+    const int lw = std::max(1, qRound(physW / sx));
+    const int lh = std::max(1, qRound(physH / sy));
+    return QRect(lx, ly, lw, lh);
 }
 
 POINT toPhysicalPoint(const QPoint& logicalPt) {
+    QScreen* bestScreen = nullptr;
+    qint64 bestDistSq = LLONG_MAX;
     for (QScreen* screen : QGuiApplication::screens()) {
-        if (!screen || !screen->geometry().contains(logicalPt))
+        if (!screen || screen->geometry().isEmpty())
             continue;
-        HMONITOR hmon = findHMonitorForScreen(screen);
+        const QRect g = screen->geometry();
+        if (g.contains(logicalPt)) {
+            bestScreen = screen;
+            break;
+        }
+        const int dx = (logicalPt.x() < g.left()) ? (g.left() - logicalPt.x())
+                     : (logicalPt.x() > g.right() ? (logicalPt.x() - g.right()) : 0);
+        const int dy = (logicalPt.y() < g.top())  ? (g.top() - logicalPt.y())
+                     : (logicalPt.y() > g.bottom() ? (logicalPt.y() - g.bottom()) : 0);
+        const qint64 d2 = qint64(dx) * dx + qint64(dy) * dy;
+        if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestScreen = screen;
+        }
+    }
+    if (bestScreen) {
+        HMONITOR hmon = findHMonitorForScreen(bestScreen);
         MONITORINFOEXW info{};
         info.cbSize = sizeof(info);
         if (hmon && GetMonitorInfoW(hmon, &info)) {
-            const QRect logRect = screen->geometry();
+            const QRect logRect = bestScreen->geometry();
             const double sx = logRect.width() > 0
                 ? double(info.rcMonitor.right - info.rcMonitor.left) / double(logRect.width())
-                : screen->devicePixelRatio();
+                : bestScreen->devicePixelRatio();
             const double sy = logRect.height() > 0
                 ? double(info.rcMonitor.bottom - info.rcMonitor.top) / double(logRect.height())
-                : screen->devicePixelRatio();
+                : bestScreen->devicePixelRatio();
             return POINT{
                 info.rcMonitor.left + static_cast<LONG>(std::llround((logicalPt.x() - logRect.left()) * sx)),
-                info.rcMonitor.top + static_cast<LONG>(std::llround((logicalPt.y() - logRect.top()) * sy))
+                info.rcMonitor.top  + static_cast<LONG>(std::llround((logicalPt.y() - logRect.top())  * sy))
             };
         }
     }
-    POINT cursor{};
-    if (GetCursorPos(&cursor))
-        return cursor;
     return POINT{logicalPt.x(), logicalPt.y()};
+}
+
+janus::spi::PixelBuffer captureMonitorViaGdiBitBlt(const RECT& rcMon) {
+    janus::spi::PixelBuffer out;
+    const int w = rcMon.right - rcMon.left;
+    const int h = rcMon.bottom - rcMon.top;
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+        return out;
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc)
+        return out;
+    HDC memDc = CreateCompatibleDC(screenDc);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(memDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (dib && bits) {
+        HGDIOBJ oldBmp = SelectObject(memDc, dib);
+        if (BitBlt(memDc, 0, 0, w, h, screenDc, rcMon.left, rcMon.top, SRCCOPY | CAPTUREBLT)) {
+            out.width = static_cast<uint32_t>(w);
+            out.height = static_cast<uint32_t>(h);
+            out.strideBytes = static_cast<uint32_t>(w) * 4u;
+            out.format = janus::spi::PixelFormat::Rgba8888;
+            out.bytes.resize(static_cast<size_t>(out.strideBytes) * static_cast<size_t>(h));
+            const auto* src = static_cast<const uint8_t*>(bits);
+            uint8_t* dst = out.bytes.data();
+            const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+            for (size_t i = 0; i < n; ++i) {
+                dst[i * 4 + 0] = src[i * 4 + 2];
+                dst[i * 4 + 1] = src[i * 4 + 1];
+                dst[i * 4 + 2] = src[i * 4 + 0];
+                dst[i * 4 + 3] = 255u;
+            }
+        }
+        SelectObject(memDc, oldBmp);
+        DeleteObject(dib);
+    }
+    DeleteDC(memDc);
+    ReleaseDC(nullptr, screenDc);
+    return out;
 }
 
 janus::spi::PixelBuffer pixelBufferFromImage(const QImage& img) {
@@ -356,15 +464,23 @@ QImage composeWindowDropShadow(const QImage& windowRgba, double dprScale) {
 }
 
 janus::spi::PixelBuffer captureWindowViaPrintWindowFallback(HWND hwnd) {
-    RECT ext{};
-    if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &ext, sizeof(ext)))) {
-        if (!GetWindowRect(hwnd, &ext))
-            return {};
-    }
+    RECT winRect{};
+    if (!GetWindowRect(hwnd, &winRect))
+        return {};
+    RECT ext = winRect;
+    if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &ext, sizeof(ext))))
+        ext = winRect;
+
+    const int winW = winRect.right - winRect.left;
+    const int winH = winRect.bottom - winRect.top;
     const int w = ext.right - ext.left;
     const int h = ext.bottom - ext.top;
-    if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+    if (winW <= 0 || winH <= 0 || winW > 16384 || winH > 16384
+        || w <= 0 || h <= 0 || w > winW || h > winH) {
         return {};
+    }
+    const int cropX = std::clamp<int>(ext.left - winRect.left, 0, winW - w);
+    const int cropY = std::clamp<int>(ext.top - winRect.top, 0, winH - h);
 
     HDC screenDc = GetDC(nullptr);
     if (!screenDc)
@@ -372,8 +488,8 @@ janus::spi::PixelBuffer captureWindowViaPrintWindowFallback(HWND hwnd) {
     HDC memDc = CreateCompatibleDC(screenDc);
     BITMAPINFO bmi{};
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = w;
-    bmi.bmiHeader.biHeight = -h; // top-down
+    bmi.bmiHeader.biWidth = winW;
+    bmi.bmiHeader.biHeight = -winH; // top-down
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
@@ -383,23 +499,31 @@ janus::spi::PixelBuffer captureWindowViaPrintWindowFallback(HWND hwnd) {
     janus::spi::PixelBuffer out;
     if (dib && bits) {
         HGDIOBJ oldBmp = SelectObject(memDc, dib);
-        BOOL ok = BitBlt(memDc, 0, 0, w, h, screenDc, ext.left, ext.top, SRCCOPY);
+        // Never BitBlt from live screenDc here: ScreenshotOverlay is HWND_TOPMOST while
+        // confirming capture, so screenDc would capture the overlay's own dark mask & toolbar.
+        // If PrintWindow fails, returning empty lets finishCapture fall back to the clean
+        // pre-overlay desktop snapshot.
+        BOOL ok = PrintWindow(hwnd, memDc, PW_RENDERFULLCONTENT);
         if (!ok)
-            ok = PrintWindow(hwnd, memDc, PW_RENDERFULLCONTENT);
+            ok = PrintWindow(hwnd, memDc, 0);
         if (ok) {
             out.width = static_cast<uint32_t>(w);
             out.height = static_cast<uint32_t>(h);
             out.strideBytes = static_cast<uint32_t>(w) * 4u;
             out.format = janus::spi::PixelFormat::Rgba8888;
             out.bytes.resize(static_cast<size_t>(out.strideBytes) * static_cast<size_t>(h));
-            const auto* src = static_cast<const uint8_t*>(bits);
-            uint8_t* dst = out.bytes.data();
-            const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
-            for (size_t i = 0; i < n; ++i) {
-                dst[i * 4 + 0] = src[i * 4 + 2];
-                dst[i * 4 + 1] = src[i * 4 + 1];
-                dst[i * 4 + 2] = src[i * 4 + 0];
-                dst[i * 4 + 3] = 255u;
+            const auto* srcBase = static_cast<const uint8_t*>(bits);
+            const size_t srcStride = static_cast<size_t>(winW) * 4u;
+            for (int y = 0; y < h; ++y) {
+                const uint8_t* srcRow = srcBase + static_cast<size_t>(cropY + y) * srcStride
+                                      + static_cast<size_t>(cropX) * 4u;
+                uint8_t* dstRow = out.bytes.data() + static_cast<size_t>(y) * out.strideBytes;
+                for (int x = 0; x < w; ++x) {
+                    dstRow[x * 4 + 0] = srcRow[x * 4 + 2];
+                    dstRow[x * 4 + 1] = srcRow[x * 4 + 1];
+                    dstRow[x * 4 + 2] = srcRow[x * 4 + 0];
+                    dstRow[x * 4 + 3] = 255u;
+                }
             }
         }
         SelectObject(memDc, oldBmp);
@@ -439,11 +563,8 @@ public:
                 }
                 if (rect.right <= rect.left || rect.bottom <= rect.top) return TRUE;
 
-                const QPoint topLeft = toLogicalPoint(POINT{rect.left, rect.top});
-                const QPoint bottomRight = toLogicalPoint(POINT{rect.right, rect.bottom});
-                const QRect logical = QRect(topLeft,
-                                            QSize(bottomRight.x() - topLeft.x(),
-                                                  bottomRight.y() - topLeft.y())).normalized();
+                double scale = 1.0;
+                const QRect logical = physicalRectToLogicalRect(rect, &scale);
                 if (logical.isEmpty()) return TRUE;
 
                 janus::spi::WindowHitRect hr;
@@ -451,7 +572,12 @@ public:
                 hr.y = logical.y();
                 hr.w = logical.width();
                 hr.h = logical.height();
-                hr.scale = hr.w > 0 ? double(rect.right - rect.left) / double(hr.w) : 1.0;
+                hr.scale = scale;
+                hr.physX = rect.left;
+                hr.physY = rect.top;
+                hr.physW = rect.right - rect.left;
+                hr.physH = rect.bottom - rect.top;
+                hr.hasPhysicalBounds = true;
                 hr.nativeWindowId = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hwnd));
                 hr.ownerApp = UiElementDetectorWin::queryWindowProcessName(reinterpret_cast<uintptr_t>(hwnd));
                 wchar_t title[256] = {};
@@ -473,11 +599,11 @@ public:
         return topLevelWindowAtPhysicalPoint(cursor, excludeSelf, outRect);
     }
 
-    bool uiElementAtPoint(int32_t globalLogicalX,
-                          int32_t globalLogicalY,
-                          const janus::spi::NativeWindowHandle& excludeSelf,
-                          janus::spi::WindowHitRect& outRect) const override {
-        const POINT phys = toPhysicalPoint(QPoint(globalLogicalX, globalLogicalY));
+    bool uiElementAtPhysicalPoint(int32_t physX,
+                                  int32_t physY,
+                                  const janus::spi::NativeWindowHandle& excludeSelf,
+                                  janus::spi::WindowHitRect& outRect) const override {
+        const POINT phys{physX, physY};
         const uintptr_t excludeHwnd =
             (excludeSelf.kind == janus::spi::NativeWindowHandle::Kind::Win32Hwnd)
                 ? static_cast<uintptr_t>(excludeSelf.handle)
@@ -488,26 +614,72 @@ public:
                 m_uiDetector = std::make_unique<UiElementDetectorWin>();
             NativeElementRectWin elem;
             if (m_uiDetector->queryElementAtPhysicalPoint(phys.x, phys.y, excludeHwnd, 35, elem)) {
-                const QPoint tl = toLogicalPoint(POINT{elem.left, elem.top});
-                const QPoint br = toLogicalPoint(POINT{elem.right, elem.bottom});
-                const QRect logical = QRect(tl, QSize(br.x() - tl.x(), br.y() - tl.y())).normalized();
+                const RECT er{elem.left, elem.top, elem.right, elem.bottom};
+                double scale = 1.0;
+                const QRect logical = physicalRectToLogicalRect(er, &scale);
                 if (!logical.isEmpty()) {
                     outRect.x = logical.x();
                     outRect.y = logical.y();
                     outRect.w = logical.width();
                     outRect.h = logical.height();
-                    outRect.scale = outRect.w > 0
-                        ? double(elem.right - elem.left) / double(outRect.w)
-                        : 1.0;
+                    outRect.scale = scale;
                     outRect.title = std::move(elem.title);
                     outRect.ownerApp = std::move(elem.ownerApp);
                     outRect.nativeWindowId = static_cast<uint64_t>(elem.hwnd);
                     outRect.isSubElement = elem.isSubElement;
+                    outRect.physX = elem.left;
+                    outRect.physY = elem.top;
+                    outRect.physW = elem.right - elem.left;
+                    outRect.physH = elem.bottom - elem.top;
+                    outRect.hasPhysicalBounds = true;
                     return true;
                 }
             }
         }
         return topLevelWindowAtPhysicalPoint(phys, excludeSelf, outRect);
+    }
+
+    bool uiElementAtPoint(int32_t globalLogicalX,
+                          int32_t globalLogicalY,
+                          const janus::spi::NativeWindowHandle& excludeSelf,
+                          janus::spi::WindowHitRect& outRect) const override {
+        const POINT phys = toPhysicalPoint(QPoint(globalLogicalX, globalLogicalY));
+        return uiElementAtPhysicalPoint(phys.x, phys.y, excludeSelf, outRect);
+    }
+
+    bool queryPhysicalCursorPos(int32_t& outPhysX, int32_t& outPhysY) const override {
+        if (!isRealWindowsGuiPlatform())
+            return false;
+        POINT pt{};
+        if (!GetCursorPos(&pt))
+            return false;
+        outPhysX = pt.x;
+        outPhysY = pt.y;
+        return true;
+    }
+
+    bool setPhysicalCursorPos(int32_t physX, int32_t physY) const override {
+        if (!isRealWindowsGuiPlatform())
+            return false;
+        return SetCursorPos(physX, physY) != FALSE;
+    }
+
+    bool configureVirtualDesktopOverlayWindow(const janus::spi::NativeWindowHandle& window,
+                                              int32_t physX,
+                                              int32_t physY,
+                                              int32_t physW,
+                                              int32_t physH) override {
+        if (!isRealWindowsGuiPlatform()
+            || window.kind != janus::spi::NativeWindowHandle::Kind::Win32Hwnd
+            || window.handle == 0 || physW <= 0 || physH <= 0) {
+            return false;
+        }
+        const HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(window.handle));
+        if (!IsWindow(hwnd))
+            return false;
+        return SetWindowPos(hwnd, HWND_TOPMOST, physX, physY, physW, physH,
+                            SWP_NOACTIVATE)
+            != FALSE;
     }
 
     janus::spi::PixelBuffer captureWindow(uint64_t nativeWindowId,
@@ -533,10 +705,12 @@ public:
         RECT ext{};
         double scale = 1.0;
         if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &ext, sizeof(ext)))) {
-            const QPoint tl = toLogicalPoint(POINT{ext.left, ext.top});
-            const QPoint br = toLogicalPoint(POINT{ext.right, ext.bottom});
-            const int logW = std::max(1, br.x() - tl.x());
-            scale = std::clamp(double(img.width()) / double(logW), 1.0, 4.0);
+            double monScale = 1.0;
+            const QRect logRect = physicalRectToLogicalRect(ext, &monScale);
+            if (!logRect.isEmpty())
+                scale = std::clamp(double(img.width()) / double(logRect.width()), 1.0, 4.0);
+            else
+                scale = std::clamp(monScale, 1.0, 4.0);
         }
 
         if (roundedCorners) {
@@ -558,6 +732,25 @@ public:
         if (!IsWindow(hwnd))
             return false;
         return SetWindowDisplayAffinity(hwnd, excluded ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE) != FALSE;
+    }
+
+    bool setWindowClickThrough(const janus::spi::NativeWindowHandle& window,
+                               bool clickThrough) override {
+        if (window.kind != janus::spi::NativeWindowHandle::Kind::Win32Hwnd || window.handle == 0)
+            return false;
+        const HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(window.handle));
+        if (!IsWindow(hwnd))
+            return false;
+        LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if (clickThrough) {
+            exStyle |= static_cast<LONG_PTR>(WS_EX_TRANSPARENT | WS_EX_LAYERED);
+        } else {
+            exStyle &= ~static_cast<LONG_PTR>(WS_EX_TRANSPARENT);
+        }
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return true;
     }
 
     janus::spi::PixelBuffer captureDisplayOrPortal(bool /*interactivePortalPreferred*/) override {
@@ -582,18 +775,30 @@ public:
             if (!screen || screen->geometry().isEmpty())
                 continue;
 
+            const QRect g = screen->geometry();
+            HMONITOR hmon = findHMonitorForScreen(screen);
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof(mi);
+            const bool haveMonInfo = hmon && GetMonitorInfoW(hmon, &mi)
+                && (mi.rcMonitor.right > mi.rcMonitor.left)
+                && (mi.rcMonitor.bottom > mi.rcMonitor.top);
+
             janus::spi::PixelBuffer pixels;
             double dpr = screen->devicePixelRatio() > 0.0 ? screen->devicePixelRatio() : 1.0;
 
-            if (tryModernWgc) {
-                if (HMONITOR hmon = findHMonitorForScreen(screen)) {
-                    pixels = ensureWgcEngine().captureMonitor(reinterpret_cast<uintptr_t>(hmon));
-                    if (!pixels.empty()) {
-                        usedWgc = true;
-                        if (screen->geometry().width() > 0)
-                            dpr = double(pixels.width) / double(screen->geometry().width());
-                    }
+            if (tryModernWgc && hmon) {
+                pixels = ensureWgcEngine().captureMonitor(reinterpret_cast<uintptr_t>(hmon));
+                if (!pixels.empty()) {
+                    usedWgc = true;
+                    if (g.width() > 0)
+                        dpr = double(pixels.width) / double(g.width());
                 }
+            }
+
+            if (pixels.empty() && isRealWindowsGuiPlatform() && haveMonInfo) {
+                pixels = captureMonitorViaGdiBitBlt(mi.rcMonitor);
+                if (!pixels.empty() && g.width() > 0)
+                    dpr = double(pixels.width) / double(g.width());
             }
 
             if (pixels.empty()) {
@@ -608,7 +813,6 @@ public:
                 continue;
 
             janus::spi::CapturedDisplayFrame f;
-            const QRect g = screen->geometry();
             f.x = g.x();
             f.y = g.y();
             f.w = g.width();
@@ -616,6 +820,13 @@ public:
             f.dpr = dpr;
             const QByteArray nameUtf8 = screen->name().toUtf8();
             f.name.assign(nameUtf8.constData(), size_t(nameUtf8.size()));
+            if (isRealWindowsGuiPlatform() && haveMonInfo) {
+                f.physX = mi.rcMonitor.left;
+                f.physY = mi.rcMonitor.top;
+                f.physW = mi.rcMonitor.right - mi.rcMonitor.left;
+                f.physH = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                f.hasPhysicalBounds = true;
+            }
             f.pixels = std::move(pixels);
             out.push_back(std::move(f));
         }
@@ -623,6 +834,47 @@ public:
         if (usedWgc)
             scheduleIdleRelease();
         return out;
+    }
+
+    void releaseCaptureSession() noexcept override {
+        if (m_wgcEngine)
+            m_wgcEngine->closeActiveSessions();
+    }
+
+    bool injectMouseWheelAtGlobalPoint(int32_t globalLogicalX,
+                                       int32_t globalLogicalY,
+                                       int32_t wheelDelta) override {
+        if (!isRealWindowsGuiPlatform() || wheelDelta == 0)
+            return false;
+        const POINT pt = toPhysicalPoint(QPoint(globalLogicalX, globalLogicalY));
+        const HWND target = WindowFromPoint(pt);
+        if (!target || isOwnProcessWindow(target))
+            return false;
+
+        POINT curPt{};
+        if (GetCursorPos(&curPt)) {
+            const HWND underCursor = WindowFromPoint(curPt);
+            // SendInput(MOUSEEVENTF_WHEEL) always targets the live OS cursor position curPt.
+            // Only use SendInput when the cursor is on the exact target HWND AND within 36 px
+            // of the ROI target center; otherwise PostMessageW delivers exact (pt.x, pt.y) screen
+            // coordinates so multi-pane single-HWND apps (Electron/Chromium/Qt/chat windows)
+            // never scroll a neighboring sidebar, terminal, or input box under the cursor.
+            if (underCursor == target
+                && std::abs(curPt.x - pt.x) <= 36
+                && std::abs(curPt.y - pt.y) <= 36) {
+                INPUT input{};
+                input.type = INPUT_MOUSE;
+                input.mi.dwFlags = MOUSEEVENTF_WHEEL;
+                input.mi.mouseData = static_cast<DWORD>(static_cast<int>(wheelDelta));
+                return SendInput(1, &input, sizeof(INPUT)) == 1;
+            }
+        }
+        return PostMessageW(
+                   target,
+                   WM_MOUSEWHEEL,
+                   MAKEWPARAM(0, static_cast<SHORT>(wheelDelta)),
+                   MAKELPARAM(pt.x, pt.y))
+            != FALSE;
     }
 
 private:
@@ -666,17 +918,18 @@ private:
         if (!search.found)
             return false;
 
-        const QPoint topLeft = toLogicalPoint(POINT{search.rect.left, search.rect.top});
-        const QPoint bottomRight = toLogicalPoint(POINT{search.rect.right, search.rect.bottom});
-        const QRect logical = QRect(topLeft,
-                                    QSize(bottomRight.x() - topLeft.x(),
-                                          bottomRight.y() - topLeft.y())).normalized();
+        double scale = 1.0;
+        const QRect logical = physicalRectToLogicalRect(search.rect, &scale);
         outRect.x = logical.x();
         outRect.y = logical.y();
         outRect.w = logical.width();
         outRect.h = logical.height();
-        const int physW = search.rect.right - search.rect.left;
-        outRect.scale = outRect.w > 0 ? double(physW) / double(outRect.w) : 1.0;
+        outRect.scale = scale;
+        outRect.physX = search.rect.left;
+        outRect.physY = search.rect.top;
+        outRect.physW = search.rect.right - search.rect.left;
+        outRect.physH = search.rect.bottom - search.rect.top;
+        outRect.hasPhysicalBounds = true;
         outRect.nativeWindowId = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(search.hwnd));
         outRect.ownerApp = UiElementDetectorWin::queryWindowProcessName(
             reinterpret_cast<uintptr_t>(search.hwnd));
@@ -695,23 +948,66 @@ private:
         return *m_wgcEngine;
     }
 
-    void scheduleIdleRelease() {
+    static int effectiveWgcIdleReleaseMs() noexcept {
+        bool ok = false;
+        const int envMs = qEnvironmentVariableIntValue("JANUS_TEST_WGC_IDLE_RELEASE_MS", &ok);
+        if (ok && envMs > 0)
+            return std::clamp(envMs, 40, 60000);
+        return kWgcIdleReleaseMs;
+    }
+
+    void armIdleReleaseTimerOnAppThread(int delayMs) {
         QCoreApplication* app = QCoreApplication::instance();
-        if (!app)
+        if (!app || m_idleTimerArmed)
             return;
+        m_idleTimerArmed = true;
         std::weak_ptr<Win32ScreenCaptureBackend> weakSelf = shared_from_this();
-        QTimer::singleShot(kWgcIdleReleaseMs + 250, app, [weakSelf] {
-            if (auto self = weakSelf.lock()) {
-                if (self->m_wgcEngine
-                    && self->m_wgcEngine->idleElapsedMs() >= static_cast<uint64_t>(kWgcIdleReleaseMs)) {
-                    self->m_wgcEngine->releaseIdleResources();
-                }
+        // Must use Qt::PreciseTimer AND reschedule when elapsed < timeout: Qt::CoarseTimer has ±5%
+        // jitter (±762 ms on 15.25 s), which previously fired early at ~14.5 s, saw elapsed < 15 s,
+        // and exited without rescheduling—leaking live WGC/D3D11 resources until process exit.
+        QTimer::singleShot(std::max(10, delayMs), Qt::PreciseTimer, app, [weakSelf] {
+            auto self = weakSelf.lock();
+            if (!self)
+                return;
+            self->m_idleTimerArmed = false;
+            if (!self->m_wgcEngine)
+                return;
+            const uint64_t elapsed = self->m_wgcEngine->idleElapsedMs();
+            if (elapsed == UINT64_MAX)
+                return;
+            const uint64_t timeoutMs = static_cast<uint64_t>(effectiveWgcIdleReleaseMs());
+            if (elapsed >= timeoutMs) {
+                self->m_wgcEngine->releaseIdleResources();
+            } else {
+                const int remainingMs = static_cast<int>(
+                    std::min<uint64_t>(timeoutMs - elapsed + 50ULL, 60000ULL));
+                self->armIdleReleaseTimerOnAppThread(remainingMs);
             }
         });
     }
 
-    std::unique_ptr<WgcCaptureEngineWin>         m_wgcEngine;
+    void scheduleIdleRelease() {
+        QCoreApplication* app = QCoreApplication::instance();
+        if (!app)
+            return;
+        const int initialDelayMs = effectiveWgcIdleReleaseMs() + 50;
+        if (QThread::currentThread() == app->thread()) {
+            armIdleReleaseTimerOnAppThread(initialDelayMs);
+            return;
+        }
+        std::weak_ptr<Win32ScreenCaptureBackend> weakSelf = shared_from_this();
+        QMetaObject::invokeMethod(
+            app,
+            [weakSelf, initialDelayMs] {
+                if (auto self = weakSelf.lock())
+                    self->armIdleReleaseTimerOnAppThread(initialDelayMs);
+            },
+            Qt::QueuedConnection);
+    }
+
+    std::unique_ptr<WgcCaptureEngineWin>          m_wgcEngine;
     mutable std::unique_ptr<UiElementDetectorWin> m_uiDetector;
+    bool                                          m_idleTimerArmed = false;
 };
 
 }  // namespace

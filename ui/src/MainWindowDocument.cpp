@@ -1,6 +1,9 @@
 #include <QCoreApplication>
 #include "MainWindowImpl.h"
+#include "janus/ui/ScreenshotLibraryWindow.h"
 #include "janus/uikit/IHostUiService.h"
+#include "janus/uikit/PinWindowManager.h"
+#include "janus/uikit/PngClipboardExporter.h"
 #include "janus/uikit/ScreenshotPostPipeline.h"
 #include "janus/uikit/ICanvasViewportService.h"
 #include "janus/ui/WindowGeometryPolicy.h"
@@ -51,6 +54,7 @@
 
 
 #include "InfoManagerDialog.h"
+#include "ScreenshotHotkeyUtils.h"
 #include "ThumbnailModel.h"
 #include "SettingsDialog.h"
 #include "TrayLifecycleCoordinator.h"   // F14 片6:驻留/退出纯决策
@@ -604,15 +608,69 @@ void MainWindow::Impl::wireBusSubscriptions() {
                    });
 
     bus->subscribe(QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotLibraryOpen),
-                   [self](const QVariantMap&) {
+                   [self](const QVariantMap& payload) {
                        if (!self) return;
-                       QMetaObject::invokeMethod(self.data(), [self] {
+                       const qint64 recId = payload.value(QStringLiteral("recordId")).toLongLong();
+                       const QString origPath = payload.value(QStringLiteral("origPath")).toString();
+                       QMetaObject::invokeMethod(self.data(), [self, recId, origPath] {
                            if (!self) return;
                            if (self->isResident())
                                self->leaveResidencyAndShow();
                            self->onScreenshotLibrary();
+                           if (self->d->m_screenshotLibrary && (recId > 0 || !origPath.isEmpty())) {
+                               self->d->m_screenshotLibrary->locateRecord(recId, origPath);
+                           }
                        }, Qt::QueuedConnection);
                    });
+
+    QObject::connect(&janus::uikit::PinWindowManager::instance(),
+                     &janus::uikit::PinWindowManager::locateInLibraryRequested,
+                     self.data(),
+                     [self](qint64 recordId, const QString& archivedOrigPath) {
+                         if (!self) return;
+                         if (self->isResident())
+                             self->leaveResidencyAndShow();
+                         self->onScreenshotLibrary();
+                         if (self->d->m_screenshotLibrary)
+                             self->d->m_screenshotLibrary->locateRecord(recordId, archivedOrigPath);
+                     });
+
+    QObject::connect(&janus::uikit::PinWindowManager::instance(),
+                     &janus::uikit::PinWindowManager::openInViewerRequested,
+                     self.data(),
+                     [self](const QString& archivedOrigPath, const QImage& compositedImage) {
+                         if (!self) return;
+                         if (self->isResident())
+                             self->leaveResidencyAndShow();
+                         if (!archivedOrigPath.trimmed().isEmpty() && QFileInfo::exists(archivedOrigPath)) {
+                             const QString libRoot = janus::core::ScreenshotLibraryStore::defaultLibraryRootDir(
+                                 self->d->m_ctx ? self->d->m_ctx->config() : nullptr);
+                             const QString dbPath = janus::core::ScreenshotLibraryStore::defaultDatabasePath(libRoot);
+                             QString targetPath = archivedOrigPath;
+                             if (QFileInfo::exists(dbPath)) {
+                                 janus::core::ScreenshotLibraryStore store(dbPath);
+                                 if (store.open()) {
+                                     if (const auto rec = store.recordByOrigPath(archivedOrigPath);
+                                         rec.has_value() && !rec->annotationJson.trimmed().isEmpty()) {
+                                         const QString staged = janus::uikit::PngClipboardExporter::materializePngForExternalDrag(
+                                             rec->origPath, rec->sha256, rec->annotationJson);
+                                         if (!staged.isEmpty())
+                                             targetPath = staged;
+                                     }
+                                 }
+                             }
+                             self->openImage(targetPath);
+                             self->raise();
+                             self->activateWindow();
+                             return;
+                         }
+                         if (!compositedImage.isNull()) {
+                             janus::uikit::PngClipboardExporter::copyRgbaImageToClipboard(compositedImage);
+                             self->onPasteClipboard();
+                             self->raise();
+                             self->activateWindow();
+                         }
+                     });
 
     // B3:编辑对话框「应用并另存为…」→ 对当前(已应用)图走安全另存为。
     bus->subscribe(QString::fromUtf8(janus::core::topics::kSaveAsRequested),
@@ -643,11 +701,25 @@ void MainWindow::Impl::wireBusSubscriptions() {
                        if (!self) return;
                        const QString id = payload.value(QStringLiteral("id")).toString();
                        const QString sc = payload.value(QStringLiteral("shortcut")).toString();
-                       QMetaObject::invokeMethod(self.data(), [self, id, sc]() {
+                       const bool fromGlobalSettings =
+                           payload.value(QStringLiteral("fromGlobalHotkeySettings")).toBool();
+                       QMetaObject::invokeMethod(self.data(), [self, id, sc, fromGlobalSettings]() {
                            if (!self) return;
                            if (QAction* act = self->d->m_commandActions.value(id))
                                act->setShortcut(sc.isEmpty() ? QKeySequence()
                                                              : QKeySequence::fromString(sc));
+                           if (!fromGlobalSettings
+                               && id == QLatin1String("com.janus.screenshot.capture-region")) {
+                               if (auto* cfg = self->d->m_ctx ? self->d->m_ctx->config() : nullptr) {
+                                   if (sc.isEmpty()) {
+                                       cfg->set(QStringLiteral("screenshot/globalHotkeyEnabled"), false);
+                                       emit self->trayConfigChanged();
+                                   } else if (writeConfiguredScreenshotHotkey(cfg, sc).valid) {
+                                       cfg->set(QStringLiteral("screenshot/globalHotkeyEnabled"), true);
+                                       emit self->trayConfigChanged();
+                                   }
+                               }
+                           }
                        }, Qt::QueuedConnection);
                    });
 }

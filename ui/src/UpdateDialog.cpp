@@ -99,9 +99,9 @@ UpdateDialog::UpdateDialog(ThemeMode mode, QWidget* parent) : BrandDialog(frame(
     row->setSpacing(qRound(fh * 0.9));
     auto* badge = new QLabel(this);
     const bool dark = mode == ThemeMode::Dark;
+    const auto bar = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, mode);
     badge->setPixmap(BrandBadge::composeBadge(qRound(fh * 3.1), devicePixelRatioF(),
-                                              dark ? QColor(10, 10, 11) : QColor(Qt::white),
-                                              dark ? QColor(255, 255, 255, 64) : QColor(6, 34, 43, 46)));
+                                              bar.badge, bar.badgeRing));
     row->addWidget(badge, 0, Qt::AlignTop);
     auto* col = new QVBoxLayout;
     col->setSpacing(qRound(fh * 0.35));
@@ -260,11 +260,14 @@ void UpdateDialog::showLatest(bool checkOnLaunch) {
 void UpdateDialog::showFound(const UpdateRelease& release) {
     m_version = release.version;
     m_notesUrl = release.releaseNotesUrl.toString();
-    m_usable = release.installer.isUsable();
+    m_usable = release.installer.isUsable() || release.portable.isPortableUsable();
+    const qint64 pkgSize = release.installer.isUsable()
+        ? release.installer.size
+        : release.portable.size;
     m_body->show();
     m_head->setText(qtTrId("发现新版本 %1").arg(release.version));
     m_body->setText(m_usable
-        ? qtTrId("检测到 JanusPic %1（当前 %2）。下载官方签名安装器，校验通过后开始安装。")
+        ? qtTrId("检测到 JanusPic %1（当前 %2）。下载官方更新包并校验通过后将自动静默完成升级。")
               .arg(release.version, QCoreApplication::applicationVersion())
         : qtTrId("检测到 JanusPic %1（当前 %2）。这个版本请从下载页获取。")
               .arg(release.version, QCoreApplication::applicationVersion()));
@@ -274,7 +277,7 @@ void UpdateDialog::showFound(const UpdateRelease& release) {
     m_notes->setVisible(m_usable && !m_notesUrl.isEmpty());
     m_error->hide();
     m_foot->setText(m_usable
-        ? qtTrId("安装器 %1 · 官方签名 · 安装前会先检查未保存的编辑。").arg(mb(release.installer.size))
+        ? qtTrId("更新包 %1 · SHA-256 与官方签名校验 · 全程无安装向导，升级前先检查未保存编辑。").arg(mb(pkgSize))
         : QString());
     m_foot->setVisible(!m_foot->text().isEmpty());
     m_install->setText(m_usable ? qtTrId("下载并安装") : qtTrId("前往下载页"));

@@ -97,6 +97,12 @@ public:
     // 在配置写盘、单实例锁释放之后启动(读 restartRequested())。
     Q_INVOKABLE void requestRestart();
     bool restartRequested() const noexcept;
+    // 无感升级退出计划:后台预下载并验签就绪后,正常关闭软件时静默替换(不重启),
+    // 点击状态栏「重启更新」时静默替换并自动拉起新版。返回按值捕获的退出执行器供 app 入口在锁释放后调用。
+    bool hasArmedSeamlessUpdate() const noexcept;
+    std::function<bool(qint64)> takeArmedSeamlessUpdateExecutor() const;
+    Q_INVOKABLE void setAllowLocalSilentUpdateForTest(bool allow);
+    Q_INVOKABLE QString stagedSeamlessUpdateVersionForTest() const;
     // 热键槽:可见且前台→隐入驻留(托盘不可达时退化最小化);否则呼出。
     Q_INVOKABLE void toggleMainWindowVisibility();
     // 托盘动作前置(顺序契约,二审中2):离驻留(恢复预算/动画)+ 抢前台。

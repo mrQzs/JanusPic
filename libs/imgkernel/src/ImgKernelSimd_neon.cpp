@@ -500,6 +500,87 @@ void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst
     }
 }
 
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept {
+    if (!rowRgba || xStart >= xEnd) {
+        outLumaSum = 0;
+        outGradSum = 0;
+        return;
+    }
+    int x = std::max(0, xStart);
+    const uint32x4_t maskRgb = vdupq_n_u32(0x00FFFFFFu);
+    const uint32x4_t maskG   = vdupq_n_u32(0x000000FFu);
+    uint64x2_t lumaAcc = vdupq_n_u64(0);
+    uint64x2_t gradAcc = vdupq_n_u64(0);
+
+    for (; x + 4 < xEnd; x += 4) {
+        const std::size_t off0 = static_cast<std::size_t>(x) * 4u;
+        const std::size_t off1 = static_cast<std::size_t>(x + 1) * 4u;
+        const uint32x4_t u0 = vandq_u32(vreinterpretq_u32_u8(vld1q_u8(rowRgba + off0)), maskRgb);
+        const uint32x4_t u1 = vandq_u32(vreinterpretq_u32_u8(vld1q_u8(rowRgba + off1)), maskRgb);
+        const uint8x16_t v0 = vreinterpretq_u8_u32(u0);
+        const uint8x16_t v1 = vreinterpretq_u8_u32(u1);
+        const uint8x16_t vG = vreinterpretq_u8_u32(vandq_u32(vshrq_n_u32(u0, 8), maskG));
+
+        lumaAcc = vpadalq_u32(lumaAcc, vpaddlq_u16(vpaddlq_u8(v0)));
+        lumaAcc = vpadalq_u32(lumaAcc, vpaddlq_u16(vpaddlq_u8(vG)));
+        gradAcc = vpadalq_u32(gradAcc, vpaddlq_u16(vpaddlq_u8(vabdq_u8(v0, v1))));
+    }
+
+    std::uint64_t lumaLanes[2];
+    std::uint64_t gradLanes[2];
+    vst1q_u64(lumaLanes, lumaAcc);
+    vst1q_u64(gradLanes, gradAcc);
+    std::uint64_t lumaSum = lumaLanes[0] + lumaLanes[1];
+    std::uint64_t gradSum = gradLanes[0] + gradLanes[1];
+
+    for (; x < xEnd; ++x) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        lumaSum += static_cast<std::uint64_t>(rowRgba[off + 0])
+                 + static_cast<std::uint64_t>(rowRgba[off + 1]) * 2ULL
+                 + static_cast<std::uint64_t>(rowRgba[off + 2]);
+        if (x + 1 < xEnd) {
+            gradSum += static_cast<std::uint64_t>(
+                std::abs(int(rowRgba[off + 4]) - int(rowRgba[off + 0]))
+              + std::abs(int(rowRgba[off + 5]) - int(rowRgba[off + 1]))
+              + std::abs(int(rowRgba[off + 6]) - int(rowRgba[off + 2])));
+        }
+    }
+    outLumaSum = static_cast<std::uint32_t>(lumaSum);
+    outGradSum = static_cast<std::uint32_t>(gradSum);
+}
+
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept {
+    if (!rowA || !rowB || xStart >= xEnd)
+        return 0;
+    int x = std::max(0, xStart);
+    const uint32x4_t maskRgb = vdupq_n_u32(0x00FFFFFFu);
+    uint64x2_t acc = vdupq_n_u64(0);
+
+    for (; x + 3 < xEnd; x += 4) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        const uint8x16_t va = vreinterpretq_u8_u32(
+            vandq_u32(vreinterpretq_u32_u8(vld1q_u8(rowA + off)), maskRgb));
+        const uint8x16_t vb = vreinterpretq_u8_u32(
+            vandq_u32(vreinterpretq_u32_u8(vld1q_u8(rowB + off)), maskRgb));
+        acc = vpadalq_u32(acc, vpaddlq_u16(vpaddlq_u8(vabdq_u8(va, vb))));
+    }
+
+    std::uint64_t lanes[2];
+    vst1q_u64(lanes, acc);
+    std::uint64_t sum = lanes[0] + lanes[1];
+
+    for (; x < xEnd; ++x) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        sum += static_cast<std::uint64_t>(
+            std::abs(int(rowA[off + 0]) - int(rowB[off + 0]))
+          + std::abs(int(rowA[off + 1]) - int(rowB[off + 1]))
+          + std::abs(int(rowA[off + 2]) - int(rowB[off + 2])));
+    }
+    return sum;
+}
+
 }  // namespace janus::imgkernel::simd::neon
 
 #endif

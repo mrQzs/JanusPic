@@ -414,6 +414,59 @@ bool ScreenshotLibraryStore::deleteFtsRow(qint64 id, QString* errorOut) {
     return true;
 }
 
+namespace {
+
+bool beginImmediateTx(QSqlDatabase& db, QString* errorOut) {
+    QSqlQuery q(db);
+    if (!q.exec(QStringLiteral("BEGIN IMMEDIATE TRANSACTION;"))) {
+        if (errorOut) *errorOut = q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool commitImmediateTx(QSqlDatabase& db, QString* errorOut) {
+    QSqlQuery q(db);
+    if (!q.exec(QStringLiteral("COMMIT TRANSACTION;"))) {
+        if (errorOut) *errorOut = q.lastError().text();
+        QSqlQuery rb(db);
+        rb.exec(QStringLiteral("ROLLBACK TRANSACTION;"));
+        return false;
+    }
+    return true;
+}
+
+void rollbackImmediateTx(QSqlDatabase& db) {
+    QSqlQuery rb(db);
+    rb.exec(QStringLiteral("ROLLBACK TRANSACTION;"));
+}
+
+bool syncFtsRowFromLiveRecord(QSqlDatabase& db, bool hasFts5, qint64 id, QString* errorOut) {
+    if (!hasFts5 || id <= 0)
+        return true;
+    QSqlQuery del(db);
+    del.prepare(QStringLiteral("DELETE FROM screenshots_fts WHERE rowid = ?;"));
+    del.addBindValue(id);
+    if (!del.exec()) {
+        if (errorOut) *errorOut = del.lastError().text();
+        return false;
+    }
+    QSqlQuery ins(db);
+    ins.prepare(QStringLiteral(
+        "INSERT INTO screenshots_fts(rowid, window_title, source_app, ocr_text, tags) "
+        "SELECT id, COALESCE(window_title, ''), COALESCE(source_app, ''), "
+        "       COALESCE(ocr_text, ''), COALESCE(tags, '') "
+        "FROM screenshots WHERE id = ?;"));
+    ins.addBindValue(id);
+    if (!ins.exec()) {
+        if (errorOut) *errorOut = ins.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 qint64 ScreenshotLibraryStore::insertRecord(ScreenshotRecord& record, QString* errorOut) {
     if (!m_open) {
         if (errorOut) *errorOut = QStringLiteral("Screenshot database is not open.");
@@ -430,10 +483,8 @@ qint64 ScreenshotLibraryStore::insertRecord(ScreenshotRecord& record, QString* e
     record.format = record.format.trimmed().toUpper();
 
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    if (!db.transaction()) {
-        if (errorOut) *errorOut = db.lastError().text();
+    if (!beginImmediateTx(db, errorOut))
         return 0;
-    }
 
     QSqlQuery q(db);
     q.prepare(QStringLiteral(
@@ -461,44 +512,52 @@ qint64 ScreenshotLibraryStore::insertRecord(ScreenshotRecord& record, QString* e
 
     if (!q.exec()) {
         if (errorOut) *errorOut = q.lastError().text();
-        db.rollback();
+        rollbackImmediateTx(db);
         return 0;
     }
 
     const qint64 newId = q.lastInsertId().toLongLong();
-    if (!syncFtsRow(newId, record.windowTitle, record.sourceApp, record.ocrText, record.tags, errorOut)) {
-        db.rollback();
+    if (!syncFtsRowFromLiveRecord(db, m_hasFts5, newId, errorOut)) {
+        rollbackImmediateTx(db);
         return 0;
     }
-    if (!db.commit()) {
-        if (errorOut) *errorOut = db.lastError().text();
-        db.rollback();
+    if (!commitImmediateTx(db, errorOut))
         return 0;
-    }
     record.id = newId;
     return newId;
 }
 
 bool ScreenshotLibraryStore::updateOcrText(qint64 id, const QString& ocrText, QString* errorOut) {
-    const auto rec = recordById(id, errorOut);
-    if (!rec.has_value())
+    if (!m_open || id <= 0) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid database state or record id.");
         return false;
+    }
 
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    if (!db.transaction()) {
-        if (errorOut) *errorOut = db.lastError().text();
+    if (!beginImmediateTx(db, errorOut))
         return false;
-    }
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE screenshots SET ocr_text = ? WHERE id = ?;"));
+    q.prepare(QStringLiteral(
+        "UPDATE screenshots "
+        "SET ocr_text = ?, "
+        "    sync_state = CASE WHEN sync_state IN (2, 3) THEN 1 ELSE sync_state END "
+        "WHERE id = ?;"));
     q.addBindValue(nonNullText(ocrText));
     q.addBindValue(id);
-    if (!q.exec() || !syncFtsRow(id, rec->windowTitle, rec->sourceApp, ocrText, rec->tags, errorOut)) {
-        if (errorOut && errorOut->isEmpty()) *errorOut = q.lastError().text();
-        db.rollback();
+    if (!q.exec() || q.numRowsAffected() == 0) {
+        if (errorOut && errorOut->isEmpty()) {
+            *errorOut = q.lastError().isValid()
+                ? q.lastError().text()
+                : QStringLiteral("Screenshot record not found.");
+        }
+        rollbackImmediateTx(db);
         return false;
     }
-    return db.commit();
+    if (!syncFtsRowFromLiveRecord(db, m_hasFts5, id, errorOut)) {
+        rollbackImmediateTx(db);
+        return false;
+    }
+    return commitImmediateTx(db, errorOut);
 }
 
 bool ScreenshotLibraryStore::updateAnnotation(qint64 id,
@@ -513,13 +572,19 @@ bool ScreenshotLibraryStore::updateAnnotation(qint64 id,
     QSqlQuery q(db);
     if (!newThumbPath.trimmed().isEmpty()) {
         q.prepare(QStringLiteral(
-            "UPDATE screenshots SET annotation_json = ?, thumb_path = ? WHERE id = ?;"));
+            "UPDATE screenshots "
+            "SET annotation_json = ?, thumb_path = ?, "
+            "    sync_state = CASE WHEN sync_state IN (2, 3) THEN 1 ELSE sync_state END "
+            "WHERE id = ?;"));
         q.addBindValue(nonNullText(annotationJson));
         q.addBindValue(normalizePath(newThumbPath));
         q.addBindValue(id);
     } else {
         q.prepare(QStringLiteral(
-            "UPDATE screenshots SET annotation_json = ? WHERE id = ?;"));
+            "UPDATE screenshots "
+            "SET annotation_json = ?, "
+            "    sync_state = CASE WHEN sync_state IN (2, 3) THEN 1 ELSE sync_state END "
+            "WHERE id = ?;"));
         q.addBindValue(nonNullText(annotationJson));
         q.addBindValue(id);
     }
@@ -537,7 +602,11 @@ bool ScreenshotLibraryStore::setPinned(qint64 id, bool pinned, QString* errorOut
     }
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE screenshots SET is_pinned = ? WHERE id = ?;"));
+    q.prepare(QStringLiteral(
+        "UPDATE screenshots "
+        "SET is_pinned = ?, "
+        "    sync_state = CASE WHEN sync_state IN (2, 3) THEN 1 ELSE sync_state END "
+        "WHERE id = ?;"));
     q.addBindValue(pinned ? 1 : 0);
     q.addBindValue(id);
     if (!q.exec() || q.numRowsAffected() == 0) {
@@ -548,25 +617,36 @@ bool ScreenshotLibraryStore::setPinned(qint64 id, bool pinned, QString* errorOut
 }
 
 bool ScreenshotLibraryStore::setTags(qint64 id, const QString& tags, QString* errorOut) {
-    const auto rec = recordById(id, errorOut);
-    if (!rec.has_value())
+    if (!m_open || id <= 0) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid database state or record id.");
         return false;
+    }
 
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    if (!db.transaction()) {
-        if (errorOut) *errorOut = db.lastError().text();
+    if (!beginImmediateTx(db, errorOut))
         return false;
-    }
     QSqlQuery q(db);
-    q.prepare(QStringLiteral("UPDATE screenshots SET tags = ? WHERE id = ?;"));
+    q.prepare(QStringLiteral(
+        "UPDATE screenshots "
+        "SET tags = ?, "
+        "    sync_state = CASE WHEN sync_state IN (2, 3) THEN 1 ELSE sync_state END "
+        "WHERE id = ?;"));
     q.addBindValue(nonNullText(tags));
     q.addBindValue(id);
-    if (!q.exec() || !syncFtsRow(id, rec->windowTitle, rec->sourceApp, rec->ocrText, tags, errorOut)) {
-        if (errorOut && errorOut->isEmpty()) *errorOut = q.lastError().text();
-        db.rollback();
+    if (!q.exec() || q.numRowsAffected() == 0) {
+        if (errorOut && errorOut->isEmpty()) {
+            *errorOut = q.lastError().isValid()
+                ? q.lastError().text()
+                : QStringLiteral("Screenshot record not found.");
+        }
+        rollbackImmediateTx(db);
         return false;
     }
-    return db.commit();
+    if (!syncFtsRowFromLiveRecord(db, m_hasFts5, id, errorOut)) {
+        rollbackImmediateTx(db);
+        return false;
+    }
+    return commitImmediateTx(db, errorOut);
 }
 
 bool ScreenshotLibraryStore::setSyncState(qint64 id, int syncState, QString* errorOut) {
@@ -584,6 +664,86 @@ bool ScreenshotLibraryStore::setSyncState(qint64 id, int syncState, QString* err
         return false;
     }
     return true;
+}
+
+bool ScreenshotLibraryStore::compareAndSetSyncState(qint64 id,
+                                                    int expectedSyncState,
+                                                    int newSyncState,
+                                                    QString* errorOut) {
+    if (!m_open || id <= 0) {
+        if (errorOut) *errorOut = QStringLiteral("Invalid database state or record id.");
+        return false;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "UPDATE screenshots SET sync_state = ? WHERE id = ? AND sync_state = ?;"));
+    q.addBindValue(newSyncState);
+    q.addBindValue(id);
+    q.addBindValue(expectedSyncState);
+    if (!q.exec()) {
+        if (errorOut) *errorOut = q.lastError().text();
+        return false;
+    }
+    return q.numRowsAffected() > 0;
+}
+
+int ScreenshotLibraryStore::resetSyncStateWhere(int fromSyncState, int toSyncState, QString* errorOut) {
+    if (!m_open) {
+        if (errorOut) *errorOut = QStringLiteral("Screenshot database is not open.");
+        return -1;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("UPDATE screenshots SET sync_state = ? WHERE sync_state = ?;"));
+    q.addBindValue(toSyncState);
+    q.addBindValue(fromSyncState);
+    if (!q.exec()) {
+        if (errorOut) *errorOut = q.lastError().text();
+        return -1;
+    }
+    return std::max(0, q.numRowsAffected());
+}
+
+QVector<ScreenshotRecord> ScreenshotLibraryStore::recordsBySyncStates(
+    const QVector<int>& syncStates,
+    int limit,
+    QString* errorOut) const {
+    QVector<ScreenshotRecord> out;
+    if (!m_open) {
+        if (errorOut) *errorOut = QStringLiteral("Screenshot database is not open.");
+        return out;
+    }
+    if (syncStates.isEmpty())
+        return out;
+
+    QStringList placeholders;
+    placeholders.reserve(syncStates.size());
+    for (int i = 0; i < syncStates.size(); ++i)
+        placeholders.push_back(QStringLiteral("?"));
+
+    QString sql = QStringLiteral("SELECT %1 FROM screenshots s WHERE s.sync_state IN (%2) "
+                                 "ORDER BY s.created_at ASC, s.id ASC")
+                      .arg(QLatin1String(kSelectColumns), placeholders.join(QStringLiteral(", ")));
+    if (limit > 0)
+        sql += QStringLiteral(" LIMIT ?");
+    sql += QLatin1Char(';');
+
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(sql);
+    for (const int st : syncStates)
+        q.addBindValue(st);
+    if (limit > 0)
+        q.addBindValue(limit);
+
+    if (!q.exec()) {
+        if (errorOut) *errorOut = q.lastError().text();
+        return out;
+    }
+    while (q.next())
+        out.push_back(readRecordFromQuery(q));
+    return out;
 }
 
 std::optional<ScreenshotRecord> ScreenshotLibraryStore::recordById(qint64 id, QString* errorOut) const {
@@ -619,6 +779,31 @@ std::optional<ScreenshotRecord> ScreenshotLibraryStore::recordByOrigPath(const Q
     if (!q.next())
         return std::nullopt;
     return readRecordFromQuery(q);
+}
+
+std::optional<ScreenshotRecord> ScreenshotLibraryStore::recordByOrigStem(const QString& origStem,
+                                                                         QString* errorOut) const {
+    const QString stem = origStem.trimmed();
+    if (!m_open || stem.isEmpty())
+        return std::nullopt;
+    QSqlDatabase db = QSqlDatabase::database(m_connection, false);
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "SELECT %1 FROM screenshots s "
+        "WHERE s.orig_path LIKE ? ESCAPE '\\' "
+        "ORDER BY s.created_at DESC, s.id DESC;")
+                  .arg(QLatin1String(kSelectColumns)));
+    q.addBindValue(QStringLiteral("%/") + escapeLikePattern(stem) + QStringLiteral(".%"));
+    if (!q.exec()) {
+        if (errorOut) *errorOut = q.lastError().text();
+        return std::nullopt;
+    }
+    while (q.next()) {
+        ScreenshotRecord rec = readRecordFromQuery(q);
+        if (QFileInfo(rec.origPath).completeBaseName().compare(stem, Qt::CaseInsensitive) == 0)
+            return rec;
+    }
+    return std::nullopt;
 }
 
 std::optional<ScreenshotRecord> ScreenshotLibraryStore::recordBySha256(const QString& sha256,
@@ -798,10 +983,8 @@ int ScreenshotLibraryStore::deleteRecords(const QVector<qint64>& ids,
 
     QVector<QPair<QString, QString>> filesToRemove;
     QSqlDatabase db = QSqlDatabase::database(m_connection, false);
-    if (!db.transaction()) {
-        if (errorOut) *errorOut = db.lastError().text();
+    if (!beginImmediateTx(db, errorOut))
         return 0;
-    }
 
     int deleted = 0;
     for (const qint64 id : ids) {
@@ -820,23 +1003,20 @@ int ScreenshotLibraryStore::deleteRecords(const QVector<qint64>& ids,
         del.addBindValue(id);
         if (!del.exec()) {
             if (errorOut) *errorOut = del.lastError().text();
-            db.rollback();
+            rollbackImmediateTx(db);
             return 0;
         }
         if (del.numRowsAffected() > 0) {
             ++deleted;
             if (!deleteFtsRow(id, errorOut)) {
-                db.rollback();
+                rollbackImmediateTx(db);
                 return 0;
             }
         }
     }
 
-    if (!db.commit()) {
-        if (errorOut) *errorOut = db.lastError().text();
-        db.rollback();
+    if (!commitImmediateTx(db, errorOut))
         return 0;
-    }
 
     if (removeDiskFiles) {
         for (const auto& pair : filesToRemove) {
@@ -858,6 +1038,28 @@ ScreenshotCleanupResult ScreenshotLibraryStore::enforceRetentionPolicy(
         return result;
 
     const QString protectedPath = normalizePath(activeOpenOrigPath);
+    const QString protectedStagedStem = [&]() -> QString {
+        if (protectedPath.isEmpty())
+            return {};
+        const QFileInfo fi(protectedPath);
+        if (fi.suffix().compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0)
+            return {};
+        if (!fi.path().endsWith(QStringLiteral("/JanusPic/screenshot-drag"), Qt::CaseInsensitive))
+            return {};
+        const QString base = fi.completeBaseName();
+        const qsizetype us = base.lastIndexOf(QLatin1Char('_'));
+        if (us <= 0 || (base.size() - us - 1) != 16)
+            return {};
+        for (qsizetype i = us + 1; i < base.size(); ++i) {
+            const QChar ch = base.at(i);
+            const bool hex = (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))
+                          || (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'))
+                          || (ch >= QLatin1Char('A') && ch <= QLatin1Char('F'));
+            if (!hex)
+                return {};
+        }
+        return base.left(us);
+    }();
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     const qint64 cutoffMs = (policy.maxAgeDays > 0)
         ? (nowMs - static_cast<qint64>(policy.maxAgeDays) * 86400000LL)
@@ -897,6 +1099,11 @@ ScreenshotCleanupResult ScreenshotLibraryStore::enforceRetentionPolicy(
     for (const Candidate& c : unpinned) {
         if (!protectedPath.isEmpty()
             && QString::compare(c.origPath, protectedPath, Qt::CaseInsensitive) == 0) {
+            continue;
+        }
+        if (!protectedStagedStem.isEmpty()
+            && QFileInfo(c.origPath).completeBaseName().compare(
+                   protectedStagedStem, Qt::CaseInsensitive) == 0) {
             continue;
         }
         const bool expiredByAge = (policy.maxAgeDays > 0 && c.createdAt < cutoffMs);

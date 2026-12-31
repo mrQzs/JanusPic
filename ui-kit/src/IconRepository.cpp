@@ -205,9 +205,11 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><rect x="7.5" y="7.5" width="9" height="9" rx="1" stroke-dasharray="2.4 2.4"/>)")},
         {QStringLiteral("stack"),
          QStringLiteral(R"(<path d="M12 3.5 21 8l-9 4.5L3 8z"/><path d="M3 12l9 4.5L21 12M3 16l9 4.5L21 16"/>)")},
-        // —— 自造补充(设计稿没有的窗控「还原」态)——
+        // —— 自造补充(设计稿没有的窗控「还原」态与独立窗口圆角阴影态)——
         {QStringLiteral("win-restore"),
          QStringLiteral(R"(<rect x="8" y="8" width="10.5" height="10.5" rx="1"/><path d="M5.5 14.5V6.5a1 1 0 0 1 1-1h8"/>)")},
+        {QStringLiteral("window-shadow"),
+         QStringLiteral(R"(<rect x="3.5" y="4" width="14.5" height="13" rx="2.5"/><path d="M3.5 8h14.5"/><path d="M7.5 20h10.5a2.5 2.5 0 0 0 2.5-2.5v-8.5"/>)")},
         // —— F11 打开网络图片.dc 内嵌 sprite(共享 sprite.svg 无此枚)——
         {QStringLiteral("globe"),
          QStringLiteral(R"(<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c2.4 2.2 3.6 5.1 3.6 8.2S14.4 20 12 20.2M12 3.8c-2.4 2.2-3.6 5.1-3.6 8.2S9.6 20 12 20.2"/>)")},
@@ -285,6 +287,8 @@ const QHash<QString, QString>& glyphs() {
          QStringLiteral(R"(<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>)")},
         {QStringLiteral("share"),       // B3-12 有编辑时分享:设计稿 I.share
          QStringLiteral(R"(<circle cx="18" cy="6" r="3"/><circle cx="6" cy="13" r="3"/><circle cx="18" cy="20" r="3"/><path d="M8.6 11.5l6.8-4M8.6 14.5l6.8 4"/>)")},
+        {QStringLiteral("pin"),
+         QStringLiteral(R"(<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/>)")},
     };
     return g;
 }

@@ -128,6 +128,8 @@ InfoManagerDialog::InfoManagerDialog(const QString& filePath,
                                      const QVariantMap& knownPlugins)
     : QDialog(parent), m_fileName(QFileInfo(filePath).fileName()) {
     setWindowTitle(qtTrId("信息与管理"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     resize(840, 680);   // B5-10
 
     auto* root = new QVBoxLayout(this);

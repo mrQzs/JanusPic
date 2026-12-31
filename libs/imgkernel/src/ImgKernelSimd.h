@@ -43,6 +43,14 @@ void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
 void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
                         int width, float& ioMin, float& ioMax) noexcept;
 
+// M3 Scroll Long Screenshot row kernels (Format_RGBA8888 straight 4-byte pixels [R, G, B, A]):
+// Bit-exact integer reductions across Scalar, SSE4.2, AVX2, and NEON.
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept;
+
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept;
+
 #if defined(__x86_64__) || defined(_M_X64)
 namespace sse42 {
 void resampleHPass8(const std::uint32_t* sline, int srcWidth, int dstWidth, int tapsX,
@@ -67,6 +75,10 @@ void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
                       std::uint32_t* dstLine, int width) noexcept;
 void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
                         int width, float& ioMin, float& ioMax) noexcept;
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept;
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept;
 }  // namespace sse42
 
 namespace avx2 {
@@ -92,6 +104,10 @@ void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
                       std::uint32_t* dstLine, int width) noexcept;
 void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
                         int width, float& ioMin, float& ioMax) noexcept;
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept;
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept;
 }  // namespace avx2
 #endif
 
@@ -119,6 +135,10 @@ void claheApplyLabRow(const std::uint32_t* sline, const float* srgbToLin256,
                       std::uint32_t* dstLine, int width) noexcept;
 void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst,
                         int width, float& ioMin, float& ioMax) noexcept;
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept;
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept;
 }  // namespace neon
 #endif
 

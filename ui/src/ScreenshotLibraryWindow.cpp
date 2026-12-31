@@ -12,9 +12,12 @@
 #include "janus/plugin/ThemeTypes.h"
 #include "janus/ui/UiShellRegistry.h"
 #include "janus/uikit/IconRepository.h"
+#include "janus/uikit/InlineAnnotationBar.h"
+#include "janus/uikit/PinWindowManager.h"
 #include "janus/uikit/PngClipboardExporter.h"
 #include "janus/uikit/ScreenshotPostPipeline.h"
 #include "janus/uikit/ThemeTokens.h"
+#include "janus/uikit/VectorAnnotationDoc.h"
 
 #include <QAbstractItemView>
 #include <QClipboard>
@@ -23,6 +26,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QDrag>
 #include <QEvent>
@@ -47,6 +51,8 @@
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QMimeData>
+#include <QMouseEvent>
+#include <QHelpEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -57,6 +63,7 @@
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QTimeZone>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -85,13 +92,11 @@ QString formatBytes(qint64 bytes) {
     return janus::base::formatBinaryDataSize(std::max<qint64>(0, bytes), opts);
 }
 
-QString timelinePrefix(qint64 createdAtMs, bool isPinned) {
-    const QDateTime dt = QDateTime::fromMSecsSinceEpoch(createdAtMs).toLocalTime();
+QString timelinePrefixFromLocal(const QDateTime& dt, const QDate& today, bool isPinned) {
     if (!dt.isValid())
         return isPinned ? qtTrId("置顶") : QString();
 
     const QDate date = dt.date();
-    const QDate today = QDate::currentDate();
     QString bucket;
     if (date == today) {
         bucket = qtTrId("今天 %1").arg(dt.time().toString(QStringLiteral("HH:mm")));
@@ -182,6 +187,10 @@ QImage renderCardPreview(const janus::core::ScreenshotRecord& rec,
         drawBadgePill(p, rightCursor, 6, QStringLiteral("RGBA"),
                       QColor(22, 92, 148, 210), QColor(238, 248, 255), &rightCursor);
     }
+    if (!rec.annotationJson.trimmed().isEmpty()) {
+        drawBadgePill(p, rightCursor, 6, qtTrId("标注"),
+                      QColor(186, 82, 24, 224), QColor(255, 248, 242), &rightCursor);
+    }
     if (rec.isPinned) {
         QFont pinFont = p.font();
         pinFont.setPixelSize(11);
@@ -211,6 +220,7 @@ public:
         setMovement(QListView::Static);
         setWrapping(true);
         setWordWrap(true);
+        setTextElideMode(Qt::ElideRight);
         setUniformItemSizes(true);
         setIconSize(QSize(kCardThumbW, kCardThumbH));
         setGridSize(QSize(kCardGridW, kCardGridH));
@@ -262,12 +272,52 @@ protected:
             event->accept();
             return;
         }
+        if (event->key() == Qt::Key_T && event->modifiers() == Qt::NoModifier) {
+            m_owner->pinSelectedRecord();
+            event->accept();
+            return;
+        }
         if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
             m_owner->deleteSelectedRecords(true);
             event->accept();
             return;
         }
         QListWidget::keyPressEvent(event);
+    }
+
+    bool viewportEvent(QEvent* event) override {
+        if (event && event->type() == QEvent::ToolTip && m_owner) {
+            auto* he = static_cast<QHelpEvent*>(event);
+            if (QListWidgetItem* item = itemAt(he->pos())) {
+                if (item->toolTip().isEmpty()) {
+                    const qint64 recId = item->data(kRoleRecordId).toLongLong();
+                    for (const auto& rec : m_owner->visibleRecords()) {
+                        if (rec.id == recId) {
+                            QStringList tipLines;
+                            tipLines << QDateTime::fromMSecsSinceEpoch(rec.createdAt)
+                                            .toLocalTime()
+                                            .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+                            if (!rec.sourceApp.isEmpty())
+                                tipLines << qtTrId("来源：%1").arg(rec.sourceApp);
+                            if (!rec.windowTitle.isEmpty())
+                                tipLines << qtTrId("窗口：%1").arg(rec.windowTitle);
+                            tipLines << qtTrId("规格：%1×%2 · %3 · %4")
+                                            .arg(rec.width)
+                                            .arg(rec.height)
+                                            .arg(rec.format)
+                                            .arg(formatBytes(rec.fileSize));
+                            if (!rec.tags.isEmpty())
+                                tipLines << qtTrId("标签：%1").arg(rec.tags);
+                            if (!rec.ocrText.isEmpty())
+                                tipLines << qtTrId("文字：%1").arg(rec.ocrText.left(120));
+                            item->setToolTip(tipLines.join(QLatin1Char('\n')));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return QListWidget::viewportEvent(event);
     }
 
 private:
@@ -367,6 +417,16 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
     m_summaryLabel = new QLabel(this);
     m_summaryLabel->setObjectName(QStringLiteral("shotSummaryLabel"));
 
+    m_floatPinBtn = new QPushButton(qtTrId("转为贴图"), this);
+    m_floatPinBtn->setObjectName(QStringLiteral("shotFloatPinBtn"));
+    m_floatPinBtn->setAccessibleName(qtTrId("将选中截屏转为桌面置顶贴图"));
+    m_floatPinBtn->setEnabled(false);
+
+    m_editAnnotationBtn = new QPushButton(qtTrId("编辑标注…"), this);
+    m_editAnnotationBtn->setObjectName(QStringLiteral("shotEditAnnotationBtn"));
+    m_editAnnotationBtn->setAccessibleName(qtTrId("非破坏性二次编辑选中截屏的矢量标注"));
+    m_editAnnotationBtn->setEnabled(false);
+
     m_pinBtn = new QPushButton(qtTrId("置顶 / 取消"), this);
     m_pinBtn->setObjectName(QStringLiteral("shotPinBtn"));
     m_pinBtn->setAccessibleName(qtTrId("切换选中截屏的收藏置顶状态"));
@@ -396,6 +456,8 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
     m_deleteBtn->setEnabled(false);
 
     footer->addWidget(m_summaryLabel, 1);
+    footer->addWidget(m_floatPinBtn);
+    footer->addWidget(m_editAnnotationBtn);
     footer->addWidget(m_pinBtn);
     footer->addWidget(m_copyPngBtn);
     footer->addWidget(m_exportPngBtn);
@@ -431,6 +493,9 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
     connect(m_grid, &QWidget::customContextMenuRequested, this,
             &ScreenshotLibraryWindow::showGridContextMenu);
 
+    connect(m_floatPinBtn, &QPushButton::clicked, this, [this] { pinSelectedRecord(); });
+    connect(m_editAnnotationBtn, &QPushButton::clicked,
+            this, &ScreenshotLibraryWindow::openInlineAnnotationEditorForSelected);
     connect(m_pinBtn, &QPushButton::clicked, this, [this] { togglePinSelected(); });
     connect(m_copyPngBtn, &QPushButton::clicked, this, [this] { copySelectedToClipboard(); });
     connect(m_exportPngBtn, &QPushButton::clicked, this, &ScreenshotLibraryWindow::promptExportSelected);
@@ -440,14 +505,25 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
 
     if (m_ctx && m_ctx->eventBus()) {
         QPointer<ScreenshotLibraryWindow> self(this);
+        const auto onRecordUpdated = [self](const QVariantMap& payload) {
+            if (!self) return;
+            const qint64 changedId = payload.value(QStringLiteral("id")).toLongLong();
+            QMetaObject::invokeMethod(self.data(), [self, changedId] {
+                if (!self) return;
+                if (changedId > 0)
+                    self->m_cardCache.remove(changedId);
+                self->refreshLibrary();
+            }, Qt::QueuedConnection);
+        };
         m_archivedSub = m_ctx->eventBus()->subscribe(
             QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotArchived),
-            [self](const QVariantMap&) {
-                if (!self) return;
-                QMetaObject::invokeMethod(self.data(), [self] {
-                    if (self) self->refreshLibrary();
-                }, Qt::QueuedConnection);
-            });
+            onRecordUpdated);
+        m_ocrIndexedSub = m_ctx->eventBus()->subscribe(
+            QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotOcrIndexed),
+            onRecordUpdated);
+        m_syncChangedSub = m_ctx->eventBus()->subscribe(
+            QString::fromUtf8(janus::uikit::screenshot_topics::kScreenshotSyncChanged),
+            onRecordUpdated);
     }
 
     applyTheme();
@@ -455,9 +531,16 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
 }
 
 ScreenshotLibraryWindow::~ScreenshotLibraryWindow() {
-    if (m_ctx && m_ctx->eventBus() && m_archivedSub != 0) {
-        m_ctx->eventBus()->unsubscribe(m_archivedSub);
+    if (m_ctx && m_ctx->eventBus()) {
+        if (m_archivedSub != 0)
+            m_ctx->eventBus()->unsubscribe(m_archivedSub);
+        if (m_ocrIndexedSub != 0)
+            m_ctx->eventBus()->unsubscribe(m_ocrIndexedSub);
+        if (m_syncChangedSub != 0)
+            m_ctx->eventBus()->unsubscribe(m_syncChangedSub);
         m_archivedSub = 0;
+        m_ocrIndexedSub = 0;
+        m_syncChangedSub = 0;
     }
     if (m_searchDebounce)
         m_searchDebounce->stop();
@@ -582,16 +665,17 @@ void ScreenshotLibraryWindow::populateGrid() {
 
     m_centerStack->setCurrentWidget(m_grid);
     const bool dark = themeModeOf(this) == janus::plugin::ThemeMode::Dark;
-    const QFontMetrics fm(m_grid->font());
     QVector<janus::core::ScreenshotRecord> missingThumbs;
     missingThumbs.reserve(m_records.size());
 
-    // F-C4: Cache the 8 possible placeholder QIcon states ({JXL,PNG} x {hasAlpha} x {isPinned})
+    // F-C4: Cache the 16 possible placeholder QIcon states ({hasAnn} x {JXL,PNG} x {hasAlpha} x {isPinned})
     // and batch QListWidget updates so populating 1,000+ records takes < 15 ms on the GUI thread.
-    std::array<QIcon, 8> placeholderCache;
+    std::array<QIcon, 16> placeholderCache;
     const auto placeholderFor = [&](const janus::core::ScreenshotRecord& rec) -> const QIcon& {
         const bool isPng = rec.format.compare(QStringLiteral("PNG"), Qt::CaseInsensitive) == 0;
-        const size_t key = (isPng ? 4u : 0u) | (rec.hasAlpha ? 2u : 0u) | (rec.isPinned ? 1u : 0u);
+        const bool hasAnn = !rec.annotationJson.trimmed().isEmpty();
+        const size_t key = (hasAnn ? 8u : 0u) | (isPng ? 4u : 0u)
+                         | (rec.hasAlpha ? 2u : 0u) | (rec.isPinned ? 1u : 0u);
         if (placeholderCache[key].isNull()) {
             placeholderCache[key] = QIcon(QPixmap::fromImage(renderCardPreview(rec, QImage(), dark)));
         }
@@ -602,43 +686,32 @@ void ScreenshotLibraryWindow::populateGrid() {
     QSignalBlocker gridSignalBlocker(m_grid);
     const auto restoreGridUpdates = qScopeGuard([this] { m_grid->setUpdatesEnabled(true); });
 
+    const QTimeZone localTz = QTimeZone::systemTimeZone();
+    const QDate today = QDateTime::currentDateTime(localTz).date();
+
     for (const auto& rec : std::as_const(m_records)) {
-        const QString headTime = timelinePrefix(rec.createdAt, rec.isPinned);
+        const QDateTime localDt = QDateTime::fromMSecsSinceEpoch(rec.createdAt, localTz);
+        const QString headTime = timelinePrefixFromLocal(localDt, today, rec.isPinned);
         const QString contextTitle = !rec.windowTitle.trimmed().isEmpty()
             ? rec.windowTitle.trimmed()
             : (!rec.sourceApp.trimmed().isEmpty() ? rec.sourceApp.trimmed()
                                                   : QFileInfo(rec.origPath).fileName());
-        const QString line1 = fm.elidedText(
-            headTime.isEmpty() ? contextTitle : (headTime + QStringLiteral(" · ") + contextTitle),
-            Qt::ElideRight, kCardThumbW - 6);
+        const QString rawLine1 = headTime.isEmpty()
+            ? contextTitle
+            : (headTime + QStringLiteral(" · ") + contextTitle);
+        const QString line1 = (rawLine1.size() <= 26)
+            ? rawLine1
+            : (rawLine1.left(24) + QStringLiteral("…"));
         const QString line2 = QStringLiteral("%1×%2 · %3")
                                   .arg(rec.width)
                                   .arg(rec.height)
                                   .arg(formatBytes(rec.fileSize));
 
         auto* item = new QListWidgetItem(line1 + QLatin1Char('\n') + line2);
+        item->setSizeHint(QSize(kCardGridW - 8, kCardGridH - 8));
         item->setData(kRoleRecordId, rec.id);
         item->setData(kRoleOrigPath, rec.origPath);
         item->setData(kRoleSha256, rec.sha256);
-
-        QStringList tipLines;
-        tipLines << QDateTime::fromMSecsSinceEpoch(rec.createdAt)
-                        .toLocalTime()
-                        .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-        if (!rec.sourceApp.isEmpty())
-            tipLines << qtTrId("来源：%1").arg(rec.sourceApp);
-        if (!rec.windowTitle.isEmpty())
-            tipLines << qtTrId("窗口：%1").arg(rec.windowTitle);
-        tipLines << qtTrId("规格：%1×%2 · %3 · %4")
-                        .arg(rec.width)
-                        .arg(rec.height)
-                        .arg(rec.format)
-                        .arg(formatBytes(rec.fileSize));
-        if (!rec.tags.isEmpty())
-            tipLines << qtTrId("标签：%1").arg(rec.tags);
-        if (!rec.ocrText.isEmpty())
-            tipLines << qtTrId("文字：%1").arg(rec.ocrText.left(120));
-        item->setToolTip(tipLines.join(QLatin1Char('\n')));
 
         auto cachedIt = m_cardCache.constFind(rec.id);
         if (cachedIt != m_cardCache.constEnd()) {
@@ -762,10 +835,612 @@ bool ScreenshotLibraryWindow::selectRecordById(qint64 id) {
         if (item && item->data(kRoleRecordId).toLongLong() == id) {
             item->setSelected(true);
             m_grid->setCurrentItem(item);
+            m_grid->scrollToItem(item);
             return true;
         }
     }
     return false;
+}
+
+bool ScreenshotLibraryWindow::locateRecord(qint64 recordId, const QString& origPath) {
+    auto trySelectVisible = [&]() -> bool {
+        if (recordId > 0 && selectRecordById(recordId))
+            return true;
+        if (!origPath.trimmed().isEmpty() && m_grid) {
+            const QString cleanTarget = janus::core::ScreenshotLibraryStore::normalizePath(origPath);
+            for (int i = 0; i < m_grid->count(); ++i) {
+                QListWidgetItem* item = m_grid->item(i);
+                if (!item) continue;
+                const QString itemOrig = janus::core::ScreenshotLibraryStore::normalizePath(
+                    item->data(kRoleOrigPath).toString());
+                if (itemOrig == cleanTarget) {
+                    m_grid->clearSelection();
+                    item->setSelected(true);
+                    m_grid->setCurrentItem(item);
+                    m_grid->scrollToItem(item);
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    if (trySelectVisible())
+        return true;
+
+    // Clear active filters and retry so locating from a PinWindow always finds the record.
+    bool hadFilters = false;
+    if (m_searchEdit && !m_searchEdit->text().isEmpty()) {
+        const QSignalBlocker b(m_searchEdit);
+        m_searchEdit->clear();
+        hadFilters = true;
+    }
+    if (m_appCombo && m_appCombo->currentIndex() != 0) {
+        const QSignalBlocker b(m_appCombo);
+        m_appCombo->setCurrentIndex(0);
+        hadFilters = true;
+    }
+    if (m_formatCombo && m_formatCombo->currentIndex() != 0) {
+        const QSignalBlocker b(m_formatCombo);
+        m_formatCombo->setCurrentIndex(0);
+        hadFilters = true;
+    }
+    if (m_pinnedOnlyBtn && m_pinnedOnlyBtn->isChecked()) {
+        const QSignalBlocker b(m_pinnedOnlyBtn);
+        m_pinnedOnlyBtn->setChecked(false);
+        hadFilters = true;
+    }
+    if (hadFilters)
+        refreshLibrary();
+    return trySelectVisible();
+}
+
+janus::uikit::PinWindow* ScreenshotLibraryWindow::pinSelectedRecord() {
+    const auto sel = selectedRecords();
+    if (sel.isEmpty())
+        return nullptr;
+    return janus::uikit::PinWindowManager::instance().pinLibraryRecord(
+        sel.first(),
+        databasePath(),
+        libraryRootDir(),
+        m_ctx ? m_ctx->config() : nullptr);
+}
+
+bool ScreenshotLibraryWindow::applyVectorAnnotationToRecord(
+    qint64 id,
+    const janus::uikit::VectorAnnotationDoc& doc,
+    QString* errorOut) {
+    janus::core::ScreenshotLibraryStore store(databasePath());
+    if (!ensureStoreOpen(store, errorOut))
+        return false;
+    const auto rec = store.recordById(id, errorOut);
+    if (!rec.has_value())
+        return false;
+
+    const QImage rawBase = janus::uikit::PngClipboardExporter::loadCompositedRgba(
+        rec->origPath, QString{}, errorOut);
+    if (rawBase.isNull())
+        return false;
+
+    const QString newJson = doc.isEmpty() ? QString{} : doc.toJson();
+    const QImage composited = doc.isEmpty() ? rawBase : doc.flatten(rawBase);
+    const QString stem = QFileInfo(rec->origPath).completeBaseName();
+    const QString newThumb = janus::uikit::ScreenshotPostPipeline::generateThumbnailFile(
+        composited, libraryRootDir(), stem);
+
+    if (!store.updateAnnotation(id, newJson, newThumb, errorOut))
+        return false;
+
+    m_cardCache.remove(id);
+    refreshLibrary();
+    selectRecordById(id);
+
+    if (m_ctx && m_ctx->eventBus()) {
+        QVariantMap payload;
+        payload.insert(QStringLiteral("id"), id);
+        payload.insert(QStringLiteral("origPath"), rec->origPath);
+        m_ctx->eventBus()->publish(
+            QString::fromLatin1(janus::uikit::screenshot_topics::kScreenshotArchived), payload);
+    }
+    return true;
+}
+
+namespace {
+
+class LibraryInlineVectorCanvas final : public QWidget {
+public:
+    LibraryInlineVectorCanvas(const QImage& rawBase,
+                              janus::uikit::VectorAnnotationDoc* doc,
+                              janus::uikit::InlineAnnotationBar* bar,
+                              QWidget* parent = nullptr)
+        : QWidget(parent), m_base(rawBase), m_doc(doc), m_bar(bar) {
+        setObjectName(QStringLiteral("libraryInlineVectorCanvas"));
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setMinimumSize(480, 320);
+    }
+
+    int selectedItemId() const noexcept { return m_selectedId; }
+    void clearSelectedItem() {
+        m_selectedId = -1;
+        update();
+    }
+
+    QRect imageRectInWidget() const {
+        if (m_base.isNull())
+            return rect();
+        const QRect avail = rect().adjusted(16, 16, -16, -16);
+        const QSize scaled = m_base.size().scaled(avail.size(), Qt::KeepAspectRatio);
+        return QRect(avail.center().x() - scaled.width() / 2,
+                     avail.center().y() - scaled.height() / 2,
+                     scaled.width(), scaled.height());
+    }
+
+    QPoint widgetToImage(const QPoint& pos) const {
+        if (m_base.isNull())
+            return {};
+        const QRect ir = imageRectInWidget();
+        if (ir.width() <= 0 || ir.height() <= 0)
+            return {};
+        const qreal rx = qreal(pos.x() - ir.left()) / qreal(ir.width());
+        const qreal ry = qreal(pos.y() - ir.top()) / qreal(ir.height());
+        return QPoint(std::clamp(int(std::lround(rx * (m_base.width() - 1))), 0, std::max(0, m_base.width() - 1)),
+                      std::clamp(int(std::lround(ry * (m_base.height() - 1))), 0, std::max(0, m_base.height() - 1)));
+    }
+
+    void beginTextInput(const QPoint& imgPos,
+                        int editItemId = -1,
+                        const QString& initialText = {}) {
+        commitPendingText();
+        m_pendingTextImgPos = imgPos;
+        m_editingTextId = editItemId;
+        if (!m_textEdit) {
+            m_textEdit = new QLineEdit(this);
+            m_textEdit->setObjectName(QStringLiteral("libInlineTextEdit"));
+            m_textEdit->installEventFilter(this);
+            connect(m_textEdit, &QLineEdit::returnPressed, this, [this] { commitPendingText(); });
+        }
+        const QRect ir = imageRectInWidget();
+        const int lx = ir.left() + qRound(double(imgPos.x()) / std::max(1, m_base.width()) * ir.width());
+        const int ly = ir.top() + qRound(double(imgPos.y()) / std::max(1, m_base.height()) * ir.height());
+        const int boxW = std::clamp(ir.width() - 8, 96, 220);
+        m_textEdit->setGeometry(std::max(ir.left(), std::min(lx, ir.right() - boxW)),
+                                std::clamp(ly - 14, ir.top(), std::max(ir.top(), ir.bottom() - 28)),
+                                boxW, 28);
+        m_textEdit->setText(initialText);
+        if (!initialText.isEmpty())
+            m_textEdit->selectAll();
+        m_textEdit->show();
+        m_textEdit->raise();
+        m_textEdit->setFocus();
+    }
+
+    void commitPendingText() {
+        if (!m_textEdit || !m_textEdit->isVisible())
+            return;
+        const int editingId = std::exchange(m_editingTextId, -1);
+        const QString txt = m_textEdit->text().trimmed();
+        m_textEdit->hide();
+        if (!m_doc)
+            return;
+        if (editingId >= 0) {
+            if (const auto* cur = m_doc->item(editingId)) {
+                if (txt.isEmpty()) {
+                    m_doc->removeItem(editingId);
+                    if (m_selectedId == editingId)
+                        m_selectedId = -1;
+                } else {
+                    auto next = *cur;
+                    next.text = txt;
+                    m_doc->updateItem(editingId, next);
+                    m_selectedId = editingId;
+                }
+                if (m_bar)
+                    m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+                update();
+            }
+            return;
+        }
+        if (txt.isEmpty())
+            return;
+        auto it = makeDraft({m_pendingTextImgPos});
+        it.type = janus::uikit::VectorAnnotationType::Text;
+        it.text = txt;
+        m_selectedId = m_doc->addItem(it);
+        if (m_bar)
+            m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+        update();
+    }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (watched == m_textEdit && event->type() == QEvent::KeyPress) {
+            auto* ke = static_cast<QKeyEvent*>(event);
+            if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
+                commitPendingText();
+                setFocus();
+                ke->accept();
+                return true;
+            }
+            if (ke->key() == Qt::Key_Escape) {
+                m_editingTextId = -1;
+                m_textEdit->clear();
+                m_textEdit->hide();
+                setFocus();
+                ke->accept();
+                return true;
+            }
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.fillRect(rect(), QColor(22, 24, 29));
+        if (m_base.isNull() || !m_doc)
+            return;
+
+        const QRect ir = imageRectInWidget();
+        constexpr int cell = 10;
+        for (int y = ir.top(); y <= ir.bottom(); y += cell) {
+            for (int x = ir.left(); x <= ir.right(); x += cell) {
+                const int w = std::min(cell, ir.right() - x + 1);
+                const int h = std::min(cell, ir.bottom() - y + 1);
+                const bool odd = (((x - ir.left()) / cell) + ((y - ir.top()) / cell)) & 1;
+                p.fillRect(x, y, w, h, odd ? QColor(44, 48, 56) : QColor(34, 37, 44));
+            }
+        }
+
+        janus::uikit::VectorAnnotationDoc preview = *m_doc;
+        if (m_drawing && !m_path.isEmpty())
+            preview.addItem(makeDraft(m_path));
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.drawImage(ir, preview.flatten(m_base));
+
+        if (m_selectedId >= 0) {
+            p.save();
+            p.translate(ir.topLeft());
+            const qreal sx = qreal(ir.width()) / std::max(1, m_base.width());
+            const qreal sy = qreal(ir.height()) / std::max(1, m_base.height());
+            p.scale(sx, sy);
+            m_doc->paintSelectionFrame(p, m_selectedId, 1.0 / std::max<qreal>(0.1, sx));
+            p.restore();
+        }
+    }
+
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton || !m_doc)
+            return;
+        commitPendingText();
+        const QPoint imgPos = widgetToImage(event->position().toPoint());
+        const auto tool = m_bar ? m_bar->activeTool() : std::nullopt;
+
+        if (!tool.has_value()) {
+            m_selectedId = m_doc->hitTest(imgPos);
+            if (m_bar)
+                m_bar->syncStyleFromSelectedItem(m_doc->item(m_selectedId));
+            if (m_selectedId >= 0) {
+                m_moving = true;
+                m_lastMoveImg = imgPos;
+                m_activeMerge = m_mergeSeq++;
+            }
+            update();
+            return;
+        }
+        if (*tool == janus::uikit::VectorAnnotationType::StepNumber) {
+            auto it = makeDraft({imgPos});
+            it.type = janus::uikit::VectorAnnotationType::StepNumber;
+            it.number = m_doc->nextStepNumber();
+            m_selectedId = m_doc->addItem(it);
+            if (m_bar)
+                m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+            update();
+            return;
+        }
+        if (*tool == janus::uikit::VectorAnnotationType::Text) {
+            beginTextInput(imgPos);
+            return;
+        }
+        m_drawing = true;
+        m_startImg = imgPos;
+        m_path = {imgPos};
+        update();
+    }
+
+    void mouseMoveEvent(QMouseEvent* event) override {
+        if (!m_doc)
+            return;
+        const QPoint imgPos = widgetToImage(event->position().toPoint());
+        if (m_drawing) {
+            const auto tool = m_bar ? m_bar->activeTool() : std::nullopt;
+            if (tool.has_value()
+                && (*tool == janus::uikit::VectorAnnotationType::Freehand
+                    || *tool == janus::uikit::VectorAnnotationType::Highlight)) {
+                if (m_path.isEmpty() || (imgPos - m_path.last()).manhattanLength() >= 2)
+                    m_path.push_back(imgPos);
+            } else {
+                m_path = {m_startImg, imgPos};
+            }
+            update();
+        } else if (m_moving && m_selectedId >= 0) {
+            const QPoint delta = imgPos - m_lastMoveImg;
+            if (!delta.isNull()) {
+                m_doc->moveItem(m_selectedId, delta, m_activeMerge);
+                m_lastMoveImg = imgPos;
+                if (m_bar)
+                    m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+                update();
+            }
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton || !m_doc)
+            return;
+        if (m_drawing) {
+            m_drawing = false;
+            const QPoint imgPos = widgetToImage(event->position().toPoint());
+            const auto tool = m_bar ? m_bar->activeTool() : std::nullopt;
+            if (tool.has_value()
+                && (*tool == janus::uikit::VectorAnnotationType::Freehand
+                    || *tool == janus::uikit::VectorAnnotationType::Highlight)) {
+                if (m_path.isEmpty() || m_path.last() != imgPos)
+                    m_path.push_back(imgPos);
+            } else {
+                m_path = {m_startImg, imgPos};
+            }
+            if (m_path.size() > 2
+                || (m_path.size() == 2 && (m_path[1] - m_path[0]).manhattanLength() >= 2)) {
+                m_selectedId = m_doc->addItem(makeDraft(m_path));
+                if (m_bar)
+                    m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+            }
+            m_path.clear();
+            update();
+        }
+        m_moving = false;
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
+        if (event->button() != Qt::LeftButton || !m_doc)
+            return;
+        if (!m_bar || !m_bar->activeTool().has_value()) {
+            const QPoint imgPos = widgetToImage(event->position().toPoint());
+            const int hitId = m_doc->hitTest(imgPos);
+            if (const auto* hitItem = m_doc->item(hitId);
+                hitItem && hitItem->type == janus::uikit::VectorAnnotationType::Text) {
+                m_moving = false;
+                m_selectedId = hitId;
+                beginTextInput(hitItem->points.value(0, imgPos), hitId, hitItem->text);
+                event->accept();
+                return;
+            }
+        }
+        QWidget::mouseDoubleClickEvent(event);
+    }
+
+    void keyPressEvent(QKeyEvent* event) override {
+        if (!m_doc)
+            return;
+        if (m_textEdit && m_textEdit->isVisible()) {
+            if (event->key() == Qt::Key_Escape) {
+                m_editingTextId = -1;
+                m_textEdit->clear();
+                m_textEdit->hide();
+                setFocus();
+                event->accept();
+                return;
+            }
+            QWidget::keyPressEvent(event);
+            return;
+        }
+        if (event->matches(QKeySequence::Undo)) {
+            m_doc->undo();
+            if (m_selectedId >= 0 && !m_doc->item(m_selectedId))
+                m_selectedId = -1;
+            if (m_bar) {
+                m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+                m_bar->syncStyleFromSelectedItem(m_doc->item(m_selectedId));
+            }
+            update();
+            event->accept();
+            return;
+        }
+        if (event->matches(QKeySequence::Redo)) {
+            m_doc->redo();
+            if (m_bar)
+                m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+            update();
+            event->accept();
+            return;
+        }
+        if ((event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace)
+            && m_selectedId >= 0) {
+            if (m_doc->removeItem(m_selectedId)) {
+                m_selectedId = -1;
+                if (m_bar) {
+                    m_bar->setUndoRedoEnabled(m_doc->canUndo(), m_doc->canRedo());
+                    m_bar->syncStyleFromSelectedItem(nullptr);
+                }
+                update();
+            }
+            event->accept();
+            return;
+        }
+        if (event->modifiers() == Qt::NoModifier && m_bar) {
+            using janus::uikit::VectorAnnotationType;
+            std::optional<VectorAnnotationType> quickTool;
+            bool matchedToolKey = true;
+            switch (event->key()) {
+            case Qt::Key_R: quickTool = VectorAnnotationType::Rect; break;
+            case Qt::Key_O: quickTool = VectorAnnotationType::Ellipse; break;
+            case Qt::Key_A: quickTool = VectorAnnotationType::Arrow; break;
+            case Qt::Key_L: quickTool = VectorAnnotationType::Line; break;
+            case Qt::Key_P: quickTool = VectorAnnotationType::Freehand; break;
+            case Qt::Key_H: quickTool = VectorAnnotationType::Highlight; break;
+            case Qt::Key_T: quickTool = VectorAnnotationType::Text; break;
+            case Qt::Key_N: quickTool = VectorAnnotationType::StepNumber; break;
+            case Qt::Key_M: quickTool = VectorAnnotationType::Mosaic; break;
+            case Qt::Key_B: quickTool = VectorAnnotationType::GaussianBlur; break;
+            case Qt::Key_V: quickTool = std::nullopt; break;
+            default: matchedToolKey = false; break;
+            }
+            if (matchedToolKey) {
+                m_bar->setActiveTool(quickTool);
+                event->accept();
+                return;
+            }
+        }
+        QWidget::keyPressEvent(event);
+    }
+
+private:
+    janus::uikit::VectorAnnotationItem makeDraft(const QVector<QPoint>& pts) const {
+        using namespace janus::uikit;
+        const VectorAnnotationType t = (m_bar && m_bar->activeTool().has_value())
+            ? *m_bar->activeTool()
+            : VectorAnnotationType::Rect;
+        const VectorToolStyle st = m_bar ? m_bar->currentStyle() : VectorToolStyle::defaultForTool(t);
+        VectorAnnotationItem it;
+        it.type            = t;
+        it.points          = pts;
+        it.color           = st.color;
+        it.lineWidth       = st.lineWidth;
+        it.opacity         = st.opacity;
+        it.fillMode        = st.fillMode;
+        it.arrowCap        = st.arrowCap;
+        it.fontPointSize   = st.fontPointSize;
+        it.textBackplate   = st.textBackplate;
+        it.blurStrength    = st.blurStrength;
+        it.blurMode        = (t == VectorAnnotationType::Mosaic)
+            ? VectorBlurMode::Mosaic
+            : VectorBlurMode::Gaussian;
+        it.smooth          = true;
+        it.highlightStroke = (t == VectorAnnotationType::Highlight);
+        return it;
+    }
+
+    QImage                              m_base;
+    janus::uikit::VectorAnnotationDoc*  m_doc = nullptr;
+    janus::uikit::InlineAnnotationBar*  m_bar = nullptr;
+    QLineEdit*                          m_textEdit = nullptr;
+    QPoint                              m_pendingTextImgPos;
+    int                                 m_editingTextId = -1;
+    bool                                m_drawing = false;
+    bool                                m_moving = false;
+    int                                 m_selectedId = -1;
+    int                                 m_mergeSeq = 1;
+    int                                 m_activeMerge = -1;
+    QPoint                              m_startImg;
+    QPoint                              m_lastMoveImg;
+    QVector<QPoint>                     m_path;
+};
+
+}  // namespace
+
+bool ScreenshotLibraryWindow::openInlineAnnotationEditorForSelected() {
+    const auto sel = selectedRecords();
+    if (sel.isEmpty())
+        return false;
+    const auto rec = sel.first();
+
+    QString loadErr;
+    const QImage rawBase = janus::uikit::PngClipboardExporter::loadCompositedRgba(
+        rec.origPath, QString{}, &loadErr);
+    if (rawBase.isNull()) {
+        QMessageBox::warning(this, qtTrId("编辑标注失败"), loadErr);
+        return false;
+    }
+
+    janus::uikit::VectorAnnotationDoc workingDoc;
+    if (!rec.annotationJson.trimmed().isEmpty())
+        workingDoc.fromJson(rec.annotationJson);
+
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("screenshotLibraryAnnotationDialog"));
+    dlg.setWindowTitle(qtTrId("继续编辑标注（无损图层）"));
+    dlg.resize(880, 620);
+
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(12, 10, 12, 12);
+    lay->setSpacing(8);
+
+    auto* bar = new janus::uikit::InlineAnnotationBar(&dlg, m_ctx ? m_ctx->config() : nullptr);
+    bar->setActionVisible(janus::uikit::InlineBarAction::Pin, false);
+    bar->setActionVisible(janus::uikit::InlineBarAction::OpenViewer, false);
+    bar->setActionVisible(janus::uikit::InlineBarAction::Save, false);
+    bar->setUndoRedoEnabled(workingDoc.canUndo(), workingDoc.canRedo());
+
+    auto* canvas = new LibraryInlineVectorCanvas(rawBase, &workingDoc, bar, &dlg);
+    lay->addWidget(canvas, 1);
+
+    auto* barRow = new QHBoxLayout;
+    auto* clearAllBtn = new QPushButton(qtTrId("清空全部标注"), &dlg);
+    clearAllBtn->setObjectName(QStringLiteral("libAnnClearAllBtn"));
+    clearAllBtn->setAutoDefault(false);
+    clearAllBtn->setDefault(false);
+    barRow->addWidget(clearAllBtn);
+    barRow->addStretch(1);
+    barRow->addWidget(bar);
+    lay->addLayout(barRow);
+
+    connect(clearAllBtn, &QPushButton::clicked, &dlg, [&] {
+        canvas->commitPendingText();
+        workingDoc.clearAll();
+        canvas->clearSelectedItem();
+        bar->setUndoRedoEnabled(workingDoc.canUndo(), workingDoc.canRedo());
+        bar->syncStyleFromSelectedItem(nullptr);
+        canvas->update();
+    });
+    connect(bar, &janus::uikit::InlineAnnotationBar::undoRequested, &dlg, [&] {
+        canvas->commitPendingText();
+        workingDoc.undo();
+        bar->setUndoRedoEnabled(workingDoc.canUndo(), workingDoc.canRedo());
+        canvas->update();
+    });
+    connect(bar, &janus::uikit::InlineAnnotationBar::redoRequested, &dlg, [&] {
+        canvas->commitPendingText();
+        workingDoc.redo();
+        bar->setUndoRedoEnabled(workingDoc.canUndo(), workingDoc.canRedo());
+        canvas->update();
+    });
+    connect(bar, &janus::uikit::InlineAnnotationBar::styleChanged, &dlg,
+            [&](const janus::uikit::VectorToolStyle& style) {
+                const int selId = canvas->selectedItemId();
+                if (selId >= 0) {
+                    if (const auto* cur = workingDoc.item(selId)) {
+                        auto next = *cur;
+                        if (next.type != janus::uikit::VectorAnnotationType::Mosaic
+                            && next.type != janus::uikit::VectorAnnotationType::GaussianBlur) {
+                            next.color = style.color;
+                            next.opacity = style.opacity;
+                        }
+                        next.lineWidth     = style.lineWidth;
+                        next.fillMode      = style.fillMode;
+                        next.arrowCap      = style.arrowCap;
+                        next.fontPointSize = style.fontPointSize;
+                        next.textBackplate = style.textBackplate;
+                        next.blurStrength  = style.blurStrength;
+                        if (workingDoc.updateItem(selId, next)) {
+                            bar->setUndoRedoEnabled(workingDoc.canUndo(), workingDoc.canRedo());
+                            canvas->update();
+                        }
+                    }
+                }
+            });
+    connect(bar, &janus::uikit::InlineAnnotationBar::actionTriggered, &dlg,
+            [&](janus::uikit::InlineBarAction act) {
+                canvas->commitPendingText();
+                if (act == janus::uikit::InlineBarAction::CopyDone)
+                    dlg.accept();
+                else if (act == janus::uikit::InlineBarAction::Cancel)
+                    dlg.reject();
+            });
+
+    if (dlg.exec() != QDialog::Accepted)
+        return false;
+
+    return applyVectorAnnotationToRecord(rec.id, workingDoc);
 }
 
 void ScreenshotLibraryWindow::openSelectedInViewer() {
@@ -947,9 +1622,15 @@ janus::core::ScreenshotCleanupResult ScreenshotLibraryWindow::runRetentionCleanu
     const int maxGb = cfg ? cfg->get(QStringLiteral("screenshot/library/maxSpaceGB"), 5).toInt() : 5;
     policy.maxTotalBytes = maxGb > 0 ? (qint64(maxGb) * 1024LL * 1024LL * 1024LL) : 0;
 
-    const QString activeOpenPath = (m_ctx && m_ctx->document() && m_ctx->document()->isOpen())
+    QString activeOpenPath = (m_ctx && m_ctx->document() && m_ctx->document()->isOpen())
         ? m_ctx->document()->currentPath()
         : QString();
+    if (!activeOpenPath.isEmpty()) {
+        const QString mappedOrig =
+            janus::uikit::ScreenshotPostPipeline::resolveArchivedOrigPathForOpenPath(activeOpenPath);
+        if (!mappedOrig.isEmpty())
+            activeOpenPath = mappedOrig;
+    }
 
     const auto result = store.enforceRetentionPolicy(policy, activeOpenPath, errorOut);
     if (result.removedCount > 0) {
@@ -983,6 +1664,14 @@ void ScreenshotLibraryWindow::updateSelectionActions() {
     const auto sel = selectedRecords();
     const bool hasAny = !sel.isEmpty();
     const bool hasOne = sel.size() == 1;
+    if (m_floatPinBtn)       m_floatPinBtn->setEnabled(hasOne);
+    if (m_editAnnotationBtn) {
+        m_editAnnotationBtn->setEnabled(hasOne);
+        m_editAnnotationBtn->setText(
+            (hasOne && !sel.first().annotationJson.trimmed().isEmpty())
+                ? qtTrId("继续编辑标注…")
+                : qtTrId("编辑标注…"));
+    }
     if (m_pinBtn)       m_pinBtn->setEnabled(hasAny);
     if (m_copyPngBtn)   m_copyPngBtn->setEnabled(hasOne);
     if (m_exportPngBtn) m_exportPngBtn->setEnabled(hasAny);
@@ -1033,6 +1722,18 @@ void ScreenshotLibraryWindow::showGridContextMenu(const QPoint& localPos) {
     QAction* openAct = menu.addAction(qtTrId("在看图器中打开"));
     openAct->setEnabled(sel.size() == 1);
     connect(openAct, &QAction::triggered, this, &ScreenshotLibraryWindow::openSelectedInViewer);
+
+    QAction* floatPinAct = menu.addAction(qtTrId("转为置顶贴图"));
+    floatPinAct->setEnabled(sel.size() == 1);
+    connect(floatPinAct, &QAction::triggered, this, [this] { pinSelectedRecord(); });
+
+    QAction* editAnnAct = menu.addAction(
+        (!sel.first().annotationJson.trimmed().isEmpty())
+            ? qtTrId("继续编辑标注…")
+            : qtTrId("编辑标注…"));
+    editAnnAct->setEnabled(sel.size() == 1);
+    connect(editAnnAct, &QAction::triggered,
+            this, &ScreenshotLibraryWindow::openInlineAnnotationEditorForSelected);
 
     QAction* copyPngAct = menu.addAction(qtTrId("复制 PNG 到剪贴板"));
     copyPngAct->setEnabled(sel.size() == 1);

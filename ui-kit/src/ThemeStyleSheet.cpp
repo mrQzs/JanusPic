@@ -396,13 +396,46 @@ QToolBar#quickBar { background: %chrome%; border: none; border-bottom: 1px solid
 #quickBar QToolButton#qbMode::menu-indicator { image: url(%chevron-faint%); }
 #quickBar QToolButton#qbMore::menu-indicator, #quickBar QToolButton#qbEdit::menu-indicator { image: url(%chevron-ink%); }
 #quickBar QToolButton#qbEdit::menu-indicator:disabled { image: url(%chevron-faint%); }
-/* 使用模式的下拉工具(截图 ▾ / 输出 ▾ / AI 修图 ▾):右侧留出 chevron,居中贴右。 */
+/* 使用模式的下拉工具(输出 ▾ / AI 修图 ▾):右侧留出 chevron,居中贴右。 */
 #quickBar QToolButton[janusQuickBtn="true"][janusModeMenu="true"] { padding-right: 22px; }
 #quickBar QToolButton[janusModeMenu="true"]::menu-indicator {
     image: url(%chevron-ink%); subcontrol-origin: padding; subcontrol-position: center right;
     width: 12px; height: 12px; right: 6px;
 }
 #quickBar QToolButton[janusModeMenu="true"]::menu-indicator:disabled { image: url(%chevron-faint%); }
+)");
+    qss += QStringLiteral(R"(/* 使用模式的分体按钮(截图 | ▾):左侧单击直接启动主操作,右侧箭头展开附属下拉菜单。 */
+#quickBar QToolButton[janusQuickBtn="true"][janusSplitMenu="true"] { padding-right: 23px; }
+#quickBar QToolButton[janusSplitMenu="true"]::menu-button {
+    background: transparent;
+    border: none;
+    border-left: 1px solid %hairline%;
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+    margin: 5px 0;
+    width: 18px;
+}
+#quickBar QToolButton[janusSplitMenu="true"]::menu-button:disabled {
+    border-left-color: transparent;
+}
+#quickBar QToolButton[janusSplitMenu="true"]::menu-button:hover {
+    background: %hover-wash%;
+    border-left-color: %hairline-strong%;
+    margin: 0;
+}
+#quickBar QToolButton[janusSplitMenu="true"]::menu-button:pressed {
+    background: %press-wash%;
+    border-left-color: %hairline-strong%;
+    margin: 0;
+}
+#quickBar QToolButton[janusSplitMenu="true"]::menu-arrow {
+    image: url(%chevron-ink%);
+    width: 12px;
+    height: 12px;
+}
+#quickBar QToolButton[janusSplitMenu="true"]::menu-arrow:disabled {
+    image: url(%chevron-faint%);
+}
 /* 工具组(B2-07):右下角 7px 小三角标出「这是一组」,不另占宽度;按住 / 右键 / Alt+↓ 展开。 */
 #quickBar QToolButton[janusToolGroup="true"]::menu-indicator {
     image: url(%group-mark%); subcontrol-origin: border; subcontrol-position: bottom right;

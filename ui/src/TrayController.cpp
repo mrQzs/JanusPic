@@ -6,6 +6,7 @@
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/plugin/IThemeService.h"
 #include "janus/uikit/IconRepository.h"
+#include "janus/uikit/PinWindowManager.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QFileInfo>
@@ -85,6 +86,10 @@ TrayController::TrayController(janus::base::IConfigStore* config,
     openClip->setProperty("trayIcon", QStringLiteral("clipboard"));
     connect(openClip, &QAction::triggered, this,
             &TrayController::clipboardOpenRequested);
+    m_pinMenu = m_menu->addMenu(qtTrId("贴图管理"));
+    m_pinMenu->menuAction()->setProperty("trayIcon", QStringLiteral("pin"));
+    connect(m_pinMenu, &QMenu::aboutToShow, this,
+            &TrayController::rebuildPinMenu);
     m_recentMenu = m_menu->addMenu(qtTrId("最近打开"));
     m_recentMenu->menuAction()->setProperty("trayIcon", QStringLiteral("clock"));
     connect(m_recentMenu, &QMenu::aboutToShow, this,
@@ -243,6 +248,32 @@ void TrayController::popupFlyout() {
     flyout->setClipboardAvailable(clipImage);
 
     flyout->popupAt(m_tray->geometry());
+}
+
+void TrayController::rebuildPinMenu() {
+    if (!m_pinMenu) return;
+    m_pinMenu->clear();
+
+    auto* pinClipAct = m_pinMenu->addAction(qtTrId("剪贴板贴图") + QStringLiteral("\tF3"));
+    connect(pinClipAct, &QAction::triggered, this, &TrayController::pinClipboardRequested);
+
+    const int activePins = PinWindowManager::instance().pinCount();
+    const int clickThroughPins = PinWindowManager::instance().clickThroughPinCount();
+
+    m_pinMenu->addSeparator();
+    const QString unlockLabel = clickThroughPins > 0
+        ? qtTrId("解除全部穿透（%1）").arg(clickThroughPins)
+        : qtTrId("解除全部穿透");
+    auto* unlockAct = m_pinMenu->addAction(unlockLabel + QStringLiteral("\tCtrl+Alt+Shift+P"));
+    unlockAct->setEnabled(clickThroughPins > 0);
+    connect(unlockAct, &QAction::triggered, this, &TrayController::unlockAllPinsRequested);
+
+    auto* closeAllAct = m_pinMenu->addAction(
+        activePins > 0
+            ? qtTrId("关闭全部贴图（%1）").arg(activePins)
+            : qtTrId("关闭全部贴图"));
+    closeAllAct->setEnabled(activePins > 0);
+    connect(closeAllAct, &QAction::triggered, this, &TrayController::closeAllPinsRequested);
 }
 
 void TrayController::rebuildRecentMenu() {

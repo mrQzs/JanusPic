@@ -57,10 +57,15 @@ bool mapPortableKeyToMacVirtualKey(uint32_t vk, UInt32& outKeyCode) {
     case 0x0D: outKeyCode = kVK_Return; return true;
     case 0x1B: outKeyCode = kVK_Escape; return true;
     case 0x20: outKeyCode = kVK_Space; return true;
+    case 0x21: outKeyCode = kVK_PageUp; return true;
+    case 0x22: outKeyCode = kVK_PageDown; return true;
+    case 0x23: outKeyCode = kVK_End; return true;
+    case 0x24: outKeyCode = kVK_Home; return true;
     case 0x25: outKeyCode = kVK_LeftArrow; return true;
     case 0x26: outKeyCode = kVK_UpArrow; return true;
     case 0x27: outKeyCode = kVK_RightArrow; return true;
     case 0x28: outKeyCode = kVK_DownArrow; return true;
+    case 0x2E: outKeyCode = kVK_ForwardDelete; return true;
     case 0x70: outKeyCode = kVK_F1; return true;
     case 0x71: outKeyCode = kVK_F2; return true;
     case 0x72: outKeyCode = kVK_F3; return true;
@@ -76,6 +81,22 @@ bool mapPortableKeyToMacVirtualKey(uint32_t vk, UInt32& outKeyCode) {
     case 0x7C: outKeyCode = kVK_F13; return true;
     case 0x7D: outKeyCode = kVK_F14; return true;
     case 0x7E: outKeyCode = kVK_F15; return true;
+    case 0x7F: outKeyCode = kVK_F16; return true;
+    case 0x80: outKeyCode = kVK_F17; return true;
+    case 0x81: outKeyCode = kVK_F18; return true;
+    case 0x82: outKeyCode = kVK_F19; return true;
+    case 0x83: outKeyCode = kVK_F20; return true;
+    case 0xBA: outKeyCode = kVK_ANSI_Semicolon; return true;
+    case 0xBB: outKeyCode = kVK_ANSI_Equal; return true;
+    case 0xBC: outKeyCode = kVK_ANSI_Comma; return true;
+    case 0xBD: outKeyCode = kVK_ANSI_Minus; return true;
+    case 0xBE: outKeyCode = kVK_ANSI_Period; return true;
+    case 0xBF: outKeyCode = kVK_ANSI_Slash; return true;
+    case 0xC0: outKeyCode = kVK_ANSI_Grave; return true;
+    case 0xDB: outKeyCode = kVK_ANSI_LeftBracket; return true;
+    case 0xDC: outKeyCode = kVK_ANSI_Backslash; return true;
+    case 0xDD: outKeyCode = kVK_ANSI_RightBracket; return true;
+    case 0xDE: outKeyCode = kVK_ANSI_Quote; return true;
     default: return false;
     }
 }
@@ -133,7 +154,8 @@ public:
             return false;
         }
         const UInt32 macMods = mapModifiers(modifiers);
-        if (macMods == 0) {
+        const bool isFunctionKey = (portableKeyCode >= 0x70u && portableKeyCode <= 0x83u);
+        if (macMods == 0 && !isFunctionKey) {
             return false;
         }
         EventTargetRef target = GetApplicationEventTarget();

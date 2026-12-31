@@ -42,6 +42,8 @@ class QComboBox;
 class QDialog;
 class QDockWidget;
 class QFileInfo;
+#include "UpdateInstaller.h"
+
 class QFileSystemWatcher;
 class QFrame;
 class QHBoxLayout;
@@ -49,6 +51,7 @@ class QLabel;
 class QLineEdit;
 class QListView;
 class QMenu;
+class QPushButton;
 class QSlider;
 class QStyledItemDelegate;
 class QTimer;
@@ -305,6 +308,9 @@ struct MainWindow::Impl {
     void showLaunchModeHint();
     void showUpdateFound(const UpdateRelease& release);
     void startUpdateDownload();
+    void startSilentUpdateStage(const UpdateRelease& release);
+    void presentSeamlessUpdatePill(const StagedSeamlessUpdate& plan);
+    void requestSeamlessUpdateRestart();
     bool moveEditorHistory(bool redo);
     JANUS_UI_API void refreshUndoActions();                   // 片U1:撤销/重做可用态联动
     JANUS_UI_API void configurePixelResidency(qint64 minimumSourceBytes = 64LL * 1024 * 1024,
@@ -610,6 +616,7 @@ struct MainWindow::Impl {
         QPointer<QWidget>     widget;    // 工具按钮,或评分星
         QPointer<QAction>     proxy;     // 按钮默认动作:无快捷键,随目标启用
         QPointer<QMenu>       menu;      // 下拉 / 评分的成员,或工具组菜单(收进「更多」时作子菜单)
+        bool                  split = false;   // 分体按钮:单击直接触发主动作,右侧箭头展开下拉
         bool                  group = false;   // 工具组(B2-07):proxy 是当前主按钮成员
         QList<QPointer<QAction>> members;      // 工具组成员,按菜单顺序(最下方的在前)
     };
@@ -775,8 +782,14 @@ struct MainWindow::Impl {
     QToolButton*                              m_dockBrowseBtn = nullptr;   // S-MAIN:坞控制条「文件浏览」入口
     UpdateChecker*                            m_launchUpdateChecker = nullptr;   // 片3:启动静默检查
     UpdateInstaller*                          m_launchUpdateInstaller = nullptr; // 启动检查后的签名下载/安装
+    UpdateInstaller*                          m_silentStageInstaller = nullptr;  // 无感升级后台静默预下载/校验
     UpdateChecker*                            m_manualUpdateChecker = nullptr;   // B11-04:手动检查
     UpdateDialog*                             m_updateDialog = nullptr;
+    QPushButton*                              m_seamlessUpdateBtn = nullptr;     // 状态栏「新版本已就绪 · 重启更新」轻胶囊
+    StagedSeamlessUpdate                      m_stagedSeamlessUpdate;
+    bool                                      m_seamlessExitArmed = false;
+    bool                                      m_seamlessRelaunchRequested = false;
+    bool                                      m_allowLocalSilentUpdateForTest = false;
     QFrame*                                   m_launchHint = nullptr;    // B12 / U02 启动模式提示
     QString                                   m_launchHintPath;
     int                                       m_launchHintTries = 0;

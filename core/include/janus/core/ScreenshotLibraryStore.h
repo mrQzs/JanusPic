@@ -109,12 +109,22 @@ public:
     bool   setPinned(qint64 id, bool pinned, QString* errorOut = nullptr);
     bool   setTags(qint64 id, const QString& tags, QString* errorOut = nullptr);
     bool   setSyncState(qint64 id, int syncState, QString* errorOut = nullptr);
+    bool   compareAndSetSyncState(qint64 id,
+                                  int expectedSyncState,
+                                  int newSyncState,
+                                  QString* errorOut = nullptr);
+    int    resetSyncStateWhere(int fromSyncState, int toSyncState, QString* errorOut = nullptr);
 
     std::optional<ScreenshotRecord> recordById(qint64 id, QString* errorOut = nullptr) const;
     std::optional<ScreenshotRecord> recordByOrigPath(const QString& origPath,
                                                      QString* errorOut = nullptr) const;
+    std::optional<ScreenshotRecord> recordByOrigStem(const QString& origStem,
+                                                     QString* errorOut = nullptr) const;
     std::optional<ScreenshotRecord> recordBySha256(const QString& sha256,
                                                    QString* errorOut = nullptr) const;
+    QVector<ScreenshotRecord>       recordsBySyncStates(const QVector<int>& syncStates,
+                                                        int limit = 0,
+                                                        QString* errorOut = nullptr) const;
 
     QVector<ScreenshotRecord> queryRecords(const ScreenshotQueryFilter& filter = {},
                                            QString* errorOut = nullptr) const;

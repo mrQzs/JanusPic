@@ -571,6 +571,88 @@ void retinexLogRatioRow(const float* origPlus1, const float* blurred, float* dst
     }
 }
 
+void scrollRowSignatureRgba8(const std::uint8_t* rowRgba, int xStart, int xEnd,
+                             std::uint32_t& outLumaSum, std::uint32_t& outGradSum) noexcept {
+    if (!rowRgba || xStart >= xEnd) {
+        outLumaSum = 0;
+        outGradSum = 0;
+        return;
+    }
+    int x = std::max(0, xStart);
+    const __m256i zero    = _mm256_setzero_si256();
+    const __m256i maskRgb = _mm256_set1_epi32(0x00FFFFFF);
+    const __m256i maskG   = _mm256_set1_epi32(0x000000FF);
+    __m256i lumaAcc = _mm256_setzero_si256();
+    __m256i gradAcc = _mm256_setzero_si256();
+
+    for (; x + 8 < xEnd; x += 8) {
+        const std::size_t off0 = static_cast<std::size_t>(x) * 4u;
+        const std::size_t off1 = static_cast<std::size_t>(x + 1) * 4u;
+        const __m256i v0 = _mm256_and_si256(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rowRgba + off0)), maskRgb);
+        const __m256i v1 = _mm256_and_si256(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rowRgba + off1)), maskRgb);
+        const __m256i vG = _mm256_and_si256(_mm256_srli_epi32(v0, 8), maskG);
+
+        lumaAcc = _mm256_add_epi64(lumaAcc, _mm256_sad_epu8(v0, zero));
+        lumaAcc = _mm256_add_epi64(lumaAcc, _mm256_sad_epu8(vG, zero));
+        gradAcc = _mm256_add_epi64(gradAcc, _mm256_sad_epu8(v0, v1));
+    }
+
+    alignas(32) std::uint64_t lumaLanes[4];
+    alignas(32) std::uint64_t gradLanes[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(lumaLanes), lumaAcc);
+    _mm256_store_si256(reinterpret_cast<__m256i*>(gradLanes), gradAcc);
+    std::uint64_t lumaSum = lumaLanes[0] + lumaLanes[1] + lumaLanes[2] + lumaLanes[3];
+    std::uint64_t gradSum = gradLanes[0] + gradLanes[1] + gradLanes[2] + gradLanes[3];
+
+    for (; x < xEnd; ++x) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        lumaSum += static_cast<std::uint64_t>(rowRgba[off + 0])
+                 + static_cast<std::uint64_t>(rowRgba[off + 1]) * 2ULL
+                 + static_cast<std::uint64_t>(rowRgba[off + 2]);
+        if (x + 1 < xEnd) {
+            gradSum += static_cast<std::uint64_t>(
+                std::abs(int(rowRgba[off + 4]) - int(rowRgba[off + 0]))
+              + std::abs(int(rowRgba[off + 5]) - int(rowRgba[off + 1]))
+              + std::abs(int(rowRgba[off + 6]) - int(rowRgba[off + 2])));
+        }
+    }
+    outLumaSum = static_cast<std::uint32_t>(lumaSum);
+    outGradSum = static_cast<std::uint32_t>(gradSum);
+}
+
+std::uint64_t scrollRowSadRgba8(const std::uint8_t* rowA, const std::uint8_t* rowB,
+                                int xStart, int xEnd) noexcept {
+    if (!rowA || !rowB || xStart >= xEnd)
+        return 0;
+    int x = std::max(0, xStart);
+    const __m256i maskRgb = _mm256_set1_epi32(0x00FFFFFF);
+    __m256i acc = _mm256_setzero_si256();
+
+    for (; x + 7 < xEnd; x += 8) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        const __m256i va = _mm256_and_si256(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rowA + off)), maskRgb);
+        const __m256i vb = _mm256_and_si256(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rowB + off)), maskRgb);
+        acc = _mm256_add_epi64(acc, _mm256_sad_epu8(va, vb));
+    }
+
+    alignas(32) std::uint64_t lanes[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(lanes), acc);
+    std::uint64_t sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+
+    for (; x < xEnd; ++x) {
+        const std::size_t off = static_cast<std::size_t>(x) * 4u;
+        sum += static_cast<std::uint64_t>(
+            std::abs(int(rowA[off + 0]) - int(rowB[off + 0]))
+          + std::abs(int(rowA[off + 1]) - int(rowB[off + 1]))
+          + std::abs(int(rowA[off + 2]) - int(rowB[off + 2])));
+    }
+    return sum;
+}
+
 }  // namespace janus::imgkernel::simd::avx2
 
 #endif

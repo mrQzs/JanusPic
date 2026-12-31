@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <thread>
 #include <utility>
 
 namespace janus::ocr::detail {
@@ -25,14 +26,19 @@ QString fromHString(const winrt::hstring& value) {
     return QString::fromWCharArray(value.c_str(), int(value.size()));
 }
 
-void ensureRoApartment() {
-    static thread_local const bool initialized = [] {
+// Returns true when the current thread is initialized in the WinRT MTA, or false when the
+// current thread is pinned to a COM STA (e.g. Qt GUI thread) where C++/WinRT blocking .get()
+// asserts in _DEBUG (`WINRT_ASSERT(!is_sta_thread())`) and risks STA marshaling deadlocks.
+bool ensureRoApartment() {
+    static thread_local const bool isMta = [] {
         const HRESULT hr = ::RoInitialize(RO_INIT_MULTITHREADED);
-        if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
+        if (hr == RPC_E_CHANGED_MODE)
+            return false;
+        if (FAILED(hr))
             winrt::throw_hresult(hr);
         return true;
     }();
-    Q_UNUSED(initialized);
+    return isMta;
 }
 
 winrt::Windows::Media::Ocr::OcrEngine createEngine(const QString& tag) {
@@ -115,9 +121,9 @@ QVector<OcrLanguage> platformAvailableLanguages() {
     }
 }
 
-BackendRecognizeResult platformRecognize(const QImage& image, const QString& languageTag) {
+BackendRecognizeResult platformRecognizeMta(const QImage& image, const QString& languageTag) {
     try {
-        ensureRoApartment();
+        (void)ensureRoApartment();
         const auto engine = createEngine(languageTag);
         if (!engine) {
             return {languageTag.trimmed().isEmpty() ? BackendStatus::NoLanguagePacks
@@ -178,6 +184,30 @@ BackendRecognizeResult platformRecognize(const QImage& image, const QString& lan
         return {BackendStatus::Failed, {}, {}, detail};
     } catch (const std::exception& e) {
         return {BackendStatus::Failed, {}, {}, QString::fromUtf8(e.what())};
+    } catch (...) {
+        return {BackendStatus::Failed, {}, {}, {}};
+    }
+}
+
+BackendRecognizeResult platformRecognize(const QImage& image, const QString& languageTag) {
+    try {
+        if (ensureRoApartment())
+            return platformRecognizeMta(image, languageTag);
+
+        BackendRecognizeResult out{BackendStatus::Failed, {}, {}, {}};
+        std::thread mtaWorker([&] {
+            const HRESULT hr = ::RoInitialize(RO_INIT_MULTITHREADED);
+            if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) {
+                out = {BackendStatus::Failed, {}, {},
+                       QStringLiteral("0x%1").arg(static_cast<quint32>(hr), 8, 16, QLatin1Char('0'))};
+                return;
+            }
+            out = platformRecognizeMta(image, languageTag);
+            if (SUCCEEDED(hr))
+                ::RoUninitialize();
+        });
+        mtaWorker.join();
+        return out;
     } catch (...) {
         return {BackendStatus::Failed, {}, {}, {}};
     }

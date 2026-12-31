@@ -148,41 +148,101 @@ void UpdateChecker::check(const QUrl& endpoint, const QString& currentVersion) {
         release.version = latest;
         release.releaseNotesUrl = releaseNotes;
         release.notes = manifestNotes(root.value(QStringLiteral("notes")));
-        const QJsonValue artifactValue =
-            root.value(QStringLiteral("artifacts")).toObject().value(
-                QStringLiteral("windows-x64-installer"));
-        if (structuredManifest && !artifactValue.isObject()) {
-            emit failed(qtTrId("安装器信息或签名声明无效"));
-            return;
-        }
-        if (!artifactValue.isUndefined()) {
-            const QJsonObject artifact = artifactValue.toObject();
-            release.installer.url = httpsUrl(artifact.value(QStringLiteral("url")));
-            release.installer.sha256Hex =
-                artifact.value(QStringLiteral("sha256")).toString()
+
+        static const QRegularExpression kSha256(
+            QStringLiteral("^[0-9a-f]{64}$"));
+        const auto parseArtifact = [&](const QJsonValue& val,
+                                       bool allowCmsDetached,
+                                       bool allowCodesign,
+                                       UpdateArtifact& out) -> bool {
+            if (!val.isObject()) return false;
+            const QJsonObject obj = val.toObject();
+            out.url = httpsUrl(obj.value(QStringLiteral("url")));
+            out.sha256Hex =
+                obj.value(QStringLiteral("sha256")).toString()
                     .trimmed().toLatin1().toLower();
-            const double size = artifact.value(QStringLiteral("size")).toDouble(-1);
-            if (size > 0 && size <= double(kMaxArtifactBytes)
-                && size == std::floor(size))
-                release.installer.size = qint64(size);
-            release.installer.signature =
-                artifact.value(QStringLiteral("signature")).toString().toLower();
-            static const QRegularExpression kSha256(
-                QStringLiteral("^[0-9a-f]{64}$"));
-            if (!release.installer.url.isValid()
-                || !kSha256.match(QString::fromLatin1(
-                        release.installer.sha256Hex)).hasMatch()
-                || release.installer.size <= 0
-                || release.installer.signature != QLatin1String("authenticode")) {
+            const double sz = obj.value(QStringLiteral("size")).toDouble(-1);
+            if (sz > 0 && sz <= double(kMaxArtifactBytes) && sz == std::floor(sz))
+                out.size = qint64(sz);
+            out.signature =
+                obj.value(QStringLiteral("signature")).toString().trimmed().toLower();
+            const bool sigOk = (out.signature == QLatin1String("authenticode"))
+                || (allowCmsDetached && out.signature == QLatin1String("cms-detached"))
+                || (allowCodesign && out.signature == QLatin1String("codesign"));
+            return out.url.isValid()
+                && kSha256.match(QString::fromLatin1(out.sha256Hex)).hasMatch()
+                && out.size > 0
+                && sigOk;
+        };
+
+        const QJsonObject artifactsObj = root.value(QStringLiteral("artifacts")).toObject();
+        const QJsonValue installerVal =
+            artifactsObj.value(QStringLiteral("windows-x64-installer"));
+        const QJsonValue portableVal =
+            artifactsObj.value(QStringLiteral("windows-x64-portable"));
+        const QJsonValue macArmDmgVal =
+            artifactsObj.value(QStringLiteral("darwin-arm64-dmg"));
+        const QJsonValue macArmAppVal =
+            artifactsObj.value(QStringLiteral("darwin-arm64-app"));
+        const QJsonValue macX64DmgVal =
+            artifactsObj.value(QStringLiteral("darwin-x64-dmg"));
+        const QJsonValue macX64AppVal =
+            artifactsObj.value(QStringLiteral("darwin-x64-app"));
+
+        if (!installerVal.isUndefined()) {
+            if (!parseArtifact(installerVal, false, false, release.installer)) {
                 emit failed(qtTrId("安装器信息或签名声明无效"));
                 return;
             }
         }
+        if (!portableVal.isUndefined()) {
+            if (!parseArtifact(portableVal, true, false, release.portable)) {
+                emit failed(qtTrId("便携更新包信息或签名声明无效"));
+                return;
+            }
+        }
+        if (!macArmDmgVal.isUndefined()) {
+            if (!parseArtifact(macArmDmgVal, false, true, release.darwinArm64Dmg)) {
+                emit failed(qtTrId("安装器信息或签名声明无效"));
+                return;
+            }
+        }
+        if (!macArmAppVal.isUndefined()) {
+            if (!parseArtifact(macArmAppVal, true, true, release.darwinArm64App)) {
+                emit failed(qtTrId("便携更新包信息或签名声明无效"));
+                return;
+            }
+        }
+        if (!macX64DmgVal.isUndefined()) {
+            if (!parseArtifact(macX64DmgVal, false, true, release.darwinX64Dmg)) {
+                emit failed(qtTrId("安装器信息或签名声明无效"));
+                return;
+            }
+        }
+        if (!macX64AppVal.isUndefined()) {
+            if (!parseArtifact(macX64AppVal, true, true, release.darwinX64App)) {
+                emit failed(qtTrId("便携更新包信息或签名声明无效"));
+                return;
+            }
+        }
+        if (structuredManifest
+            && !release.installer.isUsable()
+            && !release.portable.isPortableUsable()
+            && !release.darwinArm64Dmg.isUsable()
+            && !release.darwinArm64App.isPortableUsable()
+            && !release.darwinX64Dmg.isUsable()
+            && !release.darwinX64App.isPortableUsable()) {
+            emit failed(qtTrId("安装器信息或签名声明无效"));
+            return;
+        }
 
         if (QVersionNumber::compare(v, current) > 0) {
             emit releaseAvailable(release);
+            const UpdateArtifact& hostInst = release.hostInstallerArtifact();
+            const UpdateArtifact& hostArch = release.hostSeamlessArchiveArtifact();
             const QUrl fallback = !release.releaseNotesUrl.isEmpty()
-                ? release.releaseNotesUrl : release.installer.url;
+                ? release.releaseNotesUrl
+                : (hostInst.url.isValid() ? hostInst.url : hostArch.url);
             emit newerAvailable(latest, fallback.toString());
         } else {
             emit upToDate();

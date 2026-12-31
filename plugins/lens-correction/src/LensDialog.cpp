@@ -26,8 +26,8 @@ LensDialog::LensDialog(const QImage& source, const ShotInfo& shot, QWidget* pare
     setObjectName(QStringLiteral("lensDialog"));
     setWindowTitle(qtTrId("镜头校正"));
     janus::uikit::fitDialogToScreen(this, QSize(1120, 720), QSize(900, 600));
-    m_previewBase = source.width() > 900 || source.height() > 640
-        ? source.scaled(900, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+    m_previewBase = source.width() > 1600 || source.height() > 1200
+        ? source.scaled(1600, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation)
         : source;
 
     const Database& db = Database::builtin();
@@ -216,8 +216,7 @@ void LensDialog::updatePreview() {
         for (int i = 1; i < 4; ++i) painter.drawLine(0, shown.height() * i / 4, shown.width(), shown.height() * i / 4);
     }
     painter.end();
-    const QSize box = m_preview->size().isEmpty() ? QSize(600, 460) : m_preview->size();
-    m_preview->setPixmap(QPixmap::fromImage(shown.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    janus::uikit::presentFittedPreview(m_preview, shown, m_source.size());
     const bool any = p.value(QStringLiteral("distortion")).toBool() || p.value(QStringLiteral("tca")).toBool()
                      || p.value(QStringLiteral("vignetting")).toBool();
     m_tag->setTag(any ? qtTrId("校正开") : qtTrId("校正关"));

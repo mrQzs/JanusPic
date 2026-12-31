@@ -6,9 +6,13 @@
 #include "janus/ui/ApplicationTray.h"
 
 #include "janus/base/ConfigStore.h"
+#include "janus/base/GlobalHotkeyManager.h"
 #include "janus/base/Logger.h"
 #include "janus/core/CoreContext.h"
 #include "janus/core/IDocumentSession.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/uikit/PinWindow.h"
+#include "janus/uikit/PinWindowManager.h"
 
 #include <QtTest>
 #include <QApplication>
@@ -78,6 +82,10 @@ private slots:
     void applicationTrayRefreshesQuitPolicy();
     void applicationTrayEmitsResidencyOnlyOnEntry();
     void applicationTrayCanBeDestroyedByResidencyObserver();
+    void pinWindowsSurviveTrayResidencyAndCloseOnExplicitQuit();
+#ifdef Q_OS_WIN
+    void applicationTrayRegistersCustomScreenshotHotkeyAndSuspendsDuringCapture();
+#endif
 };
 
 void MainWindowTrayTest::closeToTrayResidencyRoundTrip() {
@@ -371,6 +379,125 @@ void MainWindowTrayTest::applicationTrayCanBeDestroyedByResidencyObserver() {
     // surviving window must not call a dangling capture or enter residency.
     QVERIFY(!window.isResident());
 }
+
+void MainWindowTrayTest::pinWindowsSurviveTrayResidencyAndCloseOnExplicitQuit() {
+    QuitPolicyGuard restorePolicy;
+    auto& pinMgr = uikit::PinWindowManager::instance();
+    pinMgr.closeAllPins();
+    const auto cleanupPins = qScopeGuard([&pinMgr] { pinMgr.closeAllPins(); });
+
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/closeToTray"), true);
+    ui::MainWindow window(env.ctx.get());
+    window.setTrayAvailabilityProbe([]() { return true; });
+    qApp->setQuitOnLastWindowClosed(false);
+    QSignalSpy residencySpy(&window, &ui::MainWindow::residencyChanged);
+
+    window.show();
+    QVERIFY(window.isVisible());
+
+    QImage img(QSize(96, 64), QImage::Format_RGBA8888);
+    img.fill(QColor(32, 118, 210, 255));
+    uikit::PinWindow* pin1 = pinMgr.pinImage(img, {}, QPoint(40, 40), &env.cfg);
+    uikit::PinWindow* pin2 = pinMgr.pinImage(img, {}, QPoint(160, 40), &env.cfg);
+    QVERIFY(pin1 != nullptr && pin1->isVisible());
+    QVERIFY(pin2 != nullptr && pin2->isVisible());
+    QVERIFY(!pin1->testAttribute(Qt::WA_QuitOnClose));
+    pin1->setAnnotating(true);
+    pin2->setClickThrough(true);
+    QCOMPARE(pinMgr.pinCount(), 2);
+
+    // 1. Closing MainWindow ('×') enters tray residency WITHOUT killing active PinWindows or companion bars.
+    window.close();
+    QVERIFY(!window.isVisible());
+    QVERIFY(window.residentForTest());
+    QCOMPARE(residencySpy.count(), 1);
+    QCOMPARE(residencySpy.at(0).at(0).toBool(), true);
+    QCOMPARE(pinMgr.pinCount(), 2);
+    QVERIFY(pin1->isVisible());
+    QVERIFY(pin2->isVisible());
+
+    // 2. Closing one PinWindow while MainWindow is resident in tray must not terminate the event loop.
+    pin2->setClickThrough(false);
+    pin2->close();
+    QCoreApplication::processEvents();
+    QCOMPARE(pinMgr.pinCount(), 1);
+    QVERIFY(window.residentForTest());
+
+    // 3. Implicit show() while resident (e.g. screenshot "Open in Viewer" calling host->show() directly)
+    //    must cleanly clear resident state so a subsequent '×' close hides back to tray residency.
+    window.show();
+    QVERIFY(window.isVisible());
+    QVERIFY(!window.residentForTest());
+    QCOMPARE(residencySpy.count(), 2);
+    QCOMPARE(residencySpy.at(1).at(0).toBool(), false);
+
+    window.close();
+    QVERIFY(!window.isVisible());
+    QVERIFY(window.residentForTest());
+    QCOMPARE(residencySpy.count(), 3);
+    QCOMPARE(residencySpy.at(2).at(0).toBool(), true);
+    QCOMPARE(pinMgr.pinCount(), 1);
+    QVERIFY(pin1->isVisible());
+
+    // 4. Explicit application quit (Tray -> Quit / requestQuit) tears down remaining PinWindows cleanly.
+    window.requestQuit();
+    QVERIFY(!window.residentForTest());
+    QCOMPARE(pinMgr.pinCount(), 0);
+}
+
+#ifdef Q_OS_WIN
+void MainWindowTrayTest::applicationTrayRegistersCustomScreenshotHotkeyAndSuspendsDuringCapture() {
+    QuitPolicyGuard restorePolicy;
+    Env env;
+    env.cfg.set(QStringLiteral("ui/tray/alwaysShowIcon"), false);
+    env.cfg.set(QStringLiteral("screenshot/globalHotkeyEnabled"), true);
+    env.cfg.set(QStringLiteral("screenshot/globalHotkeyPreset"), QStringLiteral("custom"));
+    env.cfg.set(QStringLiteral("screenshot/globalHotkeySequence"), QStringLiteral("Ctrl+Alt+F13"));
+
+    QVariantMap lastStatus;
+    const auto subId = env.ctx->eventBus()->subscribe(
+        QStringLiteral("screenshot.hotkeyStatus"),
+        [&lastStatus](const QVariantMap& payload) { lastStatus = payload; });
+    const auto unsub = qScopeGuard([&] { env.ctx->eventBus()->unsubscribe(subId); });
+
+    ui::MainWindow window(env.ctx.get());
+    ui::ApplicationTray tray(window, *env.ctx);
+    QCOMPARE(lastStatus.value(QStringLiteral("enabled")).toBool(), true);
+    QCOMPARE(lastStatus.value(QStringLiteral("ok")).toBool(), true);
+    QCOMPARE(lastStatus.value(QStringLiteral("portableText")).toString(),
+             QStringLiteral("Ctrl+Alt+F13"));
+
+    // While ApplicationTray holds Ctrl+Alt+F13, an external process cannot register it.
+    base::GlobalHotkeyManager external;
+    QVERIFY(!external.registerHotkey(
+        1, 0x7C /*VK_F13*/,
+        base::GlobalHotkeyManager::Control | base::GlobalHotkeyManager::Alt));
+
+    // Suspending capture temporarily unregisters the OS hotkey so keystroke recording is never hijacked.
+    env.ctx->eventBus()->publish(QStringLiteral("screenshot.hotkeySuspend"),
+                                 QVariantMap{{QStringLiteral("suspended"), true}});
+    QVERIFY(external.registerHotkey(
+        1, 0x7C /*VK_F13*/,
+        base::GlobalHotkeyManager::Control | base::GlobalHotkeyManager::Alt));
+    external.unregisterHotkey(1);
+
+    env.ctx->eventBus()->publish(QStringLiteral("screenshot.hotkeySuspend"),
+                                 QVariantMap{{QStringLiteral("suspended"), false}});
+    QCOMPARE(lastStatus.value(QStringLiteral("ok")).toBool(), true);
+
+    // Negative path: if another app already owns Ctrl+Alt+F14, ApplicationTray reports ok=false.
+    QVERIFY(external.registerHotkey(
+        2, 0x7D /*VK_F14*/,
+        base::GlobalHotkeyManager::Control | base::GlobalHotkeyManager::Alt));
+    env.cfg.set(QStringLiteral("screenshot/globalHotkeySequence"), QStringLiteral("Ctrl+Alt+F14"));
+    emit window.trayConfigChanged();
+    QCOMPARE(lastStatus.value(QStringLiteral("ok")).toBool(), false);
+    QCOMPARE(lastStatus.value(QStringLiteral("portableText")).toString(),
+             QStringLiteral("Ctrl+Alt+F14"));
+    external.unregisterHotkey(2);
+}
+#endif
 
 #include "SuiteRunner.h"
 JANUS_TEST_MAIN(MainWindowTray, MainWindowTrayTest)

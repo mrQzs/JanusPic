@@ -73,16 +73,36 @@ bool mapPortableKeyToX11KeySym(uint32_t vk, uint32_t& outKeySym) {
     case 0x08: outKeySym = 0xff08u; return true;  // XK_BackSpace
     case 0x09: outKeySym = 0xff09u; return true;  // XK_Tab
     case 0x0D: outKeySym = 0xff0du; return true;  // XK_Return
+    case 0x13: outKeySym = 0xff13u; return true;  // XK_Pause
     case 0x1B: outKeySym = 0xff1bu; return true;  // XK_Escape
     case 0x20: outKeySym = 0x0020u; return true;  // XK_space
+    case 0x21: outKeySym = 0xff55u; return true;  // XK_Page_Up
+    case 0x22: outKeySym = 0xff56u; return true;  // XK_Page_Down
+    case 0x23: outKeySym = 0xff57u; return true;  // XK_End
+    case 0x24: outKeySym = 0xff50u; return true;  // XK_Home
     case 0x25: outKeySym = 0xff51u; return true;  // XK_Left
     case 0x26: outKeySym = 0xff52u; return true;  // XK_Up
     case 0x27: outKeySym = 0xff53u; return true;  // XK_Right
     case 0x28: outKeySym = 0xff54u; return true;  // XK_Down
+    case 0x2C: outKeySym = 0xff61u; return true;  // XK_Print
+    case 0x2D: outKeySym = 0xff63u; return true;  // XK_Insert
+    case 0x2E: outKeySym = 0xffffu; return true;  // XK_Delete
+    case 0x91: outKeySym = 0xff14u; return true;  // XK_Scroll_Lock
+    case 0xBA: outKeySym = 0x003bu; return true;  // ';'
+    case 0xBB: outKeySym = 0x003du; return true;  // '='
+    case 0xBC: outKeySym = 0x002cu; return true;  // ','
+    case 0xBD: outKeySym = 0x002du; return true;  // '-'
+    case 0xBE: outKeySym = 0x002eu; return true;  // '.'
+    case 0xBF: outKeySym = 0x002fu; return true;  // '/'
+    case 0xC0: outKeySym = 0x0060u; return true;  // '`'
+    case 0xDB: outKeySym = 0x005bu; return true;  // '['
+    case 0xDC: outKeySym = 0x005cu; return true;  // '\\'
+    case 0xDD: outKeySym = 0x005du; return true;  // ']'
+    case 0xDE: outKeySym = 0x0027u; return true;  // '\''
     default: break;
     }
-    if (vk >= 0x70 && vk <= 0x7E) {
-        outKeySym = 0xffbeu + (vk - 0x70u);  // XK_F1 .. XK_F15
+    if (vk >= 0x70 && vk <= 0x87) {
+        outKeySym = 0xffbeu + (vk - 0x70u);  // XK_F1 .. XK_F24
         return true;
     }
     return false;
@@ -185,7 +205,10 @@ public:
         uint32_t keysym = 0;
         if (!mapPortableKeyToX11KeySym(portableKeyCode, keysym)) return false;
         const uint16_t xcbMods = mapXcbModifiers(modifiers);
-        if (xcbMods == 0) return false;
+        const bool isUnmodifiedAllowed = (portableKeyCode >= 0x70u && portableKeyCode <= 0x87u)
+            || portableKeyCode == 0x2Cu || portableKeyCode == 0x13u
+            || portableKeyCode == 0x2Du || portableKeyCode == 0x91u;
+        if (xcbMods == 0 && !isUnmodifiedAllowed) return false;
 
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!ensureX11Locked()) return false;

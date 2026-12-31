@@ -36,6 +36,8 @@ AiDeviceDialog::AiDeviceDialog(PreferenceChanged changed, ThemeColor theme, QWid
     : QDialog(parent), m_changed(std::move(changed)), m_theme(std::move(theme)) {
     setObjectName(QStringLiteral("aiDeviceDialog"));
     setWindowTitle(qtTrId("AI 推理设备"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
     const int fh = fontMetrics().height();
     setMinimumWidth(fh * 42);
     auto* root = new QVBoxLayout(this);

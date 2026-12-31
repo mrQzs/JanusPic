@@ -50,30 +50,51 @@ janus::spi::PixelBuffer pixelBufferFromCGImage(CGImageRef cgImage) {
         releaseCs = true;
     }
 
-    const size_t stride = w * 4;
-    std::vector<uint8_t> bytes(stride * h, 0);
+    // Render into 16-bit-per-channel premultiplied sRGB/native buffer before integer-rounded
+    // unpremultiply down to 8-bit straight RGBA8888, eliminating 8-bit premultiply-divide ±1..3 LSB loss.
+    const size_t stride16 = w * 8;
+    std::vector<uint16_t> words(w * h * 4, 0);
     CGContextRef ctx = CGBitmapContextCreate(
-        bytes.data(), w, h, 8, stride, cs,
+        words.data(), w, h, 16, stride16, cs,
         static_cast<uint32_t>(kCGImageAlphaPremultipliedLast) |
-        static_cast<uint32_t>(kCGBitmapByteOrder32Big));
+        static_cast<uint32_t>(kCGBitmapByteOrder16Host));
     if (releaseCs && cs) CGColorSpaceRelease(cs);
     if (!ctx) return out;
 
     CGContextDrawImage(ctx, CGRectMake(0, 0, CGFloat(w), CGFloat(h)), cgImage);
     CGContextRelease(ctx);
 
-    for (size_t i = 0; i < bytes.size(); i += 4) {
-        const uint8_t a = bytes[i + 3];
-        if (a > 0 && a < 255) {
-            bytes[i + 0] = uint8_t(std::min<uint32_t>(255u, (uint32_t(bytes[i + 0]) * 255u + a / 2u) / a));
-            bytes[i + 1] = uint8_t(std::min<uint32_t>(255u, (uint32_t(bytes[i + 1]) * 255u + a / 2u) / a));
-            bytes[i + 2] = uint8_t(std::min<uint32_t>(255u, (uint32_t(bytes[i + 2]) * 255u + a / 2u) / a));
+    const size_t stride8 = w * 4;
+    std::vector<uint8_t> bytes(stride8 * h, 0);
+    const size_t totalPx = w * h;
+    for (size_t p = 0; p < totalPx; ++p) {
+        const uint16_t rp = words[p * 4 + 0];
+        const uint16_t gp = words[p * 4 + 1];
+        const uint16_t bp = words[p * 4 + 2];
+        const uint16_t a16 = words[p * 4 + 3];
+        const uint8_t a8 = static_cast<uint8_t>((uint32_t(a16) * 255u + 32767u) / 65535u);
+        bytes[p * 4 + 3] = a8;
+        if (a16 == 0) {
+            bytes[p * 4 + 0] = 0;
+            bytes[p * 4 + 1] = 0;
+            bytes[p * 4 + 2] = 0;
+        } else if (a16 == 65535u) {
+            bytes[p * 4 + 0] = static_cast<uint8_t>((uint32_t(rp) * 255u + 32767u) / 65535u);
+            bytes[p * 4 + 1] = static_cast<uint8_t>((uint32_t(gp) * 255u + 32767u) / 65535u);
+            bytes[p * 4 + 2] = static_cast<uint8_t>((uint32_t(bp) * 255u + 32767u) / 65535u);
+        } else {
+            bytes[p * 4 + 0] = static_cast<uint8_t>(
+                std::min<uint64_t>(255ULL, (uint64_t(rp) * 255ULL + a16 / 2ULL) / a16));
+            bytes[p * 4 + 1] = static_cast<uint8_t>(
+                std::min<uint64_t>(255ULL, (uint64_t(gp) * 255ULL + a16 / 2ULL) / a16));
+            bytes[p * 4 + 2] = static_cast<uint8_t>(
+                std::min<uint64_t>(255ULL, (uint64_t(bp) * 255ULL + a16 / 2ULL) / a16));
         }
     }
 
     out.width = uint32_t(w);
     out.height = uint32_t(h);
-    out.strideBytes = uint32_t(stride);
+    out.strideBytes = uint32_t(stride8);
     out.format = janus::spi::PixelFormat::Rgba8888;
     out.bytes = std::move(bytes);
     return out;
@@ -152,8 +173,11 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
                                                               excludingWindows:excludedScWindows];
             SCStreamConfiguration* cfg = [[SCStreamConfiguration alloc] init];
 
-            double scale = dprForPoint(int32_t(display.frame.origin.x), int32_t(display.frame.origin.y));
-            if (QScreen* scr = QGuiApplication::screenAt(QPoint(int(display.frame.origin.x), int(display.frame.origin.y)))) {
+            const QPoint displayCenter(
+                int(std::llround(display.frame.origin.x + display.width * 0.5)),
+                int(std::llround(display.frame.origin.y + display.height * 0.5)));
+            double scale = dprForPoint(displayCenter.x(), displayCenter.y());
+            if (QScreen* scr = QGuiApplication::screenAt(displayCenter)) {
                 scale = scr->devicePixelRatio() > 0.0 ? scr->devicePixelRatio() : scale;
             }
             cfg.width = static_cast<size_t>(std::max<double>(1.0, std::llround(double(display.width) * scale)));
@@ -173,7 +197,7 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
                         ? double(CGImageGetWidth(sampleBufferImage)) / double(frame.w)
                         : scale;
                     frame.pixels = pixelBufferFromCGImage(sampleBufferImage);
-                    if (QScreen* scr = QGuiApplication::screenAt(QPoint(frame.x, frame.y))) {
+                    if (QScreen* scr = QGuiApplication::screenAt(QPoint(frame.x + frame.w / 2, frame.y + frame.h / 2))) {
                         const QByteArray nameUtf8 = scr->name().toUtf8();
                         frame.name.assign(nameUtf8.constData(), size_t(nameUtf8.size()));
                     }
@@ -234,7 +258,7 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithCoreGraphics() {
         f.dpr = f.w > 0 ? double(CGImageGetWidth(img)) / double(f.w) : 1.0;
         f.pixels = pixelBufferFromCGImage(img);
         CGImageRelease(img);
-        if (QScreen* scr = QGuiApplication::screenAt(QPoint(f.x, f.y))) {
+        if (QScreen* scr = QGuiApplication::screenAt(QPoint(f.x + f.w / 2, f.y + f.h / 2))) {
             const QByteArray nameUtf8 = scr->name().toUtf8();
             f.name.assign(nameUtf8.constData(), size_t(nameUtf8.size()));
         }
@@ -389,6 +413,25 @@ public:
         return true;
     }
 
+    bool setWindowClickThrough(const janus::spi::NativeWindowHandle& window,
+                               bool clickThrough) override {
+        if (!isCocoaPlatformActive() || window.handle <= 0x1000ULL) {
+            return false;
+        }
+        id obj = (__bridge id)reinterpret_cast<void*>(static_cast<uintptr_t>(window.handle));
+        NSWindow* nsWin = nil;
+        if ([obj isKindOfClass:[NSWindow class]]) {
+            nsWin = (NSWindow*)obj;
+        } else if ([obj isKindOfClass:[NSView class]]) {
+            nsWin = [(NSView*)obj window];
+        }
+        if (!nsWin) {
+            return false;
+        }
+        [nsWin setIgnoresMouseEvents:(clickThrough ? YES : NO)];
+        return true;
+    }
+
     janus::spi::PixelBuffer captureDisplayOrPortal(bool interactivePortalPreferred) override {
         if (!hasCapturePermission()) {
             if (isCocoaPlatformActive()
@@ -426,6 +469,51 @@ public:
         }
 #endif
         return captureWithCoreGraphics();
+    }
+
+    bool injectMouseWheelAtGlobalPoint(int32_t globalLogicalX,
+                                       int32_t globalLogicalY,
+                                       int32_t wheelDelta) override {
+        if (!isCocoaPlatformActive() || wheelDelta == 0) {
+            return false;
+        }
+        int32_t pixelDelta = wheelDelta / 3;
+        if (pixelDelta == 0)
+            pixelDelta = (wheelDelta > 0) ? 1 : -1;
+        CGEventRef ev = CGEventCreateScrollWheelEvent(
+            nullptr, kCGScrollEventUnitPixel, 1, pixelDelta);
+        if (!ev) {
+            return false;
+        }
+        CGEventSetLocation(ev, CGPointMake(globalLogicalX, globalLogicalY));
+        CGEventPost(kCGHIDEventTap, ev);
+        CFRelease(ev);
+        return true;
+    }
+
+    bool configureVirtualDesktopOverlayWindow(const janus::spi::NativeWindowHandle& window,
+                                              int32_t /*physX*/,
+                                              int32_t /*physY*/,
+                                              int32_t /*physW*/,
+                                              int32_t /*physH*/) override {
+        if (!isCocoaPlatformActive() || window.handle <= 0x1000ULL) {
+            return false;
+        }
+        id obj = (__bridge id)reinterpret_cast<void*>(static_cast<uintptr_t>(window.handle));
+        NSWindow* nsWin = nil;
+        if ([obj isKindOfClass:[NSWindow class]]) {
+            nsWin = (NSWindow*)obj;
+        } else if ([obj isKindOfClass:[NSView class]]) {
+            nsWin = [(NSView*)obj window];
+        }
+        if (!nsWin) {
+            return false;
+        }
+        [nsWin setCollectionBehavior:(NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                      NSWindowCollectionBehaviorFullScreenAuxiliary |
+                                      NSWindowCollectionBehaviorStationary)];
+        [nsWin setLevel:NSScreenSaverWindowLevel];
+        return true;
     }
 
 private:

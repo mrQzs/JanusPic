@@ -61,12 +61,14 @@ signals:
     void selectionChanged(int id);
     void textRequested(QPoint imagePoint);        // 文字工具点击：请宿主取文本
     void calloutRequested(QPoint imagePoint);     // 气泡工具点击：请宿主取标题/描述
+    void editItemRequested(int id);               // 双击已有文字/气泡对象：请宿主改字
 
 protected:
-    void paintEvent(QPaintEvent*)        override;
-    void mousePressEvent(QMouseEvent*)   override;
-    void mouseMoveEvent(QMouseEvent*)    override;
-    void mouseReleaseEvent(QMouseEvent*) override;
+    void paintEvent(QPaintEvent*)              override;
+    void mousePressEvent(QMouseEvent*)         override;
+    void mouseMoveEvent(QMouseEvent*)          override;
+    void mouseReleaseEvent(QMouseEvent*)       override;
+    void mouseDoubleClickEvent(QMouseEvent*)   override;
 
 private:
     Item makeItem(const QVector<QPoint>& pts) const;   // 按当前工具/样式构造对象

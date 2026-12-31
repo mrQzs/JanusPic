@@ -10,6 +10,10 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <atomic>
+#include <thread>
+#include <vector>
+
 using namespace janus::core;
 
 namespace {
@@ -36,6 +40,7 @@ private slots:
     void corruptDatabaseRebuildsFromArchiveDir();
     void autoCleanupNeverDeletesPinnedOrOpenItems();
     void cjkCrossColumnMultiTokenSearchAndZeroStatScaleRetention();
+    void concurrentMultiThreadOcrAndTagsNeverDesyncFts5();
 };
 
 void ScreenshotLibraryStoreTest::crudAll17ColumnsAndFts5HybridSearch() {
@@ -330,6 +335,101 @@ void ScreenshotLibraryStoreTest::cjkCrossColumnMultiTokenSearchAndZeroStatScaleR
     qInfo().noquote() << QStringLiteral("[StoreScaleProbe P2] 1203-row fast storageSummary = %1 ms")
                              .arg(fastSumMs, 0, 'f', 3);
     QVERIFY2(fastSumMs < 40.0, qPrintable(QStringLiteral("fastSumMs=%1").arg(fastSumMs)));
+}
+
+void ScreenshotLibraryStoreTest::concurrentMultiThreadOcrAndTagsNeverDesyncFts5() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString rootDir = tempDir.filePath(QStringLiteral("ConcurrentFtsLib"));
+    const QString dbPath  = ScreenshotLibraryStore::defaultDatabasePath(rootDir);
+    ScreenshotLibraryStore seedStore(dbPath);
+    QString err;
+    QVERIFY2(seedStore.open(&err), qPrintable(err));
+
+    QVector<qint64> ids;
+    for (int i = 0; i < 16; ++i) {
+        ScreenshotRecord rec;
+        rec.createdAt   = QDateTime::currentMSecsSinceEpoch() + i;
+        rec.width       = 160;
+        rec.height      = 100;
+        rec.format      = QStringLiteral("PNG");
+        rec.fileSize    = 2048;
+        rec.sha256      = QStringLiteral("%1").arg(i + 500, 64, 16, QLatin1Char('0'));
+        rec.origPath    = rootDir + QStringLiteral("/shot_conc_%1.png").arg(i);
+        rec.sourceApp   = QStringLiteral("Browser.exe");
+        rec.windowTitle = QStringLiteral("Window_%1").arg(i);
+        const qint64 id = seedStore.insertRecord(rec, &err);
+        QVERIFY2(id > 0, qPrintable(err));
+        ids.push_back(id);
+    }
+
+    // 4 concurrent writer threads hammering updateOcrText, setTags, updateAnnotation, and setPinned
+    // on overlapping record IDs (reproducing Audit Probe P9-C): must achieve 0 SQLITE_BUSY failures
+    // and 0 main-table vs FTS5 desynchronizations!
+    std::atomic<int> failures{0};
+    std::vector<std::thread> workers;
+    for (int t = 0; t < 4; ++t) {
+        workers.emplace_back([&, t] {
+            ScreenshotLibraryStore wStore(dbPath);
+            if (!wStore.open()) {
+                failures.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            for (int r = 0; r < 120; ++r) {
+                const qint64 id = ids[(r + t * 3) % ids.size()];
+                bool ok = false;
+                switch ((t + r) % 4) {
+                case 0:
+                    ok = wStore.updateOcrText(id, QStringLiteral("ocr_tok_r%1_t%2").arg(r).arg(t));
+                    break;
+                case 1:
+                    ok = wStore.setTags(id, QStringLiteral("tag_tok_r%1_t%2").arg(r).arg(t));
+                    break;
+                case 2:
+                    ok = wStore.updateAnnotation(id, QStringLiteral("{\"schemaVersion\":1,\"r\":%1}").arg(r));
+                    break;
+                default:
+                    ok = wStore.setPinned(id, (r & 1) != 0);
+                    break;
+                }
+                if (!ok)
+                    failures.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+    for (auto& th : workers)
+        th.join();
+
+    QCOMPARE(failures.load(), 0);
+
+    // Every record's final main-table ocr_text and tags MUST be 100% searchable via FTS5!
+    for (const qint64 id : ids) {
+        const auto live = seedStore.recordById(id, &err);
+        QVERIFY(live.has_value());
+        if (!live->ocrText.isEmpty()) {
+            ScreenshotQueryFilter f;
+            f.queryText = live->ocrText;
+            const auto hits = seedStore.queryRecords(f, &err);
+            bool found = false;
+            for (const auto& h : hits) {
+                if (h.id == id) { found = true; break; }
+            }
+            QVERIFY2(found, qPrintable(QStringLiteral("FTS5 lost ocr_text '%1' for id=%2")
+                                           .arg(live->ocrText).arg(id)));
+        }
+        if (!live->tags.isEmpty()) {
+            ScreenshotQueryFilter f;
+            f.queryText = live->tags;
+            const auto hits = seedStore.queryRecords(f, &err);
+            bool found = false;
+            for (const auto& h : hits) {
+                if (h.id == id) { found = true; break; }
+            }
+            QVERIFY2(found, qPrintable(QStringLiteral("FTS5 lost tags '%1' for id=%2")
+                                           .arg(live->tags).arg(id)));
+        }
+    }
 }
 
 #include "SuiteRunner.h"

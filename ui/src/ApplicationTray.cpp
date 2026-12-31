@@ -1,5 +1,6 @@
 #include "janus/ui/ApplicationTray.h"
 #include "janus/ui/MainWindow.h"
+#include "ScreenshotHotkeyUtils.h"
 #include "TrayController.h"
 #include "TrayLifecycleCoordinator.h"
 #include "UiShellBackend.h"
@@ -9,6 +10,8 @@
 #include "janus/core/ICoreContext.h"
 #include "janus/core/RecentFiles.h"
 #include "janus/plugin/CommandRegistry.h"
+#include "janus/plugin/EventBus.h"
+#include "janus/uikit/PinWindowManager.h"
 
 #include <QApplication>
 #include <QPointer>
@@ -17,33 +20,7 @@ namespace janus::ui {
 namespace {
 constexpr int kHotkeyToggleId     = 0x4A50;  // 'JP', application range < 0xC000
 constexpr int kHotkeyScreenshotId = 0x4A51;  // 'JQ', zero-flash global capture hotkey
-
-struct HotkeySpec {
-    quint32 vk = 'S';
-    quint32 modifiers = janus::base::GlobalHotkeyManager::Control
-                      | janus::base::GlobalHotkeyManager::Shift;
-    const char* label = "Ctrl+Shift+S";
-};
-
-HotkeySpec parseScreenshotHotkeyPreset(const QString& preset) {
-    const QString key = preset.trimmed().toLower();
-    if (key == QLatin1String("f1")) {
-        return {0x70 /* VK_F1 */, 0, "F1"};
-    }
-    if (key == QLatin1String("alt_a")) {
-        return {'A', janus::base::GlobalHotkeyManager::Alt, "Alt+A"};
-    }
-    if (key == QLatin1String("ctrl_alt_s")) {
-        return {'S',
-                janus::base::GlobalHotkeyManager::Control
-                    | janus::base::GlobalHotkeyManager::Alt,
-                "Ctrl+Alt+S"};
-    }
-    return {'S',
-            janus::base::GlobalHotkeyManager::Control
-                | janus::base::GlobalHotkeyManager::Shift,
-            "Ctrl+Shift+S"};
-}
+constexpr int kHotkeyUnlockPinsId = 0x4A52;  // 'JR', Ctrl+Alt+Shift+P click-through recovery
 }
 
 class ApplicationTray::Private final {
@@ -71,12 +48,30 @@ public:
         }
     }
 
+    void publishScreenshotHotkeyStatus() const {
+        auto* bus = context.eventBus();
+        if (!bus) return;
+        QVariantMap payload;
+        payload.insert(QStringLiteral("enabled"), lastShotHotkeyEnabled);
+        payload.insert(QStringLiteral("ok"), lastShotHotkeyOk);
+        payload.insert(QStringLiteral("portableText"), lastShotHotkeyPortable);
+        payload.insert(QStringLiteral("nativeText"), lastShotHotkeyNative);
+        bus->publish(QStringLiteral("screenshot.hotkeyStatus"), payload);
+    }
+
     QPointer<MainWindow> window;
     janus::core::ICoreContext& context;
     janus::base::IConfigStore* config;
     janus::core::RecentFiles recents;
     TrayController tray;
     janus::base::GlobalHotkeyManager hotkeys;
+    janus::plugin::IEventBus::SubscriptionId suspendSub = 0;
+    janus::plugin::IEventBus::SubscriptionId querySub   = 0;
+    bool    shotHotkeySuspended    = false;
+    bool    lastShotHotkeyEnabled  = true;
+    bool    lastShotHotkeyOk       = true;
+    QString lastShotHotkeyPortable = QStringLiteral("Ctrl+Shift+S");
+    QString lastShotHotkeyNative   = QStringLiteral("Ctrl+Shift+S");
 };
 
 ApplicationTray::ApplicationTray(MainWindow& window,
@@ -119,6 +114,15 @@ ApplicationTray::ApplicationTray(MainWindow& window,
         d->window->leaveResidencyAndShow();
         d->window->openClipboardImageThen(QStringLiteral("saveAs"));
     });
+    connect(&d->tray, &TrayController::pinClipboardRequested, this, [this] {
+        janus::uikit::PinWindowManager::instance().pinFromClipboard(d->config);
+    });
+    connect(&d->tray, &TrayController::unlockAllPinsRequested, this, [] {
+        janus::uikit::PinWindowManager::instance().unlockAllClickThrough();
+    });
+    connect(&d->tray, &TrayController::closeAllPinsRequested, this, [] {
+        janus::uikit::PinWindowManager::instance().closeAllPins();
+    });
     d->tray.setShortcutProvider([this](const QString& commandId) {
         return d->window ? d->window->commandShortcutText(commandId) : QString();
     });
@@ -154,11 +158,39 @@ ApplicationTray::ApplicationTray(MainWindow& window,
             d->window->toggleMainWindowVisibility();
         else if (id == kHotkeyScreenshotId)
             d->triggerInstantScreenshot();
+        else if (id == kHotkeyUnlockPinsId)
+            janus::uikit::PinWindowManager::instance().unlockAllClickThrough();
     });
+    if (auto* bus = context.eventBus()) {
+        QPointer<ApplicationTray> self(this);
+        d->suspendSub = bus->subscribe(
+            QStringLiteral("screenshot.hotkeySuspend"),
+            [self](const QVariantMap& payload) {
+                if (!self) return;
+                const bool suspended = payload.value(QStringLiteral("suspended")).toBool();
+                if (self->d->shotHotkeySuspended == suspended) return;
+                self->d->shotHotkeySuspended = suspended;
+                if (suspended) {
+                    self->d->hotkeys.unregisterHotkey(kHotkeyScreenshotId);
+                } else {
+                    self->applyConfig();
+                }
+            });
+        d->querySub = bus->subscribe(
+            QStringLiteral("screenshot.hotkeyQueryStatus"),
+            [self](const QVariantMap&) {
+                if (!self) return;
+                self->d->publishScreenshotHotkeyStatus();
+            });
+    }
     applyConfig();
 }
 
 ApplicationTray::~ApplicationTray() {
+    if (auto* bus = d->context.eventBus()) {
+        if (d->suspendSub != 0) bus->unsubscribe(d->suspendSub);
+        if (d->querySub != 0)   bus->unsubscribe(d->querySub);
+    }
     // MainWindow may outlive this integration; leave no callback into it.
     if (d->window) d->window->setTrayAvailabilityProbe({});
 }
@@ -189,21 +221,33 @@ void ApplicationTray::applyConfig() {
     }
 
     const bool shotHotkeyOn = d->setting("screenshot/globalHotkeyEnabled", true);
-    const QString shotPreset = d->config
-        ? d->config->get(QStringLiteral("screenshot/globalHotkeyPreset"),
-                         QStringLiteral("ctrl_shift_s")).toString()
-        : QStringLiteral("ctrl_shift_s");
+    const ScreenshotHotkeySpec spec = resolveConfiguredScreenshotHotkey(d->config);
     d->hotkeys.unregisterHotkey(kHotkeyScreenshotId);
-    if (shotHotkeyOn) {
-        const HotkeySpec spec = parseScreenshotHotkeyPreset(shotPreset);
+    d->lastShotHotkeyEnabled  = shotHotkeyOn;
+    d->lastShotHotkeyPortable = spec.portableText;
+    d->lastShotHotkeyNative   = spec.nativeText;
+    if (shotHotkeyOn && !d->shotHotkeySuspended) {
         const bool ok = d->hotkeys.registerHotkey(kHotkeyScreenshotId, spec.vk, spec.modifiers);
+        d->lastShotHotkeyOk = ok;
         if (!ok && d->context.logger()) {
             d->context.logger()->warn(
                 "janus.app",
                 QStringLiteral("global screenshot hotkey %1 denied (in use)")
-                    .arg(QLatin1String(spec.label)));
+                    .arg(spec.portableText));
         }
+    } else {
+        d->lastShotHotkeyOk = true;
     }
+    d->publishScreenshotHotkeyStatus();
+
+    // F-C6 / FM-07: Always-armed global recovery shortcut Ctrl+Alt+Shift+P unlocks click-through pins.
+    d->hotkeys.unregisterHotkey(kHotkeyUnlockPinsId);
+    d->hotkeys.registerHotkey(
+        kHotkeyUnlockPinsId,
+        'P',
+        janus::base::GlobalHotkeyManager::Control
+            | janus::base::GlobalHotkeyManager::Alt
+            | janus::base::GlobalHotkeyManager::Shift);
 }
 
 }  // namespace janus::ui

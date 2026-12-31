@@ -18,7 +18,15 @@ struct UpdateArtifact {
 
     bool isUsable() const {
         return url.isValid() && !sha256Hex.isEmpty() && size > 0
-            && signature == QLatin1String("authenticode");
+            && (signature == QLatin1String("authenticode")
+                || signature == QLatin1String("codesign"));
+    }
+
+    bool isPortableUsable() const {
+        return url.isValid() && !sha256Hex.isEmpty() && size > 0
+            && (signature == QLatin1String("cms-detached")
+                || signature == QLatin1String("authenticode")
+                || signature == QLatin1String("codesign"));
     }
 };
 
@@ -27,6 +35,33 @@ struct UpdateRelease {
     QUrl releaseNotesUrl;
     QStringList notes;   // B11-04 更新要点(清单 notes,可缺省;纯文本,已截断)
     UpdateArtifact installer;
+    UpdateArtifact portable;
+    UpdateArtifact darwinArm64Dmg;
+    UpdateArtifact darwinArm64App;
+    UpdateArtifact darwinX64Dmg;
+    UpdateArtifact darwinX64App;
+
+    const UpdateArtifact& hostInstallerArtifact() const noexcept {
+#if defined(Q_OS_MACOS)
+#if defined(Q_PROCESSOR_ARM_64)
+        if (darwinArm64Dmg.isUsable()) return darwinArm64Dmg;
+#else
+        if (darwinX64Dmg.isUsable()) return darwinX64Dmg;
+#endif
+#endif
+        return installer;
+    }
+
+    const UpdateArtifact& hostSeamlessArchiveArtifact() const noexcept {
+#if defined(Q_OS_MACOS)
+#if defined(Q_PROCESSOR_ARM_64)
+        if (darwinArm64App.isPortableUsable()) return darwinArm64App;
+#else
+        if (darwinX64App.isPortableUsable()) return darwinX64App;
+#endif
+#endif
+        return portable;
+    }
 };
 
 // A4 检查更新:拉取 schema 1 正式清单(版本、发布页、签名安装器元数据),

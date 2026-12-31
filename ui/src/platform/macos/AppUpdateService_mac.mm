@@ -5,6 +5,7 @@
 #include "MacHandleSupport.h"
 #include "UiShellBackend.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QString>
@@ -12,6 +13,24 @@
 
 namespace janus::ui::platform {
 namespace {
+
+constexpr auto kOfficialAppleTeamId = "BD39TQXG8W";
+constexpr auto kOfficialBundleId    = "com.janus.JanusPic";
+
+QString resolveAppBundleForPath(const QString& rawPath) {
+    QFileInfo fi(QDir::cleanPath(rawPath));
+    if (fi.isDir() && fi.fileName().endsWith(QStringLiteral(".app"), Qt::CaseInsensitive))
+        return fi.absoluteFilePath();
+    QDir d = fi.isDir() ? QDir(fi.absoluteFilePath()) : fi.dir();
+    for (int depth = 0; depth < 4; ++depth) {
+        if (d.dirName().endsWith(QStringLiteral(".app"), Qt::CaseInsensitive)
+            && QFileInfo::exists(d.filePath(QStringLiteral("Contents/Info.plist")))) {
+            return d.absolutePath();
+        }
+        if (!d.cdUp()) break;
+    }
+    return {};
+}
 
 class MacAppUpdateService final : public janus::spi::IAppUpdateService {
 public:
@@ -22,7 +41,9 @@ public:
     UpdateVerifyResult verifyPackageSignature(std::string_view packagePath,
                                               std::string_view expectedPublisher) override {
         UpdateVerifyResult res;
-        const QString qpath = QString::fromUtf8(packagePath.data(), qsizetype(packagePath.size()));
+        const QString rawPath = QString::fromUtf8(packagePath.data(), qsizetype(packagePath.size()));
+        const QString bundlePath = resolveAppBundleForPath(rawPath);
+        const QString qpath = bundlePath.isEmpty() ? rawPath : bundlePath;
         if (!QFileInfo::exists(qpath)) {
             res.status = UpdateVerifyResult::Status::TrustFailed;
             return res;
@@ -42,7 +63,9 @@ public:
                 return res;
             }
 
-            st = SecStaticCodeCheckValidity(code, kSecCSCheckAllArchitectures, nullptr);
+            const SecCSFlags checkFlags = static_cast<SecCSFlags>(
+                kSecCSCheckAllArchitectures | kSecCSCheckNestedCode);
+            st = SecStaticCodeCheckValidity(code, checkFlags, nullptr);
             if (st != errSecSuccess) {
                 CFRelease(code);
                 res.status = UpdateVerifyResult::Status::TrustFailed;
@@ -51,9 +74,17 @@ public:
             }
 
             QString publisher;
+            QString teamId;
+            QString signedIdentifier;
             CFDictionaryRef info = nullptr;
             if (SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess && info) {
                 NSDictionary* dict = (NSDictionary*)info;
+                NSString* nsTeam = dict[(NSString*)kSecCodeInfoTeamIdentifier];
+                if ([nsTeam isKindOfClass:[NSString class]])
+                    teamId = QString::fromNSString(nsTeam).trimmed();
+                NSString* nsId = dict[(NSString*)kSecCodeInfoIdentifier];
+                if ([nsId isKindOfClass:[NSString class]])
+                    signedIdentifier = QString::fromNSString(nsId).trimmed();
                 NSArray* certs = dict[(NSString*)kSecCodeInfoCertificates];
                 if ([certs isKindOfClass:[NSArray class]] && [certs count] > 0) {
                     SecCertificateRef leaf = (SecCertificateRef)[certs firstObject];
@@ -67,12 +98,34 @@ public:
             }
             CFRelease(code);
 
-            const QByteArray pubUtf8 = publisher.toUtf8();
-            res.actualPublisher.assign(pubUtf8.constData(), size_t(pubUtf8.size()));
-            const QString expected = QString::fromUtf8(expectedPublisher.data(), qsizetype(expectedPublisher.size())).trimmed();
-            if (!expected.isEmpty() && publisher != expected) {
+            // Ad-hoc signatures have no TeamIdentifier or certificate CN; reject fail-closed.
+            if (teamId.isEmpty() && publisher.isEmpty()) {
+                res.status = UpdateVerifyResult::Status::TrustFailed;
+                return res;
+            }
+            if (!bundlePath.isEmpty()
+                && !signedIdentifier.isEmpty()
+                && signedIdentifier != QLatin1String(kOfficialBundleId)) {
                 res.status = UpdateVerifyResult::Status::PublisherMismatch;
                 return res;
+            }
+
+            const QString actualIdentity = !publisher.isEmpty() ? publisher : teamId;
+            const QByteArray pubUtf8 = actualIdentity.toUtf8();
+            res.actualPublisher.assign(pubUtf8.constData(), size_t(pubUtf8.size()));
+
+            const QString expected =
+                QString::fromUtf8(expectedPublisher.data(), qsizetype(expectedPublisher.size())).trimmed();
+            if (!expected.isEmpty()) {
+                const bool defaultProductAlias =
+                    expected.compare(QLatin1String("JanusPic"), Qt::CaseInsensitive) == 0;
+                const bool match = defaultProductAlias
+                    ? (teamId == QLatin1String(kOfficialAppleTeamId))
+                    : (publisher == expected || teamId == expected);
+                if (!match) {
+                    res.status = UpdateVerifyResult::Status::PublisherMismatch;
+                    return res;
+                }
             }
             res.status = UpdateVerifyResult::Status::Ok;
         }
@@ -96,11 +149,24 @@ public:
         const auto m = kVerRe.match(fi.fileName());
         if (m.hasMatch()) {
             actual = m.captured(1);
-        } else if (fi.isDir() && fi.fileName().endsWith(QStringLiteral(".app"), Qt::CaseInsensitive)) {
-            @autoreleasepool {
-                NSBundle* b = [NSBundle bundleWithPath:fi.absoluteFilePath().toNSString()];
-                NSString* v = [b objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-                if (v) actual = QString::fromNSString(v).trimmed();
+        } else {
+            const QString bundlePath = resolveAppBundleForPath(fi.absoluteFilePath());
+            if (!bundlePath.isEmpty()) {
+                const QString plistPath = QDir(bundlePath).filePath(QStringLiteral("Contents/Info.plist"));
+                @autoreleasepool {
+                    NSDictionary* plist = [NSDictionary dictionaryWithContentsOfFile:plistPath.toNSString()];
+                    if ([plist isKindOfClass:[NSDictionary class]]) {
+                        NSString* bid = plist[@"CFBundleIdentifier"];
+                        if ([bid isKindOfClass:[NSString class]]
+                            && QString::fromNSString(bid).trimmed() != QLatin1String(kOfficialBundleId)) {
+                            res.status = UpdateVerifyResult::Status::VersionReadFailed;
+                            return res;
+                        }
+                        NSString* v = plist[@"CFBundleShortVersionString"];
+                        if ([v isKindOfClass:[NSString class]])
+                            actual = QString::fromNSString(v).trimmed();
+                    }
+                }
             }
         }
         if (actual.isEmpty()) {

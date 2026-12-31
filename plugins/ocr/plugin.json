@@ -25,6 +25,9 @@
   "required_services": [
     "janus.uikit.IImageEditUiService"
   ],
+  "provides_services": [
+    "janus.plugin.IOcrService"
+  ],
   "commands": [
     {
       "id": "com.janus.ocr.extract",
