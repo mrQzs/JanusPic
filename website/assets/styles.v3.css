@@ -222,12 +222,13 @@
 
 html {
   scroll-behavior: smooth;
-  overflow-y: scroll;
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
+  padding-top: calc(72px + env(safe-area-inset-top, 0px));
   font-family: var(--font-sans);
   font-size: var(--fs-0);
   line-height: var(--phi);
@@ -246,6 +247,7 @@ html[data-lang-pending="en"] body {
 main {
   position: relative;
   z-index: 1;
+  isolation: isolate;
   overflow-x: clip;
 }
 
@@ -347,6 +349,7 @@ a:hover {
 }
 
 .rig-3d.plate-3d {
+  transform-style: flat;
   transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
   transition: none;
 }
@@ -783,10 +786,12 @@ a:hover {
    ========================================================================== */
 
 .arch-header {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 100;
-  padding-top: 10px;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
   pointer-events: none;
 }
 
@@ -799,35 +804,65 @@ a:hover {
   pointer-events: auto;
 }
 
-/* Ambient halo & elevation shadow on unclipped sibling pseudo-element
-   so .hdr-prism-body keeps root backdrop-filter sampling over scrolling content */
+/* Decoupled Safari-safe CABackdropLayer (pure rounded rect, zero clip-path polygon on backdrop-filter) */
 .hdr-prism-shell::before {
   content: "";
   position: absolute;
-  inset: 2px 4px;
-  border-radius: 12px;
+  inset: 1px 2px;
+  border-radius: 18px;
   box-shadow: var(--hud-drop-shadow);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  backdrop-filter: blur(20px) saturate(175%);
   pointer-events: none;
-  z-index: -1;
+  z-index: 0;
 }
 
-.arch-header-inner.hdr-prism-body {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-  align-items: center;
-  height: 62px;
-  padding: 0 18px;
-  gap: 12px;
+/* Separate octagonal chamfered glass tint & scanline plate */
+.hdr-prism-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--hud-scanline), var(--hud-glass);
+  -webkit-clip-path: polygon(
+    14px 0, calc(100% - 14px) 0,
+    100% 14px, 100% calc(100% - 14px),
+    calc(100% - 14px) 100%, 14px 100%,
+    0 calc(100% - 14px), 0 14px
+  );
   clip-path: polygon(
     14px 0, calc(100% - 14px) 0,
     100% 14px, 100% calc(100% - 14px),
     calc(100% - 14px) 100%, 14px 100%,
     0 calc(100% - 14px), 0 14px
   );
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Force WebKit pseudo-element custom-property repaint on live theme toggle */
+:root[data-theme="dark"] .hdr-prism-shell::after {
   background: var(--hud-scanline), var(--hud-glass);
-  backdrop-filter: blur(20px) saturate(175%);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
+}
+
+:root[data-theme="dark"] .logo-socket.reactor-ring::before,
+:root[data-theme="dark"] .cyber-chip-btn::before {
+  background: var(--hud-well);
+}
+
+:root[data-theme="dark"] .cyber-cta-btn::before {
+  background: var(--hud-cta-fill);
+}
+
+/* Unclipped content grid so Safari GPU masks can never hide brand, nav menu, or controls */
+.arch-header-inner.hdr-prism-body {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  align-items: center;
+  min-height: 62px;
+  padding: 0 18px;
+  gap: 12px;
 }
 
 /* Top Cyan-Gold-Crimson Specular Laser Filament */
@@ -872,6 +907,18 @@ a:hover {
     var(--hud-border-subtle) 78%,
     var(--hud-border) 100%
   );
+  -webkit-clip-path: polygon(
+    14px 0, calc(100% - 14px) 0,
+    100% 14px, 100% calc(100% - 14px),
+    calc(100% - 14px) 100%, 14px 100%,
+    0 calc(100% - 14px), 0 14px,
+    14px 0,
+    14.4px 1px, 1px 14.4px,
+    1px calc(100% - 14.4px), 14.4px calc(100% - 1px),
+    calc(100% - 14.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 14.4px),
+    calc(100% - 1px) 14.4px, calc(100% - 14.4px) 1px,
+    14.4px 1px
+  );
   clip-path: polygon(
     14px 0, calc(100% - 14px) 0,
     100% 14px, 100% calc(100% - 14px),
@@ -887,6 +934,8 @@ a:hover {
 }
 
 .arch-header-left {
+  position: relative;
+  z-index: 4;
   justify-self: start;
   display: flex;
   align-items: center;
@@ -915,20 +964,35 @@ a:hover {
 
 .logo-socket.reactor-ring {
   position: relative;
+  isolation: isolate;
   width: 36px;
   height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.logo-socket.reactor-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: var(--hud-well);
+  box-shadow: inset 0 0 10px var(--neon-glow-soft);
+  -webkit-clip-path: polygon(
+    8px 0, calc(100% - 8px) 0,
+    100% 8px, 100% calc(100% - 8px),
+    calc(100% - 8px) 100%, 8px 100%,
+    0 calc(100% - 8px), 0 8px
+  );
   clip-path: polygon(
     8px 0, calc(100% - 8px) 0,
     100% 8px, 100% calc(100% - 8px),
     calc(100% - 8px) 100%, 8px 100%,
     0 calc(100% - 8px), 0 8px
   );
-  box-shadow: inset 0 0 10px var(--neon-glow-soft);
 }
 
 .logo-socket.reactor-ring::after {
@@ -937,6 +1001,18 @@ a:hover {
   inset: 0;
   pointer-events: none;
   background: var(--hud-border);
+  -webkit-clip-path: polygon(
+    8px 0, calc(100% - 8px) 0,
+    100% 8px, 100% calc(100% - 8px),
+    calc(100% - 8px) 100%, 8px 100%,
+    0 calc(100% - 8px), 0 8px,
+    8px 0,
+    8.4px 1px, 1px 8.4px,
+    1px calc(100% - 8.4px), 8.4px calc(100% - 1px),
+    calc(100% - 8.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 8.4px),
+    calc(100% - 1px) 8.4px, calc(100% - 8.4px) 1px,
+    8.4px 1px
+  );
   clip-path: polygon(
     8px 0, calc(100% - 8px) 0,
     100% 8px, 100% calc(100% - 8px),
@@ -1024,6 +1100,7 @@ a:hover {
 /* Central Sliding Holographic Reticle Nav Track */
 .arch-nav.cyber-nav-track {
   position: relative;
+  z-index: 4;
   justify-self: center;
   display: flex;
   align-items: center;
@@ -1031,33 +1108,13 @@ a:hover {
   gap: 2px;
   min-width: 0;
   background: var(--hud-well);
-  clip-path: polygon(
-    9px 0, calc(100% - 9px) 0,
-    100% 9px, 100% calc(100% - 9px),
-    calc(100% - 9px) 100%, 9px 100%,
-    0 calc(100% - 9px), 0 9px
-  );
+  border: 1px solid var(--hud-border-subtle);
+  border-radius: 9px;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
 }
 
-.arch-nav.cyber-nav-track::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--hud-border-subtle);
-  clip-path: polygon(
-    9px 0, calc(100% - 9px) 0,
-    100% 9px, 100% calc(100% - 9px),
-    calc(100% - 9px) 100%, 9px 100%,
-    0 calc(100% - 9px), 0 9px,
-    9px 0,
-    9.4px 1px, 1px 9.4px,
-    1px calc(100% - 9.4px), 9.4px calc(100% - 1px),
-    calc(100% - 9.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 9.4px),
-    calc(100% - 1px) 9.4px, calc(100% - 9.4px) 1px,
-    9.4px 1px
-  );
+.arch-nav.cyber-nav-track::-webkit-scrollbar {
+  display: none;
 }
 
 .cyber-reticle-slider {
@@ -1155,13 +1212,15 @@ a:hover {
 
 .arch-404-badge {
   position: relative;
+  z-index: 4;
   justify-self: center;
   display: inline-flex;
   align-items: center;
   height: 34px;
   padding: 0 var(--sp-13);
   background: var(--hud-well);
-  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  border: 1px solid var(--gold-rule-alpha);
+  border-radius: 7px;
   font-size: var(--fs-n2);
   font-weight: 600;
   letter-spacing: 0.16em;
@@ -1170,20 +1229,10 @@ a:hover {
   white-space: nowrap;
 }
 
-.arch-404-badge::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: var(--gold-rule-alpha);
-  clip-path: polygon(
-    7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px, 7px 0,
-    7.4px 1px, 1px 7.4px, 1px calc(100% - 1px), calc(100% - 7.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 7.4px), calc(100% - 1px) 1px, 7.4px 1px
-  );
-}
-
 /* Right Tactical Controls & Chamfered Neon Download Trigger */
 .arch-header-right.cyber-controls {
+  position: relative;
+  z-index: 4;
   justify-self: end;
   display: flex;
   align-items: center;
@@ -1193,13 +1242,14 @@ a:hover {
 
 .cyber-chip-btn {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 34px;
   padding: 0 10px;
   border: 0;
-  background: var(--hud-well);
+  background: transparent;
   color: var(--text-wordmark);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -1208,6 +1258,16 @@ a:hover {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.cyber-chip-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--hud-well);
+  -webkit-clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
@@ -1235,13 +1295,17 @@ a:hover {
   pointer-events: none;
   background: var(--hud-border-subtle);
   transition: background-color 150ms ease;
+  -webkit-clip-path: polygon(
+    6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px, 6px 0,
+    6.4px 1px, 1px 6.4px, 1px calc(100% - 1px), calc(100% - 6.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 6.4px), calc(100% - 1px) 1px, 6.4px 1px
+  );
   clip-path: polygon(
     6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px, 6px 0,
     6.4px 1px, 1px 6.4px, 1px calc(100% - 1px), calc(100% - 6.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 6.4px), calc(100% - 1px) 1px, 6.4px 1px
   );
 }
 
-.cyber-chip-btn:hover {
+.cyber-chip-btn:hover::before {
   box-shadow: inset 0 0 12px var(--neon-glow-soft);
 }
 
@@ -1251,6 +1315,9 @@ a:hover {
 
 .cyber-chip-btn:focus-visible {
   outline: none;
+}
+
+.cyber-chip-btn:focus-visible::before {
   box-shadow: inset 0 0 0 1.5px var(--neon-primary), inset 0 0 12px var(--neon-glow-soft);
 }
 
@@ -1269,12 +1336,13 @@ a:hover {
 
 .cyber-cta-btn {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 36px;
   padding: 0 13px;
-  background: var(--hud-cta-fill);
+  background: transparent;
   color: var(--hud-cta-ink);
   font-size: 12px;
   font-weight: 700;
@@ -1282,9 +1350,19 @@ a:hover {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
   transition: transform 120ms ease, filter 150ms ease;
+}
+
+.cyber-cta-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--hud-cta-fill);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  -webkit-clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
 }
 
 .cyber-cta-btn:hover {
@@ -1439,7 +1517,7 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   padding: 0 9px;
 }
 
-@media (min-width: 1180px) and (max-width: 1379px) {
+@media (min-width: 960px) and (max-width: 1379px) {
   .arch-header-right .theme-pill-prefix,
   .arch-header-right .cyber-cta-tag {
     display: none;
@@ -1461,9 +1539,34 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 }
 
-@media (min-width: 1180px) and (max-width: 1259px) {
+@media (min-width: 960px) and (max-width: 1259px) {
   .brand-telemetry {
     display: none;
+  }
+}
+
+@media (min-width: 960px) and (max-width: 1179px) {
+  .arch-header-inner.hdr-prism-body {
+    grid-template-columns: auto minmax(0, auto) auto;
+    justify-content: space-between;
+    min-height: 58px;
+    padding: 0 13px;
+    gap: 8px;
+  }
+
+  .arch-nav-link.cyber-nav-item {
+    padding: 0 7px;
+    font-size: 11.5px;
+    gap: 3px;
+    height: 34px;
+  }
+
+  .cyber-chip-btn {
+    padding: 0 9px;
+  }
+
+  .cyber-cta-btn {
+    padding: 0 11px;
   }
 }
 
@@ -5832,12 +5935,11 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
    ========================================================================== */
 
 @media (max-width: 1179px) {
-  .arch-nav.cyber-nav-track,
   .arch-404-badge {
     display: none;
   }
 
-  .arch-header-inner.hdr-prism-body {
+  .arch-header-inner.hdr-prism-body:not(:has(.arch-nav)) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
@@ -5879,6 +5981,76 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
 }
 
 @media (max-width: 959px) {
+  body {
+    padding-top: calc(108px + env(safe-area-inset-top, 0px));
+  }
+
+  body:not(:has(#prismNavTrack)) {
+    padding-top: calc(68px + env(safe-area-inset-top, 0px));
+  }
+
+  [id^="ch-"],
+  .cl-release-card {
+    scroll-margin-top: 120px;
+  }
+
+  .arch-header {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  }
+
+  .arch-header-inner.hdr-prism-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 0;
+    height: auto;
+    padding: 8px 12px;
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+
+  .brand-telemetry,
+  .arch-header-right .theme-pill-prefix,
+  .arch-header-right .cyber-cta-tag {
+    display: none;
+  }
+
+  .arch-header-left {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .arch-header-right.cyber-controls {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .arch-nav.cyber-nav-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+    justify-content: center;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .arch-nav-link.cyber-nav-item {
+    flex: 0 0 auto;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .cyber-reticle-slider {
+    top: 3px;
+    bottom: 3px;
+  }
+
   .grid-triptych-phi {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-21);
@@ -6102,22 +6274,19 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
     padding-inline: var(--sp-13);
   }
 
-  .arch-header {
-    padding-top: 8px;
+  .arch-nav.cyber-nav-track {
+    justify-content: flex-start;
   }
 
-  .arch-header-inner.hdr-prism-body {
-    height: 54px;
-    padding: 0 13px;
-    gap: 10px;
+  .arch-header-right.cyber-controls {
+    gap: 5px;
   }
 
-  .brand-telemetry {
-    display: none;
-  }
-
-  .arch-header-right .cyber-cta-btn {
-    display: none;
+  .cyber-chip-btn,
+  .cyber-cta-btn {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 11px;
   }
 
   .hero-release-pill {
@@ -6428,18 +6597,14 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 }
 
-@media (max-width: 420px) {
-  .plugin-star-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .plugin-star-item--span2 {
-    grid-column: auto;
-  }
-
+@media (max-width: 520px) {
   .brand-link .wordmark-sep,
   .brand-link [data-i18n="hero_wordmark_sub"] {
     display: none;
+  }
+
+  .brand-link.cyber-brand {
+    gap: 8px;
   }
 
   .brand-title-row {
@@ -6447,16 +6612,31 @@ html[lang="en"] .arch-nav-link.cyber-nav-item {
   }
 
   .logo-socket.reactor-ring {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
 
-  #themeToggle,
-  #langToggle {
-    padding: 0 9px;
+  .logo-socket.reactor-ring img {
+    width: 19px;
+    height: 19px;
+  }
+
+  .cyber-chip-btn,
+  .cyber-cta-btn {
+    height: 30px;
+    padding: 0 8px;
     font-size: 11px;
-    height: 32px;
-    gap: 5px;
+    gap: 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  .plugin-star-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plugin-star-item--span2 {
+    grid-column: auto;
   }
 
   .theme-pill-prefix {

@@ -2240,6 +2240,9 @@
     var w = targetLink.offsetWidth;
     if (!w) return;
     var x = targetLink.offsetLeft;
+    if (dom.navTrack.scrollWidth > dom.navTrack.clientWidth + 2 && !hoveredNavLink) {
+      dom.navTrack.scrollLeft = Math.max(0, Math.round(x - (dom.navTrack.clientWidth - w) / 2));
+    }
     var snap = immediate || !dom.navSlider.classList.contains("is-ready");
 
     if (snap) {
