@@ -79,6 +79,14 @@ void excludeWidgetFromCapture(QWidget* widget) {
     }
 }
 
+void configureFloatingPersistence(QWidget* widget) {
+    if (!widget)
+        return;
+    if (const auto backend = UiKitPlatformRegistry::screenCaptureBackend()) {
+        backend->configurePersistentFloatingWindow(makeWidgetNativeHandle(widget));
+    }
+}
+
 QImage imageFromSpiBuffer(const janus::spi::PixelBuffer& buf) {
     if (buf.empty())
         return {};
@@ -245,6 +253,7 @@ protected:
     void showEvent(QShowEvent* event) override {
         QWidget::showEvent(event);
         excludeWidgetFromCapture(this);
+        configureFloatingPersistence(this);
     }
 
     void paintEvent(QPaintEvent*) override {
@@ -434,6 +443,7 @@ protected:
     void showEvent(QShowEvent* event) override {
         QWidget::showEvent(event);
         excludeWidgetFromCapture(this);
+        configureFloatingPersistence(this);
     }
 
 private:

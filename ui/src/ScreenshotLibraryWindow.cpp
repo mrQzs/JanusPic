@@ -334,6 +334,7 @@ ScreenshotLibraryWindow::ScreenshotLibraryWindow(janus::core::ICoreContext* ctx,
       m_libraryRootOverride(libraryRootOverride.trimmed()) {
     setObjectName(QStringLiteral("screenshotLibraryWindow"));
     setWindowTitle(qtTrId("截屏专栏"));
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
     resize(960, 640);
     setMinimumSize(720, 480);
 

@@ -53,7 +53,7 @@ DEFAULT_REMOTE_TARGETS: Dict[str, RemoteTarget] = {
     "macos-arm64": RemoteTarget(
         env_name="macos-arm64",
         transport="ssh",
-        host="cbzw033@10.10.10.3",
+        host="mrqzs@192.168.1.7",
         ssh_key="~/.ssh/keyde",
         default_repo_dir="~/Code/JanusPic",
         prepend_path="$HOME/homebrew/bin:$HOME/homebrew/opt/libarchive/bin:$HOME/janus-deps/bin:$HOME/.ashterm-tools/bin",

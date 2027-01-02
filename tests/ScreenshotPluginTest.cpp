@@ -68,6 +68,25 @@ struct ScreenshotPluginTestAccess {
         plugin.destroyCapture();
         return true;
     }
+    static bool hasSession(const ScreenshotPlugin& plugin) { return plugin.m_capture != nullptr; }
+    // Environment-ended session (display change / session lock): ScreenshotCapture::finishCancelled
+    // emits cancelNotice then cancelled().
+    static bool deliverCancelNotice(ScreenshotPlugin& plugin, const QString& message) {
+        auto* session = plugin.m_capture.data();
+        if (!session || !session->isActive()) return false;
+        emit session->cancelNotice(message);
+        emit session->cancelled();
+        plugin.destroyCapture();
+        return true;
+    }
+    // User cancel (Esc): cancelled() only, never a notice.
+    static bool deliverCancelled(ScreenshotPlugin& plugin) {
+        auto* session = plugin.m_capture.data();
+        if (!session || !session->isActive()) return false;
+        emit session->cancelled();
+        plugin.destroyCapture();
+        return true;
+    }
     static bool hasActiveStoreWatcher(const ScreenshotPlugin& plugin) {
         return !plugin.m_storeWatcher.isNull();
     }
@@ -711,6 +730,64 @@ private slots:
         QCOMPARE(warnings, 2);
         QCOMPARE(lastWarningText, QStringLiteral("simulated failure"));
         QVERIFY(!driver.expired);
+    }
+
+    void environmentCancelNoticeReachesStatusBarAndUserCancelStaysSilent() {
+        QTemporaryDir tempRoot;
+        QVERIFY(tempRoot.isValid());
+        const auto restoreTemp = isolateTempDir(tempRoot.path());
+
+        FakeConfig cfg;
+        FakeDocumentSession doc;
+        FakeDirectoryNavigator nav;
+        plugin::ServiceLocator services;
+        plugin::EventBus bus;
+        plugin::CommandRegistry commands;
+        FakeHostUiService hostUi;
+
+        QWidget owner;
+        owner.show();
+        QTRY_VERIFY(owner.isVisible());
+        hostUi.window = &owner;
+        services.registerService<uikit::IHostUiService>(&hostUi);
+
+        TestCoreContext ctx;
+        ctx.doc = &doc;
+        ctx.nav = &nav;
+        ctx.cmd = &commands;
+        ctx.svc = &services;
+        ctx.bus = &bus;
+        ctx.cfg = &cfg;
+
+        ScreenshotPlugin plugin;
+        QVERIFY(plugin.initialize(&ctx));
+        const auto cleanupPlugin = qScopeGuard([&] { plugin.shutdown(); });
+        QVERIFY(hostUi.statusMessages.isEmpty());
+
+        // 1. A display-layout change ended the session: the registered notice travels
+        //    ScreenshotCapture::cancelNotice -> ScreenshotSession -> host status bar, and the
+        //    session is torn down.
+        ScreenshotPluginTestAccess::beginCapture(plugin, uikit::ScreenshotMode::Region);
+        QVERIFY(ScreenshotPluginTestAccess::hasSession(plugin));
+        QVERIFY(ScreenshotPluginTestAccess::deliverCancelNotice(
+            plugin, QStringLiteral("截图已取消：显示器布局已变化")));
+        QCOMPARE(hostUi.statusMessages.size(), 1);
+        QCOMPARE(hostUi.statusMessages.last(), QStringLiteral("截图已取消：显示器布局已变化"));
+        QVERIFY(!ScreenshotPluginTestAccess::hasSession(plugin));
+
+        // 2. A session lock takes the same path with the lock notice.
+        ScreenshotPluginTestAccess::beginCapture(plugin, uikit::ScreenshotMode::Region);
+        QVERIFY(ScreenshotPluginTestAccess::deliverCancelNotice(
+            plugin, QStringLiteral("截图已取消：屏幕已锁定")));
+        QCOMPARE(hostUi.statusMessages.size(), 2);
+        QCOMPARE(hostUi.statusMessages.last(), QStringLiteral("截图已取消：屏幕已锁定"));
+
+        // 3. Negative: a user cancel (Esc) emits cancelled() without a notice -> no status message.
+        ScreenshotPluginTestAccess::beginCapture(plugin, uikit::ScreenshotMode::Region);
+        QVERIFY(ScreenshotPluginTestAccess::deliverCancelled(plugin));
+        QCOMPARE(hostUi.statusMessages.size(), 2);
+        QVERIFY(!ScreenshotPluginTestAccess::hasSession(plugin));
+        QTRY_VERIFY(owner.isVisible());
     }
 
     void importCaptureAndOpenStoredCaptureCoverAllBranches() {

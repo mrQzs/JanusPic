@@ -72,11 +72,13 @@ BrandBadge::BrandBadge(QWidget* parent) : QWidget(parent) {
     m_logo = new QLabel(this);
     m_logo->setObjectName(QStringLiteral("brandLogo"));   // 徽标,relayoutLogo 按尺寸/DPR 缩放
     m_logo->setAlignment(Qt::AlignCenter);
+    m_logo->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     // 字色/字重由全局 QSS 给(#brandJanus bar.ink 600)。标题栏只放字标,不带
     // 中文副名「双映」(产品决定 2026-10-22;副名只出现在关于页等品牌页)。
     m_janus = new QLabel(QStringLiteral("JanusPic"), this);
     m_janus->setObjectName(QStringLiteral("brandJanus"));
+    m_janus->setAttribute(Qt::WA_TransparentForMouseEvents);
 
     row->addWidget(m_logo);
     row->addSpacing(8);

@@ -64,7 +64,8 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
         QFont f = opt.font;
-        f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.9 : 9);
+        if (f.pixelSize() > 0) f.setPixelSize(qMax(1, qRound(f.pixelSize() * 0.9)));
+        else f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.9 : 9);
         p->setFont(f);
         const QFontMetrics fm(f);
         const QColor ink = opt.palette.color(QPalette::Text);
@@ -100,7 +101,8 @@ private:
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
         QFont f = opt.font;
-        f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.9 : 9);
+        if (f.pixelSize() > 0) f.setPixelSize(qMax(1, qRound(f.pixelSize() * 0.9)));
+        else f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.9 : 9);
         const QFontMetrics fm(f);
         const int h = fm.height() + 8;
         const QRectF box(opt.rect.left() + 4.5, opt.rect.center().y() - h / 2.0 + 0.5,

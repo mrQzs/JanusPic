@@ -240,6 +240,8 @@ jobs:
             --qt-root "${{ env.QT_ROOT_DIR }}" --stage Build --parallel 4
           JANUS_REQUIRE_AV1=1 bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
             --qt-root "${{ env.QT_ROOT_DIR }}" --stage Test
+          bash scripts/ci-macos.sh --preset "${{ matrix.preset }}" \
+            --qt-root "${{ env.QT_ROOT_DIR }}" --stage UiTest
       - name: Package .dmg and .app.zip (with optional Developer ID signing & notarization)
         if: steps.arch_gate.outputs.skip != 'true'
         env:
@@ -263,6 +265,11 @@ jobs:
             fi
           fi
           "${PKG_ARGS[@]}"
+      - name: Black-box DMG / app UI acceptance
+        if: steps.arch_gate.outputs.skip != 'true'
+        run: |
+          python3 -B scripts/test-macos-ui-e2e.py \
+            --dmg "dist/JanusPic-${{ steps.version.outputs.version }}-darwin-${{ matrix.arch }}.dmg"
       - name: Upload macOS release artifacts
         if: steps.arch_gate.outputs.skip != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

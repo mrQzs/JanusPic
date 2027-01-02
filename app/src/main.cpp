@@ -1,5 +1,10 @@
 #include <QCoreApplication>
 #include <QApplication>
+#include <QDeadlineTimer>
+#include <QMouseEvent>
+#include <QStyle>
+#include <QToolBar>
+#include <cstdio>
 #include <QDesktopServices>   // F27 片5:视频交系统播放器
 #include <QDir>
 #include <QEvent>
@@ -119,6 +124,63 @@ void presentCommandLineResult(const QString& message, bool error) {
 }
 
 }  // namespace
+
+#ifdef Q_OS_MACOS
+// Built-in UI smoke for the black-box e2e harness when the calling terminal has
+// no Accessibility TCC grant (AXUIElement / CGEvent cannot drive other apps).
+// Drives the real fused title-bar drag path in-process and exits with 0/1.
+int runSelfUiSmoke(janus::ui::MainWindow& window) {
+    window.resize(1000, 700);
+    window.show();
+    window.raise();
+    window.activateWindow();
+    QDeadlineTimer deadline(8000);
+    while (!window.isVisible() && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    }
+    if (!window.isVisible()) {
+        fprintf(stderr, "self-ui-smoke: window not exposed\n");
+        return 1;
+    }
+    QCoreApplication::processEvents();
+    // App-level QSS wraps the base style in a QStyleSheetStyle proxy whose
+    // objectName is empty; lift the sheet momentarily to audit the real base.
+    const QString activeQss = qApp->styleSheet();
+    qApp->setStyleSheet(QString());
+    const bool fusionBase = qApp->style()->objectName().compare(
+        QLatin1String("fusion"), Qt::CaseInsensitive) == 0;
+    qApp->setStyleSheet(activeQss);
+    if (!fusionBase) {
+        fprintf(stderr, "self-ui-smoke: base style is not Fusion\n");
+        return 1;
+    }
+    auto* bar = window.findChild<QToolBar*>(QStringLiteral("macTitleBar"));
+    if (!bar) {
+        fprintf(stderr, "self-ui-smoke: fused title bar missing\n");
+        return 1;
+    }
+    const QPoint start = window.pos();
+    const QPoint local(bar->width() - 60, bar->height() / 2);
+    const QPointF global = bar->mapToGlobal(local);
+    const auto send = [&](QEvent::Type type, const QPointF& g, const QPoint& l) {
+        QMouseEvent ev(type, l, g, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(bar, &ev);
+    };
+    send(QEvent::MouseButtonPress, global, local);
+    const QPointF global2 = global + QPointF(40, 25);
+    send(QEvent::MouseMove, global2, local + QPoint(40, 25));
+    send(QEvent::MouseButtonRelease, global2, local + QPoint(40, 25));
+    QCoreApplication::processEvents();
+    const QPoint delta = window.pos() - start;
+    if (qAbs(delta.x() - 40) > 1 || qAbs(delta.y() - 25) > 1) {
+        fprintf(stderr, "self-ui-smoke: title bar drag failed (delta %d,%d)\n",
+                delta.x(), delta.y());
+        return 1;
+    }
+    fprintf(stdout, "self-ui-smoke: OK (Fusion base style + fused title bar drag)\n");
+    return 0;
+}
+#endif
 
 int main(int argc, char** argv) {
     janus::base::PerfSession diagnostics("app");
@@ -531,6 +593,21 @@ int main(int argc, char** argv) {
             for (qsizetype i = 1; i < cliPaths.size(); ++i)
                 window.openImageInNewTab(cliPaths.at(i));
         }
+    }
+
+    if (cli.selfUiSmoke) {
+#ifdef Q_OS_MACOS
+        const int smokeRc = runSelfUiSmoke(window);
+        // Mirror the normal exit teardown order: plugins must unload while the
+        // main window is still alive (their shutdown touches window-parented UI).
+        browser.reset();
+        pluginMgr.unloadAll();
+        ctx.services()->unregisterService<janus::plugin::IThemeService>();
+        return smokeRc;
+#else
+        fprintf(stderr, "--self-ui-smoke is only supported on macOS\n");
+        return 2;
+#endif
     }
 
     // F14(二审高1):`--tray-start` 静默冷启——压制启动三选/更新检查/

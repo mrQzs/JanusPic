@@ -36,7 +36,8 @@ UpscalePrecheckDialog::UpscalePrecheckDialog(const QImage& source, int scale, QW
     auto* heading = new QLabel(qtTrId("这张图直接做 %1× 会超出安全范围").arg(scale), this);
     heading->setObjectName(QStringLiteral("upscalePrecheckHeading"));
     QFont hf = heading->font();
-    hf.setPointSizeF(hf.pointSizeF() * 15.0 / 13.0);
+    if (hf.pixelSize() > 0) hf.setPixelSize(qMax(1, qRound(hf.pixelSize() * 15.0 / 13.0)));
+    else hf.setPointSizeF(hf.pointSizeF() * 15.0 / 13.0);
     hf.setWeight(QFont::DemiBold);
     heading->setFont(hf);
     heading->setWordWrap(true);

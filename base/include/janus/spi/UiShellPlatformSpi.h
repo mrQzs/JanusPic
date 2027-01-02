@@ -61,6 +61,26 @@ public:
     virtual ~IScreenCaptureBackend() = default;
     virtual bool requiresUserPermissionGrant() const noexcept = 0;
     virtual bool hasCapturePermission() const = 0;
+    // Actively ask the OS for screen-capture permission (macOS
+    // CGRequestScreenCaptureAccess shows the system TCC prompt and registers the
+    // app in System Settings). Default: no interactive grant path.
+    virtual bool requestCapturePermission() { return hasCapturePermission(); }
+    // Open the OS privacy pane where the user can grant screen recording.
+    virtual void openSystemCapturePermissionSettings() {}
+    // Keep a floating companion window (pin / scroll progress) visible when the
+    // app deactivates or hides its main window (macOS NSPanel hidesOnDeactivate).
+    virtual bool configurePersistentFloatingWindow(const NativeWindowHandle& window) {
+        (void)window;
+        return false;
+    }
+    // Hide a window with zero fade so an immediate desktop capture sees no ghost
+    // (macOS orderOut inside a zero-duration NSAnimationContext). Returns true
+    // when the platform already ordered the window out; callers still run the
+    // Qt-level hide() to keep widget visibility state in sync.
+    virtual bool hideWindowForCapture(const NativeWindowHandle& window) {
+        (void)window;
+        return false;
+    }
     virtual std::vector<WindowHitRect> enumerateVisibleWindows(
         const NativeWindowHandle& excludeSelf) const = 0;
     virtual bool windowAtCursor(const NativeWindowHandle& excludeSelf,
@@ -279,6 +299,12 @@ public:
     virtual bool applyFramelessChrome(const NativeWindowHandle& window, bool darkTheme) = 0;
     virtual bool beginSystemMove(const NativeWindowHandle& window) = 0;
     virtual bool beginSystemResize(const NativeWindowHandle& window, uint32_t edgeMask) = 0;
+    // Native title-bar double-click zoom (macOS performZoom:). Returns false when the
+    // platform has no native zoom semantics; callers then toggle maximize/normal.
+    virtual bool performWindowZoom(const NativeWindowHandle& window) {
+        (void)window;
+        return false;
+    }
     virtual bool handleNativeWindowMessage(const NativeWindowHandle& window,
                                            const void* nativeMsg,
                                            intptr_t* outResult,

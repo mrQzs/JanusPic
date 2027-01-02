@@ -13,6 +13,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScopedValueRollback>
+#include <QFontInfo>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -113,7 +114,10 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
     setFocusPolicy(Qt::NoFocus);
     setCursor(Qt::ArrowCursor);
 
+    m_baseFontPx = std::max(6, QFontInfo(font()).pixelSize());
+
     auto* root = new QVBoxLayout(this);
+    m_rootLay = root;
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(6);
 
@@ -123,6 +127,7 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
     m_mainCard->setAttribute(Qt::WA_StyledBackground, true);
     m_mainCard->setFocusPolicy(Qt::NoFocus);
     auto* mainLay = new QHBoxLayout(m_mainCard);
+    m_mainLay = mainLay;
     mainLay->setContentsMargins(6, 4, 6, 4);
     mainLay->setSpacing(2);
 
@@ -150,7 +155,8 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
     }
 
     mainLay->addSpacing(3);
-    mainLay->addWidget(makeVerticalSep(m_mainCard));
+    m_separators.push_back(makeVerticalSep(m_mainCard));
+    mainLay->addWidget(m_separators.last());
     mainLay->addSpacing(3);
 
     const auto makeIconBtn = [&](const char* objName, const QString& label, const char* keyHint) {
@@ -179,7 +185,8 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
     mainLay->addWidget(m_redoBtn);
 
     mainLay->addSpacing(3);
-    mainLay->addWidget(makeVerticalSep(m_mainCard));
+    m_separators.push_back(makeVerticalSep(m_mainCard));
+    mainLay->addWidget(m_separators.last());
     mainLay->addSpacing(3);
 
     m_windowShadowBtn = makeIconBtn(
@@ -254,6 +261,7 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
     m_styleCard->setAttribute(Qt::WA_StyledBackground, true);
     m_styleCard->setFocusPolicy(Qt::NoFocus);
     auto* styleLay = new QHBoxLayout(m_styleCard);
+    m_styleLay = styleLay;
     styleLay->setContentsMargins(8, 4, 8, 4);
     styleLay->setSpacing(4);
 
@@ -347,6 +355,62 @@ InlineAnnotationBar::InlineAnnotationBar(QWidget* parent, janus::base::IConfigSt
 }
 
 InlineAnnotationBar::~InlineAnnotationBar() = default;
+
+void InlineAnnotationBar::setUiScale(qreal scale) {
+    const qreal clamped = std::clamp(scale, 0.35, 3.0);
+    if (qFuzzyCompare(clamped, m_uiScale))
+        return;
+    m_uiScale = clamped;
+    relayoutForScale();
+    applyTheme();
+    refreshStyleControls();
+    adjustSize();
+    update();
+}
+
+void InlineAnnotationBar::relayoutForScale() {
+    const qreal s = m_uiScale;
+    const auto px = [s](int v) { return std::max(1, qRound(v * s)); };
+    const QSize tool(px(30), px(28));
+    const QSize toolIcon(px(16), px(16));
+    for (const ToolEntry& te : m_toolEntries) {
+        te.button->setFixedSize(tool);
+        te.button->setIconSize(toolIcon);
+    }
+    for (QToolButton* b : {m_undoBtn, m_redoBtn, m_windowShadowBtn, m_scrollBtn, m_ocrBtn,
+                           m_pinBtn, m_saveBtn, m_viewerBtn, m_cancelBtn}) {
+        if (!b) continue;
+        b->setFixedSize(tool);
+        b->setIconSize(toolIcon);
+    }
+    for (QFrame* sep : m_separators)
+        sep->setFixedSize(1, px(18));
+    if (m_copyBtn) {
+        m_copyBtn->setFixedHeight(px(28));
+        m_copyBtn->setIconSize(QSize(px(15), px(15)));
+    }
+    for (QToolButton* sb : m_sizeButtons) {
+        sb->setFixedSize(px(24), px(24));
+        sb->setIconSize(QSize(px(18), px(18)));
+    }
+    if (m_optionBtn)
+        m_optionBtn->setFixedHeight(px(22));
+    for (QPushButton* b : m_swatchButtons)
+        b->setFixedSize(px(18), px(18));
+    if (m_mainLay) {
+        m_mainLay->setContentsMargins(px(6), px(4), px(6), px(4));
+        m_mainLay->setSpacing(px(2));
+    }
+    if (m_styleLay) {
+        m_styleLay->setContentsMargins(px(8), px(4), px(8), px(4));
+        m_styleLay->setSpacing(px(4));
+    }
+    if (m_rootLay)
+        m_rootLay->setSpacing(px(6));
+    QFont f = font();
+    f.setPixelSize(std::max(6, qRound(m_baseFontPx * s)));
+    setFont(f);
+}
 
 void InlineAnnotationBar::setConfigStore(janus::base::IConfigStore* config) {
     m_config = config;
@@ -537,23 +601,30 @@ void InlineAnnotationBar::applyTheme() {
     const QColor lightInk(0xF2, 0xF2, 0xF4);
     const QColor disabledInk(0x76, 0x7A, 0x84);
 
+    // Icons are SVG-rendered at the scaled LOGICAL size and tagged with this window's DPR so
+    // they stay crisp at the monitor's physical size (16 device px on a 100% monitor even when
+    // the overlay itself is laid out at 175%).
+    const auto px = [s = m_uiScale](int v) { return std::max(1, qRound(v * s)); };
+    const qreal dpr = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
+    const int iconPx = px(16);
+
     for (const ToolEntry& te : m_toolEntries) {
-        te.button->setIcon(IconRepository::icon(te.iconId, lightInk, 16));
+        te.button->setIcon(IconRepository::icon(te.iconId, lightInk, iconPx, dpr));
     }
-    if (m_undoBtn)         m_undoBtn->setIcon(IconRepository::icon(QStringLiteral("undo"), lightInk, 16));
-    if (m_redoBtn)         m_redoBtn->setIcon(IconRepository::icon(QStringLiteral("redo"), lightInk, 16));
-    if (m_windowShadowBtn) m_windowShadowBtn->setIcon(IconRepository::icon(QStringLiteral("window-shadow"), lightInk, 16));
-    if (m_scrollBtn)       m_scrollBtn->setIcon(IconRepository::icon(QStringLiteral("split"), lightInk, 16));
-    if (m_ocrBtn)    m_ocrBtn->setIcon(IconRepository::icon(QStringLiteral("ocr"), lightInk, 16));
-    if (m_pinBtn)    m_pinBtn->setIcon(IconRepository::icon(QStringLiteral("pin"), lightInk, 16));
-    if (m_saveBtn)   m_saveBtn->setIcon(IconRepository::icon(QStringLiteral("save"), lightInk, 16));
-    if (m_viewerBtn) m_viewerBtn->setIcon(IconRepository::icon(QStringLiteral("image"), lightInk, 16));
-    if (m_cancelBtn) m_cancelBtn->setIcon(IconRepository::icon(QStringLiteral("close"), lightInk, 16));
-    if (m_copyBtn)   m_copyBtn->setIcon(IconRepository::icon(QStringLiteral("check"), accentInk, 15));
+    if (m_undoBtn)         m_undoBtn->setIcon(IconRepository::icon(QStringLiteral("undo"), lightInk, iconPx, dpr));
+    if (m_redoBtn)         m_redoBtn->setIcon(IconRepository::icon(QStringLiteral("redo"), lightInk, iconPx, dpr));
+    if (m_windowShadowBtn) m_windowShadowBtn->setIcon(IconRepository::icon(QStringLiteral("window-shadow"), lightInk, iconPx, dpr));
+    if (m_scrollBtn)       m_scrollBtn->setIcon(IconRepository::icon(QStringLiteral("split"), lightInk, iconPx, dpr));
+    if (m_ocrBtn)    m_ocrBtn->setIcon(IconRepository::icon(QStringLiteral("ocr"), lightInk, iconPx, dpr));
+    if (m_pinBtn)    m_pinBtn->setIcon(IconRepository::icon(QStringLiteral("pin"), lightInk, iconPx, dpr));
+    if (m_saveBtn)   m_saveBtn->setIcon(IconRepository::icon(QStringLiteral("save"), lightInk, iconPx, dpr));
+    if (m_viewerBtn) m_viewerBtn->setIcon(IconRepository::icon(QStringLiteral("image"), lightInk, iconPx, dpr));
+    if (m_cancelBtn) m_cancelBtn->setIcon(IconRepository::icon(QStringLiteral("close"), lightInk, iconPx, dpr));
+    if (m_copyBtn)   m_copyBtn->setIcon(IconRepository::icon(QStringLiteral("check"), accentInk, px(15), dpr));
 
     constexpr int kDotSizes[3] = {4, 7, 11};
     for (int i = 0; i < m_sizeButtons.size() && i < 3; ++i) {
-        m_sizeButtons[i]->setIcon(makeDotIcon(kDotSizes[i], lightInk));
+        m_sizeButtons[i]->setIcon(makeDotIcon(std::max(2, qRound(kDotSizes[i] * m_uiScale)), lightInk));
     }
 
     for (int i = 0; i < m_swatchButtons.size(); ++i) {
@@ -578,18 +649,20 @@ void InlineAnnotationBar::applyTheme() {
         "QWidget#inlineBarMainCard QToolButton:disabled {"
         " color:%4; opacity:0.45; }"
         "QWidget#inlineBarMainCard QToolButton[janusInlinePrimary=\"true\"] {"
-        " background:%3; color:%5; font-weight:600; padding:2px 10px; border-radius:7px; }"
+        " background:%3; color:%5; font-weight:600; padding:%6px %7px; border-radius:%8px; }"
         "QWidget#inlineBarMainCard QToolButton[janusInlinePrimary=\"true\"]:hover {"
         " background:%3; border:1px solid rgba(255,255,255,140); }"
         "QPushButton#inlineOptionToggle {"
         " background:rgba(255,255,255,22); color:%1; border:1px solid rgba(255,255,255,44);"
-        " border-radius:5px; padding:1px 8px; font-size:11px; }"
+        " border-radius:5px; padding:%9px %10px; font-size:%11px; }"
         "QPushButton#inlineOptionToggle:hover { border-color:%3; }")
         .arg(lightInk.name(),
              activeBg.name(QColor::HexArgb),
              accent.name(),
              disabledInk.name(),
-             accentInk.name());
+             accentInk.name())
+        .arg(px(2)).arg(px(10)).arg(px(7))
+        .arg(px(1)).arg(px(8)).arg(px(11));
 
     if (styleSheet() != qss)
         setStyleSheet(qss);

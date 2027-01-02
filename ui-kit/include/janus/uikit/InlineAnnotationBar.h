@@ -11,8 +11,11 @@
 #include <optional>
 
 class QEvent;
+class QFrame;
+class QHBoxLayout;
 class QPushButton;
 class QToolButton;
+class QVBoxLayout;
 
 namespace janus::base {
 class IConfigStore;
@@ -55,6 +58,12 @@ public:
     void setRecognizeOcrChecked(bool checked);
     bool isRecognizeOcrChecked() const noexcept;
 
+    // Scales the whole bar (buttons, icons, fonts, margins) in the overlay's logical space so
+    // it keeps its apparent size on a monitor whose DPR differs from the overlay's own.
+    // The default 1.0 is exactly the previous layout; PinWindow and the library reuse it untouched.
+    void  setUiScale(qreal scale);
+    qreal uiScale() const noexcept { return m_uiScale; }
+
     // Positions the bar cleanly below, above, or inside targetRect within screenBounds.
     void placeAroundRect(const QRect& targetRect, const QRect& screenBounds);
 
@@ -77,6 +86,7 @@ private:
 
     void applyTheme();
     void refreshStyleControls();
+    void relayoutForScale();
     VectorAnnotationType effectiveStyleType() const noexcept;
     void persistAndEmitStyle();
 
@@ -105,6 +115,13 @@ private:
     QVector<QColor>        m_swatchColors;
 
     bool m_applyingTheme = false;
+
+    QVBoxLayout*          m_rootLay = nullptr;
+    QHBoxLayout*          m_mainLay = nullptr;
+    QHBoxLayout*          m_styleLay = nullptr;
+    QVector<QFrame*>      m_separators;
+    qreal                 m_uiScale = 1.0;
+    int                   m_baseFontPx = 12;
 };
 
 }  // namespace janus::uikit

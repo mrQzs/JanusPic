@@ -582,7 +582,8 @@ void MainWindow::Impl::startUpdateDownload() {
 
 
 void MainWindow::Impl::applyFontScale(int percent) {
-    // 基准字号首次记录,避免相对缩放累乘漂移。
+    // 基准字号首次记录,避免相对缩放累乘漂移。macOS 72 DPI 下部件字号由全局
+    // QSS 的 13px 基准钉死(点字号仅影响非 QSS 绘制路径),缩放契约与 Windows 一致。
     static const qreal kBasePt = []() {
         const qreal pt = QApplication::font().pointSizeF();
         return pt > 0 ? pt : 9.0;

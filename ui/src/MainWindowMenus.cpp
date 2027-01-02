@@ -45,7 +45,9 @@
 #include "RatingStars.h"
 #include "MetalBar.h"
 #include "WindowControls.h"
+#include "WindowTitleDrag.h"
 #include <QAbstractButton>
+#include <QLabel>
 #include <QEvent>
 #include <algorithm>
 #include <functional>   // std::function（qbar 动作回调）
@@ -246,7 +248,7 @@ void MainWindow::Impl::setupMenuBarChrome() {
         m_macTitleBar->setMovable(false);
         m_macTitleBar->setFloatable(false);
         m_macTitleBar->setContextMenuPolicy(Qt::PreventContextMenu);
-        m_macTitleBar->setFixedHeight(36);
+        m_macTitleBar->setFixedHeight(38);
         auto* row = new QWidget(m_macTitleBar);
         auto* layout = new QHBoxLayout(row);
         layout->setContentsMargins(78, 0, 12, 0);
@@ -254,40 +256,30 @@ void MainWindow::Impl::setupMenuBarChrome() {
         m_brand->setParent(row);
         layout->addWidget(m_brand, 0, Qt::AlignVCenter);
         layout->addStretch(1);
+        // 居中文档标题:右侧配重块镜像左侧(红绿灯安全区 + 徽标)宽度,让标题落在
+        // 整条顶栏的几何中心,而不是「徽标右缘到栏右缘」的中点。
+        m_macTitleDoc = new QLabel(row);
+        m_macTitleDoc->setObjectName(QStringLiteral("macTitleDoc"));
+        m_macTitleDoc->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+        m_macTitleDoc->setAttribute(Qt::WA_TransparentForMouseEvents);
+        layout->addWidget(m_macTitleDoc, 0, Qt::AlignVCenter);
+        layout->addStretch(1);
+        m_macTitleRightPad = new QWidget(row);
+        m_macTitleRightPad->setObjectName(QStringLiteral("macTitleRightPad"));
+        m_macTitleRightPad->setAttribute(Qt::WA_TransparentForMouseEvents);
+        layout->addWidget(m_macTitleRightPad, 0, Qt::AlignVCenter);
         m_macTitleBar->addWidget(row);
-        class MacTitleBarDragFilter final : public QObject {
-        public:
-            explicit MacTitleBarDragFilter(QMainWindow* win, QObject* parent)
-                : QObject(parent), m_win(win) {}
-            bool eventFilter(QObject* obj, QEvent* ev) override {
-                if (ev->type() == QEvent::MouseButtonPress) {
-                    auto* me = static_cast<QMouseEvent*>(ev);
-                    if (me->button() == Qt::LeftButton) {
-                        if (QWindow* wh = m_win->windowHandle())
-                            wh->startSystemMove();
-                    }
-                } else if (ev->type() == QEvent::MouseButtonDblClick) {
-                    auto* me = static_cast<QMouseEvent*>(ev);
-                    if (me->button() == Qt::LeftButton) {
-                        if (m_win->isMaximized()) m_win->showNormal();
-                        else m_win->showMaximized();
-                        return true;
-                    }
-                }
-                return QObject::eventFilter(obj, ev);
-            }
-        private:
-            QMainWindow* m_win = nullptr;
-        };
-        auto* dragFilter = new MacTitleBarDragFilter(q, m_macTitleBar);
-        m_macTitleBar->installEventFilter(dragFilter);
-        row->installEventFilter(dragFilter);
-        m_brand->installEventFilter(dragFilter);
+        m_titleDrag = new WindowTitleDragController(
+            q, [] { return UiShellRegistry::windowChromeBridge(); }, q);
+        m_titleDrag->addDragArea(m_macTitleBar);
+        m_titleDrag->addDragArea(row);
+        m_titleDrag->addDragArea(m_brand);
         q->addToolBar(Qt::TopToolBarArea, m_macTitleBar);
         q->addToolBarBreak(Qt::TopToolBarArea);
         m_titleBarDecor = new MetalBarDecor(
             m_macTitleBar, MetalEdge::Bottom,
             janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode()));
+        syncMacTitleBarText();
     } else {
         q->menuBar()->setCornerWidget(m_brand, Qt::TopLeftCorner);
         if (chrome && chrome->usesCustomFramelessChrome() && !chrome->usesNativeTrafficLights()) {
@@ -308,10 +300,44 @@ void MainWindow::Impl::setupMenuBarChrome() {
         m_titleBarDecor = new MetalBarDecor(
             q->menuBar(), MetalEdge::Bottom,
             janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode()));
+        // B4:非原生菜单栏模式下 macOS 仍是融合顶栏(原生红绿灯),但不装 CSD
+        // 边缘过滤器;菜单栏空白区必须可拖,否则出现零拖拽处理器真空带。
+        if (chrome && chrome->usesCustomFramelessChrome()
+            && QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0) {
+            if (!m_titleDrag) {
+                m_titleDrag = new WindowTitleDragController(
+                    q, [] { return UiShellRegistry::windowChromeBridge(); }, q);
+            }
+            m_titleDrag->addDragArea(q->menuBar());
+        }
     }
     applyChromeTheme();
     // 菜单栏换字号 / 换主题后,窗控跟随菜单项高度(eventFilter → syncWindowControlsHeight)。
     q->menuBar()->installEventFilter(q);
+}
+
+void MainWindow::Impl::syncMacTitleBarText() {
+    if (!m_macTitleDoc || !m_macTitleBar) return;
+    QString text = q->windowTitle();
+    text.remove(QStringLiteral("[*]"));
+    const QString suffix = QStringLiteral(" — JanusPic");
+    if (text.endsWith(suffix)) text.chop(suffix.size());
+    if (text.isEmpty() || text == QLatin1String("JanusPic")) {
+        text = qtTrId("看图工作台");
+    } else if (q->isWindowModified()) {
+        text += QStringLiteral(" ●");
+    }
+    if (m_macTitleDoc->text() != text) m_macTitleDoc->setText(text);
+    if (m_macTitleRightPad && m_brand) {
+        // 左起:78 安全区 + 徽标宽 + 2x8 间距;右止:配重 + 2x8 间距 + 12 边距。
+        m_macTitleRightPad->setFixedWidth(74 + m_brand->sizeHint().width());
+    }
+    const auto bar = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, chromeThemeMode());
+    QColor ink = bar.ink;
+    ink.setAlpha(190);
+    const QString qss = QStringLiteral("background: transparent; color: %1; font-size: 12px;")
+                            .arg(ink.name(QColor::HexArgb));
+    if (m_macTitleDoc->styleSheet() != qss) m_macTitleDoc->setStyleSheet(qss);
 }
 
 void MainWindow::Impl::createTopLevelMenus() {

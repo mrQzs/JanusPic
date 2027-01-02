@@ -68,6 +68,8 @@ signals:
     void captureRequested(const QImage& image, janus::uikit::ScreenshotAction action);
     void captureCompleted(const janus::uikit::ScreenshotCaptureOutcome& outcome);
     void cancelled();
+    // 取消的原因(显示器布局变化 / 屏幕锁定);用户按 Esc 取消时不发。
+    void cancelNotice(const QString& message);
     void failed(const QString& message);
 
 private:

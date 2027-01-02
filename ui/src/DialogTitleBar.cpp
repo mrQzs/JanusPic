@@ -2,14 +2,13 @@
 
 #include "BrandBadge.h"
 #include "MetalBar.h"
+#include "WindowTitleDrag.h"
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/uikit/IconRepository.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMouseEvent>
 #include <QToolButton>
-#include <QWindow>
 
 namespace janus::ui {
 using namespace janus::uikit;
@@ -30,12 +29,14 @@ DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mo
         m_badge = new QLabel(this);
         m_badge->setObjectName(QStringLiteral("dialogTitleBadge"));
         m_badge->setFixedSize(24, 24);
+        m_badge->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(m_badge);
         row->addSpacing(8);
         refreshBadge();
     }
     m_title = new QLabel(title, this);
     m_title->setObjectName(QStringLiteral("dialogTitle"));
+    m_title->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_title->setStyleSheet(QStringLiteral("background: transparent; color: %1; font-weight: 500;")
                                .arg(bar.ink.name(QColor::HexRgb)));
     row->addWidget(m_title);
@@ -56,6 +57,9 @@ DialogTitleBar::DialogTitleBar(const QString& title, janus::plugin::ThemeMode mo
     m_close->setIcon(icon);
     connect(m_close, &QToolButton::clicked, this, &DialogTitleBar::closeRequested);
     row->addWidget(m_close);
+
+    auto* drag = new WindowTitleDragController(window(), {}, this);
+    drag->addDragArea(this);
 }
 
 void DialogTitleBar::refreshBadge() {
@@ -63,17 +67,6 @@ void DialogTitleBar::refreshBadge() {
     const auto bar = janus::uikit::metalBarPalette(janus::uikit::MetalBar::Title, m_mode);
     m_badge->setPixmap(BrandBadge::composeBadge(m_badge->width(), devicePixelRatioF(),
                                                 bar.badge, bar.badgeRing));
-}
-
-void DialogTitleBar::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::LeftButton) {
-        if (QWindow* handle = window()->windowHandle()) {
-            handle->startSystemMove();
-            event->accept();
-            return;
-        }
-    }
-    QWidget::mousePressEvent(event);
 }
 
 void DialogTitleBar::showEvent(QShowEvent* event) {

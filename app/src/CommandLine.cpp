@@ -46,8 +46,11 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
         qtTrId("在文件浏览窗中打开：文件夹直接进入，文件则进入所在文件夹并选中它。"));
     const QCommandLineOption quit(
         QStringLiteral("quit"), qtTrId("请求已运行的 JanusPic 实例退出。"));
+    const QCommandLineOption selfUiSmoke(
+        QStringLiteral("self-ui-smoke"),
+        qtTrId("macOS 内置 UI 自检：显示主窗、验证融合顶栏拖拽后退出。"));
     parser.addOptions({trayStart, slideshow, fullscreen, sort, descending,
-                       language, newInstance, browse, quit});
+                       language, newInstance, browse, quit, selfUiSmoke});
 
     if (!parser.parse(arguments)) {
         out.result = CommandLineOptions::Result::Error;
@@ -75,6 +78,7 @@ CommandLineOptions parseCommandLine(const QStringList& arguments,
     out.newInstance = parser.isSet(newInstance);
     out.browse = parser.isSet(browse);
     out.quit = parser.isSet(quit);
+    out.selfUiSmoke = parser.isSet(selfUiSmoke);
     if (out.quit && (out.newInstance || out.slideshow || out.fullscreen
                      || out.browse || out.trayStart)) {
         out.result = CommandLineOptions::Result::Error;

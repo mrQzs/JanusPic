@@ -1485,6 +1485,10 @@ bool MainWindow::event(QEvent* e) {
         d->retintDockToggle();     // S-MAIN 复核修正(中2):浏览入口图标按新 DPR 重打
         updateViewportHint();   // R1/T2.3:DPR 变化 → 物理像素预算随之更新
     }
+    if (e->type() == QEvent::WindowTitleChange || e->type() == QEvent::ModifiedChange
+        || e->type() == QEvent::FontChange) {
+        d->syncMacTitleBarText();
+    }
     return handled;
 }
 
@@ -1509,10 +1513,12 @@ void MainWindow::Impl::setupFramelessWindow() {
 #endif
     const WId wid = q->internalWinId() ? q->internalWinId() : q->winId();
     if (!wid) return;
-    m_framelessChromeWinId = wid;
     chrome->applyFramelessChrome(
         platform::makeNativeWindowHandle(wid),
         chromeThemeMode() == janus::plugin::ThemeMode::Dark);
+    // applyFramelessChrome may recreate the native window (widget-level flag
+    // sync before show); record the handle actually in use afterwards.
+    m_framelessChromeWinId = q->internalWinId() ? q->internalWinId() : q->winId();
 }
 
 

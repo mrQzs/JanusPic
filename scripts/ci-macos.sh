@@ -13,7 +13,9 @@ Options:
   --preset <name>                  Explicit CMake preset (macos-arm64-release, macos-x64-release, etc.)
   --qt-root <path>                 Qt 6 macOS install root (default: $JANUS_QT_ROOT or ~/Qt/6.10.1/macos)
   --parallel <N>                   Build parallelism (default: hw.ncpu or 4)
-  --stage <Configure|Build|Test|Package|All>  Pipeline stage (default: All)
+  --stage <Configure|Build|Test|UiTest|Package|All>  Pipeline stage (default: All)
+  --skip-ui-e2e                Skip the black-box DMG/app UI acceptance in Package
+  --require-notarization       Hard notarization gate for the Package stage
   --thirdparty <ON|OFF>            Override JANUS_ENABLE_THIRDPARTY
   --require-archive                Pass -DJANUS_REQUIRE_ARCHIVE=ON
   --enable-jxl-gate                Set JANUS_REQUIRE_JXL=1 during Test
@@ -47,6 +49,8 @@ TEST_LABEL=""
 SIGN_IDENTITY="${APPLE_DEVELOPER_ID_APP:-}"
 NOTARIZE=0
 SKIP_ZIP=0
+SKIP_UI_E2E=0
+REQUIRE_NOTARIZATION=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -95,6 +99,10 @@ while [[ $# -gt 0 ]]; do
       NOTARIZE=1; shift ;;
     --skip-zip)
       SKIP_ZIP=1; shift ;;
+    --skip-ui-e2e)
+      SKIP_UI_E2E=1; shift ;;
+    --require-notarization)
+      REQUIRE_NOTARIZATION=1; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -105,8 +113,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${STAGE}" in
-  Configure|Build|Test|Package|All) ;;
-  *) echo "Error: Invalid --stage '${STAGE}' (expected Configure|Build|Test|Package|All)" >&2; exit 2 ;;
+  Configure|Build|Test|UiTest|Package|All) ;;
+  *) echo "Error: Invalid --stage '${STAGE}' (expected Configure|Build|Test|UiTest|Package|All)" >&2; exit 2 ;;
 esac
 
 case "${CONFIGURATION}" in
@@ -133,11 +141,11 @@ if [[ -z "${PRESET}" ]]; then
 fi
 
 if [[ "${UNAME_M}" == "arm64" || "${UNAME_M}" == "aarch64" ]]; then
-  export PATH="$HOME/homebrew/bin:$HOME/homebrew/opt/libarchive/bin:$HOME/janus-deps/bin:$HOME/.ashterm-tools/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  export PATH="$HOME/homebrew/bin:$HOME/homebrew/opt/libarchive/bin:$HOME/janus-deps/bin:$HOME/.ashterm-tools/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
   export CMAKE_PREFIX_PATH="${CMAKE_PREFIX_PATH:-$HOME/homebrew:$HOME/homebrew/opt/libarchive:$HOME/janus-deps}"
   export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-$HOME/homebrew/lib/pkgconfig:$HOME/homebrew/opt/libarchive/lib/pkgconfig:$HOME/janus-deps/lib/pkgconfig}"
 else
-  export PATH="$HOME/janus-deps/bin:$HOME/.ashterm-tools/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+  export PATH="$HOME/janus-deps/bin:$HOME/.ashterm-tools/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
   export CMAKE_PREFIX_PATH="${CMAKE_PREFIX_PATH:-$HOME/janus-deps}"
   export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-$HOME/janus-deps/lib/pkgconfig}"
 fi
@@ -222,6 +230,18 @@ if [[ "${STAGE}" == "All" || "${STAGE}" == "Test" ]]; then
   fi
 fi
 
+if [[ "${STAGE}" == "All" || "${STAGE}" == "UiTest" ]]; then
+  # Layer 1: native Cocoa QPA UI automation. Per-test ENVIRONMENT_MODIFICATION
+  # injects QT_QPA_PLATFORM=cocoa; headless sessions exit 77 -> CTest Skipped.
+  export QT_QPA_FONTDIR="/System/Library/Fonts"
+  export QT_FORCE_STDERR_LOGGING="1"
+  if [[ -d "${QT_ROOT}/plugins" ]]; then
+    export QT_PLUGIN_PATH="${QT_ROOT}/plugins"
+  fi
+  ctest --test-dir "${BUILD_DIR}" -L MacNativeUi \
+    --output-on-failure --no-tests=error --timeout 240
+fi
+
 if [[ "${STAGE}" == "All" || "${STAGE}" == "Package" ]]; then
   PKG_ARGS=(
     bash packaging/macos/build-dmg.sh
@@ -237,5 +257,22 @@ if [[ "${STAGE}" == "All" || "${STAGE}" == "Package" ]]; then
   if [[ "${SKIP_ZIP}" -eq 1 ]]; then
     PKG_ARGS+=(--skip-zip)
   fi
+  if [[ "${REQUIRE_NOTARIZATION}" -eq 1 ]]; then
+    PKG_ARGS+=(--require-notarization)
+  fi
   "${PKG_ARGS[@]}"
+
+  if [[ "${SKIP_UI_E2E}" -eq 0 ]]; then
+    # Layer 2: black-box DMG structure / signature / real-process UI acceptance.
+    DMG_FOR_E2E="$(find "${OUTPUT_DIR}" -maxdepth 1 -name "JanusPic-*-darwin-*.dmg" | head -n 1)"
+    if [[ -z "${DMG_FOR_E2E}" ]]; then
+      echo "Error: no .dmg produced in ${OUTPUT_DIR} for UI e2e acceptance" >&2
+      exit 1
+    fi
+    E2E_ARGS=(python3 -B "${REPO_ROOT}/scripts/test-macos-ui-e2e.py" --dmg "${DMG_FOR_E2E}")
+    if [[ "${REQUIRE_NOTARIZATION}" -eq 1 ]]; then
+      E2E_ARGS+=(--expect-notarized)
+    fi
+    "${E2E_ARGS[@]}"
+  fi
 fi

@@ -113,6 +113,7 @@ class UrlOpenDialog;
 class ViewerTabBar;
 class ViewerTabModel;
 class WindowControls;
+class WindowTitleDragController;
 class WindowsFileExplorerController;
 struct WindowsFileExplorerResult;
 class WindowsLockScreenController;
@@ -366,6 +367,7 @@ struct MainWindow::Impl {
     void applyDocumentActionState(const DocumentActionSnapshot& snap);
     void buildMenus();
     void setupMenuBarChrome();
+    void syncMacTitleBarText();
     void createTopLevelMenus();
     void populateSettingsAndEditMenus();
     void populatePluginAnchorMenus();
@@ -634,6 +636,9 @@ struct MainWindow::Impl {
     QPointer<RatingStars>                     m_ratingStars;
     QToolBar*                                 m_dailyToolbar = nullptr;
     QToolBar*                                 m_macTitleBar = nullptr;
+    WindowTitleDragController*                m_titleDrag = nullptr;
+    QLabel*                                   m_macTitleDoc = nullptr;    // 融合顶栏居中文档标题
+    QWidget*                                  m_macTitleRightPad = nullptr; // 标题居中右侧配重
     DailyToolbarLayout                        m_dailyToolbarLayout;
     DailyToolbarLayout                        m_modeToolbarLayout;   // 当前模式(非日常看图)的专属工具布局
     QPointer<QDialog>                         m_dailyToolbarDialog;

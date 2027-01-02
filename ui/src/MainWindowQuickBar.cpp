@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include "MainWindowImpl.h"
+#include "WindowTitleDrag.h"
 #include "janus/uikit/IHostUiService.h"
 #include "janus/uikit/ICanvasViewportService.h"
 #include "janus/ui/WindowGeometryPolicy.h"
@@ -719,6 +720,7 @@ QWidget* MainWindow::Impl::buildQuickBar() {
     refreshModeTools();
     updateModeToolOverflow();
     refreshDailyActions();
+    if (m_titleDrag) m_titleDrag->addDragArea(bar);   // 快捷栏空白区可拖拽窗口
     return bar;
 }
 
@@ -1758,6 +1760,7 @@ void MainWindow::Impl::applyChromeTheme() {
                 mode == janus::plugin::ThemeMode::Dark);
         }
     }
+    syncMacTitleBarText();
 }
 
 

@@ -394,6 +394,9 @@ void PinWindow::applyNativeCaptureExclusion(QWidget* target, bool excluded) {
     const auto handle = makeWidgetNativeHandle(target);
     if (handle.kind != janus::spi::NativeWindowHandle::Kind::None && handle.handle != 0) {
         backend->setWindowExcludedFromCapture(handle, excluded);
+        // Pins / companion tool windows must survive app deactivation and tray
+        // residency (macOS NSPanel hidesOnDeactivate=YES would auto-hide them).
+        backend->configurePersistentFloatingWindow(handle);
     }
 }
 

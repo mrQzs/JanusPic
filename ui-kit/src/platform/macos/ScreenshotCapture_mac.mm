@@ -4,6 +4,7 @@
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 #include "UiKitPlatformBackend.h"
 
@@ -118,6 +119,51 @@ uint64_t excludedCgWindowNumber(const janus::spi::NativeWindowHandle& excludeSel
     return 0;
 }
 
+struct MacScreenInfo {
+    int32_t x = 0, y = 0, w = 0, h = 0;
+    double dpr = 1.0;
+    std::string name;
+};
+
+// ScreenCaptureKit completion handlers run on background queues; QGuiApplication
+// / QScreen access there is a data race (and can deadlock against a blocked GUI
+// thread). Snapshot everything on the calling (GUI) thread before going async.
+std::vector<MacScreenInfo> snapshotScreenInfos() {
+    std::vector<MacScreenInfo> out;
+    if (!QGuiApplication::instance()) return out;
+    const auto screens = QGuiApplication::screens();
+    for (QScreen* scr : screens) {
+        if (!scr) continue;
+        const QRect g = scr->geometry();
+        MacScreenInfo info;
+        info.x = g.x();
+        info.y = g.y();
+        info.w = g.width();
+        info.h = g.height();
+        info.dpr = scr->devicePixelRatio() > 0.0 ? scr->devicePixelRatio() : 1.0;
+        const QByteArray u = scr->name().toUtf8();
+        info.name.assign(u.constData(), size_t(u.size()));
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+const MacScreenInfo* findScreenInfo(const std::vector<MacScreenInfo>& infos,
+                                    int32_t x, int32_t y) {
+    for (const auto& i : infos) {
+        if (i.x == x && i.y == y) return &i;
+    }
+    return nullptr;
+}
+
+NSWindow* nsWindowFromSpiHandle(const janus::spi::NativeWindowHandle& window) {
+    if (!isCocoaPlatformActive() || window.handle <= 0x1000ULL) return nil;
+    id obj = (__bridge id)reinterpret_cast<void*>(static_cast<uintptr_t>(window.handle));
+    if ([obj isKindOfClass:[NSWindow class]]) return (NSWindow*)obj;
+    if ([obj isKindOfClass:[NSView class]]) return [(NSView*)obj window];
+    return nil;
+}
+
 double dprForPoint(int32_t x, int32_t y) {
     if (QScreen* s = QGuiApplication::screenAt(QPoint(x, y))) {
         return s->devicePixelRatio() > 0.0 ? s->devicePixelRatio() : 1.0;
@@ -138,9 +184,14 @@ struct ScCaptureWait {
 
 API_AVAILABLE(macos(14.0))
 std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
-    const std::unordered_set<uint64_t>& excludedWindowIds) {
+    const std::unordered_set<uint64_t>& excludedWindowIds,
+    const std::unordered_set<uint64_t>& keepWindowIds,
+    const std::vector<MacScreenInfo>& screenInfos) {
     auto state = std::make_shared<ScCaptureWait>();
     const auto excludedCopy = std::make_shared<std::unordered_set<uint64_t>>(excludedWindowIds);
+    const auto keepCopy = std::make_shared<std::unordered_set<uint64_t>>(keepWindowIds);
+    const auto infosCopy = std::make_shared<std::vector<MacScreenInfo>>(screenInfos);
+    const pid_t selfPid = ::getpid();
 
     [SCShareableContent getShareableContentExcludingDesktopWindows:NO
                                                onScreenWindowsOnly:YES
@@ -152,12 +203,15 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
             return;
         }
 
+        // Exclude every window of our own process (menu fade remnants, the hidden
+        // main window, helper overlays) except pins explicitly kept in the capture,
+        // plus any window ids registered through setWindowExcludedFromCapture.
         NSMutableArray<SCWindow*>* excludedScWindows = [NSMutableArray array];
-        if (!excludedCopy->empty()) {
-            for (SCWindow* w in content.windows) {
-                if (excludedCopy->count(static_cast<uint64_t>(w.windowID)) > 0) {
-                    [excludedScWindows addObject:w];
-                }
+        for (SCWindow* w in content.windows) {
+            const uint64_t wid = static_cast<uint64_t>(w.windowID);
+            const bool own = w.owningApplication.processID == selfPid;
+            if (excludedCopy->count(wid) > 0 || (own && keepCopy->count(wid) == 0)) {
+                [excludedScWindows addObject:w];
             }
         }
 
@@ -173,13 +227,10 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
                                                               excludingWindows:excludedScWindows];
             SCStreamConfiguration* cfg = [[SCStreamConfiguration alloc] init];
 
-            const QPoint displayCenter(
-                int(std::llround(display.frame.origin.x + display.width * 0.5)),
-                int(std::llround(display.frame.origin.y + display.height * 0.5)));
-            double scale = dprForPoint(displayCenter.x(), displayCenter.y());
-            if (QScreen* scr = QGuiApplication::screenAt(displayCenter)) {
-                scale = scr->devicePixelRatio() > 0.0 ? scr->devicePixelRatio() : scale;
-            }
+            const int32_t dx = static_cast<int32_t>(std::llround(display.frame.origin.x));
+            const int32_t dy = static_cast<int32_t>(std::llround(display.frame.origin.y));
+            const MacScreenInfo* info = findScreenInfo(*infosCopy, dx, dy);
+            const double scale = info ? info->dpr : 1.0;
             cfg.width = static_cast<size_t>(std::max<double>(1.0, std::llround(double(display.width) * scale)));
             cfg.height = static_cast<size_t>(std::max<double>(1.0, std::llround(double(display.height) * scale)));
             cfg.showsCursor = NO;
@@ -189,18 +240,15 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
                                       completionHandler:^(CGImageRef sampleBufferImage, NSError* /*capErr*/) {
                 janus::spi::CapturedDisplayFrame frame;
                 if (sampleBufferImage) {
-                    frame.x = static_cast<int32_t>(std::llround(display.frame.origin.x));
-                    frame.y = static_cast<int32_t>(std::llround(display.frame.origin.y));
+                    frame.x = dx;
+                    frame.y = dy;
                     frame.w = static_cast<int32_t>(display.width);
                     frame.h = static_cast<int32_t>(display.height);
                     frame.dpr = frame.w > 0
                         ? double(CGImageGetWidth(sampleBufferImage)) / double(frame.w)
                         : scale;
                     frame.pixels = pixelBufferFromCGImage(sampleBufferImage);
-                    if (QScreen* scr = QGuiApplication::screenAt(QPoint(frame.x + frame.w / 2, frame.y + frame.h / 2))) {
-                        const QByteArray nameUtf8 = scr->name().toUtf8();
-                        frame.name.assign(nameUtf8.constData(), size_t(nameUtf8.size()));
-                    }
+                    if (info) frame.name = info->name;
                 }
 
                 bool finishedAll = false;
@@ -222,9 +270,68 @@ std::vector<janus::spi::CapturedDisplayFrame> captureWithScreenCaptureKit(
         }
     }];
 
+    // The handlers above run on ScreenCaptureKit's own background queues and
+    // never touch Qt, so waiting on the calling thread cannot deadlock them.
     std::unique_lock<std::mutex> lock(state->mutex);
     state->cv.wait_for(lock, std::chrono::seconds(4), [&state] { return state->done; });
     return std::move(state->frames);
+}
+
+API_AVAILABLE(macos(14.0))
+janus::spi::PixelBuffer captureWindowWithScreenCaptureKit(uint64_t nativeWindowId,
+                                                          bool includeShadow,
+                                                          double dpr) {
+    struct WinWait {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        janus::spi::PixelBuffer pixels;
+    };
+    auto state = std::make_shared<WinWait>();
+    const uint32_t targetId = static_cast<uint32_t>(nativeWindowId);
+    const CGFloat scale = dpr > 0.0 ? dpr : 1.0;
+    const BOOL ignoreShadows = includeShadow ? NO : YES;
+
+    [SCShareableContent getShareableContentExcludingDesktopWindows:NO
+                                               onScreenWindowsOnly:NO
+                                                 completionHandler:^(SCShareableContent* content, NSError* error) {
+        if (error || !content) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->done = true;
+            state->cv.notify_one();
+            return;
+        }
+        SCWindow* target = nil;
+        for (SCWindow* w in content.windows) {
+            if (static_cast<uint32_t>(w.windowID) == targetId) {
+                target = w;
+                break;
+            }
+        }
+        if (!target) {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->done = true;
+            state->cv.notify_one();
+            return;
+        }
+        SCContentFilter* filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:target];
+        SCStreamConfiguration* cfg = [[SCStreamConfiguration alloc] init];
+        cfg.width = static_cast<size_t>(std::max<double>(1.0, std::llround(target.frame.size.width * scale)));
+        cfg.height = static_cast<size_t>(std::max<double>(1.0, std::llround(target.frame.size.height * scale)));
+        cfg.showsCursor = NO;
+        cfg.ignoreShadowsSingleWindow = ignoreShadows;
+        [SCScreenshotManager captureImageWithFilter:filter
+                                      configuration:cfg
+                                  completionHandler:^(CGImageRef image, NSError* /*capErr*/) {
+            if (image) state->pixels = pixelBufferFromCGImage(image);
+            std::lock_guard<std::mutex> lock(state->mutex);
+            state->done = true;
+            state->cv.notify_one();
+        }];
+    }];
+    std::unique_lock<std::mutex> lock(state->mutex);
+    state->cv.wait_for(lock, std::chrono::seconds(4), [&state] { return state->done; });
+    return std::move(state->pixels);
 }
 #endif
 
@@ -281,6 +388,29 @@ public:
             return false;
         }
         return CGPreflightScreenCaptureAccess();
+    }
+
+    bool requestCapturePermission() override {
+        if (qEnvironmentVariableIntValue("JANUS_TEST_SCREEN_CAPTURE_DENIED") == 1) {
+            return false;
+        }
+        if (!isCocoaPlatformActive()) {
+            return hasCapturePermission();
+        }
+        // First call shows the system TCC prompt AND registers JanusPic in
+        // System Settings > Privacy & Security > Screen Recording.
+        return CGRequestScreenCaptureAccess();
+    }
+
+    void openSystemCapturePermissionSettings() override {
+        if (!isCocoaPlatformActive()) {
+            return;
+        }
+        @autoreleasepool {
+            NSURL* url = [NSURL URLWithString:
+                @"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"];
+            [[NSWorkspace sharedWorkspace] openURL:url];
+        }
     }
 
     std::vector<janus::spi::WindowHitRect> enumerateVisibleWindows(
@@ -364,6 +494,32 @@ public:
         if (nativeWindowId == 0 || !hasCapturePermission() || !isCocoaPlatformActive()) {
             return {};
         }
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
+        if (@available(macOS 14.0, *)) {
+            // CGWindowListCreateImage is obsoleted in the macOS 15+ SDKs; prefer
+            // SCScreenshotManager with a desktop-independent window filter.
+            double dpr = 1.0;
+            CFArrayRef list = CGWindowListCopyWindowInfo(
+                kCGWindowListOptionIncludingWindow, static_cast<CGWindowID>(nativeWindowId));
+            if (list) {
+                NSArray* windows = CFBridgingRelease(list);
+                NSDictionary* info = windows.firstObject;
+                if ([info isKindOfClass:[NSDictionary class]]) {
+                    NSDictionary* boundsDict = info[(id)kCGWindowBounds];
+                    CGRect r = CGRectZero;
+                    if (boundsDict && CGRectMakeWithDictionaryRepresentation(
+                            (__bridge CFDictionaryRef)boundsDict, &r)) {
+                        dpr = dprForPoint(static_cast<int32_t>(r.origin.x + r.size.width * 0.5),
+                                          static_cast<int32_t>(r.origin.y + r.size.height * 0.5));
+                    }
+                }
+            }
+            auto pixels = captureWindowWithScreenCaptureKit(nativeWindowId, includeShadow, dpr);
+            if (!pixels.empty()) {
+                return pixels;
+            }
+        }
+#endif
         using CGWindowListCreateImageFn = CGImageRef (*)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
         static const auto createWinImage =
             reinterpret_cast<CGWindowListCreateImageFn>(dlsym(RTLD_DEFAULT, "CGWindowListCreateImage"));
@@ -404,10 +560,14 @@ public:
         const uint64_t winNum = static_cast<uint64_t>([nsWin windowNumber]);
         if (winNum != 0) {
             std::lock_guard<std::mutex> lock(m_excludeMutex);
-            if (excluded)
+            if (excluded) {
                 m_excludedWindowIds.insert(winNum);
-            else
+                m_keepInCaptureIds.erase(winNum);
+            } else {
                 m_excludedWindowIds.erase(winNum);
+                // Explicit "keep visible" (pins): exempt from own-process exclusion.
+                m_keepInCaptureIds.insert(winNum);
+            }
         }
         [nsWin setSharingType:excluded ? NSWindowSharingNone : NSWindowSharingReadOnly];
         return true;
@@ -458,11 +618,14 @@ public:
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
         if (@available(macOS 14.0, *)) {
             std::unordered_set<uint64_t> excludedSnapshot;
+            std::unordered_set<uint64_t> keepSnapshot;
             {
                 std::lock_guard<std::mutex> lock(m_excludeMutex);
                 excludedSnapshot = m_excludedWindowIds;
+                keepSnapshot = m_keepInCaptureIds;
             }
-            auto frames = captureWithScreenCaptureKit(excludedSnapshot);
+            auto frames = captureWithScreenCaptureKit(
+                excludedSnapshot, keepSnapshot, snapshotScreenInfos());
             if (!frames.empty()) {
                 return frames;
             }
@@ -492,33 +655,75 @@ public:
     }
 
     bool configureVirtualDesktopOverlayWindow(const janus::spi::NativeWindowHandle& window,
-                                              int32_t /*physX*/,
-                                              int32_t /*physY*/,
-                                              int32_t /*physW*/,
-                                              int32_t /*physH*/) override {
-        if (!isCocoaPlatformActive() || window.handle <= 0x1000ULL) {
+                                              int32_t x,
+                                              int32_t y,
+                                              int32_t w,
+                                              int32_t h) override {
+        NSWindow* nsWin = nsWindowFromSpiHandle(window);
+        if (!nsWin || w <= 0 || h <= 0) {
             return false;
         }
-        id obj = (__bridge id)reinterpret_cast<void*>(static_cast<uintptr_t>(window.handle));
-        NSWindow* nsWin = nil;
-        if ([obj isKindOfClass:[NSWindow class]]) {
-            nsWin = (NSWindow*)obj;
-        } else if ([obj isKindOfClass:[NSView class]]) {
-            nsWin = [(NSView*)obj window];
+        if ([nsWin isKindOfClass:[NSPanel class]]) {
+            [(NSPanel*)nsWin setHidesOnDeactivate:NO];
         }
+        // Above the menu bar (NSMainMenuWindowLevel = 24) and the Dock.
+        [nsWin setLevel:NSScreenSaverWindowLevel];
+        [nsWin setCollectionBehavior:(NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                      NSWindowCollectionBehaviorFullScreenAuxiliary |
+                                      NSWindowCollectionBehaviorStationary |
+                                      NSWindowCollectionBehaviorIgnoresCycle)];
+        // The mac backend reports logical (point) desktop bounds. Convert Qt's
+        // top-left origin to Cocoa's bottom-left origin against the primary screen.
+        NSScreen* primary = [NSScreen screens].firstObject;
+        const CGFloat primaryH = primary ? primary.frame.size.height : 0.0;
+        const NSRect frame = NSMakeRect(CGFloat(x), primaryH - CGFloat(y) - CGFloat(h),
+                                        CGFloat(w), CGFloat(h));
+        // setFrame:display: runs constrainFrameRect:toScreen:, which pushes the
+        // window below the menu bar (25pt / 37pt notch). setContentSize followed
+        // by setFrameOrigin bypasses the constraint so the frozen desktop frame
+        // aligns 1:1 with screen (0,0) with zero offset.
+        [nsWin setContentSize:frame.size];
+        [nsWin setFrameOrigin:frame.origin];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [NSApp activateIgnoringOtherApps:YES];
+#pragma clang diagnostic pop
+        [nsWin makeKeyAndOrderFront:nil];
+        return true;
+    }
+
+    bool configurePersistentFloatingWindow(const janus::spi::NativeWindowHandle& window) override {
+        NSWindow* nsWin = nsWindowFromSpiHandle(window);
         if (!nsWin) {
             return false;
         }
+        if ([nsWin isKindOfClass:[NSPanel class]]) {
+            [(NSPanel*)nsWin setHidesOnDeactivate:NO];
+        }
+        [nsWin setLevel:NSFloatingWindowLevel];
         [nsWin setCollectionBehavior:(NSWindowCollectionBehaviorCanJoinAllSpaces |
                                       NSWindowCollectionBehaviorFullScreenAuxiliary |
                                       NSWindowCollectionBehaviorStationary)];
-        [nsWin setLevel:NSScreenSaverWindowLevel];
+        return true;
+    }
+
+    bool hideWindowForCapture(const janus::spi::NativeWindowHandle& window) override {
+        NSWindow* nsWin = nsWindowFromSpiHandle(window);
+        if (!nsWin) {
+            return false;
+        }
+        [NSAnimationContext beginGrouping];
+        [[NSAnimationContext currentContext] setDuration:0.0];
+        [nsWin orderOut:nil];
+        [NSAnimationContext endGrouping];
+        [CATransaction flush];
         return true;
     }
 
 private:
     mutable std::mutex m_excludeMutex;
     std::unordered_set<uint64_t> m_excludedWindowIds;
+    std::unordered_set<uint64_t> m_keepInCaptureIds;
 };
 
 }  // namespace

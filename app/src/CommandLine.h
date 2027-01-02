@@ -21,6 +21,7 @@ struct CommandLineOptions {
     bool browse = false;    // S16:资源管理器「使用 JanusPic 浏览」——进文件浏览窗,不在主窗打开
     bool newInstance = false;
     bool quit = false;
+    bool selfUiSmoke = false;   // macOS: in-process UI smoke, then exit (e2e fallback)
 };
 
 CommandLineOptions parseCommandLine(const QStringList& arguments,

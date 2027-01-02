@@ -8,6 +8,8 @@
 #include "janus/plugin/EventBus.h"
 
 #include <QApplication>
+#include <QStyle>
+#include <QStyleFactory>
 #include <QByteArray>
 #include <QFile>
 #include <QFontDatabase>
@@ -61,6 +63,20 @@ QColor ThemeService::color(janus::plugin::ThemeToken token) const {
 
 void ThemeService::apply() {
     if (auto* app = qApp) {
+#ifdef Q_OS_MACOS
+        // QMacStyle injects Aqua native margins / focus rings into QToolButton,
+        // QComboBox, QSpinBox, QTabBar and QToolBar, breaking the box-model QSS
+        // tuned on Windows. Fusion is the same orthogonal base style; the native
+        // screen menu bar and native file dialogs are unaffected by setStyle.
+        if (app->style()->objectName().compare(QLatin1String("fusion"), Qt::CaseInsensitive) != 0) {
+            app->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+        }
+        // macOS logical DPI is 72 (9pt = 9px) vs Windows 96 (9pt = 12px): the
+        // app-level QSS pins every widget to the 13px baseline on both platforms,
+        // so fontMetrics()-driven layout stays pixel-consistent. The application
+        // font itself keeps the shared point-based scaling contract (pristine
+        // point size x percent) exercised by MainWindowFontScaleTest.
+#endif
         app->setPalette(janus::uikit::buildPalette(m_mode, m_accent));
         // 字号缩放随每次重应用从 config 取现值:明暗切换/品红编辑态重生成
         // QSS 时缩放不丢失,启动首次 apply 即生效持久化缩放。

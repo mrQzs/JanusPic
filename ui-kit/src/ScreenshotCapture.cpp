@@ -13,6 +13,7 @@
 #include "janus/uikit/ThemeTokens.h"
 #include "janus/uikit/UiKitPlatformRegistry.h"
 
+#include <QAbstractNativeEventFilter>
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -26,7 +27,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QMessageBox>
 #include <QPixmap>
+#include <QProcess>
+#include <QPushButton>
 #include <QPolygonF>
 #include <QRegion>
 #include <QScreen>
@@ -41,6 +45,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
+#include <wtsapi32.h>
 #ifndef WM_DPICHANGED
 #define WM_DPICHANGED 0x02E0
 #endif
@@ -138,6 +143,47 @@ void setWin32DwmTransitionsDisabled(QWidget* widget, bool disabled) noexcept {
     const BOOL flag = disabled ? TRUE : FALSE;
     DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &flag, sizeof(flag));
 }
+
+// wtsapi32.dll is not on janus-ui-kit's link line; resolve the two entry points once
+// (same pattern as RtlGetVersion in ScreenshotCapture_win.cpp).
+struct WtsSessionNotificationApi {
+    BOOL (WINAPI* registerNotification)(HWND, DWORD) = nullptr;
+    BOOL (WINAPI* unregisterNotification)(HWND) = nullptr;
+    WtsSessionNotificationApi() {
+        if (HMODULE mod = LoadLibraryW(L"wtsapi32.dll")) {
+            registerNotification = reinterpret_cast<decltype(registerNotification)>(
+                GetProcAddress(mod, "WTSRegisterSessionNotification"));
+            unregisterNotification = reinterpret_cast<decltype(unregisterNotification)>(
+                GetProcAddress(mod, "WTSUnRegisterSessionNotification"));
+        }
+    }
+};
+
+const WtsSessionNotificationApi& wtsSessionNotificationApi() {
+    static const WtsSessionNotificationApi api;
+    return api;
+}
+
+// WM_WTSSESSION_CHANGE goes to the HWND that registered for it. The session is anchored on the
+// owner window (present through the overlay AND the scroll-capture phases) and observed through
+// an application-wide native filter, so a lock cancels the session whichever overlay is up.
+class SessionLockNativeFilter final : public QAbstractNativeEventFilter {
+public:
+    explicit SessionLockNativeFilter(std::function<void()> onSessionLocked)
+        : m_onSessionLocked(std::move(onSessionLocked)) {}
+
+    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr*) override {
+        if (eventType != QByteArrayLiteral("windows_generic_MSG"))
+            return false;
+        const auto* msg = static_cast<const MSG*>(message);
+        if (msg->message == WM_WTSSESSION_CHANGE && msg->wParam == WTS_SESSION_LOCK)
+            m_onSessionLocked();
+        return false;
+    }
+
+private:
+    std::function<void()> m_onSessionLocked;
+};
 #endif
 
 ScreenshotDesktop grabDesktop() {
@@ -177,7 +223,7 @@ ScreenshotDesktop grabDesktop() {
         return desktop;
     }
 
-    const janus::spi::PixelBuffer single = backend->captureDisplayOrPortal(false);
+    const janus::spi::PixelBuffer single = backend->captureDisplayOrPortal(true);
     if (!single.empty()) {
         QImage img = imageFromPixelBuffer(single);
         if (!img.isNull()) {
@@ -263,7 +309,15 @@ public:
     explicit ScreenshotCountdownPill(int seconds)
         : QWidget(nullptr), m_remaining(std::max(1, seconds)) {
         setObjectName(QStringLiteral("screenshotCountdownPill"));
+#ifdef Q_OS_MACOS
+        // Qt::Tool creates an NSPanel with hidesOnDeactivate=YES on Cocoa: hiding
+        // the owner window (or tray Accessory residency) would instantly auto-hide
+        // this window. A plain frameless top-level stays visible; the native bridge
+        // raises it to NSScreenSaverWindowLevel above the menu bar.
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+#else
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+#endif
         setAttribute(Qt::WA_TranslucentBackground, true);
         setFocusPolicy(Qt::StrongFocus);
         setFixedSize(210, 44);
@@ -593,6 +647,50 @@ QRect normalizedScreenshotRect(const QPoint& start, const QPoint& end,
     return QRect(left, top, right - left, bottom - top).intersected(bounds);
 }
 
+int chooseOverlayScreenIndex(const ScreenshotDesktop& desktop,
+                             const QList<ScreenshotScreenCandidate>& screens) {
+    if (!desktop.hasPhysicalLayout() || screens.isEmpty())
+        return -1;
+    // Only the part of a frame that lies on the physical desktop counts; ties keep the first
+    // frame in enumeration order so the choice is deterministic for identical monitors.
+    const ScreenshotFrame* best = nullptr;
+    qint64 bestArea = 0;
+    for (const ScreenshotFrame& frame : desktop.frames) {
+        const QRect visible = frame.physicalGeometry.intersected(desktop.physicalGeometry);
+        if (visible.isEmpty())
+            continue;
+        const qint64 area = qint64(visible.width()) * visible.height();
+        if (area > bestArea) {
+            bestArea = area;
+            best = &frame;
+        }
+    }
+    if (!best)
+        return -1;
+    if (!best->name.isEmpty()) {
+        for (int i = 0; i < screens.size(); ++i)
+            if (screens.at(i).name == best->name)
+                return i;
+    }
+    if (!best->geometry.isEmpty()) {
+        int bestIndex = -1;
+        qint64 bestOverlap = 0;
+        for (int i = 0; i < screens.size(); ++i) {
+            const QRect overlap = screens.at(i).geometry.intersected(best->geometry);
+            if (overlap.isEmpty())
+                continue;
+            const qint64 area = qint64(overlap.width()) * overlap.height();
+            if (area > bestOverlap) {
+                bestOverlap = area;
+                bestIndex = i;
+            }
+        }
+        if (bestIndex >= 0)
+            return bestIndex;
+    }
+    return -1;
+}
+
 class ScreenshotOverlay final : public QWidget {
     Q_OBJECT
 public:
@@ -613,7 +711,15 @@ public:
         setObjectName(QStringLiteral("screenshotCaptureOverlay"));
         setWindowTitle(qtTrId("屏幕截图"));
         setAccessibleName(qtTrId("屏幕截图"));
+#ifdef Q_OS_MACOS
+        // Qt::Tool creates an NSPanel with hidesOnDeactivate=YES on Cocoa: hiding
+        // the owner window (or tray Accessory residency) would instantly auto-hide
+        // this window. A plain frameless top-level stays visible; the native bridge
+        // raises it to NSScreenSaverWindowLevel above the menu bar.
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+#else
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+#endif
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_TranslucentBackground, false);
         setMouseTracking(true);
@@ -631,6 +737,7 @@ public:
             applyNativeOverlayBounds();
         } else {
             setGeometry(m_desktop.geometry);
+            m_overlayDpr = std::max<qreal>(1.0, devicePixelRatioF());
         }
 
         const auto themeMode = plugin::themeMode();
@@ -644,8 +751,13 @@ public:
         m_ui.setPixelSize(12);
         m_uiBold = m_ui;
         m_uiBold.setWeight(QFont::DemiBold);
+        m_chromeMono = m_mono;
+        m_chromeMonoSmall = m_monoSmall;
+        m_chromeUi = m_ui;
+        m_chromeUiBold = m_uiBold;
 
         m_hintIcon = IconRepository::pixmap(QStringLiteral("screenshot"), m_accent, 16);
+        m_chromeHintIcon = m_hintIcon;
 
         m_inlineBar = new InlineAnnotationBar(this, configStore);
         m_inlineBar->setActionVisible(InlineBarAction::ScrollCapture, true);
@@ -811,6 +923,7 @@ protected:
             updateAutoHoverTarget();
             sampleMagnifier();
         }
+        updateChromeScale();
     }
 
     void closeEvent(QCloseEvent* event) override {
@@ -1116,7 +1229,7 @@ protected:
                             || qr.logicalPolygon.containsPoint(posF, Qt::OddEvenFill)) {
                             if (QGuiApplication::clipboard())
                                 QGuiApplication::clipboard()->setText(qr.text);
-                            const QString shortQr = QFontMetrics(m_ui).elidedText(qr.text, Qt::ElideMiddle, 180);
+                            const QString shortQr = QFontMetrics(m_chromeUi).elidedText(qr.text, Qt::ElideMiddle, cs(180));
                             m_ocrToast = qtTrId("已复制二维码：%1").arg(shortQr);
                             refresh(true);
                             return;
@@ -1672,6 +1785,19 @@ private:
 
     QScreen* resolveInitialOverlayScreen() const {
         if (m_usePhysicalCanvas) {
+            // Windows assigns a window the DPI of the monitor it overlaps most; the overlay is
+            // created on that monitor (bindWidgetToScreen, before setGeometry stretches it
+            // over the desktop) so Qt's scale and Windows' agree on mixed-DPI setups.
+            const QList<QScreen*> screens = QGuiApplication::screens();
+            QList<ScreenshotScreenCandidate> candidates;
+            candidates.reserve(screens.size());
+            for (QScreen* screen : screens)
+                if (screen) candidates.push_back({screen->name(), screen->geometry()});
+            const int index = chooseOverlayScreenIndex(m_desktop, candidates);
+            if (index >= 0 && index < screens.size() && screens.at(index))
+                return screens.at(index);
+
+            // Fallback: the frame under the physical cursor.
             int32_t px = 0, py = 0;
             const auto backend = UiKitPlatformRegistry::screenCaptureBackend();
             if (backend && backend->queryPhysicalCursorPos(px, py)) {
@@ -1986,21 +2112,23 @@ private:
     }
 
     void refresh(bool invalidateSelectionContent = false) {
+        updateChromeScale();
         const QRect sel = activeHighlightRect();
         const QRegion overlays = overlayRegion();
         QRegion dirty;
         if (overlays != m_lastOverlays) dirty = overlays.united(m_lastOverlays);
+        const int hs = handleSize();
         if (invalidateSelectionContent && !sel.isEmpty()) {
-            dirty += sel.adjusted(-kHandle, -kHandle, kHandle, kHandle);
+            dirty += sel.adjusted(-hs, -hs, hs, hs);
         }
         if (sel != m_lastSel || m_state != m_lastState) {
-            const auto outer = [](const QRect& r) {
-                return r.isEmpty() ? QRegion() : QRegion(r.adjusted(-kHandle, -kHandle, kHandle, kHandle));
+            const auto outer = [hs](const QRect& r) {
+                return r.isEmpty() ? QRegion() : QRegion(r.adjusted(-hs, -hs, hs, hs));
             };
             QRegion ring = outer(sel).united(outer(m_lastSel));
             if (!sel.isEmpty() && !m_lastSel.isEmpty()) {
-                const QRect inner = sel.adjusted(kHandle, kHandle, -kHandle, -kHandle)
-                    .intersected(m_lastSel.adjusted(kHandle, kHandle, -kHandle, -kHandle));
+                const QRect inner = sel.adjusted(hs, hs, -hs, -hs)
+                    .intersected(m_lastSel.adjusted(hs, hs, -hs, -hs));
                 if (!inner.isEmpty()) ring -= inner;
             }
             dirty += ring;
@@ -2016,18 +2144,18 @@ private:
         QRegion region;
         const QRect selected = activeHighlightRect();
         if (!selected.isEmpty()) {
-            region += chipRect(selected).adjusted(-2, -2, 2, 2);
+            region += chipRect(selected).adjusted(-cs(2), -cs(2), cs(2), cs(2));
             if (hasSnappedTopLevelWindow() && m_windowShadow) {
-                QRegion halo(selected.adjusted(-12, -10, 12, 14));
-                const QRect inner = selected.adjusted(10, 10, -10, -10);
+                QRegion halo(selected.adjusted(-cs(12), -cs(10), cs(12), cs(14)));
+                const QRect inner = selected.adjusted(cs(10), cs(10), -cs(10), -cs(10));
                 if (!inner.isEmpty())
                     halo -= inner;
                 region += halo;
             }
         }
-        if (m_state == State::Adjust) region += m_toolbar.adjusted(-2, -2, 2, 2);
-        if (magnifierVisible()) region += magnifierRect().adjusted(-2, -2, 2, 2);
-        region += hintRect().adjusted(-2, -2, 2, 2);
+        if (m_state == State::Adjust) region += m_toolbar.adjusted(-cs(2), -cs(2), cs(2), cs(2));
+        if (magnifierVisible()) region += magnifierRect().adjusted(-cs(2), -cs(2), cs(2), cs(2));
+        region += hintRect().adjusted(-cs(2), -cs(2), cs(2), cs(2));
         return region;
     }
 
@@ -2092,18 +2220,18 @@ private:
         const bool showWinTitle = isRegionLikeMode() && m_state == State::Idle && hasAutoHover;
         if (showWinTitle) {
             const WindowHit& target = m_autoHover;
-            const QFontMetrics title(m_uiBold);
-            const QFontMetrics mono(m_mono);
-            const int w = 24 + title.horizontalAdvance(elidedTitle(target)) + 8
+            const QFontMetrics title(m_chromeUiBold);
+            const QFontMetrics mono(m_chromeMono);
+            const int w = cs(24) + title.horizontalAdvance(elidedTitle(target)) + cs(8)
                           + mono.horizontalAdvance(windowSizeText(target));
-            return QRect(selected.left() + 12, selected.top() + 12, w, 26);
+            return QRect(selected.left() + cs(12), selected.top() + cs(12), w, cs(26));
         }
-        const QFontMetrics mono(m_mono);
-        const int w = mono.horizontalAdvance(sizeText(selected)) + 16;
+        const QFontMetrics mono(m_chromeMono);
+        const int w = mono.horizontalAdvance(sizeText(selected)) + cs(16);
         const QRect screen = screenRectAt(selected.topLeft());
-        int y = selected.top() - 30;
-        if (y < screen.top() + 4) y = selected.top() + 6;
-        return QRect(selected.left(), y, w, 24);
+        int y = selected.top() - cs(30);
+        if (y < screen.top() + cs(4)) y = selected.top() + cs(6);
+        return QRect(selected.left(), y, w, cs(24));
     }
 
     static QString windowSizeText(const WindowHit& w) {
@@ -2112,7 +2240,7 @@ private:
 
     QString elidedTitle(const WindowHit& w) const {
         const QString raw = !w.title.isEmpty() ? w.title : w.sourceApp;
-        return QFontMetrics(m_uiBold).elidedText(raw, Qt::ElideRight, 420);
+        return QFontMetrics(m_chromeUiBold).elidedText(raw, Qt::ElideRight, cs(420));
     }
 
     QList<QPoint> handlePoints() const {
@@ -2125,8 +2253,8 @@ private:
     int handleAt(const QPoint& pos) const {
         const QList<QPoint> points = handlePoints();
         for (int i = 0; i < points.size(); ++i)
-            if (std::abs(pos.x() - points[i].x()) <= kHandle - 2
-                && std::abs(pos.y() - points[i].y()) <= kHandle - 2)
+            if (std::abs(pos.x() - points[i].x()) <= handleTolerance()
+                && std::abs(pos.y() - points[i].y()) <= handleTolerance())
                 return i;
         return -1;
     }
@@ -2629,7 +2757,7 @@ private:
         }
 
         if (qrRes.ok()) {
-            const QFontMetrics fm(m_ui);
+            const QFontMetrics fm(m_chromeUi);
             for (const auto& code : qrRes.codes) {
                 const QString t = code.text.trimmed();
                 if (t.isEmpty())
@@ -2646,15 +2774,15 @@ private:
                     ? QRect(m_selection.center() - QPoint(24, 24), QSize(48, 48))
                     : poly.boundingRect().toAlignedRect();
                 const QString label = qtTrId("二维码：%1 [复制]")
-                                          .arg(fm.elidedText(t, Qt::ElideMiddle, 150));
-                const int pillW = std::min(m_selection.width() - 8, fm.horizontalAdvance(label) + 18);
+                                          .arg(fm.elidedText(t, Qt::ElideMiddle, cs(150)));
+                const int pillW = std::min(m_selection.width() - cs(8), fm.horizontalAdvance(label) + cs(18));
                 const int pillX = std::clamp(polyBounds.center().x() - pillW / 2,
-                                             m_selection.left() + 4,
-                                             std::max(m_selection.left() + 4, m_selection.right() - pillW - 3));
-                int pillY = polyBounds.bottom() + 4;
-                if (pillY + 22 > m_selection.bottom() - 2)
-                    pillY = std::max(m_selection.top() + 4, polyBounds.top() - 26);
-                m_qrItems.push_back({t, std::move(poly), QRect(pillX, pillY, std::max(48, pillW), 22)});
+                                             m_selection.left() + cs(4),
+                                             std::max(m_selection.left() + cs(4), m_selection.right() - pillW - cs(3)));
+                int pillY = polyBounds.bottom() + cs(4);
+                if (pillY + cs(22) > m_selection.bottom() - cs(2))
+                    pillY = std::max(m_selection.top() + cs(4), polyBounds.top() - cs(26));
+                m_qrItems.push_back({t, std::move(poly), QRect(pillX, pillY, std::max(cs(48), pillW), cs(22))});
             }
         }
 
@@ -2749,7 +2877,7 @@ private:
             p.drawRect(QRectF(m_ocrBoxRect));
         }
 
-        const QFontMetrics fm(m_ui);
+        const QFontMetrics fm(m_chromeUi);
         for (const auto& qr : m_qrItems) {
             if (!qr.logicalPolygon.isEmpty()) {
                 p.setPen(QPen(QColor(0x36, 0xB3, 0x7E), 2.2));
@@ -2759,25 +2887,25 @@ private:
             if (!qr.pillRect.isEmpty()) {
                 p.setPen(QPen(QColor(0x36, 0xB3, 0x7E), 1.0));
                 p.setBrush(QColor(16, 20, 26, 236));
-                p.drawRoundedRect(QRectF(qr.pillRect), 6.0, 6.0);
-                p.setFont(m_ui);
+                p.drawRoundedRect(QRectF(qr.pillRect), cs(6), cs(6));
+                p.setFont(m_chromeUi);
                 p.setPen(QColor(0xE8, 0xF8, 0xF0));
                 const QString label = qtTrId("二维码：%1 [复制]")
-                                          .arg(fm.elidedText(qr.text, Qt::ElideMiddle, 150));
-                p.drawText(qr.pillRect.adjusted(6, 0, -6, 0), Qt::AlignCenter, label);
+                                          .arg(fm.elidedText(qr.text, Qt::ElideMiddle, cs(150)));
+                p.drawText(qr.pillRect.adjusted(cs(6), 0, -cs(6), 0), Qt::AlignCenter, label);
             }
         }
 
         if (!m_ocrToast.isEmpty()) {
-            const int tw = std::min(selected.width() - 12, fm.horizontalAdvance(m_ocrToast) + 22);
-            if (tw > 24 && selected.height() > 28) {
-                const QRect banner(selected.left() + 6, selected.top() + 6, tw, 24);
+            const int tw = std::min(selected.width() - cs(12), fm.horizontalAdvance(m_ocrToast) + cs(22));
+            if (tw > cs(24) && selected.height() > cs(28)) {
+                const QRect banner(selected.left() + cs(6), selected.top() + cs(6), tw, cs(24));
                 p.setPen(QPen(QColor(m_accent.red(), m_accent.green(), m_accent.blue(), 140), 1.0));
                 p.setBrush(QColor(18, 20, 25, 232));
-                p.drawRoundedRect(QRectF(banner), 6.0, 6.0);
-                p.setFont(m_ui);
+                p.drawRoundedRect(QRectF(banner), cs(6), cs(6));
+                p.setFont(m_chromeUi);
                 p.setPen(QColor(0xF2, 0xF2, 0xF4));
-                p.drawText(banner.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, m_ocrToast);
+                p.drawText(banner.adjusted(cs(8), 0, -cs(8), 0), Qt::AlignVCenter | Qt::AlignLeft, m_ocrToast);
             }
         }
         p.restore();
@@ -2807,12 +2935,80 @@ private:
 
     QRect magnifierRect() const {
         const QRect screen = screenRectAt(m_cursor);
-        const QSize size(kMagW, kMagH + kMagFoot);
-        int x = m_cursor.x() + 20;
-        int y = m_cursor.y() + 20;
-        if (x + size.width() > screen.right()) x = m_cursor.x() - 20 - size.width();
-        if (y + size.height() > screen.bottom()) y = m_cursor.y() - 20 - size.height();
+        const QSize size(magWidth(), magHeight() + magFoot());
+        int x = m_cursor.x() + cs(20);
+        int y = m_cursor.y() + cs(20);
+        if (x + size.width() > screen.right()) x = m_cursor.x() - cs(20) - size.width();
+        if (y + size.height() > screen.bottom()) y = m_cursor.y() - cs(20) - size.height();
         return QRect(QPoint(x, y), size);
+    }
+
+    // ---- chrome scale ---------------------------------------------------------------
+    // Chrome (toolbar, magnifier, hint bar, size/window chips, handles, OCR pills) is laid out in
+    // the overlay's logical space, i.e. in the DPI of ONE monitor. On a mixed-DPI desktop it must
+    // scale by monitorDpr / overlayDpr to keep its apparent size on whichever monitor the
+    // selection — or, before there is one, the cursor — is on. The scale and the fonts/pixmaps
+    // derived from it are cached and recomputed only when that monitor changes; paint and mouse
+    // paths only read them.
+    int cs(int px) const noexcept { return std::max(1, qRound(px * m_chromeScale)); }
+    int handleSize() const noexcept { return cs(kHandle); }
+    int handleTolerance() const noexcept { return std::max(3, handleSize() - 2); }
+    int magWidth() const noexcept { return cs(kMagW); }
+    int magHeight() const noexcept { return cs(kMagH); }
+    int magFoot() const noexcept { return cs(kMagFoot); }
+
+    void updateChromeScale() {
+        const bool hasSelection = (m_state == State::Adjust || m_state == State::Dragging)
+                                  && (m_usePhysicalCanvas ? !m_physicalSelection.isEmpty() : !m_selection.isEmpty());
+        QRect anchorPhys;
+        QRect anchorLog;
+        if (hasSelection) {
+            anchorPhys = m_usePhysicalCanvas
+                ? m_physicalSelection
+                : m_desktop.globalLogicalToPhysicalRect(m_selection.translated(m_desktop.geometry.topLeft()));
+            anchorLog = m_usePhysicalCanvas
+                ? m_desktop.physicalToGlobalLogicalRect(m_physicalSelection)
+                : m_selection.translated(m_desktop.geometry.topLeft());
+        } else {
+            const QRect cursorLog(QPoint(m_cursor + m_desktop.geometry.topLeft()), QSize(1, 1));
+            anchorLog = cursorLog;
+            anchorPhys = m_usePhysicalCanvas
+                ? QRect(localToPhysicalPoint(m_cursorF), QSize(1, 1))
+                : m_desktop.globalLogicalToPhysicalRect(cursorLog);
+        }
+        int index = -1;
+        qint64 best = 0;
+        for (int i = 0; i < m_desktop.frames.size(); ++i) {
+            const ScreenshotFrame& frame = m_desktop.frames.at(i);
+            if (frame.image.isNull())
+                continue;
+            const QRect inter = (m_usePhysicalCanvas ? frame.physicalGeometry : frame.geometry)
+                                    .intersected(m_usePhysicalCanvas ? anchorPhys : anchorLog);
+            const qint64 area = inter.isEmpty() ? 0 : qint64(inter.width()) * inter.height();
+            if (area > best) {
+                best = area;
+                index = i;
+            }
+        }
+        if (index < 0)
+            return;
+        const qreal scale = saneDpr(m_desktop.frames.at(index)) / std::max<qreal>(1.0, m_overlayDpr);
+        if (index == m_chromeFrameIndex && qFuzzyCompare(scale, m_chromeScale))
+            return;
+        m_chromeFrameIndex = index;
+        m_chromeScale = scale;
+        m_chromeMono = plugin::monoFont(m_mono, cs(12));
+        m_chromeMonoSmall = plugin::monoFont(m_mono, cs(10));
+        m_chromeUi = m_ui;
+        m_chromeUi.setPixelSize(cs(12));
+        m_chromeUiBold = m_chromeUi;
+        m_chromeUiBold.setWeight(QFont::DemiBold);
+        m_chromeHintIcon = IconRepository::pixmap(QStringLiteral("screenshot"), m_accent, cs(16), m_overlayDpr);
+        if (m_inlineBar) {
+            m_inlineBar->setUiScale(scale);
+            if (m_state == State::Adjust)
+                layoutToolbar();
+        }
     }
 
     QString formattedMagnifierColor() const {
@@ -2934,16 +3130,16 @@ private:
     }
 
     QRect hintRect() const {
-        const QFontMetrics ui(m_ui);
-        const QFontMetrics mono(m_monoSmall);
-        int w = 16 + 16;
+        const QFontMetrics ui(m_chromeUi);
+        const QFontMetrics mono(m_chromeMonoSmall);
+        int w = cs(16 + 16);
         for (const HintPart& part : hintParts()) {
-            w += 12 + ui.horizontalAdvance(part.text);
-            if (!part.key.isEmpty()) w += mono.horizontalAdvance(part.key) + 10 + 6;
+            w += cs(12) + ui.horizontalAdvance(part.text);
+            if (!part.key.isEmpty()) w += mono.horizontalAdvance(part.key) + cs(10 + 6);
         }
-        w += 16;
+        w += cs(16);
         const QRect screen = screenRectAt(m_cursorInside ? m_cursor : QPoint(width() / 2, height() / 2));
-        return QRect(screen.left() + (screen.width() - w) / 2, screen.bottom() - 60 - 34, w, 34);
+        return QRect(screen.left() + (screen.width() - w) / 2, screen.bottom() - cs(60) - cs(34), w, cs(34));
     }
 
     void paintChipBackground(QPainter& p, const QRect& r, qreal radius, int alpha) const {
@@ -2954,8 +3150,8 @@ private:
 
     void paintSizeChip(QPainter& p, const QRect& selected) const {
         const QRect r = chipRect(selected);
-        paintChipBackground(p, r, 6, 224);
-        p.setFont(m_mono);
+        paintChipBackground(p, r, cs(6), 224);
+        p.setFont(m_chromeMono);
         p.setPen(QColor(0xF2, 0xF2, 0xF4));
         p.drawText(r, Qt::AlignCenter, sizeText(selected));
     }
@@ -2963,38 +3159,39 @@ private:
     void paintWindowChip(QPainter& p, const QRect& selected, const WindowHit& w) const {
         if (w.title.isEmpty() && w.sourceApp.isEmpty() && w.physical.isEmpty()) return;
         const QRect r = chipRect(selected);
-        paintChipBackground(p, r, 6, 230);
-        p.setFont(m_uiBold);
+        paintChipBackground(p, r, cs(6), 230);
+        p.setFont(m_chromeUiBold);
         p.setPen(QColor(0xF2, 0xF2, 0xF4));
         const QString title = elidedTitle(w);
-        const int tw = QFontMetrics(m_uiBold).horizontalAdvance(title);
-        p.drawText(QRect(r.left() + 10, r.top(), tw, r.height()), Qt::AlignVCenter, title);
-        p.setFont(m_mono);
+        const int tw = QFontMetrics(m_chromeUiBold).horizontalAdvance(title);
+        p.drawText(QRect(r.left() + cs(10), r.top(), tw, r.height()), Qt::AlignVCenter, title);
+        p.setFont(m_chromeMono);
         p.setPen(QColor(0xA9, 0xAC, 0xB5));
-        p.drawText(QRect(r.left() + 10 + tw + 8, r.top(), r.width(), r.height()),
+        p.drawText(QRect(r.left() + cs(10) + tw + cs(8), r.top(), r.width(), r.height()),
                    Qt::AlignVCenter, windowSizeText(w));
     }
 
     void paintHandles(QPainter& p) const {
         p.setBrush(Qt::white);
-        p.setPen(QPen(m_accent, 1.5));
+        p.setPen(QPen(m_accent, std::max(1.0, 1.5 * m_chromeScale)));
+        const qreal hs = handleSize();
         for (const QPoint& pt : handlePoints())
-            p.drawRect(QRectF(pt.x() - kHandle / 2.0, pt.y() - kHandle / 2.0, kHandle, kHandle));
+            p.drawRect(QRectF(pt.x() - hs / 2.0, pt.y() - hs / 2.0, hs, hs));
     }
 
     void paintMagnifier(QPainter& p) const {
         const QRect r = magnifierRect();
         QPainterPath clip;
-        clip.addRoundedRect(r, 10, 10);
+        clip.addRoundedRect(r, cs(10), cs(10));
         p.save();
         p.setClipPath(clip, Qt::IntersectClip);
         p.fillRect(r, QColor(18, 20, 23, 235));
-        const QRect zoom(r.topLeft(), QSize(kMagW, kMagH));
+        const QRect zoom(r.topLeft(), QSize(magWidth(), magHeight()));
         p.setRenderHint(QPainter::SmoothPixmapTransform, false);
         p.drawImage(zoom, m_magnified);
         p.setPen(QPen(QColor(0, 0, 0, 30), 1));
-        const qreal cellW = qreal(kMagW) / 17.0;
-        const qreal cellH = qreal(kMagH) / 12.0;
+        const qreal cellW = qreal(magWidth()) / 17.0;
+        const qreal cellH = qreal(magHeight()) / 12.0;
         for (int i = 1; i < 17; ++i)
             p.drawLine(QPointF(zoom.left() + i * cellW, zoom.top()),
                        QPointF(zoom.left() + i * cellW, zoom.bottom()));
@@ -3009,8 +3206,8 @@ private:
         p.setPen(QPen(Qt::white, 1));
         p.drawRect(cell.adjusted(-1.5, -1.5, 1.5, 1.5));
 
-        const QRect foot(r.left() + 7, zoom.bottom() + 1, kMagW - 14, kMagFoot);
-        p.setFont(m_monoSmall);
+        const QRect foot(r.left() + cs(7), zoom.bottom() + cs(1), magWidth() - cs(14), magFoot());
+        p.setFont(m_chromeMonoSmall);
         p.setPen(QColor(0xF2, 0xF2, 0xF4));
         if (!m_copiedColorToast.isEmpty()) {
             p.setPen(m_accent);
@@ -3019,9 +3216,9 @@ private:
             p.drawText(foot, Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("%1,%2").arg(m_magPhys.x()).arg(m_magPhys.y()));
             const QString colorText = formattedMagnifierColor();
-            const int cw = QFontMetrics(m_monoSmall).horizontalAdvance(colorText);
+            const int cw = QFontMetrics(m_chromeMonoSmall).horizontalAdvance(colorText);
             p.drawText(foot, Qt::AlignRight | Qt::AlignVCenter, colorText);
-            const QRect swatch(foot.right() - cw - 4 - 9, foot.center().y() - 4, 9, 9);
+            const QRect swatch(foot.right() - cw - cs(4) - cs(9), foot.center().y() - cs(4), cs(9), cs(9));
             p.fillRect(swatch, m_magColor);
             p.setPen(QPen(QColor(0xA9, 0xAC, 0xB5), 1));
             p.drawRect(swatch.adjusted(0, 0, -1, -1));
@@ -3032,25 +3229,25 @@ private:
     void paintHint(QPainter& p) const {
         const QRect r = hintRect();
         paintChipBackground(p, r, r.height() / 2.0, 230);
-        int x = r.left() + 16;
-        p.drawPixmap(QRect(x, r.center().y() - 8, 16, 16), m_hintIcon);
-        x += 16;
-        const QFontMetrics ui(m_ui);
-        const QFontMetrics mono(m_monoSmall);
+        int x = r.left() + cs(16);
+        p.drawPixmap(QRect(x, r.center().y() - cs(8), cs(16), cs(16)), m_chromeHintIcon);
+        x += cs(16);
+        const QFontMetrics ui(m_chromeUi);
+        const QFontMetrics mono(m_chromeMonoSmall);
         bool first = true;
         for (const HintPart& part : hintParts()) {
-            x += 12;
+            x += cs(12);
             if (!part.key.isEmpty()) {
-                const QRect cap(x, r.center().y() - 9, mono.horizontalAdvance(part.key) + 10, 18);
+                const QRect cap(x, r.center().y() - cs(9), mono.horizontalAdvance(part.key) + cs(10), cs(18));
                 p.setBrush(Qt::NoBrush);
                 p.setPen(QPen(QColor(242, 242, 244, 90), 1));
-                p.drawRoundedRect(QRectF(cap).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
-                p.setFont(m_monoSmall);
+                p.drawRoundedRect(QRectF(cap).adjusted(0.5, 0.5, -0.5, -0.5), cs(4), cs(4));
+                p.setFont(m_chromeMonoSmall);
                 p.setPen(QColor(0xF2, 0xF2, 0xF4));
                 p.drawText(cap, Qt::AlignCenter, part.key);
-                x += cap.width() + 6;
+                x += cap.width() + cs(6);
             }
-            p.setFont(m_ui);
+            p.setFont(m_chromeUi);
             p.setPen(first ? QColor(0xF2, 0xF2, 0xF4) : QColor(0xA9, 0xAC, 0xB5));
             const int tw = ui.horizontalAdvance(part.text);
             p.drawText(QRect(x, r.top(), tw, r.height()), Qt::AlignVCenter, part.text);
@@ -3133,6 +3330,13 @@ private:
     QFont m_monoSmall;
     QFont m_ui;
     QFont m_uiBold;
+    qreal m_chromeScale = 1.0;
+    int m_chromeFrameIndex = -1;
+    QFont m_chromeMono;
+    QFont m_chromeMonoSmall;
+    QFont m_chromeUi;
+    QFont m_chromeUiBold;
+    QPixmap m_chromeHintIcon;
     bool m_firstPainted = false;
     bool m_resolved = false;
 };
@@ -3151,6 +3355,7 @@ ScreenshotCapture::~ScreenshotCapture() {
     const bool wasActive = m_active;
     m_active = false;
     ++m_generation;
+    disarmEnvironmentWatch();
     if (m_scrollController) {
         auto* sc = m_scrollController.data();
         m_scrollController = nullptr;
@@ -3248,6 +3453,21 @@ bool ScreenshotCapture::beginWithOptions(const ScreenshotCaptureOptions& options
 void ScreenshotCapture::startCountdownOrAcquire(quint64 generation) {
     if (!m_active || generation != m_generation) return;
 
+    // macOS TCC gate: actively request screen-recording permission BEFORE hiding
+    // the owner. Without CGRequestScreenCaptureAccess the app never even appears
+    // in System Settings > Privacy & Security > Screen Recording, and the user
+    // only ever sees the dead-end "没有可捕获的屏幕" failure.
+    if (QGuiApplication::platformName().compare(QLatin1String("cocoa"), Qt::CaseInsensitive) == 0) {
+        const auto backend = UiKitPlatformRegistry::screenCaptureBackend();
+        if (backend && backend->requiresUserPermissionGrant() && !backend->hasCapturePermission()) {
+            backend->requestCapturePermission();
+            if (!backend->hasCapturePermission()) {
+                showCapturePermissionGuidance(generation);
+                return;
+            }
+        }
+    }
+
     m_latencyTimer.restart();
     // Dismiss any active dropdown/context popup without DWM fade-out ghosting
     // (e.g. clicking "截图 ▾ ▸ 全屏截图 / 滚动长截图").
@@ -3278,6 +3498,11 @@ void ScreenshotCapture::startCountdownOrAcquire(quint64 generation) {
             }
         }
 #endif
+#ifdef Q_OS_MACOS
+        if (const auto backend = UiKitPlatformRegistry::screenCaptureBackend()) {
+            backend->hideWindowForCapture(makeOverlayNativeHandle(m_owner.data()));
+        }
+#endif
         m_owner->hide();
 #ifdef Q_OS_WIN
         if (!m_captureDelayOverridden) {
@@ -3294,6 +3519,47 @@ void ScreenshotCapture::startCountdownOrAcquire(quint64 generation) {
         ? m_captureDelayMs
         : (m_ownerWasVisible ? m_captureDelayMs : 0);
     QTimer::singleShot(delayMs, this, [this, generation] { acquire(generation); });
+}
+
+void ScreenshotCapture::showCapturePermissionGuidance(quint64 generation) {
+    const auto backend = UiKitPlatformRegistry::screenCaptureBackend();
+    auto* box = new QMessageBox(
+        QMessageBox::Information, qtTrId("需要录屏权限"),
+        qtTrId("macOS 需要开启「录屏与系统录音」权限才能截取屏幕与窗口。"),
+        QMessageBox::NoButton, m_owner ? m_owner.data() : nullptr);
+    box->setObjectName(QStringLiteral("capturePermissionGuidance"));
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setModal(true);
+    QPushButton* openBtn = box->addButton(qtTrId("打开系统设置"), QMessageBox::ActionRole);
+    QPushButton* retryBtn = box->addButton(qtTrId("已开启，立即重试"), QMessageBox::ActionRole);
+    QPushButton* restartBtn = box->addButton(qtTrId("重启软件"), QMessageBox::ActionRole);
+    box->addButton(QMessageBox::Cancel);
+    connect(openBtn, &QPushButton::clicked, box, [backend] {
+        if (backend) backend->openSystemCapturePermissionSettings();
+    });
+    connect(retryBtn, &QPushButton::clicked, box, [this, box, generation, backend] {
+        if (backend && backend->hasCapturePermission()) {
+            box->done(QDialog::Accepted);
+            if (m_active && generation == m_generation)
+                startCountdownOrAcquire(generation);
+        } else {
+            box->setText(qtTrId("仍未获得录屏权限。若刚在系统设置中开启，请重启软件后重试。"));
+        }
+    });
+    connect(restartBtn, &QPushButton::clicked, box, [this, box] {
+        box->done(QDialog::Accepted);
+        finishCancelled();
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
+        QCoreApplication::quit();
+    });
+    connect(box, &QMessageBox::finished, this, [this](int result) {
+        // Esc / cancel dismissal ends the pending capture; owner was never hidden.
+        if (result == QDialog::Rejected && m_active)
+            finishCancelled();
+    });
+    box->show();
+    box->raise();
+    box->activateWindow();
 }
 
 void ScreenshotCapture::acquire(quint64 generation) {
@@ -3357,12 +3623,12 @@ void ScreenshotCapture::acquire(quint64 generation) {
                    const QString& windowTitle) {
                 beginScrollCaptureFromOverlay(globalLogicalRect, sourceApp, windowTitle);
             });
-    connect(overlay, &ScreenshotOverlay::rejected, this,
-            &ScreenshotCapture::finishCancelled);
+    connect(overlay, &ScreenshotOverlay::rejected, this, [this] { finishCancelled(); });
     connect(overlay, &QObject::destroyed, this, [this, overlay] {
         if (m_overlay == overlay) m_overlay = nullptr;
         if (m_active && !m_scrollController) finishCancelled();
     });
+    armEnvironmentWatch();
     overlay->show();
 }
 
@@ -3449,6 +3715,7 @@ void ScreenshotCapture::finishScrollCapture(const QImage& stitchedImage,
 
     m_active = false;
     ++m_generation;
+    disarmEnvironmentWatch();
     if (const auto backend = UiKitPlatformRegistry::screenCaptureBackend())
         backend->releaseCaptureSession();
     restoreOwner();
@@ -3582,6 +3849,7 @@ void ScreenshotCapture::finishCapture(const QRect& logicalRect,
     m_active = false;
     ++m_generation;
     m_desktop = {};
+    disarmEnvironmentWatch();
     if (const auto backend = UiKitPlatformRegistry::screenCaptureBackend())
         backend->releaseCaptureSession();
     if (m_overlay) {
@@ -3594,11 +3862,12 @@ void ScreenshotCapture::finishCapture(const QRect& logicalRect,
     emit captureRequested(finalImage, action);
 }
 
-void ScreenshotCapture::finishCancelled() {
+void ScreenshotCapture::finishCancelled(const QString& notice) {
     if (!m_active) return;
     m_active = false;
     ++m_generation;
     m_desktop = {};
+    disarmEnvironmentWatch();
     if (m_scrollController) {
         auto* sc = m_scrollController.data();
         m_scrollController = nullptr;
@@ -3618,6 +3887,8 @@ void ScreenshotCapture::finishCancelled() {
         m_overlay->close();
     }
     restoreOwner();
+    if (!notice.isEmpty())
+        emit cancelNotice(notice);
     emit cancelled();
 }
 
@@ -3625,6 +3896,7 @@ void ScreenshotCapture::finishFailed(const QString& message) {
     if (!m_active) return;
     m_active = false;
     ++m_generation;
+    disarmEnvironmentWatch();
     m_desktop = {};
     if (m_scrollController) {
         auto* sc = m_scrollController.data();
@@ -3667,6 +3939,66 @@ void ScreenshotCapture::restoreOwner() {
         m_owner->activateWindow();
     }
     m_ownerWasVisible = false;
+}
+
+void ScreenshotCapture::armEnvironmentWatch() {
+    if (m_envWatchArmed)
+        return;
+    m_envWatchArmed = true;
+    // QScreen carries no devicePixelRatioChanged in Qt 6; a scale change arrives as
+    // geometryChanged (logical size) plus physicalDotsPerInchChanged (the DPR property's notify).
+    m_envWatchConnections = {
+        connect(qApp, &QGuiApplication::screenRemoved, this, &ScreenshotCapture::onDisplayLayoutChanged),
+        connect(qApp, &QGuiApplication::screenAdded, this, &ScreenshotCapture::onDisplayLayoutChanged),
+    };
+    for (QScreen* screen : QGuiApplication::screens()) {
+        m_envWatchConnections << connect(screen, &QScreen::geometryChanged,
+                                         this, &ScreenshotCapture::onDisplayLayoutChanged);
+        m_envWatchConnections << connect(screen, &QScreen::physicalDotsPerInchChanged,
+                                         this, &ScreenshotCapture::onDisplayLayoutChanged);
+    }
+#ifdef Q_OS_WIN
+    if (!m_sessionLockFilter)
+        m_sessionLockFilter = std::make_unique<SessionLockNativeFilter>([this] { onSessionLocked(); });
+    qApp->installNativeEventFilter(m_sessionLockFilter.get());
+    if (m_owner && m_owner->testAttribute(Qt::WA_WState_Created)) {
+        const HWND hwnd = reinterpret_cast<HWND>(m_owner->internalWinId());
+        if (hwnd && IsWindow(hwnd)
+            && wtsSessionNotificationApi().registerNotification(hwnd, NOTIFY_FOR_THIS_SESSION)) {
+            m_wtsRegisteredWindow = reinterpret_cast<quintptr>(hwnd);
+        }
+    }
+#endif
+}
+
+void ScreenshotCapture::disarmEnvironmentWatch() {
+    if (!m_envWatchArmed)
+        return;
+    m_envWatchArmed = false;
+    for (const QMetaObject::Connection& connection : std::as_const(m_envWatchConnections))
+        disconnect(connection);
+    m_envWatchConnections.clear();
+#ifdef Q_OS_WIN
+    if (m_sessionLockFilter)
+        qApp->removeNativeEventFilter(m_sessionLockFilter.get());
+    if (m_wtsRegisteredWindow != 0) {
+        const HWND hwnd = reinterpret_cast<HWND>(m_wtsRegisteredWindow);
+        if (IsWindow(hwnd))
+            wtsSessionNotificationApi().unregisterNotification(hwnd);
+        m_wtsRegisteredWindow = 0;
+    }
+#endif
+}
+
+void ScreenshotCapture::onDisplayLayoutChanged() {
+    finishCancelled(qtTrId("截图已取消：显示器布局已变化"));
+}
+
+void ScreenshotCapture::onSessionLocked() {
+    // Runs inside our own native event filter; teardown removes that filter, so defer the
+    // cancel to the next event-loop iteration rather than pulling it out from under itself.
+    QMetaObject::invokeMethod(this, [this] { finishCancelled(qtTrId("截图已取消：屏幕已锁定")); },
+                              Qt::QueuedConnection);
 }
 
 }  // namespace janus::uikit

@@ -581,3 +581,163 @@
 - **错误**:①官网顶栏 `.arch-header-inner.hdr-prism-body` 在同一父容器上叠加 `-webkit-backdrop-filter: blur(20px)`（WebKit `CABackdropLayer`）与 `clip-path: polygon(calc(...))` 八角形遮罩，同时 `html` 设 `overflow-y: scroll` + `.arch-header` 用 `position: sticky`（未与 `<main>` 内 `preserve-3d`/`translateZ` `CATransformLayer` 做 `isolation: isolate` 隔离），在 Safari GPU 合成进程下易触发整条顶栏遮罩丢层不可见；②`@media (max-width: 1179px)` 直接对 `.arch-nav.cyber-nav-track` 设 `display: none` 且无第二行回退，导致 macOS Safari 默认非最大化窗口（通常 `1024px–1150px`）、开启侧边栏或 iPad/iPhone Safari 下整个顶部导航菜单栏完全消失；③将背景拆至 `::before`/`::after` 伪元素并引用 `:root[data-theme="dark"]` CSS 变量后，WebKit 动态切换根属性时不会自动重算仅在伪元素内消费的自定义属性，导致实时点击主题切换后顶栏底色滞留旧主题。
 - **反模式**:在同一 DOM 节点（尤其是包含文字与按钮的父容器）上混用 `backdrop-filter` 与 `clip-path: polygon(...)`；在 `1179px` 高阈值直接 `display: none` 隐藏主导航栏而不提供紧凑档与窄屏双行轨道；或仅靠 `:root[data-theme]` 变更期望 WebKit 自动失效重绘 `::before`/`::after` 伪元素背景。
 - **更优**:顶栏改用 `position: fixed; z-index: 1000`（`html` 用 `scrollbar-gutter: stable` 替代 `overflow-y: scroll`，`main` 加 `isolation: isolate`），将毛玻璃拆至纯圆角无 `clip-path` 的 `.hdr-prism-shell::before`、八角切角底板拆至 `::after`，保持内容网格与文字按钮零 `clip-path` 祖先；`960px–1179px` 走紧凑单行完整显示 6 项导航，`< 960px` 显式指定 `grid-row: 1 / 2` 转为双行可横向滑动导航轨；对消费主题变量的伪元素补显式 `:root[data-theme="dark"] <selector>::before/::after` 规则强制 WebKit 即时重绘。
+
+## 2027-01-02 · 截屏覆盖层 UI 自动化套件(ScreenshotOverlayUiAutomation)
+
+### #116 在非 void 的辅助函数里用 `QTRY_*` / `QVERIFY`,以及漏包 `<QTest>`
+- **错误**:给 UI 自动化套件写 `bool overlayFullyGone(...)` / `QPointer<QWidget> beginRegion(...)` 两个辅助函数,内部用 `QTRY_VERIFY_WITH_TIMEOUT`;宏失败分支是裸 `return;`,MSVC 报一屏 C2561「函数必须返回值」。同一次构建还漏了 `#include <QTest>`,`qWait / mousePress / keyClick` 全部 C2039(第 39 / 52 / 64 条同款,换了个头又犯)。
+- **避免**:把 `QTRY_*` / `QVERIFY` 放进有返回值的辅助函数;新建测试文件只凭印象抄 include。
+- **更优**:这类辅助函数一律写成 `void`,结果经出参(`QPointer<QWidget>& outOverlay`)带回;新建测试文件第一步先对照同目录既有测试的 include 清单。
+
+### #117 每个 slot 共享的 fixture 计数器被多个 case 累加,以及上一段 case 残留的剪贴板文本让下一段 `QTRY` 假通过
+- **错误**:一个 slot 里三个 `{}` case 共用 `init()` 建的假后端,第三个 case 断 `captureWindowCalls == 0`,读到的却是前两个 case 的累计值 1;OCR 场景第二段用 `QTRY` 轮询「Ctrl+A 后剪贴板 == 期望文本」,而第一段留下的同样文本让它在识别完成前立刻通过,随后 Enter 的 `ocrText` 断言挂掉——两处都像产品 Bug,加探针后确认产品路径全对。11 个失败全是测试自身写错,白跑两轮带产品探针的重建。
+- **避免**:多 case 共享 fixture 时按绝对值断计数;用剪贴板做异步完成信号时不先清空。
+- **更优**:每个 case 开头显式归零计数器(或断言增量);每段轮询剪贴板前先 `clipboard()->clear()`。像素效果类断言要采样在效果可见的位置(马赛克压在纯色带上是无操作,应跨色带边界比整块区域);拖动手柄的期望值按「按下点 + 位移」算而不是手柄中心 + 位移。
+
+### #118 codemode 沙箱没有 Node API(`node:fs` 不可用)
+- **错误**:想用 codemode 批量正则改写测试文件,`import("node:fs")` 直接报 `could not load module`。
+- **更优**:改文件仍走「Write 写 .py → python 跑」(第 33 / 74 条);codemode 只用来批量调用工具和过滤输出。
+
+## 2027-01-02 · 截屏 UI 自动化套件自审(多屏 / 混合 DPI)
+
+### #119 测试里的坐标镜像必须复刻产品的取整「顺序」,不只是公式
+- **错误**:给 `View::toPhys` 写成 `pvTl + qRound(local*d)`,而产品 `localToPhysicalPoint` 是 `qRound(pvTl + local*d)`。单屏原点 (0,0) 时完全一致;副屏原点 (0,-50)、积为 x.5 时 `qRound(-39.5) = -40` 对 `-50 + qRound(10.5) = -39` 差 1 px,跨屏拖拽断言全部错位,一度被当成产品 Bug。`QRect(p1, p2)` 含两端(width = x2-x1+1),而 `normalizedScreenshotRect` 半开(width = x2-x1),同一文件里两种约定混用又错 1 px。
+- **避免**:抄产品公式时不连操作数顺序一起抄;用 `QRect(QPoint,QPoint)` 表达「按下点→松开点」。
+- **更优**:镜像函数逐字对齐产品实现(含取整位置),并额外断言不变量「往返漂移 ≤ 1 物理像素」而不是只比一个期望值;拖拽矩形统一写成「topLeft = 按下点,bottomRight = 松开点」,期望用 `QRect(a, QSize(b-a))`。
+
+### #120 `QT_SCALE_FACTOR` 让 offscreen 也能跑非 1× DPR —— 此前所有截屏测试的 `m_overlayDpr` 恒为 1
+- **错误**:整个仓库没有任何测试让覆盖层的 `devicePixelRatioF() ≠ 1`,`localToPhysicalPoint / physicalToLocalRect / sampleMagnifier` 的 DPR 数学在 CI 里只跑过恒等映射;混合 DPI 桌面恰恰坏在这里。
+- **更优**:同一套件注册两个 ctest 条目,第二个 `set_property(TEST … APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.75")`;手动再扫 1.25 / 1.5 / 2 / 2.5 / 3 验证。整数码率时最后一个物理像素对应半逻辑像素(1899/2 = 949.5),`QTest::mouseMove(QPoint)` 发不出,真鼠标可以 —— 包含性断言要允许边缘 1 逻辑像素,不能硬断。
+
+### #121 假桌面必须整体自洽:共享图像生成器改尺寸后,每个 frame 申报的物理尺寸都要跟着核
+- **错误**:把单屏假桌面从 400×300 加宽到 1280×800 以容纳 646 px 宽的内联工具条,`makeDesktopImage()` 随之变大,但双屏后端 A 屏仍申报 400×300 —— 产品 `saneDpr` 的兜底 `image.width/geometry.width = 1280/229 = 5.59` 被当成 DPR,断言 `1.75` 挂掉;`makeWindow` 又把逻辑宽高填进 `physW/physH`,吸附 Dialog 截出 69×46 的「逻辑尺寸」图。两处都像产品 Bug,加探针才定位到是 fixture 自相矛盾。
+- **避免**:只为「让某个断言过」改一个共享常量而不扫它的全部消费者。
+- **更优**:假后端的每个 frame 单独传 `QSize` 构图并断言 `image.size() == physicalGeometry.size()`;窗口 hit rect 的逻辑/物理两组尺寸分开显式传入。
+
+### #122 替换文本里嵌入 `\r\n` 再做 LF→CRLF 转换,文件里留下 `\r\r\n`
+- **错误**:patch 脚本的 `new` 字符串里手写 `\r\n`,脚本末尾又 `s.replace("\n", "\r\n")`,两行注释变成 `\r\r\n`;下一轮脚本先 `\r\n→\n` 归一,残留的 `\r` 让锚点匹配失败(报 0 命中)。另外本轮又两次把含 `\\n` 的 Python 塞进 Bash heredoc(第 53 / 75 条)。
+- **更优**:patch 脚本开头一律 `.replace("\r\r\n", "\n").replace("\r\n", "\n")`,结尾 `replace("\n","\r\n")` 后断言 `"\r\r\n" not in out`;替换文本永远只写 `\n`;含反斜杠的脚本只走 Write 工具。
+
+### #123 零产品 diff 却有 E2E 由绿变红:先对时间线,再判定是不是 HEAD 自带的契约漂移
+- **错误**:`VectorAnnotationJson` 两条 overlay→标注工作台 E2E 在本机失败(等 `annotationDialog` 模态 25 s 后 FAIL,ctest 60 s 超时)。差点当成自己改坏或环境问题。
+- **更优**:`build/ci-vs-x64/Testing/Temporary/LastTest.log` 记录该套件最后一次通过是 12-31 10:01,而发布提交 `048ee2f`(12-31 18:10)把 Enter 从 `Annotate` 改成 `Copy`(B4-01)并只更新了 `ScreenshotCaptureTest`,`VectorAnnotationJsonTest` 两条用例仍按旧契约按 Enter 等工作台 —— 是 HEAD 自带的「产品契约改了、测试没跟上」,CI/nightly 在 HEAD 上会红。遇到「我没动产品代码却红了」,先比对最后绿跑时间与最近改产品契约的提交,再 `git show <提交> -- <产品文件>` 找 `-Annotate/+Copy` 这类语义翻转。
+
+## 2027-01-02 · P1-① 覆盖层存活期监听显示器/锁屏变化并安全取消
+
+### #124 同一工作树里有别的会话在并行改代码:先 `git status` 再打补丁,打完只认自己的 hunk
+- **错误**:`git diff -- ui-kit/src/ScreenshotCapture.cpp` 里冒出 macOS TCC 权限门(`showCapturePermissionGuidance`、`requestCapturePermission`)等 29 行我从没写过的改动;`git status` 显示 19 个已跟踪文件被改(`UiShellPlatformSpi.h`、`ScreenshotCapture_mac.mm`、`MainWindow*.cpp`…),mtime 集中在 16:46–16:49 —— 用户另一个会话正在同一工作树实现 macOS 录屏权限。差一点把它们当成自己脚本误伤的产物去「修」。
+- **避免**:开工时看过一次 diff 为空,就以为整轮都是自己的改动;靠记忆分辨 hunk 归属。
+- **更优**:每次 patch 脚本后 `git status --short` + 按关键字把自己的 hunk 与外来 hunk 分开计数;外来改动一律不 revert、不 stash,只在报告里标明「本工作树另含他人未提交改动,验证时已包含在内」;读-改-写脚本一次性读全部文件、末尾统一写回,把覆盖他人写入的窗口压到最短。
+
+### #125 WTS 锁屏消息不能挂在覆盖层 `nativeEvent` 上:滚动长截图阶段覆盖层已析构
+- **错误**:契约字面写「覆盖层 nativeEvent 处理 WM_WTSSESSION_CHANGE」,但 `beginScrollCaptureFromOverlay` 后覆盖层被 `close()`,ScrollCaptureController 自己的面板才是顶层窗口 —— 只在覆盖层处理,滚动阶段锁屏就漏掉。
+- **更优**:`WTSRegisterSessionNotification` 锚在 **owner 窗口**(覆盖层与滚动两阶段都在)的 HWND 上,用 `QAbstractNativeEventFilter` 进程级接收;过滤器回调里**不能**直接 `finishCancelled`(它会 `removeNativeEventFilter` 并析构过滤器本身,等于在自己调用的栈上释放自己),改为 `QMetaObject::invokeMethod(this, …, Qt::QueuedConnection)` 推到下一轮事件循环。offscreen 没有真 HWND,测试用 `QAbstractEventDispatcher::instance()->filterNativeEvent("windows_generic_MSG", &MSG{…})` 走真实过滤器链验证接线。`wtsapi32` 不在 ui-kit 链接行且 CMake 不在允许改动清单内 → 沿用 `ScreenshotCapture_win.cpp` 的 `GetProcAddress` 先例动态取 `WTSRegisterSessionNotification / WTSUnRegisterSessionNotification`。
+
+### #126 Qt 6.10 没有 `QScreen::devicePixelRatioChanged`
+- **错误**:按契约字面去 connect `&QScreen::devicePixelRatioChanged`,编译不过。`QScreen::devicePixelRatio` 是 `Q_PROPERTY`,NOTIFY 是 `physicalDotsPerInchChanged`。
+- **更优**:缩放变化 = `geometryChanged`(逻辑尺寸变)+ `physicalDotsPerInchChanged`;两者都接,连同 `QGuiApplication::screenAdded/screenRemoved`。测试里用 `QMetaObject::invokeMethod(screen, "geometryChanged", Q_ARG(QRect, …))` 重发 Qt 自己的信号即可覆盖,进程内没有别的监听者。
+
+### #127 `verify-translations.ps1` 是内容校验,不是 lupdate 逐字比对;lupdate 产物会整份重排
+- **错误**:跑 `janus_update_translations` 后 `.ts` 出现 9k 行 diff,差点当成误改回退。
+- **更优**:先读脚本再判断 —— 它只查 ≥1000 条、无 unfinished/obsolete、译文非空且无中文、占位符/HTML/CLI 令牌签名一致、术语表、产品源码 `QStringLiteral` 内无中文,并不比对 lupdate 输出。把 HEAD 与工作区各去掉 `<location>`、还原 `&apos;/&quot;` 后 diff,只剩新增条目即为纯序列化差异,按 #69 直接提交 lupdate 产物。lupdate 新增 id 一律 `unfinished`,必须填英文;它还会顺手把别人源码里早已存在却缺译的 id(`看图工作台`)拉进来,也得一起填,否则校验过不了。
+
+### #128 补丁锚点凭「上次读文件」的记忆写,连错四次
+- **错误**:`DwmSetWindowAttribute` 那行实际缩进 4 格写成 8 格;`namespace janus::uikit {` 后有空行没算;`&ScreenshotCapture::finishCancelled` 续行 12 格写成 13 格;`g_lastToolbarWidth` 早已被挪到 `kShadowPad` 旁边。四次都是脚本断言拦下、零写入,但每次白跑一轮。
+- **更优**:写脚本前用 `grep -n -A3 '<锚点片段>' 文件 | cat -A` 现场取精确文本(缩进、空行、`^M`),不从早先 read 的印象抄。
+
+## 2027-01-02 · P1-③ 覆盖层 chrome 按所在显示器缩放
+
+### #129 `QTest::mouseMove(QWidget*)` 在没按着键时根本不向控件发事件,只 `QCursor::setPos` + `processEvents()`
+- **错误**:双屏假后端下把光标移到副屏某点再按 `C`,期望放大镜取到标记色,却在不同缩放率下分别拿到主屏带 0 的颜色、副屏底色、空串 —— 先后猜成「负 global y 不投递」「floor/round 漂移」,各改一轮都没中。
+- **避免**:把 `QTest::mouseMove` 当成「一定会触发 `mouseMoveEvent`」;拖拽能过是因为按着键时 QTest 走的是直接 `qApp->notify`,于是误以为所有 move 都直接投递。
+- **更优**:读 `qtestmouse.h`:无按键的 Move 只 `QCursor::setPos(mapToGlobal(pos))` 后 `return`,由平台合成,offscreen 的屏幕只有 800×600/dpr,窗口外的点永远不到控件。需要无抓取的 move 时自己构造 `QMouseEvent` + `QSpontaneKeyEvent::setSpontaneous` + `QApplication::sendEvent`(即 QTest 按键时的那条路);坐标用 1.25…3 全能整除的物理点(如 2520、840),`floor(cursor·dpr)` 才不差 1 px。
+
+### #130 `saneDpr` 取「申报值与 实测值 的较大者」:假显示器逻辑尺寸不能恰好等于物理/缩放
+- **错误**:把 175% 主屏的 Qt 逻辑尺寸写成 1097×617(1920/1.75 向下取整),1920/1097 = 1.7502 > 1.75,产品 `saneDpr` 正确地取了 1.7504,而断言写死 `== 1.75`。
+- **更优**:假帧的逻辑尺寸取使 `phys/log <= dpr` 成立的整数(1098×618),或断言 `qAbs(dpr-1.75) < 0.01` 并说明这是 `saneDpr` 的设计。混合 DPI 的假桌面尺寸要真实(175% 主屏 400×300 连工具条都放不下,「fits 所在屏」断言永远不成立)。
+
+### #131 契约里的「物理高度相等」在混合 DPI 下就是 Bug 本身
+- **错误**:`scenarioDualMonitorChromeIsLaidOutInOverlayDpiNotMonitorDpi` 的正向版本若断言两屏工具条**设备像素**高度相等,等于要求 100% 副屏上出现 1.75 倍大的工具条 —— 正是要修的缺陷。
+- **更优**:不变量写成「表观尺寸相等」:`设备像素 / 所在屏 DPR ≈ 36`(两屏),再各加「放进所在屏的逻辑宽度」。提交证据时把这一句写明,审计者不会把 63 ≠ 36 当成失败。
+
+### #132 并行会话锁住 `bin/Release` 里的 DLL,构建报 MSB3073 但 `grep error` 只剩一行,误以为已重编
+- **错误**:`janus-core` 的 post-build `copy_if_different` 因 `zstd.dll`/`Qt6Sql.dll` 被另一个会话的进程占用而失败,`tUiKitSuite.exe` 没重编;按惯例只看 `vcxproj ->` 与 `error` 行就开跑,结果与上一轮一模一样,白扫一遍。
+- **避免**:多目标构建时只 grep `tUiKitSuite.vcxproj ->`;把「测试结果完全没变」当成「修复无效」。
+- **更优**:构建后看 `tUiKitSuite.exe` 的 mtime 是否更新;遇到 MSB3073 等 5 秒重试一次(锁通常是瞬态的),不要按映像名杀进程(第 70 条)。
+
+### #133 `replace_function` 用「签名到下一个顶格 `}`」替换,本想「在函数前插入」却把原函数体吞了
+- **错误**:想在新场景里插到 `scenarioOverlayBindsToLargestOverlapScreen` 之前,却用 `replace_function(sig, 新场景 + sig)`,原函数体被整段删掉,后续锚点全部 0 命中(好在写盘在末尾,文件没动)。
+- **更优**:插入用 `s.replace(sig, new + sig)`;`replace_function` 只用于真正整体替换,且替换后立刻 `grep` 一下被替换函数的下一个锚点是否还在。
+
+## 2027-01-02 · P1 审计驳回返工
+
+### #134 新链路的自动化测试要打到用户可见的最后一环,不能停在信号发出处
+- **错误**:① 的测试在 `ScreenshotCapture::cancelNotice` 处就断言完毕;`ScreenshotSession` 的转发与 `ScreenshotPlugin` 里 `connect → hostUi()->showStatusMessage` 这唯一面向用户的一环只靠肉眼检查,被独立审计驳回「每项都有对应自动化测试」。
+- **避免**:把「信号发出了」等同于「用户看到了」;跨层(connect 到另一个模块的服务接口)的接线默认靠 code review。
+- **更优**:沿链路走到宿主侧可观察点再断言:`tests/ScreenshotPluginTest.cpp` 已有 `ScreenshotPluginTestAccess::deliverFailed` + `FakeHostUiService::statusMessages` 的模式,照样加 `deliverCancelNotice` / `deliverCancelled`,正向断言状态栏文案、负向断言用户 Esc 不产生提示。
+
+### #135 把「缺陷钉子」测试翻成正向时,头注释也要一起翻
+- **错误**:`scenarioDualMonitorChromeIsLaidOutInOverlayDpiNotMonitorDpi` 的函数体已改为断言修复后的不变量,顶部仍写着「KNOWN LIMITATION … pins the current behaviour so a fix flips it」,自相矛盾,审计一眼看出。
+- **避免**:只改正文不改说明;`grep` 一下旧措辞(KNOWN LIMITATION / pins / 未修复)是否还留在文件里。
+
+### #136 直接裸跑测试 exe 看到「2 failed」先别慌,先补 ctest 的环境再判定
+- **错误**:`tScreenshotPluginTests.exe` 不带 `QT_QPA_PLATFORM=offscreen / QT_QPA_FONTDIR / QT_PLUGIN_PATH` 直接跑,`copyAndSave…` 与 `importCapture…` 报「Compared QImages differ」,差点当成新用例引入的回归。
+- **更优**:第 65 条的翻版 —— 判定前用 ctest 同款环境重跑一次(`--suite ScreenshotPlugin` 11/11 全过),把两个失败用例名记下来,确认不在本次改动范围内。
+
+## 2027-01-02 · macOS 全量体验修复与原生 Cocoa UI 自动化
+
+### #124 取证根因地图必须对照实际 Qt 版本源码逐项核实
+- **错误**:根因地图断言「裸调 startSystemMove 在 Cocoa 不工作」;Qt 6.10 的 QCocoaWindow::startSystemMove 已实现 performWindowDragWithEvent。真实缺陷是:事件过滤器未消费事件、BrandBadge 子 QLabel 吞按压、合成事件无坐标兜底、QWindow::setFlags 绕过 QWidget 缓存失步。
+- **更优**:修复前先读 C:/Qt/6.10.1/Src 对应实现;拖拽控制器按「beginSystemMove → startSystemMove → globalPosition 差值手动兜底」三级链路,合成事件可确定性驱动。
+
+### #125 App 级 QSS 使 qApp->style() 变成 QStyleSheetStyle 代理(objectName 为空)
+- **错误**:测试与 --self-ui-smoke 直接断言 style()->objectName()=="fusion" 全挂;QStyleSheetStyle::baseStyle() 是私有头且符号未导出,链接失败。
+- **更优**:临时 qApp->setStyleSheet("") 露出基础样式审计后恢复;不要链接私有样式类。
+
+### #126 macOS 原生 NSMenu 跟踪循环吞合成 Qt 事件
+- **错误**:点击分体按钮箭头进入原生菜单模态跟踪,QTest 事件关不掉 → 用例挂死;CGEventPost 需要辅助功能 TCC,Intel SSH 上静默失败。
+- **更优**:QTimer + [NSApp postEvent:] 注入原生 Escape(进程内,无需 TCC);路由断言用 aboutToShow 信号 + 菜单 action 列表,不依赖菜单可见态。
+
+### #127 dmgbuild 第三位置参数是 settings_file 不是 settings
+- **错误**:dict 按位置传入被当文件路径 → endswith AttributeError → 回退裸 hdiutil(无 .DS_Store/背景)。
+- **更优**:settings= 关键字传参。dmgbuild 写现代 Finder 记录 icvl/pBBk(书签)而非旧式 vstl/BKGD;背景是根目录 .background.tiff(Retina 双图)而非 .background/*.png;E2E 断言需兼容两种约定。
+
+### #128 create-dmg 会删除源目录 .DS_Store
+- **错误**:预生成 .DS_Store + create-dmg 路线根本不可行(create-dmg L424-426 显式 rm)。
+- **更优**:dmgbuild(ds_store/mac_alias,BSD,活跃维护)全头屏确定性布局;SSH/CI/Aqua 产物一致。
+
+### #129 自定义前缀 Homebrew 是 Tier 3,brew install/reinstall 全失败
+- **错误**:「janus-deps is not a valid keg」;brew 路线在这些机器上不可用。
+- **更优**:ninja 用 GitHub releases 官方二进制;三方库用 scripts/rebuild-macos-deps-minos13.sh 源码 13.0 重建并原位替换 Cellar dylib(保留 install_name + ad-hoc 重签)。autotools 链需自建 m4→autoconf→automake→libtool(macOS 自带 m4 太旧);ACLOCAL_PATH 指向 pkg.m4。
+
+### #130 x265 源在 GitHub Multicorewareinc 镜像,不在 bitbucket
+- **错误**:bitbucket 标签只到 4.2(X265_BUILD 216);用 4.2 构建替换 homebrew 4.4 的 libx265.224.dylib → 导出符号不匹配 → libheif 及所有消费者 dyld abort(OcrPluginUi 崩溃)。
+- **更优**:homebrew formula 的 url 指向 github.com/Multicorewareinc/x265 releases;替换 dylib 后必须 nm -gU 验证导出符号(x265_api_get_224)。
+
+### #131 macOS 字号缩放不得破坏 pointSizeF 契约
+- **错误**:把 mac app 字体钉死 13px 基准 → MainWindowFontScaleTest「进程原始点字号×percent」断言失败(offscreen 默认 9pt)。
+- **更优**:部件像素一致由全局 QSS 13px 基准保证;app 字体保持跨平台点字号缩放契约;72-DPI 修复点在 QSS + 像素感知相对缩放器,不改 app 字体口径。
+
+### #132 早退路径必须复刻正常退出的 teardown 顺序
+- **错误**:--self-ui-smoke 提前 return 跳过 browser.reset()/pluginMgr.unloadAll(),插件析构晚于 MainWindow 销毁 → WatermarkPlugin::shutdown 访问悬空父窗 SIGSEGV。
+- **更优**:任何早退都复刻 main末尾的显式卸载顺序(插件须在宿主窗口存活时卸载)。
+
+### #133 SSH codesign errSecInternalComponent = 钥匙串 ACL 无法弹窗
+- **错误**:非交互 SSH 无法解锁 login keychain 私钥分区列表,签名必败。
+- **更优**:scripts/sign-notarize-macos.sh 供用户在本机 Terminal 执行(security unlock-keychain + set-key-partition-list);公证本身走 App Store Connect API key,不依赖钥匙串。
+
+### #134 Qt imageformats 插件缺失造成整片「业务失败」假象
+- **错误**:ARM Qt 未装 qtimageformats → tiff/webp 不可写 → QuickSaver/SafeSaver/ConvertEngine/DeepPipelineE2E/AnimationProbe/MainWindowAnimation/ConvertPluginUi 全挂,像业务回归。
+- **更优**:诊断业务失败前先查 Qt 插件清单;同版本 universal 插件可从另一台机器直接拷贝。
+
+### #135 venv python 抢 PATH 使 pip --user 包「消失」
+- **错误**:~/.ashterm-tools/bin 的 venv python3 看不到系统 python 的 user-site → dmgbuild import 失败 → DMG 静默回退。
+- **更优**:build-dmg.sh 解析 DMG_PYTHON:当前 python3 不能 import dmgbuild 时回退 /usr/bin/python3。
+
+### #136 HEAD 自带契约漂移(按红线原样保留并报告)
+- 048ee2f 把插件连接 captured→captureRequested,MainWindowUnsavedTest 仍 emit captured;TranslationManagerTest 期望的 id 早已从产品移除;VectorAnnotationJson 的 Enter 契约(#123)。三者在 Windows/ARM/Intel 均失败,与本次改动无关,保留不篡改。
+
+### #137 `notarytool submit` JSON 不含 `statusCode`、`set-key-partition-list -k ""` 空口令失败与 Windows `ssh` 32KB 命令行上限
+- **错误**:①`notarize_and_staple()` 仅从 `notarytool submit --output-format json` 输出读取 `statusCode`，但 Apple 在 `status=="Rejected"` 时仅返回 `{"id","message","status"}`，`statusCode: 7000` 与 `issues` 仅存在于 `notarytool log <id>` JSON 中，导致误落入 `exit 5` 中断构建；②`sign-notarize-macos.sh` 对密码保护的 `login.keychain-db` 传 `set-key-partition-list -k ""` 空口令必败且只签本机 `x64` 漏掉 `arm64`；③Windows PowerShell 将 775 行脚本转 Base64 拼入 `ssh.exe "echo '...' ..."` 参数串触发 Win32 `CreateProcess` 32,767 字符上限失败。
+- **反模式**:仅解析 `notarytool submit` 输出判断失败原因；对非空密码钥匙串传 `-k ""`；在 Windows 下把 >20 KB 的文件内容拼进 `ssh.exe` 命令行参数。
+- **更优**:凡 `status != "Accepted"` 且拿到 `id` 时必先调 `xcrun notarytool log <id>` 合并 `statusCode` 与 `issues`；交互签名脚本一次 `read -r -s` 读取密码同时传给 `unlock-keychain -p` 与 `set-key-partition-list -k` 并自动纳入已暂存的跨架构 `build/macos-arm64-staged`；Windows 传大脚本一律先写 LF 临时文件走 `scp` 或标准输入管道。

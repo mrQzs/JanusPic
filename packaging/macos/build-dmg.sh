@@ -18,6 +18,8 @@ Options:
   --sign-identity <id>       Codesign identity (default: $APPLE_DEVELOPER_ID_APP or ad-hoc verification)
   --notarize-profile <name>  xcrun notarytool keychain profile (default: $APPLE_NOTARY_PROFILE)
   --notarize                 Enable Apple notarization (requires Developer ID + credentials)
+  --require-notarization     Hard gate: fail the build unless notarization + stapling succeed
+                             (statusCode 7000 account setup also blocks)
   --entitlements <path>      Entitlements plist (default: app/resources/entitlements.plist)
   --skip-zip                 Do not create JanusPic-<ver>-darwin-<arch>.app.zip
   --skip-jenkins             Skip Finder AppleScript in create-dmg (auto-enabled in SSH/CI)
@@ -36,6 +38,7 @@ ARCH=""
 SIGN_IDENTITY="${APPLE_DEVELOPER_ID_APP:-}"
 NOTARIZE_PROFILE="${APPLE_NOTARY_PROFILE:-}"
 NOTARIZE=0
+REQUIRE_NOTARIZATION=0
 ENTITLEMENTS="${REPO_ROOT}/app/resources/entitlements.plist"
 SKIP_ZIP=0
 SKIP_JENKINS=0
@@ -66,6 +69,8 @@ while [[ $# -gt 0 ]]; do
       NOTARIZE_PROFILE="$2"; NOTARIZE=1; shift 2 ;;
     --notarize)
       NOTARIZE=1; shift ;;
+    --require-notarization)
+      NOTARIZE=1; REQUIRE_NOTARIZATION=1; shift ;;
     --entitlements)
       [[ $# -ge 2 ]] || { echo "Error: --entitlements requires a value" >&2; exit 2; }
       ENTITLEMENTS="$2"; shift 2 ;;
@@ -515,26 +520,127 @@ fi
 
 codesign --verify --deep --strict --verbose=1 "${STAGED_APP}"
 
+# Credential injection: keychain profile, App Store Connect API key (.p8), or
+# Apple ID + app-specific password. Resolved once so submit/log share it.
+NOTARY_CRED_ARGS=()
+if [[ "${NOTARIZE}" -eq 1 ]]; then
+  if [[ -n "${NOTARIZE_PROFILE}" ]]; then
+    NOTARY_CRED_ARGS=(--keychain-profile "${NOTARIZE_PROFILE}")
+  elif [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER:-}" ]]; then
+    NOTARY_CRED_ARGS=(--key "${APPLE_API_KEY}" --key-id "${APPLE_API_KEY_ID}" --issuer "${APPLE_API_ISSUER}")
+  elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
+    NOTARY_CRED_ARGS=(--apple-id "${APPLE_ID}" --password "${APPLE_APP_SPECIFIC_PASSWORD}" --team-id "${APPLE_TEAM_ID}")
+  else
+    echo "Error: --notarize requested but no credentials configured (notarytool keychain profile, APPLE_API_KEY/APPLE_API_KEY_ID/APPLE_API_ISSUER, or APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID)." >&2
+    exit 1
+  fi
+  if [[ -z "${SIGN_IDENTITY}" || "${SIGN_IDENTITY}" == "-" ]]; then
+    echo "Error: notarization requires a Developer ID Application signing identity." >&2
+    exit 1
+  fi
+fi
+
 notarize_and_staple() {
   local submit_path="$1"
   local staple_path="${2:-$1}"
-  if [[ -n "${NOTARIZE_PROFILE}" ]]; then
-    xcrun notarytool submit "${submit_path}" --keychain-profile "${NOTARIZE_PROFILE}" --wait
-  elif [[ -n "${APPLE_ID:-}" && -n "${APPLE_APP_SPECIFIC_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
-    xcrun notarytool submit "${submit_path}" \
-      --apple-id "${APPLE_ID}" \
-      --password "${APPLE_APP_SPECIFIC_PASSWORD}" \
-      --team-id "${APPLE_TEAM_ID}" \
-      --wait
-  else
-    echo "Error: --notarize requested but neither --notarize-profile nor APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID is configured." >&2
-    exit 1
-  fi
   if [[ "${staple_path}" == *.zip ]]; then
     echo "Error: Refusing to run xcrun stapler staple on .zip archive: ${staple_path}" >&2
     exit 1
   fi
-  xcrun stapler staple "${staple_path}"
+  local submit_json="${TMP_ROOT}/notary-submit.json"
+  local log_json="${TMP_ROOT}/notary-log.json"
+  rm -f "${submit_json}" "${log_json}"
+  local rc=0
+  xcrun notarytool submit "${submit_path}" "${NOTARY_CRED_ARGS[@]}" \
+    --wait --output-format json > "${submit_json}" 2>&1 || rc=$?
+
+  local sid_pre status_pre
+  sid_pre="$(python3 -B -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], "r", encoding="utf-8", errors="replace"))
+    print(str(d.get("id", "")) + "\t" + str(d.get("status", "")))
+except Exception:
+    print("\t")
+' "${submit_json}")"
+  status_pre="$(printf '%s' "${sid_pre}" | cut -f2)"
+  sid_pre="$(printf '%s' "${sid_pre}" | cut -f1)"
+
+  if [[ -n "${sid_pre}" && "${status_pre}" != "Accepted" ]]; then
+    xcrun notarytool log "${sid_pre}" "${NOTARY_CRED_ARGS[@]}" "${log_json}" >/dev/null 2>&1 || true
+  fi
+
+  local parsed sid status code
+  parsed="$(python3 -B - "${submit_json}" "${log_json}" <<'PYEOF'
+import json, os, sys
+raw = open(sys.argv[1], "r", encoding="utf-8", errors="replace").read()
+try:
+    data = json.loads(raw)
+except Exception:
+    sys.stderr.write(raw)
+    code = "7000" if ("7000" in raw or "not yet configured" in raw.lower()) else ""
+    print("\tPARSE_ERROR\t" + code)
+    sys.exit(0)
+log_data = {}
+if len(sys.argv) > 2 and os.path.isfile(sys.argv[2]):
+    try:
+        log_data = json.load(open(sys.argv[2], "r", encoding="utf-8", errors="replace"))
+    except Exception:
+        log_data = {}
+sid = str(data.get("id") or log_data.get("jobId") or "")
+status = str(log_data.get("status") or data.get("status") or "")
+code = str(log_data.get("statusCode") if log_data.get("statusCode") is not None else data.get("statusCode", ""))
+issues = log_data.get("issues") if "issues" in log_data else data.get("issues")
+if status == "Invalid" or (issues is not None and status != "Accepted"):
+    status = "Invalid"
+print(sid + "\t" + status + "\t" + code)
+PYEOF
+)"
+  sid="$(printf '%s' "${parsed}" | cut -f1)"
+  status="$(printf '%s' "${parsed}" | cut -f2)"
+  code="$(printf '%s' "${parsed}" | cut -f3)"
+
+  if [[ "${status}" == "Accepted" ]]; then
+    echo "Notarization Accepted (submission ${sid}); stapling ${staple_path}"
+    xcrun stapler staple "${staple_path}"
+    xcrun stapler validate "${staple_path}"
+    if [[ -d "${staple_path}" ]]; then
+      spctl -a -vvv -t exec "${staple_path}"
+    fi
+    return 0
+  fi
+
+  if [[ "${status}" == "Invalid" ]]; then
+    echo "Error: notarization REJECTED with engineering issues (submission ${sid})." >&2
+    if [[ -f "${log_json}" ]]; then
+      python3 -B - "${log_json}" <<'PYEOF' >&2 || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+except Exception:
+    sys.exit(0)
+print(json.dumps(data, indent=2, ensure_ascii=False))
+PYEOF
+    fi
+    cat "${submit_json}" >&2 || true
+    # Engineering defects (unsigned Mach-O, missing Hardened Runtime / secure
+    # timestamp) always hard-fail, with or without --require-notarization.
+    exit 3
+  fi
+
+  if [[ "${code}" == "7000" ]]; then
+    echo "Notarization unavailable: Apple account statusCode 7000 (Team is not yet configured for notarization)." >&2
+    echo "This is an account-level switch, not a packaging defect: ask Apple Support to enable notarization for the team." >&2
+    echo "Strict Developer ID signed artifacts are kept; re-run the same command once Apple enables the team to auto-staple." >&2
+    if [[ "${REQUIRE_NOTARIZATION}" -eq 1 ]]; then
+      exit 4
+    fi
+    return 0
+  fi
+
+  echo "Error: notarization failed (rc=${rc}, status=${status:-unknown}, statusCode=${code:-none})." >&2
+  cat "${submit_json}" >&2 || true
+  exit 5
 }
 
 if [[ "${NOTARIZE}" -eq 1 && -n "${SIGN_IDENTITY}" && "${SIGN_IDENTITY}" != "-" ]]; then
@@ -561,78 +667,39 @@ fi
 DMG_STAGE="${TMP_ROOT}/dmg-stage"
 mkdir -p "${DMG_STAGE}"
 ditto "${STAGED_APP}" "${DMG_STAGE}/JanusPic.app"
-cp -f "${REPO_ROOT}/LICENSE" "${DMG_STAGE}/LICENSE"
-cp -f "${REPO_ROOT}/LICENSING.md" "${DMG_STAGE}/LICENSING.md"
-mkdir -p "${DMG_STAGE}/licenses/snow-apps" "${DMG_STAGE}/licenses/multimedia" "${DMG_STAGE}/licenses/ai"
-cp -R "${REPO_ROOT}/licenses/snow-apps/." "${DMG_STAGE}/licenses/snow-apps/"
-cp -R "${REPO_ROOT}/licenses/multimedia/." "${DMG_STAGE}/licenses/multimedia/"
-cp -R "${REPO_ROOT}/libs/ai/licenses/." "${DMG_STAGE}/licenses/ai/"
-for dmg_lic in \
-  "${DMG_STAGE}/LICENSE" \
-  "${DMG_STAGE}/LICENSING.md" \
-  "${DMG_STAGE}/licenses/snow-apps/GPL-3.0-or-later.txt" \
-  "${DMG_STAGE}/licenses/multimedia/NOTICE.md" \
-  "${DMG_STAGE}/licenses/ai/NOTICE.md"; do
-  if [[ ! -f "${dmg_lic}" || ! -s "${dmg_lic}" ]]; then
-    echo "Error: Missing or empty required DMG root license file: ${dmg_lic}" >&2
-    exit 1
-  fi
-done
-
-CREATE_DMG_BIN=""
-for cand in \
-  "$(command -v create-dmg 2>/dev/null || true)" \
-  "${HOME}/homebrew/bin/create-dmg" \
-  "${HOME}/janus-deps/bin/create-dmg" \
-  "/opt/homebrew/bin/create-dmg" \
-  "/usr/local/bin/create-dmg"; do
-  if [[ -n "${cand}" && -x "${cand}" ]]; then
-    CREATE_DMG_BIN="${cand}"
-    break
-  fi
-done
-
-USE_SKIP_JENKINS="${SKIP_JENKINS}"
-if [[ -n "${SSH_CONNECTION:-}" || -n "${CI:-}" || "${JANUS_DMG_SKIP_JENKINS:-0}" == "1" ]]; then
-  USE_SKIP_JENKINS=1
-elif [[ "$(launchctl managername 2>/dev/null || true)" != "Aqua" ]]; then
-  USE_SKIP_JENKINS=1
-fi
+# All open-source licenses remain bundled inside JanusPic.app/Contents/Resources
+# (verified above). The volume root exposes ONLY JanusPic.app + Applications so
+# the mounted DMG is a clean commercial drag-to-install window, not a folder dump.
 
 rm -f "${DMG_PATH}"
 DMG_CREATED=0
-if [[ -n "${CREATE_DMG_BIN}" ]]; then
-  CREATE_DMG_ARGS=(
-    --volname "JanusPic ${VERSION}"
-    --window-pos 200 120
-    --window-size 660 400
-    --icon-size 110
-    --icon "JanusPic.app" 180 190
-    --app-drop-link 480 190
-    --no-internet-enable
-    --format UDZO
-    --hdiutil-retries 5
-    --overwrite
-  )
-  if [[ -f "${REPO_ROOT}/app/resources/JanusPic.icns" ]]; then
-    CREATE_DMG_ARGS+=(--volicon "${REPO_ROOT}/app/resources/JanusPic.icns")
-  fi
-  if [[ "${USE_SKIP_JENKINS}" -eq 1 ]]; then
-    CREATE_DMG_ARGS+=(--skip-jenkins)
-  fi
-  set +e
-  "${CREATE_DMG_BIN}" "${CREATE_DMG_ARGS[@]}" "${DMG_PATH}" "${DMG_STAGE}"
-  CREATE_DMG_RC=$?
-  set -e
-  if [[ "${CREATE_DMG_RC}" -eq 0 && -f "${DMG_PATH}" ]]; then
-    DMG_CREATED=1
-  else
-    echo "Warning: create-dmg exited ${CREATE_DMG_RC}; falling back to hdiutil create" >&2
-    rm -f "${DMG_PATH}"
+# Resolve a Python that can see dmgbuild: CI/user envs may shadow python3 with a
+# venv that lacks the user-site packages; fall back to the system interpreter.
+DMG_PYTHON=python3
+if ! "${DMG_PYTHON}" -c 'import dmgbuild' >/dev/null 2>&1; then
+  if /usr/bin/python3 -c 'import dmgbuild' >/dev/null 2>&1; then
+    DMG_PYTHON=/usr/bin/python3
   fi
 fi
+# Deterministic headless-safe commercial layout: precise binary .DS_Store
+# (icnv icon view, 660x400 window, 108px icons, hidden chrome, locked icon
+# coordinates) + Retina drag-guide background via dmgbuild. Identical output
+# in an Aqua session, over SSH, and in CI -- no Finder AppleScript involved.
+for dmg_attempt in 1 2 3; do
+  if "${DMG_PYTHON}" -B "${REPO_ROOT}/scripts/make-macos-dmg-dsstore.py" \
+      --stage "${DMG_STAGE}" \
+      --output "${DMG_PATH}" \
+      --volname "JanusPic ${VERSION}" \
+      --icon "${REPO_ROOT}/app/resources/JanusPic.icns"; then
+    DMG_CREATED=1
+    break
+  fi
+  echo "Warning: deterministic DMG build attempt ${dmg_attempt} failed" >&2
+  rm -f "${DMG_PATH}"
+done
 
 if [[ "${DMG_CREATED}" -eq 0 ]]; then
+  echo "Warning: deterministic DMG builder unavailable; falling back to plain hdiutil (no custom Finder layout)" >&2
   ln -sfn /Applications "${DMG_STAGE}/Applications"
   hdiutil create \
     -volname "JanusPic ${VERSION}" \
@@ -654,6 +721,12 @@ if [[ -n "${SIGN_IDENTITY}" && "${SIGN_IDENTITY}" != "-" ]]; then
   codesign --force --timestamp --sign "${SIGN_IDENTITY}" "${DMG_PATH}"
   if [[ "${NOTARIZE}" -eq 1 ]]; then
     notarize_and_staple "${DMG_PATH}" "${DMG_PATH}"
+    if xcrun stapler validate "${DMG_PATH}" >/dev/null 2>&1; then
+      spctl -a -vvv -t open --context context:primary-signature "${DMG_PATH}" || {
+        echo "Error: Gatekeeper assessment failed for notarized DMG" >&2
+        exit 6
+      }
+    fi
   fi
 fi
 

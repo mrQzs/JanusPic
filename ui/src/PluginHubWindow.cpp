@@ -239,7 +239,8 @@ public:
             }
             case ColCategory: {
                 QFont f = opt.font;
-                f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.88 : 9);
+                if (f.pixelSize() > 0) f.setPixelSize(qMax(1, qRound(f.pixelSize() * 0.88)));
+                else f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.88 : 9);
                 p->setFont(f);
                 const QFontMetrics fm(f);
                 const QRectF chip(r.left() + 2, r.center().y() - (fm.height() + 4) / 2.0,

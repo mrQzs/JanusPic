@@ -96,6 +96,7 @@ elseif(APPLE)
         "-framework Foundation"
         "-framework CoreMedia"
         "-framework CoreVideo"
+        "-framework QuartzCore"
         "-weak_framework ScreenCaptureKit")
 elseif(UNIX AND NOT JANUS_PLATFORM_HARMONY)
     target_link_libraries(janus-ui-kit PRIVATE ${CMAKE_DL_LIBS})

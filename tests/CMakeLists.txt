@@ -40,7 +40,7 @@ function(janus_configure_test_env test_name)
     if(NOT TEST "${test_name}")
         return()
     endif()
-    set(options OFFSCREEN WIN32_NATIVE_QPA NATIVE_RHI STDERR_LOGGING RUN_SERIAL)
+    set(options OFFSCREEN WIN32_NATIVE_QPA MACOS_NATIVE_QPA NATIVE_RHI STDERR_LOGGING RUN_SERIAL)
     set(oneValueArgs TIMEOUT SKIP_RETURN_CODE)
     set(multiValueArgs LABELS EXTRA_PATH_DIRS)
     cmake_parse_arguments(_arg "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
@@ -74,6 +74,8 @@ function(janus_configure_test_env test_name)
 
     if(_arg_WIN32_NATIVE_QPA AND WIN32)
         list(APPEND _env_mods "QT_QPA_PLATFORM=set:windows")
+    elseif(_arg_MACOS_NATIVE_QPA AND APPLE)
+        list(APPEND _env_mods "QT_QPA_PLATFORM=set:cocoa")
     elseif(_arg_OFFSCREEN)
         list(APPEND _env_mods "QT_QPA_PLATFORM=set:offscreen")
     endif()
@@ -2696,14 +2698,15 @@ add_test(NAME HarmonyNapiHost COMMAND tHarmonyNapiSuite --suite HarmonyNapiHost)
 janus_configure_test_env(HarmonyNapiHost OFFSCREEN EXTRA_PATH_DIRS $<TARGET_FILE_DIR:janus-core> LABELS CoreEngine)
 
 if(NOT JANUS_HEADLESS_CORE_ONLY)
-# ---- tUiKitSuite (4 suites) ----
+# ---- tUiKitSuite (5 suites) ----
 add_executable(tUiKitSuite
     OklchColorTest.cpp
     ThemeTokensTest.cpp
     ThemeStyleSheetTest.cpp
     ScreenshotCaptureTest.cpp
+    ScreenshotOverlayUiAutomationTest.cpp
 )
-janus_add_suite_dispatch(tUiKitSuite ENTRIES OklchColor ThemeTokens ThemeStyleSheet ScreenshotCapture)
+janus_add_suite_dispatch(tUiKitSuite ENTRIES OklchColor ThemeTokens ThemeStyleSheet ScreenshotCapture ScreenshotOverlayUiAutomation)
 target_include_directories(tUiKitSuite PRIVATE ${CMAKE_SOURCE_DIR}/ui-kit/src)
 target_link_libraries(tUiKitSuite PRIVATE janus::janus-ui-kit janus::janus-plugin-sdk janus::janus-base Qt6::Widgets Qt6::Test)
 if(WIN32)
@@ -2717,6 +2720,12 @@ add_test(NAME ThemeStyleSheet COMMAND tUiKitSuite --suite ThemeStyleSheet)
 janus_configure_test_env(ThemeStyleSheet OFFSCREEN LABELS QtWidgetsHost)
 add_test(NAME ScreenshotCapture COMMAND tUiKitSuite --suite ScreenshotCapture)
 janus_configure_test_env(ScreenshotCapture OFFSCREEN RUN_SERIAL LABELS QtWidgetsHost)
+add_test(NAME ScreenshotOverlayUiAutomation COMMAND tUiKitSuite --suite ScreenshotOverlayUiAutomation)
+janus_configure_test_env(ScreenshotOverlayUiAutomation OFFSCREEN RUN_SERIAL LABELS QtWidgetsHost)
+# Same suite with a fractional overlay DPR (Per-Monitor-V2 mixed-DPI desktop modelled on offscreen).
+add_test(NAME ScreenshotOverlayUiAutomationHiDPI COMMAND tUiKitSuite --suite ScreenshotOverlayUiAutomation)
+janus_configure_test_env(ScreenshotOverlayUiAutomationHiDPI OFFSCREEN RUN_SERIAL LABELS QtWidgetsHost)
+set_property(TEST ScreenshotOverlayUiAutomationHiDPI APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_SCALE_FACTOR=set:1.75")
 endif()
 
 if(WIN32)
@@ -2870,6 +2879,40 @@ if(WIN32)
     target_link_libraries(tDailyToolbarNativeDrag PRIVATE janus::janus-core janus::janus-ui-kit janus::janus-base Qt6::Widgets Qt6::Svg Qt6::Test user32)
     add_test(NAME DailyToolbarNativeDrag COMMAND tDailyToolbarNativeDrag -o -,txt)
     janus_configure_test_env(DailyToolbarNativeDrag WIN32_NATIVE_QPA RUN_SERIAL TIMEOUT 30 SKIP_RETURN_CODE 77 LABELS "QtWidgetsHost;Win32Only")
+endif()
+
+# ---- Layer 1: native Cocoa QPA UI automation (physical Mac / GUI CI runner) ----
+# Runs with QT_QPA_PLATFORM=cocoa; exits 77 (CTest Skipped) when no Aqua
+# WindowServer console session is available. Never runs under offscreen.
+if(APPLE AND NOT JANUS_HEADLESS_CORE_ONLY)
+    add_executable(tMacCocoaUiAutomation MacCocoaUiAutomationTest.mm
+        ${CMAKE_SOURCE_DIR}/ui/resources/janus_brand.qrc
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandDialog.h
+        ${CMAKE_SOURCE_DIR}/ui/src/AboutDialog.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/AboutDialog.h
+        ${CMAKE_SOURCE_DIR}/ui/src/UpdateDialog.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/UpdateDialog.h
+        ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/DialogTitleBar.h
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandBadge.h
+        ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/MetalBar.h
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.cpp
+        ${CMAKE_SOURCE_DIR}/ui/src/BrandLogo.h
+    )
+    target_include_directories(tMacCocoaUiAutomation PRIVATE
+        ${CMAKE_SOURCE_DIR}/ui/src ${CMAKE_SOURCE_DIR}/ui/include
+        ${CMAKE_SOURCE_DIR}/core/src ${CMAKE_SOURCE_DIR}/core/include
+        ${CMAKE_SOURCE_DIR}/ui-kit/src ${CMAKE_BINARY_DIR}/ui/include)
+    target_link_libraries(tMacCocoaUiAutomation PRIVATE
+        janus::janus-ui janus::janus-ui-kit janus::janus-core janus::janus-base
+        janus::janus-plugin-sdk janus::imgkernel
+        Qt6::Widgets Qt6::Test Qt6::Concurrent Qt6::Sql Qt6::Gui Qt6::OpenGLWidgets Qt6::Svg
+        "-framework AppKit" "-framework ApplicationServices")
+    add_test(NAME MacCocoaUiAutomation COMMAND tMacCocoaUiAutomation)
+    janus_configure_test_env(MacCocoaUiAutomation MACOS_NATIVE_QPA RUN_SERIAL TIMEOUT 300 SKIP_RETURN_CODE 77 LABELS "QtWidgetsHost;MacNativeUi")
 endif()
 
 if(WIN32)

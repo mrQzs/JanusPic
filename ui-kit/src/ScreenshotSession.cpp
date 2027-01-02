@@ -19,6 +19,8 @@ ScreenshotSession::ScreenshotSession(QWidget* owner, QObject* parent)
             this, &ScreenshotSession::captureCompleted);
     connect(&d->capture, &ScreenshotCapture::cancelled,
             this, &ScreenshotSession::cancelled);
+    connect(&d->capture, &ScreenshotCapture::cancelNotice,
+            this, &ScreenshotSession::cancelNotice);
     connect(&d->capture, &ScreenshotCapture::failed,
             this, &ScreenshotSession::failed);
 }

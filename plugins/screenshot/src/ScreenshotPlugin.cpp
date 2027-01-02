@@ -556,6 +556,11 @@ private:
                                  QMessageBox::warning(owner, qtTrId("截图失败"),
                                                       message);
                              });
+            QObject::connect(capture, &ScreenshotSession::cancelNotice, owner,
+                             [this](const QString& message) {
+                                 if (auto* h = hostUi())
+                                     h->showStatusMessage(message, 5000);
+                             });
         }
 
         ScreenshotCaptureOptions opts;
